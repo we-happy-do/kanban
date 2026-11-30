@@ -1,0 +1,9 @@
+{$CADDY_SITE_ADDRESS} {
+    {$CADDY_TLS_DIRECTIVE}
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "same-origin"
+    }
+    reverse_proxy web:3000
+}

@@ -1,0 +1,51 @@
+import { expect, test } from '@playwright/test';
+import { startTestWeb } from '../support/fixtures';
+import { withTestDatabase } from '../support/setup-db';
+import { bootstrapAdmin } from '../../src/server/accounts/admin';
+import { login, SESSION_COOKIE } from '../../src/server/accounts/auth';
+import { createProject } from '../../src/server/projects/access';
+import { createItem, getItem } from '../../src/server/work-items/commands';
+import { listStatuses, saveIteration } from '../../src/server/work-items/settings';
+
+test('three groups, reorder, pin, inline change, archive/restore and bulk move', async ({page,context}) => {
+  const clean = await withTestDatabase();
+  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
+  try {
+    const password = 'Table browser password 2026!';
+    const actor = {kind:'user' as const,...await bootstrapAdmin({login:'root',displayName:'工作区管理员',password})};
+    const p = await createProject(actor,{code:'BOARD',name:'产品',adminUserId:actor.userId});
+    const sprint = await saveIteration(actor,p.id,{name:'迭代一',startsOn:'2026-11-01',endsOn:'2026-11-08'});
+    const first = await createItem(actor,p.id,{title:'排入迭代',scope:{kind:'backlog'},priority:'high'});
+    await createItem(actor,p.id,{title:'留在待办池',scope:{kind:'backlog'}});
+    const done = (await listStatuses(actor,p.id)).find(s => s.category === 'completed')!;
+    web = await startTestWeb();
+    await context.addCookies([{name:SESSION_COOKIE,value:(await login('root',password)).secret,url:web.url}]);
+    await page.goto(`${web.url}/projects/${p.id}`);
+    await expect(page.getByRole('heading',{name:'BOARD · 产品'})).toBeVisible();
+    await expect(page.getByLabel('第 1 级分组')).toBeVisible();
+    await page.getByLabel('第 1 级分组').selectOption('status');
+    await page.getByLabel('第 2 级分组').selectOption('assignee');
+    await page.getByLabel('第 3 级分组').selectOption('priority');
+    await page.getByText('列和排序',{exact:true}).click();
+    await page.getByLabel('冻结标题列').check();
+    await page.getByRole('button',{name:'向上移动分组 3'}).click();
+    await page.getByRole('button',{name:'应用表格配置'}).click();
+    await expect(page.locator('[data-group-level="3"]').first()).toBeVisible();
+    await expect(page.getByRole('columnheader',{name:'标题'}).first()).toHaveCSS('position','sticky');
+    await expect(page.getByLabel('第 2 级分组')).toHaveValue('priority');
+    await page.getByRole('row',{name:/排入迭代/}).getByLabel('状态').selectOption(done.id);
+    await expect(page.getByRole('status')).toContainText('已更新');
+    await expect(page.locator('[data-group-level="1"] > summary').filter({hasText:'已完成'})).toBeVisible();
+    await page.getByRole('row',{name:/留在待办池/}).getByRole('button',{name:'归档'}).click();
+    await expect(page.getByRole('link',{name:'留在待办池'})).toHaveCount(0);
+    await page.getByRole('link',{name:'已归档'}).click();
+    await page.getByRole('row',{name:/留在待办池/}).getByRole('button',{name:'恢复'}).click();
+    await expect(page.getByRole('link',{name:'留在待办池'})).toHaveCount(0);
+    await page.getByRole('link',{name:'当前工作项'}).click();
+    await page.getByLabel('选中 BOARD-1').check();
+    await page.getByLabel('迁移到').selectOption(sprint.id);
+    await page.getByRole('button',{name:'迁移选中项'}).click();
+    await expect(page.getByRole('status')).toContainText('已迁移 1 项');
+    expect((await getItem(actor,p.id,first.id)).scope).toEqual({kind:'iteration',iterationId:sprint.id});
+  } finally { try { await web?.close(); } finally { await clean(); } }
+});

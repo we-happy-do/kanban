@@ -1,0 +1,42 @@
+# AI 只读接入
+
+在「项目设置 → 管理 AI 只读令牌」创建具名且有到期时间的令牌。明文只在签发结果展示，复制至客户端的秘密存储；不要粘贴到项目文档、聊天或 URL。轮换时先签发并试用新令牌，再由当前项目管理员撤销旧令牌。
+
+- JSON：`GET https://<站点>/api/v1/projects`，并发送 `Authorization: Bearer <令牌>`。路径、筛选和字段见 [OpenAPI](api/openapi.yaml)。
+- MCP：地址 `https://<站点>/api/mcp`，协议 Streamable HTTP，同样使用 Bearer 头。只接收 POST；无 SSE、无服务器会话。显式 `Origin` 必须与 `APP_BASE_URL` 同源，无 `Origin` 的服务端客户端也必须认证。
+- 工作项范围显式传入 `{"kind":"backlog"}` 或 `{"kind":"iteration","iterationId":"…"}`。统计和完整摘要只接受迭代。越权 ID 和不存在的 ID 不作区分。
+- 归档、状态和类型按事件发生时的快照查证；迁出用前值，其他用后值。查询时间使用 `[from,to)`，两端都要带时区。摘要默认 `task`，且 `created_completed` 是 `created` 的子集，不是流转完成。
+- 下钻时调用 `list_changes`，显式传入摘要返回的类型与时间、同一迭代范围和单个类别；将 `nextCursor` 原样传给下一次同参数调用。工作项来源链接供有网页访问权限的团队成员打开。
+
+## 官方 TypeScript SDK 示例
+
+在受控终端或秘密存储中提供 `KANBAN_TOKEN`，不要将密钥写入脚本。以下示例需要 Node.js 24 和 `@modelcontextprotocol/sdk`：
+
+```js
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+
+const { KANBAN_TOKEN, KANBAN_URL, PROJECT_ID, ITERATION_ID } = process.env;
+if (!KANBAN_TOKEN || !KANBAN_URL || !PROJECT_ID || !ITERATION_ID) throw new Error('Missing configuration');
+const client = new Client({ name: 'weekly-report', version: '1.0.0' });
+const transport = new StreamableHTTPClientTransport(new URL('/api/mcp', KANBAN_URL), {
+  requestInit: { headers: { Authorization: `Bearer ${KANBAN_TOKEN}` } },
+});
+await client.connect(transport);
+try {
+  const now = Date.now();
+  const result = await client.callTool({
+    name: 'get_iteration_change_summary',
+    arguments: {
+      projectId: PROJECT_ID, iterationId: ITERATION_ID, type: 'task',
+      from: new Date(now - 7 * 86400_000).toISOString(), to: new Date(now).toISOString(),
+    },
+  });
+  if (result.isError) throw new Error('Summary not available for these selectors');
+  console.log(result.structuredContent);
+} finally {
+  await client.close();
+}
+```
+
+其他工具：`list_projects`、`list_iterations`、`list_items`、`get_iteration_member_stats`、`list_changes`。工具不接受写入任务或任意 SQL；不返回账户邮箱、登录名、任务描述或凭据。

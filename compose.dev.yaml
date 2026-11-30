@@ -1,0 +1,26 @@
+name: team-kanban-dev
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: kanban_dev
+      POSTGRES_PASSWORD: local_dev_only
+      POSTGRES_DB: kanban_dev
+    ports:
+      - '127.0.0.1:55432:5432'
+    volumes:
+      - development:/var/lib/postgresql/data
+    depends_on:
+      - postgres-test
+  postgres-test:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: kanban_test
+      POSTGRES_PASSWORD: local_test_only
+      POSTGRES_DB: kanban_test
+    ports:
+      - '127.0.0.1:55433:5432'
+    tmpfs:
+      - /var/lib/postgresql/data
+volumes:
+  development:

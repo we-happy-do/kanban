@@ -1,0 +1,13 @@
+.table-config { margin-block: 1rem; display: grid; gap: .5rem; }
+.table-filters { display: flex; flex-wrap: wrap; gap: .8rem; }
+.table-filters label { display: grid; }
+.table-option { display: inline-flex; align-items: center; gap: .2rem; margin-right: .75rem; }
+.work-table-scroll { overflow-x: auto; }
+.work-table { width: 100%; min-width: max-content; border-spacing: 0; }
+.work-table th, .work-table td { padding: .45rem; border-bottom: 1px solid #ccc; text-align: start; }
+.work-table .work-table-pinned { position: sticky; left: 0; z-index: 1; background: Canvas; box-shadow: 1px 0 #ccc; }
+.work-table .work-title { min-width: 13rem; }
+.work-table select { max-width: 13rem; }
+.work-group { margin: .35rem 0; padding-left: .8rem; border-left: 2px solid #aaa; }
+.work-group > summary { cursor: pointer; padding: .4rem; background: color-mix(in srgb, Canvas, CanvasText 7%); }
+.work-table-ops { display: flex; align-items: center; gap: .5rem; margin-block: .6rem; }

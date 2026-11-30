@@ -1,0 +1,276 @@
+openapi: 3.1.0
+info:
+  title: 团队项目管理 · 只读 API
+  version: 1.0.0
+  description: 项目令牌仅能读取自身项目。工作项与事件默认每页 50 项；请原样传递下一页游标及原筛选条件。
+servers:
+  - url: /api/v1
+security:
+  - projectToken: []
+paths:
+  /projects:
+    get:
+      operationId: list_projects
+      responses:
+        '200':
+          description: 令牌授权的项目
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Project' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /projects/{projectId}/iterations:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      operationId: list_iterations
+      responses:
+        '200':
+          description: 当前及归档迭代
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [projectId, items]
+                properties:
+                  projectId: { type: string, format: uuid }
+                  items: { type: array, items: { $ref: '#/components/schemas/Iteration' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /projects/{projectId}/items:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      operationId: list_items
+      parameters:
+        - { $ref: '#/components/parameters/Scope' }
+        - { $ref: '#/components/parameters/Type' }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { name: q, in: query, schema: { type: string, maxLength: 240 } }
+        - { name: archived, in: query, description: 仅列表模式；1 表示已归档，否则未归档, schema: { type: string, enum: ['0', '1'] } }
+        - { name: itemId, in: query, description: 按 ID 取得显式范围中的单项；不应用列表筛选, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: 工作项数据不含描述、登录名、邮箱或凭据
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Page' }
+                  - type: object
+                    properties:
+                      items: { type: array, items: { $ref: '#/components/schemas/WorkItem' } }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /projects/{projectId}/iterations/{iterationId}/member-stats:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/IterationId' }]
+    get:
+      operationId: get_iteration_member_stats
+      parameters: [{ $ref: '#/components/parameters/Type' }]
+      responses:
+        '200':
+          description: 默认统计任务；零项时 rate 为 null
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MemberStats' }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /projects/{projectId}/changes:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }]
+    get:
+      operationId: list_changes
+      parameters:
+        - { $ref: '#/components/parameters/Scope' }
+        - { $ref: '#/components/parameters/From' }
+        - { $ref: '#/components/parameters/To' }
+        - { $ref: '#/components/parameters/Type' }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { name: category, in: query, schema: { $ref: '#/components/schemas/Category' } }
+      responses:
+        '200':
+          description: 默认全部类型，按事件快照查询
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Page' }
+                  - { $ref: '#/components/schemas/Range' }
+                  - type: object
+                    properties:
+                      category: { anyOf: [{ $ref: '#/components/schemas/Category' }, { type: 'null' }] }
+                      items: { type: array, items: { $ref: '#/components/schemas/Change' } }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /projects/{projectId}/iterations/{iterationId}/change-summary:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/IterationId' }]
+    get:
+      operationId: get_iteration_change_summary
+      parameters: [{ $ref: '#/components/parameters/From' }, { $ref: '#/components/parameters/To' }, { $ref: '#/components/parameters/Type' }]
+      responses:
+        '200':
+          description: 完整摘要，不分页；默认任务；新建即完成是新建的子集
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Range' }
+                  - type: object
+                    required: [projectId, scope, counts, sources]
+                    properties:
+                      projectId: { type: string, format: uuid }
+                      scope: { $ref: '#/components/schemas/IterationScope' }
+                      counts:
+                        type: object
+                        required: [completed, reopened, moved_in, moved_out, created, created_completed]
+                        additionalProperties: { $ref: '#/components/schemas/Count' }
+                      sources:
+                        type: object
+                        description: 以类别为键的授权事件接口 URL，凭据不包含在链接中
+                        additionalProperties: { type: string, format: uri }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+components:
+  securitySchemes:
+    projectToken: { type: http, scheme: bearer }
+  parameters:
+    ProjectId: { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+    IterationId: { name: iterationId, in: path, required: true, schema: { type: string, format: uuid } }
+    Scope: { name: scope, in: query, required: true, description: backlog 或同项目迭代 UUID, schema: { type: string } }
+    Type: { name: type, in: query, schema: { $ref: '#/components/schemas/Type' } }
+    Cursor: { name: cursor, in: query, schema: { type: string } }
+    From: { name: from, in: query, required: true, description: 区间起点（含）须带时区, schema: { type: string, format: date-time } }
+    To: { name: to, in: query, required: true, description: 区间终点（不含）须带时区, schema: { type: string, format: date-time } }
+  responses:
+    Unauthorized: { description: 缺少、无效、已撤销或已过期的令牌 }
+    Invalid: { description: 参数无效或游标不匹配 }
+    NotFound: { description: 路径或范围不存在，或不在令牌授权范围内 }
+  schemas:
+    Type: { type: string, enum: [task, requirement, defect, all] }
+    Category: { type: string, enum: [completed, reopened, moved_in, moved_out, created, created_completed] }
+    Project:
+      type: object
+      required: [id, code, name, url]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        url: { type: string, format: uri }
+    Iteration:
+      type: object
+      required: [id, name, startsOn, endsOn, archivedAt, url]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        startsOn: { type: string, format: date }
+        endsOn: { type: string, format: date }
+        archivedAt: { type: [string, 'null'], format: date-time }
+        url: { type: string, format: uri }
+    IterationScope:
+      type: object
+      required: [kind, iterationId]
+      properties:
+        kind: { const: iteration }
+        iterationId: { type: string, format: uuid }
+    Scope:
+      oneOf:
+        - { $ref: '#/components/schemas/IterationScope' }
+        - { type: object, required: [kind], properties: { kind: { const: backlog } } }
+    Page:
+      type: object
+      required: [projectId, scope, items, nextCursor]
+      properties:
+        projectId: { type: string, format: uuid }
+        scope: { $ref: '#/components/schemas/Scope' }
+        items: { type: array }
+        nextCursor: { type: [string, 'null'] }
+    Range:
+      type: object
+      required: [from, to, type]
+      properties:
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        type: { $ref: '#/components/schemas/Type' }
+    Person:
+      type: object
+      required: [id, displayName]
+      properties:
+        id: { type: string, format: uuid }
+        displayName: { type: [string, 'null'] }
+    Snapshot:
+      type: object
+      required: [scope, type, statusId, statusCategory, assignee, archivedAt]
+      properties:
+        scope: { $ref: '#/components/schemas/Scope' }
+        type: { type: string, enum: [task, requirement, defect] }
+        statusId: { type: string, format: uuid }
+        statusCategory: { type: string, enum: [unstarted, started, completed] }
+        assignee: { anyOf: [{ $ref: '#/components/schemas/Person' }, { type: 'null' }] }
+        archivedAt: { type: [string, 'null'], format: date-time }
+    WorkItem:
+      allOf:
+        - { $ref: '#/components/schemas/Snapshot' }
+        - type: object
+          required: [id, projectId, number, shortNumber, title, priority, dueDate, createdAt, url]
+          properties:
+            id: { type: string, format: uuid }
+            projectId: { type: string, format: uuid }
+            number: { type: integer }
+            shortNumber: { type: string }
+            title: { type: string }
+            priority: { type: string, enum: [low, normal, high, urgent] }
+            dueDate: { type: [string, 'null'], format: date }
+            createdAt: { type: string, format: date-time }
+            url: { type: string, format: uri }
+    Change:
+      type: object
+      required: [id, itemId, kind, category, createdCompleted, occurredAt, changeId, item, actor, before, after]
+      properties:
+        id: { type: string, format: uuid }
+        itemId: { type: string, format: uuid }
+        changeId: { type: string, format: uuid }
+        kind: { type: string, enum: [created, status, assignee, type, moved, archived, restored] }
+        category: { anyOf: [{ $ref: '#/components/schemas/Category' }, { type: 'null' }] }
+        createdCompleted: { type: boolean }
+        occurredAt: { type: string, format: date-time }
+        item:
+          type: object
+          required: [id, shortNumber, title, url]
+          properties:
+            id: { type: string, format: uuid }
+            shortNumber: { type: string }
+            title: { type: string }
+            url: { type: string, format: uri }
+        actor: { $ref: '#/components/schemas/Person' }
+        before: { anyOf: [{ $ref: '#/components/schemas/Snapshot' }, { type: 'null' }] }
+        after: { $ref: '#/components/schemas/Snapshot' }
+    Count:
+      type: object
+      required: [eventCount, distinctItemCount]
+      properties:
+        eventCount: { type: integer, minimum: 0 }
+        distinctItemCount: { type: integer, minimum: 0 }
+    MemberStats:
+      type: object
+      required: [projectId, scope, type, members, url]
+      properties:
+        projectId: { type: string, format: uuid }
+        scope: { $ref: '#/components/schemas/IterationScope' }
+        type: { $ref: '#/components/schemas/Type' }
+        url: { type: string, format: uri }
+        members:
+          type: array
+          items:
+            type: object
+            required: [assigneeId, displayName, active, total, completed, rate]
+            properties:
+              assigneeId: { type: [string, 'null'], format: uuid }
+              displayName: { type: string }
+              active: { type: boolean }
+              total: { type: integer, minimum: 0 }
+              completed: { type: integer, minimum: 0 }
+              rate: { type: [number, 'null'], minimum: 0, maximum: 1 }

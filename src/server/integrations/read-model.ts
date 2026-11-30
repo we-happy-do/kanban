@@ -1,0 +1,95 @@
+import { z } from 'zod';
+import { configuredAppUrl } from '../accounts/auth';
+import { dateRangeSchema,DomainError,idSchema,parse,scopeSchema,typeFilterSchema,type Actor,type Id } from '../contracts';
+import { getProject,listProjectMembers,listVisibleProjects,type ProjectRef } from '../projects/access';
+import { getIterationChangeSummary,listChanges } from '../reporting/changes';
+import { getIterationMemberStats } from '../reporting/members';
+import { changeCategorySchema,categories } from '../reporting/types';
+import { defaultView,queryTable } from '../views/queries';
+import { getItem } from '../work-items/commands';
+import type { ItemSnapshot } from '../work-items/events';
+import { listIterations,requireScope } from '../work-items/settings';
+import { sameScope,type WorkItem } from '../work-items/types';
+
+const project=z.object({projectId:idSchema});
+const iteration=project.extend({iterationId:idSchema,type:typeFilterSchema.optional()});
+const scoped=project.extend({scope:scopeSchema});
+const cursor=z.string().min(1).max(8192).optional();
+export const readInputs={
+  list_projects:z.strictObject({}),
+  list_iterations:project,
+  list_items:scoped.extend({itemId:idSchema.optional(),cursor,search:z.string().max(240).optional(),type:typeFilterSchema.optional(),archived:z.boolean().optional()}),
+  get_iteration_member_stats:iteration,
+  list_changes:scoped.extend({...dateRangeSchema.shape,type:typeFilterSchema.optional(),category:changeCategorySchema.optional(),cursor}),
+  get_iteration_change_summary:iteration.extend(dateRangeSchema.shape),
+} as const;
+export type ReadOperation=keyof typeof readInputs;
+
+const link=(pathname:string)=>new URL(pathname,configuredAppUrl()).href;
+const itemLink=(p:Id,w:Id)=>link(`/projects/${p}/items/${w}`);
+const scopeLink=(p:Id)=>link(`/projects/${p}`);
+function assignee(id:Id|null,displayName:string|null) { return id===null?null:{id,displayName}; }
+function workItem(p:ProjectRef,w:WorkItem,displayName:string|null) {
+  return {id:w.id,projectId:p.id,number:w.number,shortNumber:`${p.code}-${w.number}`,title:w.title,type:w.type,
+    statusId:w.statusId,statusCategory:w.statusCategory,assignee:assignee(w.assigneeId,displayName),priority:w.priority,dueDate:w.dueDate,
+    scope:w.scope,archivedAt:w.archivedAt,createdAt:w.createdAt,url:itemLink(p.id,w.id)};
+}
+function snapshot(snapshot:ItemSnapshot|null,displayName:string|null) {
+  return snapshot&&{scope:snapshot.scope,type:snapshot.type,statusId:snapshot.statusId,statusCategory:snapshot.statusCategory,
+    assignee:assignee(snapshot.assigneeId,displayName),archivedAt:snapshot.archivedAt};
+}
+
+export async function read(operation:ReadOperation,actor:Actor,raw:unknown):Promise<Record<string,unknown>> {
+  switch(operation){
+    case 'list_projects': {
+      parse(readInputs.list_projects,raw);
+      return {items:(await listVisibleProjects(actor)).map(p=>({id:p.id,code:p.code,name:p.name,url:scopeLink(p.id)}))};
+    }
+    case 'list_iterations': {
+      const {projectId}=parse(readInputs.list_iterations,raw);
+      const items=await listIterations(actor,projectId);
+      return {projectId,items:items.map(i=>({id:i.id,name:i.name,startsOn:i.startsOn,endsOn:i.endsOn,archivedAt:i.archivedAt,
+        url:link(`/projects/${projectId}?scope=${i.id}`)}))};
+    }
+    case 'list_items': {
+      const {projectId,scope,itemId,search,archived,cursor,type}=parse(readInputs.list_items,raw);
+      const p=await getProject(actor,projectId);
+      if(itemId){
+        await requireScope(p.id,scope);
+        const w=await getItem(actor,p.id,itemId);
+        if(!sameScope(scope,w.scope)) throw new DomainError('not_found');
+        const members=w.assigneeId?await listProjectMembers(actor,p.id):[];
+        return {projectId:p.id,scope,items:[workItem(p,w,members.find(m=>m.id===w.assigneeId)?.displayName??null)],nextCursor:null};
+      }
+      const page=await queryTable(actor,p.id,scope,{config:{...defaultView,filters:type&&type!=='all'?{types:[type]}:{}},search,archived,cursor});
+      if (page.kind!=='flat') throw new Error('Expected flat work-item page');
+      return {projectId:p.id,scope,items:page.items.map(row=>workItem(p,row,row.assigneeName)),nextCursor:page.nextCursor};
+    }
+    case 'get_iteration_member_stats': {
+      const {projectId,iterationId,type}=parse(readInputs.get_iteration_member_stats,raw);
+      const stats=await getIterationMemberStats(actor,projectId,iterationId,type);
+      return {projectId:stats.projectId,scope:stats.scope,type:stats.type,members:stats.members.map(m=>({assigneeId:m.assigneeId,
+        displayName:m.displayName,active:m.active,total:m.total,completed:m.completed,rate:m.rate})),
+        url:link(`/projects/${projectId}/stats?scope=${iterationId}&type=${stats.type}`)};
+    }
+    case 'list_changes': {
+      const {projectId,scope,from,to,type='all',category,cursor}=parse(readInputs.list_changes,raw);
+      const p=await getProject(actor,projectId);
+      const changes=await listChanges(actor,p.id,scope,{from,to,type,category,cursor});
+      return {projectId:p.id,scope,from,to,type,category:category??null,nextCursor:changes.nextCursor,items:changes.items.map(e=>({
+        id:e.id,itemId:e.itemId,kind:e.kind,category:e.category,createdCompleted:e.createdCompleted,occurredAt:e.occurredAt,changeId:e.changeId,
+        item:{id:e.item.id,shortNumber:`${p.code}-${e.item.number}`,title:e.item.title,url:itemLink(p.id,e.itemId)},
+        actor:{id:e.actorId,displayName:e.actorName},before:snapshot(e.before,e.beforeAssigneeName),after:snapshot(e.after,e.afterAssigneeName),
+      }))};
+    }
+    case 'get_iteration_change_summary': {
+      const {projectId,iterationId,from,to,type}=parse(readInputs.get_iteration_change_summary,raw);
+      const summary=await getIterationChangeSummary(actor,projectId,iterationId,{from,to,type});
+      const sources=Object.fromEntries(categories.map(category=>{
+        const q=new URLSearchParams({scope:iterationId,from:summary.from,to:summary.to,type:summary.type,category});
+        return [category,link(`/api/v1/projects/${projectId}/changes?${q}`)];
+      }));
+      return {projectId:summary.projectId,scope:summary.scope,from:summary.from,to:summary.to,type:summary.type,counts:summary.counts,sources};
+    }
+  }
+}

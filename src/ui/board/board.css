@@ -1,0 +1,9 @@
+.board-lane { margin-block: 1rem; }
+.board-columns { display: flex; gap: .7rem; overflow-x: auto; padding-bottom: .5rem; align-items: stretch; }
+.board-column { background: color-mix(in srgb, CanvasText 6%, Canvas); flex: 0 0 15rem; min-height: 13rem; padding: .6rem; border-radius: .5rem; }
+.board-column[data-over=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+.board-column > h4 { margin: .2rem 0 .7rem; }
+.board-card { background: Canvas; border: 1px solid #aaa; border-radius: .35rem; padding: .6rem; margin-block: .4rem; overflow-wrap: anywhere; }
+.board-card p { font-size: .86rem; margin: .4rem 0; }
+.board-drag { touch-action: none; cursor: grab; }
+.board-drag:active { cursor: grabbing; }

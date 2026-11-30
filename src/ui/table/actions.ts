@@ -1,0 +1,38 @@
+'use server';
+
+import { z } from 'zod';
+import { DomainError, idSchema, parse, scopeSchema, type Id, type Scope } from '@/server/contracts';
+import { archiveItem, editItem, moveItems, restoreItem } from '@/server/work-items/commands';
+import { fieldsSchema, versionSchema } from '@/server/work-items/types';
+import { requirePageActor, requireSameOrigin } from '@/app/login/session';
+
+const errorText = { invalid:'输入无效，请选择可用的状态、范围或成员。', not_found:'项目或工作项不可见。', conflict:'工作项或迭代已变化，请刷新后重试。', forbidden:'无权操作。', unauthenticated:'请先登录。' };
+export type MutationResult = { ok:true; moved?:number } | { ok:false; error:string };
+
+export async function tableMutation(projectId: Id, raw: unknown): Promise<MutationResult> {
+  const actor = await requirePageActor();
+  try {
+    await requireSameOrigin();
+    const input = parse(z.discriminatedUnion('kind', [
+      z.object({kind:z.literal('edit'),id:idSchema,version:versionSchema,patch:fieldsSchema.partial()}),
+      z.object({kind:z.literal('archive'),id:idSchema,version:versionSchema}),
+      z.object({kind:z.literal('restore'),id:idSchema,version:versionSchema,statusId:idSchema.optional()}),
+      z.object({kind:z.literal('move'),ids:z.array(idSchema).max(1000),source:scopeSchema,target:scopeSchema}),
+    ]), raw);
+    switch (input.kind) {
+      case 'edit': await editItem(actor,projectId,input.id,input.version,input.patch); break;
+      case 'archive': await archiveItem(actor,projectId,input.id,input.version); break;
+      case 'restore': await restoreItem(actor,projectId,input.id,input.version,input.statusId); break;
+      case 'move': return {ok:true,...await moveItems(actor,projectId,input)};
+    }
+    return {ok:true};
+  } catch (error) {
+    if (!(error instanceof DomainError)) throw error;
+    return {ok:false,error:errorText[error.code]};
+  }
+}
+
+export type TableMutation = (operation:
+  | {kind:'edit';id:Id;version:number;patch:z.input<typeof fieldsSchema> | Partial<z.input<typeof fieldsSchema>>}
+  | {kind:'archive'|'restore';id:Id;version:number;statusId?:Id}
+  | {kind:'move';ids:Id[];source:Scope;target:Scope}) => Promise<MutationResult>;

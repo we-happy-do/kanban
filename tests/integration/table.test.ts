@@ -1,0 +1,49 @@
+import { beforeAll, afterAll, expect, test } from 'vitest';
+import { withTestDatabase } from '../support/setup-db';
+import { bootstrapAdmin } from '../../src/server/accounts/admin';
+import { createProject } from '../../src/server/projects/access';
+import { createItem } from '../../src/server/work-items/commands';
+import { listStatuses, saveIteration } from '../../src/server/work-items/settings';
+import { db } from '../../src/server/db';
+
+const backlog = {kind:'backlog'} as const;
+let cleanup: () => Promise<void>;
+let actor: {kind:'user';userId:string};
+let views: typeof import('../../src/server/views/queries');
+beforeAll(async () => {
+  cleanup = await withTestDatabase();
+  actor = {kind:'user',...await bootstrapAdmin({ login:'root',displayName:'管理员',password:'Table test password 2026!' })};
+  views = await import('../../src/server/views/queries');
+});
+afterAll(async () => { await cleanup?.(); });
+
+test('groups_filtered_rows_and_rejects_over_limit_without_truncation', async () => {
+  const p = await createProject(actor,{code:'GROUP',name:'项目',adminUserId:actor.userId});
+  const [open, running, done] = await listStatuses(actor,p.id);
+  for (const [title,statusId,type] of [['已完',done.id,'task'],['待办',open.id,'task'],['需求',open.id,'requirement'],['处理中',running.id,'task']] as const) {
+    await createItem(actor,p.id,{title,scope:backlog,statusId,type});
+  }
+  const config = {...views.defaultView,groupBy:['status','assignee','type'] as const,filters:{statusIds:[done.id,open.id],types:['task'] as const}};
+  const result = await views.queryTable(actor,p.id,backlog,{config:{...config,groupBy:[...config.groupBy],filters:{...config.filters,types:[...config.filters.types]}}});
+  expect(result).toMatchObject({kind:'grouped',groups:[{key:open.id,count:1},{key:done.id,count:1}]});
+  await db.query(`insert into work_items(id,project_id,number,title,type,status_id,priority)
+    select gen_random_uuid(),$1,100+n,'自动任务','task',$2,'normal' from generate_series(1,999) n`,[p.id,open.id]);
+  expect(await views.queryTable(actor,p.id,backlog,{config:{...views.defaultView,groupBy:['status'],filters:{types:['task'],statusIds:[open.id,done.id]}}})).toEqual({kind:'group_limit'});
+});
+
+test('paging is stable and scoped and search treats percent and underscore literally', async () => {
+  const p = await createProject(actor,{code:'FIND',name:'项目',adminUserId:actor.userId});
+  const [status] = await listStatuses(actor,p.id);
+  await db.query(`insert into work_items(id,project_id,number,title,type,status_id,priority)
+    select gen_random_uuid(),$1,n,'same','task',$2,'normal' from generate_series(1,51) n`,[p.id,status.id]);
+  await db.query("update work_items set title='Literal %_ mark' where project_id=$1 and number=51",[p.id]);
+  const config = {...views.defaultView,sort:[{key:'title' as const,direction:'asc' as const}]};
+  const first = await views.queryTable(actor,p.id,backlog,{config});
+  if (first.kind !== 'flat' || !first.nextCursor) throw new Error('expected one page and a continuation');
+  const second = await views.queryTable(actor,p.id,backlog,{config,cursor:first.nextCursor});
+  expect(second.kind === 'flat' && second.items.filter(x => !first.items.some(r => r.id === x.id))).toHaveLength(1);
+  const i = await saveIteration(actor,p.id,{name:'另一范围',startsOn:'2026-01-01',endsOn:'2026-01-02'});
+  await expect(views.queryTable(actor,p.id,{kind:'iteration',iterationId:i.id},{config,cursor:first.nextCursor})).rejects.toMatchObject({code:'invalid'});
+  expect(await views.queryTable(actor,p.id,backlog,{config,search:'%_'})).toMatchObject({kind:'flat',items:[{number:51}],nextCursor:null});
+  expect(await views.queryTable(actor,p.id,backlog,{config,search:'FIND-51'})).toMatchObject({kind:'flat',items:[{number:51}]});
+});

@@ -1,0 +1,13 @@
+.git
+.worktrees
+.superpowers
+.vscode
+node_modules
+.next*
+.env*
+**/*.tsbuildinfo
+playwright-report
+test-results
+**/*.dump
+**/*.pem
+**/*.key

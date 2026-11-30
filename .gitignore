@@ -1,0 +1,21 @@
+# Local editor and worktrees
+/.vscode/
+/.worktrees/
+
+# Dependencies and build output
+/node_modules/
+/out/
+*.tsbuildinfo
+npm-debug.log*
+/.next*/
+/next-env.d.ts
+/*.tsbuildinfo
+# Local environment and secrets
+.env
+.env.*
+/.env*
+!/.env.example
+# Test output
+/coverage/
+/playwright-report/
+/test-results/
