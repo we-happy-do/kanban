@@ -1,9 +1,42 @@
+.board-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-md);
+  background: var(--ws-surface);
+}
+
+.board-toolbar-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.board-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.board-toolbar-note {
+  font-size: 13px;
+  color: var(--ws-text-secondary);
+}
+
 .board-lane { margin-block: 1rem; }
 .board-columns { display: flex; gap: .7rem; overflow-x: auto; padding-bottom: .5rem; align-items: stretch; }
-.board-column { background: color-mix(in srgb, CanvasText 6%, Canvas); flex: 0 0 15rem; min-height: 13rem; padding: .6rem; border-radius: .5rem; }
-.board-column[data-over=true] { outline: 2px solid Highlight; outline-offset: -2px; }
-.board-column > h4 { margin: .2rem 0 .7rem; }
-.board-card { background: Canvas; border: 1px solid #aaa; border-radius: .35rem; padding: .6rem; margin-block: .4rem; overflow-wrap: anywhere; }
-.board-card p { font-size: .86rem; margin: .4rem 0; }
+.board-column { background: var(--ws-surface-hover); border: 1px solid var(--ws-border); flex: 0 0 15rem; min-height: 13rem; padding: .6rem; border-radius: var(--ws-radius-md); }
+.board-column[data-over=true] { outline: 2px solid var(--ws-primary); outline-offset: -2px; background: var(--ws-primary-soft); }
+.board-column > h4 { margin: .2rem 0 .7rem; color: var(--ws-text); font-size: 13px; font-weight: 600; }
+.board-card { background: var(--ws-surface); color: var(--ws-text); border: 1px solid var(--ws-border); border-radius: var(--ws-radius-sm); padding: .6rem; margin-block: .4rem; overflow-wrap: anywhere; box-shadow: var(--ws-shadow-sm); }
+.board-card p { font-size: .86rem; margin: .4rem 0; color: var(--ws-text-secondary); }
 .board-drag { touch-action: none; cursor: grab; }
 .board-drag:active { cursor: grabbing; }

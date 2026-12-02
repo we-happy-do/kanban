@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { DndContext,PointerSensor,pointerWithin,useDraggable,useDroppable,useSensor,useSensors,type DragEndEvent } from '@dnd-kit/core';
-import { useId,useOptimistic,useState,useTransition } from 'react';
+import { useId,useOptimistic,useState,useTransition,type ReactNode } from 'react';
 import type { Id } from '@/server/contracts';
 import type { ProjectRef } from '@/server/projects/access';
 import type { TableRow } from '@/server/views/queries';
@@ -12,8 +12,8 @@ import { canDrop,optimisticMove,type BoardColumn,type BoardResult,type Cell } fr
 import './board.css';
 
 type ChangeStatus=(itemId:Id,version:number,statusId:Id)=>Promise<{ok:true}|{ok:false;error:string}>;
-type Props={board:BoardResult;project:ProjectRef;swimlanes:boolean;ignoredFilter:boolean;toggleHref:string;changeStatus:ChangeStatus};
-export function Board({board,project,swimlanes,ignoredFilter,toggleHref,changeStatus}:Props) {
+type Props={board:BoardResult;project:ProjectRef;swimlanes:boolean;ignoredFilter:boolean;toggleHref:string;changeStatus:ChangeStatus;createButton?:ReactNode};
+export function Board({board,project,swimlanes,ignoredFilter,toggleHref,changeStatus,createButton}:Props) {
   const router=useRouter();
   const id=useId();
   const sensors=useSensors(useSensor(PointerSensor,{activationConstraint:{distance:6}}));
@@ -38,8 +38,13 @@ export function Board({board,project,swimlanes,ignoredFilter,toggleHref,changeSt
     if(card&&target) move(card.item,card.source,target);
   }
   return <section aria-label="工作项看板">
-    <p><Link href={toggleHref}>{swimlanes?'关闭负责人泳道':'按负责人分泳道'}</Link></p>
-    {ignoredFilter&&<p>表格的状态筛选不作用于看板</p>}
+    <div className="board-toolbar" role="toolbar" aria-label="看板工具栏">
+      <div className="board-toolbar-left">
+        <Link href={toggleHref} className="ws-btn">{swimlanes?'关闭负责人泳道':'按负责人分泳道'}</Link>
+        {ignoredFilter&&<span className="board-toolbar-note">表格的状态筛选不作用于看板</span>}
+      </div>
+      {createButton&&<div className="board-toolbar-right">{createButton}</div>}
+    </div>
     {notice&&<p role={notice.ok?'status':'alert'}>{notice.text}</p>}
     <DndContext id={id} sensors={sensors} collisionDetection={pointerWithin} onDragEnd={drop}>
       {shown.lanes.map(lane=><section key={lane.id} aria-label={lane.label} className="board-lane">

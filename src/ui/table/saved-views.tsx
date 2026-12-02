@@ -1,24 +1,154 @@
+import type { CSSProperties } from 'react';
 import type { SavedView } from '@/server/views/preferences';
 
-type Props={path:string;scope:string;q:string;views:SavedView[];selected?:SavedView;admin:boolean;
-  create:(form:FormData)=>Promise<void>;update:(form:FormData)=>Promise<void>;remove:(form:FormData)=>Promise<void>};
-export function SavedViews({path,scope,q,views,selected,admin,create,update,remove}:Props) {
-  const editable=selected&&(selected.kind==='personal'||admin);
-  return <section aria-label="保存视图" className="table-config">
-    <form action={path}>
-      <input type="hidden" name="scope" value={scope}/>{q&&<input type="hidden" name="q" value={q}/>}
-      <label>已保存视图 <select name="view" defaultValue={selected?.id??''} key={selected?.id??'default'}><option value="">默认视图</option>
-        {views.map(v=><option key={v.id} value={v.id}>{v.kind==='team'?'团队':'个人'} · {v.name}</option>)}
-      </select></label>{' '}<button>打开视图</button>
-    </form>
-    <form action={create}>
-      <label>视图名称 <input name="name" required maxLength={100}/></label>{' '}
-      {admin ? <label>视图可见性 <select name="kind" defaultValue="personal"><option value="personal">个人视图</option><option value="team">团队视图</option></select></label> : <input type="hidden" name="kind" value="personal"/>}{' '}
-      <button>保存新视图</button>
-    </form>
-    {editable&&<form action={update} key={selected.id}>
-      <label>当前视图名称 <input name="name" defaultValue={selected.name} required maxLength={100}/></label>{' '}
-      <button>更新当前视图</button>{' '}<button formAction={remove} formNoValidate>删除当前视图</button>
-    </form>}
-  </section>;
+type Props = {
+  path: string;
+  scope: string;
+  q: string;
+  views: SavedView[];
+  selected?: SavedView;
+  admin: boolean;
+  create: (form: FormData) => Promise<void>;
+  update: (form: FormData) => Promise<void>;
+  remove: (form: FormData) => Promise<void>;
+  onDone?: () => void;
+};
+
+const sectionStyle: CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '10px',
+  minWidth: '17rem',
+};
+
+const formStyle: CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '6px',
+  paddingTop: '8px',
+  borderTop: '1px solid var(--ws-border)',
+};
+
+const firstFormStyle: CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '6px',
+};
+
+const labelStyle: CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '4px',
+  fontSize: '12px',
+  fontWeight: 500,
+  color: 'var(--ws-text-secondary)',
+};
+
+const inputStyle: CSSProperties = {
+  width: '100%',
+  height: '30px',
+  padding: '0 8px',
+  border: '1px solid var(--ws-border-strong)',
+  borderRadius: 'var(--ws-radius-sm)',
+  background: 'var(--ws-surface)',
+  color: 'var(--ws-text)',
+  fontSize: '13px',
+};
+
+const rowActionsStyle: CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: '6px',
+  flexWrap: 'wrap',
+};
+
+export function SavedViews({ path, scope, q, views, selected, admin, create, update, remove, onDone }: Props) {
+  const editable = selected && (selected.kind === 'personal' || admin);
+  const wrapAction = (action: (form: FormData) => Promise<void>) => async (form: FormData) => {
+    try {
+      await action(form);
+    } finally {
+      onDone?.();
+    }
+  };
+  return (
+    <section aria-label="保存视图" style={sectionStyle}>
+      <form
+        action={path}
+        style={firstFormStyle}
+        onSubmit={() => {
+          window.setTimeout(() => onDone?.(), 0);
+        }}
+      >
+        <input type="hidden" name="scope" value={scope} />
+        {q && <input type="hidden" name="q" value={q} />}
+        <label style={labelStyle}>
+          已保存视图
+          <select name="view" defaultValue={selected?.id ?? ''} key={selected?.id ?? 'default'} style={inputStyle}>
+            <option value="">默认视图</option>
+            {views.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.kind === 'team' ? '团队' : '个人'} · {v.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div style={rowActionsStyle}>
+          <button type="submit" className="ws-btn" style={{ height: '28px', fontSize: '12px' }}>
+            打开视图
+          </button>
+        </div>
+      </form>
+      <form action={wrapAction(create)} style={formStyle}>
+        <label style={labelStyle}>
+          视图名称
+          <input name="name" required maxLength={100} style={inputStyle} />
+        </label>
+        {admin ? (
+          <label style={labelStyle}>
+            视图可见性
+            <select name="kind" defaultValue="personal" style={inputStyle}>
+              <option value="personal">个人视图</option>
+              <option value="team">团队视图</option>
+            </select>
+          </label>
+        ) : (
+          <input type="hidden" name="kind" value="personal" />
+        )}
+        <div style={rowActionsStyle}>
+          <button type="submit" className="ws-btn ws-btn-primary" style={{ height: '28px', fontSize: '12px' }}>
+            保存新视图
+          </button>
+        </div>
+      </form>
+      {editable && (
+        <form action={wrapAction(update)} key={selected.id} style={formStyle}>
+          <label style={labelStyle}>
+            当前视图名称
+            <input name="name" defaultValue={selected.name} required maxLength={100} style={inputStyle} />
+          </label>
+          <div style={rowActionsStyle}>
+            <button type="submit" className="ws-btn" style={{ height: '28px', fontSize: '12px' }}>
+              更新当前视图
+            </button>
+            <button
+              type="submit"
+              formAction={wrapAction(remove)}
+              formNoValidate
+              className="ws-btn"
+              style={{
+                height: '28px',
+                fontSize: '12px',
+                color: 'var(--ws-danger-fg)',
+                borderColor: 'var(--ws-danger-border)',
+                background: 'var(--ws-danger-bg)',
+              }}
+            >
+              删除当前视图
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
 }

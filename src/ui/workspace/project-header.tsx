@@ -1,0 +1,147 @@
+'use client';
+
+import Link from 'next/link';
+import type { Scope } from '@/server/contracts';
+import type { ProjectRef } from '@/server/projects/access';
+import type { Iteration } from '@/server/work-items/types';
+import { formatIterationRange, type WorkspaceTab } from './model';
+import { WorkspacePopover } from './popover';
+import './workspace.css';
+
+export type ProjectHeaderProps = {
+  project: ProjectRef;
+  scope: Scope;
+  iterations: Iteration[];
+  activeTab: WorkspaceTab;
+  admin: boolean;
+  tabHrefs: { table: string; board: string; stats?: string; changes: string };
+  switchScope: (form: FormData) => Promise<void>;
+};
+
+export function ProjectHeader({
+  project,
+  scope,
+  iterations,
+  activeTab,
+  admin,
+  tabHrefs,
+  switchScope,
+}: ProjectHeaderProps) {
+  const active = iterations.filter((item) => !item.archivedAt);
+  const historic = iterations.filter((item) => item.archivedAt);
+  const selected = scope.kind === 'iteration' ? iterations.find((item) => item.id === scope.iterationId) : undefined;
+  const currentScopeName = selected?.name ?? '待办池';
+  const currentScopeValue = scope.kind === 'iteration' ? scope.iterationId : 'backlog';
+
+  return (
+    <header className="ws-header">
+      <div className="ws-header-inner">
+        <div className="ws-header-top">
+          <div className="ws-header-left">
+            <Link href="/projects" className="ws-back-link">我的项目</Link>
+            <span className="ws-header-sep" aria-hidden="true">/</span>
+            <h1 className="ws-project-title">
+              <span className="ws-project-name">{project.name}</span>
+              <span className="ws-project-code">{project.code}</span>
+            </h1>
+            <WorkspacePopover key={currentScopeValue} label={currentScopeName} ariaLabel="切换范围" panelClassName="ws-scope-popover">
+              {() => (
+                <form action={switchScope} className="ws-scope-form">
+                  <button
+                    type="submit"
+                    name="scope"
+                    value="backlog"
+                    className="ws-scope-option"
+                    aria-current={currentScopeValue === 'backlog' ? 'true' : undefined}
+                  >
+                    <span>待办池</span>
+                  </button>
+                  {active.length > 0 && (
+                    <div className="ws-scope-group">
+                      {active.map((iter) => (
+                        <button
+                          key={iter.id}
+                          type="submit"
+                          name="scope"
+                          value={iter.id}
+                          className="ws-scope-option"
+                          aria-current={currentScopeValue === iter.id ? 'true' : undefined}
+                        >
+                          <span className="ws-scope-option-name">{iter.name}</span>
+                          <span className="ws-scope-option-meta">{formatIterationRange(iter)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {historic.length > 0 && (
+                    <details className="ws-scope-historic">
+                      <summary className="ws-scope-historic-summary">历史迭代（{historic.length}）</summary>
+                      <div className="ws-scope-historic-list">
+                        {historic.map((iter) => (
+                          <button
+                            key={iter.id}
+                            type="submit"
+                            name="scope"
+                            value={iter.id}
+                            className="ws-scope-option"
+                            aria-current={currentScopeValue === iter.id ? 'true' : undefined}
+                          >
+                            <span className="ws-scope-option-name">{iter.name}</span>
+                            <span className="ws-badge ws-badge-archived">已归档</span>
+                          </button>
+                        ))}
+                      </div>
+                    </details>
+                  )}
+                </form>
+              )}
+            </WorkspacePopover>
+            {selected && (
+              <span className="ws-header-dates">{formatIterationRange(selected)}</span>
+            )}
+            {selected?.archivedAt && (
+              <span className="ws-badge ws-badge-archived">已归档</span>
+            )}
+          </div>
+          <div className="ws-header-right">
+            {admin && (
+              <Link href={`/projects/${project.id}/settings`} className="ws-settings-link">项目设置</Link>
+            )}
+          </div>
+        </div>
+        <nav aria-label="项目视图" className="ws-tabs">
+          <Link
+            href={tabHrefs.table}
+            className="ws-tab"
+            aria-current={activeTab === 'table' ? 'page' : undefined}
+          >
+            表格
+          </Link>
+          <Link
+            href={tabHrefs.board}
+            className="ws-tab"
+            aria-current={activeTab === 'board' ? 'page' : undefined}
+          >
+            看板
+          </Link>
+          {tabHrefs.stats && (
+            <Link
+              href={tabHrefs.stats}
+              className="ws-tab"
+              aria-current={activeTab === 'stats' ? 'page' : undefined}
+            >
+              成员统计
+            </Link>
+          )}
+          <Link
+            href={tabHrefs.changes}
+            className="ws-tab"
+            aria-current={activeTab === 'changes' ? 'page' : undefined}
+          >
+            变更记录
+          </Link>
+        </nav>
+      </div>
+    </header>
+  );
+}

@@ -1,6 +1,9 @@
-# Local editor and worktrees
+# Local editor, worktrees, and agent tools
 /.vscode/
 /.worktrees/
+/.superpowers/
+/.agents/
+/skills-lock.json
 
 # Dependencies and build output
 /node_modules/

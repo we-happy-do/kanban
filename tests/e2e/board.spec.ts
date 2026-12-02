@@ -5,7 +5,7 @@ import { bootstrapAdmin } from '../../src/server/accounts/admin';
 import { login,SESSION_COOKIE } from '../../src/server/accounts/auth';
 import { createProject } from '../../src/server/projects/access';
 import { createItem } from '../../src/server/work-items/commands';
-import { listStatuses,saveIteration } from '../../src/server/work-items/settings';
+import { listStatuses,saveIteration,setIterationArchived } from '../../src/server/work-items/settings';
 
 test('finishes_card_from_table_filtered_to_open_statuses',async({page,context})=>{
   const clean=await withTestDatabase();
@@ -15,6 +15,8 @@ test('finishes_card_from_table_filtered_to_open_statuses',async({page,context})=
     const actor={kind:'user' as const,...await bootstrapAdmin({login:'root',displayName:'看板负责人',password})};
     const p=await createProject(actor,{code:'FLOW',name:'看板联动',adminUserId:actor.userId});
     const i=await saveIteration(actor,p.id,{name:'当前迭代',startsOn:'2026-10-01',endsOn:'2026-10-10'});
+    const archivedIter=await saveIteration(actor,p.id,{name:'历史归档迭代',startsOn:'2026-09-01',endsOn:'2026-09-10'});
+    await setIterationArchived(actor,p.id,archivedIter.id,true);
     const scope={kind:'iteration' as const,iterationId:i.id};
     const [open,,done]=await listStatuses(actor,p.id);
     const task=await createItem(actor,p.id,{title:'拖入完成列',scope,assigneeId:actor.userId});
@@ -23,18 +25,31 @@ test('finishes_card_from_table_filtered_to_open_statuses',async({page,context})=
     await context.addCookies([{name:SESSION_COOKIE,value:(await login('root',password)).secret,url:web.url}]);
     await page.goto(`${web.url}/projects/${p.id}?scope=${i.id}`);
     await expect(page.getByRole('link',{name:'看板',exact:true})).toBeVisible();
-    await page.getByLabel('筛选状态').selectOption(open.id);
-    await page.getByLabel('筛选类型').selectOption('task');
-    await page.getByRole('button',{name:'应用表格配置'}).click();
+    await page.getByRole('button',{name:/^筛选/}).click();
+    await page.getByRole('checkbox',{name:open.name,exact:true}).check();
+    await page.getByRole('checkbox',{name:'任务',exact:true}).check();
+    await page.getByRole('button',{name:'应用',exact:true}).click();
     await expect(page).toHaveURL(/config=/);
+    await expect(page.getByRole('button',{name:/^筛选/}).locator('.ws-popover-badge')).toHaveText('2');
+    await page.getByRole('button',{name:'更多',exact:true}).click();
     await page.getByRole('link',{name:'已归档',exact:true}).click();
-    await expect(page.getByRole('link',{name:'当前工作项'})).toBeVisible();
+    const archiveBanner=page.getByRole('region',{name:'归档模式'});
+    await expect(archiveBanner).toBeVisible();
+    await expect(archiveBanner.getByRole('link',{name:'返回当前工作项'})).toBeVisible();
+    await expect(page.getByRole('button',{name:'新建工作项'})).toHaveCount(0);
     await page.getByRole('link',{name:'看板',exact:true}).click();
     await expect(page.getByRole('button',{name:'新建工作项'})).toBeVisible();
     const boardUrl=new URL(page.url());
     expect(boardUrl.searchParams.get('scope')).toBe(i.id);
     expect(boardUrl.searchParams.has('archived')).toBe(false);
     await expect(page.getByText('表格的状态筛选不作用于看板')).toBeVisible();
+    await page.getByRole('button',{name:'新建工作项'}).click();
+    const createDialog=page.getByRole('dialog');
+    await expect(createDialog).toBeVisible();
+    await expect(createDialog.getByLabel('新建标题')).toBeVisible();
+    await expect(createDialog.getByLabel('初始状态')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(createDialog).not.toBeVisible();
     const legacyUrl=new URL(boardUrl);
     legacyUrl.searchParams.set('archived','1');
     await page.goto(legacyUrl.href);
@@ -63,5 +78,8 @@ test('finishes_card_from_table_filtered_to_open_statuses',async({page,context})=
     await expect(page.getByRole('link',{name:'拖入完成列'})).toHaveCount(0);
     await page.getByRole('link',{name:'成员统计'}).click();
     await expect(page.getByRole('row').filter({has:page.getByRole('rowheader',{name:'看板负责人'})})).toContainText('100%');
+    await page.goto(`${web.url}/projects/${p.id}?scope=${archivedIter.id}&tab=board`);
+    await expect(page.getByRole('region',{name:'工作项看板'})).toBeVisible();
+    await expect(page.getByRole('button',{name:'新建工作项'})).toHaveCount(0);
   } finally {try{await web?.close();}finally{await clean();}}
 });

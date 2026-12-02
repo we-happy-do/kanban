@@ -4,16 +4,24 @@ import { redirect,notFound } from 'next/navigation';
 import { DomainError,type Id } from '@/server/contracts';
 import { deleteView,rememberScope,saveView,urlScope,type SavedView } from '@/server/views/preferences';
 import type { ViewConfig } from '@/server/views/queries';
+import { resolveScopeRedirect,type WorkspaceTab } from '@/ui/workspace/model';
 import { requirePageActor,requireSameOrigin } from '../../login/session';
 
-type Location = {scope:string;q?:string;archived?:boolean;view?:string;override?:ViewConfig;tab?:'board';swimlanes?:boolean};
+type Location = {scope:string;q?:string;archived?:boolean;view?:string;override?:ViewConfig;tab?:WorkspaceTab;swimlanes?:boolean;type?:string;from?:string;to?:string};
 const text=(form:FormData,key:string)=>String(form.get(key)??'');
 function location(projectId:Id,at:Location,error?:string) {
+  const tab = at.tab ?? 'table';
+  if (tab==='stats'||tab==='changes') {
+    const base = resolveScopeRedirect(tab,projectId,at.scope,at);
+    if (!error) return base;
+    const sep = base.includes('?') ? '&' : '?';
+    return `${base}${sep}error=${encodeURIComponent(error)}`;
+  }
   const query=new URLSearchParams({scope:at.scope});
   if (at.q) query.set('q',at.q);
   if (at.view) query.set('view',at.view);
   if (at.archived) query.set('archived','1');
-  if (at.tab) query.set('tab',at.tab);
+  if (tab==='board') query.set('tab','board');
   if (at.swimlanes) query.set('lanes','1');
   if (at.override) query.set('config',JSON.stringify(at.override));
   if (error) query.set('error',error);
@@ -33,7 +41,7 @@ export async function setScopeAction(projectId:Id,at:Location,form:FormData) {
     if (error.code==='not_found') notFound();
     redirect(location(projectId,at,error.code));
   }
-  redirect(location(projectId,{...at,scope:value,archived:false}));
+  redirect(resolveScopeRedirect(at.tab??'table',projectId,value,at));
 }
 
 export async function changeSavedView(projectId:Id,at:Location,config:ViewConfig,selected:SavedView|undefined,operation:'create'|'update'|'delete',form:FormData) {
