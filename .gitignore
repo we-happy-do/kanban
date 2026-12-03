@@ -3,6 +3,7 @@
 /.worktrees/
 /.superpowers/
 /.agents/
+/.stitch/
 /skills-lock.json
 
 # Dependencies and build output
