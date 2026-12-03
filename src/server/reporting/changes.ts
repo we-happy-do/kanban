@@ -3,7 +3,8 @@ import { idSchema,parse,typeFilterSchema,type Actor,type DateRange,type Id,type 
 import { db } from '../db';
 import { eventSelect,toEvent,type EventRow } from '../work-items/events';
 import { scopeId } from '../work-items/types';
-import { digestScope,makeCursor,parseCursor,parseRange,reportingPageSize,requireReportScope } from './queries';
+import { digestScope,makeCursor,parseCursor } from '../cursor';
+import { parseRange,reportingPageSize,requireReportScope } from './queries';
 import { categories,changeCategorySchema,type Change,type ChangeCategory,type ChangeCount,type ChangeSummary } from './types';
 
 const beforeScope="(e.before_snapshot->'scope'->>'iterationId')::uuid";

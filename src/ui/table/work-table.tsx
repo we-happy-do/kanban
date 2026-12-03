@@ -2,12 +2,13 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState, useTransition, type ReactNode } from 'react';
+import { useMemo, useState, useTransition, type ReactNode } from 'react';
 import type { Id, Scope } from '@/server/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { Iteration, Status } from '@/server/work-items/types';
 import type { ColumnKey, RowGroup, TableResult, TableRow, ViewConfig } from '@/server/views/queries';
 import type { TableMutation } from './actions';
+import { AssigneeCell, assigneeLabel } from './assignee-cell';
 import { columnLabels, priorityLabels, typeLabels } from './config';
 import './table.css';
 
@@ -97,9 +98,12 @@ export function WorkTable({
   const columns = config.titlePinned
     ? (['title' as const, ...config.columns.filter((c) => c !== 'title')])
     : config.columns;
-  const visible =
-    result.kind === 'flat' ? result.items : result.kind === 'grouped' ? flatten(result.groups) : [];
-  const picked = selected.filter((id) => visible.some((w) => w.id === id));
+  const visible = useMemo(() =>
+    result.kind === 'flat' ? result.items : result.kind === 'grouped' ? flatten(result.groups) : [], [result]);
+  const visibleIds = useMemo(() => new Set(visible.map(row => row.id)), [visible]);
+  const selectedIds = new Set(selected);
+  const picked = selected.filter(id => visibleIds.has(id));
+  const activeMembers = useMemo(() => members.filter(member => member.active), [members]);
   const pinned = (name: ColumnKey) =>
     name === 'title' ? `work-title${config.titlePinned ? ' work-table-pinned' : ''}` : undefined;
   const statusLabel = (row: TableRow) =>
@@ -109,10 +113,9 @@ export function WorkTable({
     const short = `${project.code}-${row.number}`;
     const choice = (
       label: string,
-      key: 'statusId' | 'assigneeId' | 'type' | 'priority',
+      key: 'statusId' | 'type' | 'priority',
       currentValue: string,
       values: [string, string][],
-      empty = false,
       extra?: { className?: string; statusCategory?: TableRow['statusCategory'] },
     ) => (
       <select
@@ -128,7 +131,7 @@ export function WorkTable({
               kind: 'edit',
               id: row.id,
               version: row.version,
-              patch: { [key]: element.value || (empty ? null : '') },
+              patch: { [key]: element.value },
             },
             row,
             {
@@ -230,25 +233,14 @@ export function WorkTable({
             'statusId',
             row.statusId,
             statuses.filter((s) => s.enabled).map((s) => [s.id, s.name]),
-            false,
             { className: 'work-cell-select work-status-select', statusCategory: row.statusCategory },
           )
         );
       case 'assignee':
-        return archived
-          ? (row.assigneeName ?? '未分配') + (row.assigneeActive === false ? '（已退出）' : '')
-          : choice(
-              '负责人',
-              'assigneeId',
-              row.assigneeId ?? '',
-              [
-                ['', '未分配'],
-                ...members
-                  .filter((m) => m.active || m.id === row.assigneeId)
-                  .map((m) => [m.id, m.displayName + (m.active ? '' : '（已退出）')] as [string, string]),
-              ],
-              true,
-            );
+        return archived ? assigneeLabel(row) : (
+          <AssigneeCell assignee={row} activeMembers={activeMembers} pending={pending}
+            change={assigneeId => run({kind:'edit',id:row.id,version:row.version,patch:{assigneeId}},row)} />
+        );
       case 'type':
         return archived ? typeLabels[row.type] : choice('类型', 'type', row.type, Object.entries(typeLabels));
       case 'priority':
@@ -313,7 +305,7 @@ export function WorkTable({
                     <input
                       type="checkbox"
                       aria-label={`选中 ${project.code}-${w.number}`}
-                      checked={selected.includes(w.id)}
+                      checked={selectedIds.has(w.id)}
                       onChange={(e) =>
                         select((list) => (e.target.checked ? [...list, w.id] : list.filter((id) => id !== w.id)))
                       }

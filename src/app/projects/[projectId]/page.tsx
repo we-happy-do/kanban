@@ -34,10 +34,14 @@ export default async function ProjectPage({ params, searchParams }: Props) {
   ]).catch(notVisible);
   const {selected:selectedView,unavailable,custom,config} = viewSelection(views,view,rawConfig);
   const tableInput = {config,search,archived};
+  const boardInput = {filters:config.filters,search,swimlanes};
+  const loadView = async (anchor?:string) => boardTab
+    ? queryBoard(actor,projectId,scope,{...boardInput,cursor:anchor})
+    : queryTable(actor,projectId,scope,{...tableInput,cursor:anchor});
   const [project,iterations,statuses,members,result,admin] = await Promise.all([
-    getProject(actor,projectId),listIterations(actor,projectId),listStatuses(actor,projectId),listProjectMembers(actor,projectId),
-    boardTab ? queryBoard(actor,projectId,scope,{filters:config.filters,search,swimlanes}) : queryTable(actor,projectId,scope,{...tableInput,cursor}).catch(problem=>{
-      if (cursor && problem instanceof DomainError && problem.code==='invalid') return queryTable(actor,projectId,scope,tableInput);
+    getProject(actor,projectId),listIterations(actor,projectId),listStatuses(actor,projectId),boardTab ? [] : listProjectMembers(actor,projectId),
+    loadView(cursor).catch(problem=>{
+      if (cursor && problem instanceof DomainError && problem.code==='invalid') return loadView();
       throw problem;
     }),
     requireProject(actor,projectId,'admin').then(()=>true,problem=>{
@@ -55,12 +59,13 @@ export default async function ProjectPage({ params, searchParams }: Props) {
   if (archived) query.set('archived','1');
   const exportHref = `${path}/export?${query}`;
   if (swimlanes) query.set('lanes','1');
-  const tabHref = (board: boolean,laneMode=swimlanes) => {
+  const tabHref = (board: boolean,laneMode=swimlanes,anchor?:string) => {
     const next=new URLSearchParams(query);
     next.delete('cursor');
     if (board) {
       next.set('tab','board');
       next.delete('archived');
+      if (anchor) next.set('cursor',anchor);
     }
     if (laneMode) next.set('lanes','1'); else next.delete('lanes');
     return `${path}?${next}`;
@@ -83,7 +88,9 @@ export default async function ProjectPage({ params, searchParams }: Props) {
     <main className="ws-main">
       {unavailable&&<p role="alert" className="ws-alert">所选视图已删除或不可见，已恢复默认视图。</p>}
       {(error || rawConfig&&!custom)&&<p role="alert" className="ws-alert">无法使用所选配置或保存操作，请检查输入。</p>}
-      {'lanes' in result ? <Board board={result} project={project} swimlanes={swimlanes} ignoredFilter={!!config.filters.statusIds?.length}
+      {'lanes' in result ? <Board key={cursor} board={result} project={project} swimlanes={swimlanes} ignoredFilter={!!config.filters.statusIds?.length}
+        firstHref={cursor ? tabHref(true) : undefined}
+        nextHref={result.nextCursor ? tabHref(true,swimlanes,result.nextCursor) : undefined}
         toggleHref={tabHref(true,!swimlanes)} changeStatus={updateBoardStatus.bind(null,projectId)}
         createButton={!selected?.archivedAt ? <CreateItemDialog statuses={statuses} createAction={createItemAction}/> : undefined}/> : <>
         <TableToolbar

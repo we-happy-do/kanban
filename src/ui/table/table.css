@@ -256,6 +256,53 @@
   background: var(--ws-surface);
 }
 
+.work-assignee-trigger {
+  text-align: start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-assignee-options {
+  min-width: min(10rem, 90vw);
+  max-width: min(18rem, 90vw);
+  max-height: min(16rem, 70vh);
+  padding: 4px;
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-sm);
+  background: var(--ws-surface);
+  color: var(--ws-text);
+  box-shadow: var(--ws-shadow-sm);
+}
+
+@supports (position-area: bottom span-right) {
+  .work-assignee-options {
+    inset: auto;
+    margin: 0;
+    position-area: bottom span-right;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+.work-assignee-options button {
+  display: block;
+  width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--ws-radius-sm);
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.work-assignee-options button[aria-current="true"],
+.work-assignee-options button:hover,
+.work-assignee-options button:focus-visible {
+  background: var(--ws-surface-hover);
+}
+
 .work-cell-date {
   height: 28px;
   padding: 0 6px;

@@ -47,3 +47,30 @@ test('paging is stable and scoped and search treats percent and underscore liter
   expect(await views.queryTable(actor,p.id,backlog,{config,search:'%_'})).toMatchObject({kind:'flat',items:[{number:51}],nextCursor:null});
   expect(await views.queryTable(actor,p.id,backlog,{config,search:'FIND-51'})).toMatchObject({kind:'flat',items:[{number:51}]});
 });
+
+test('the board pages cards in rank order without loading descriptions', async () => {
+  const { queryBoard } = await import('../../src/server/views/board');
+  const p = await createProject(actor,{code:'CARD',name:'项目',adminUserId:actor.userId});
+  const [status] = await listStatuses(actor,p.id);
+  await db.query(`insert into work_items(id,project_id,number,title,description,type,status_id,priority,due_date,created_at)
+    select gen_random_uuid(),$1,n,'Board card','Details only','task',$2,
+           case when n=103 then 'urgent' else 'normal' end,
+           case when n=101 then date '2026-01-05' end,
+           timestamptz '2026-01-01' + make_interval(secs => n)
+    from generate_series(1,103) n`,[p.id,status.id]);
+  const input = {filters:{},search:'Board card',swimlanes:true};
+  const cards = (board: Awaited<ReturnType<typeof queryBoard>>) =>
+    board.lanes.flatMap(lane => lane.columns.flatMap(column => column.items));
+
+  const first = await queryBoard(actor,p.id,backlog,input);
+  expect(cards(first)).toHaveLength(100);
+  expect(cards(first).slice(0,3).map(card => card.number)).toEqual([103,101,1]);
+  expect(cards(first).every(card => !('description' in card))).toBe(true);
+  expect(first.nextCursor).toBeTruthy();
+
+  const second = await queryBoard(actor,p.id,backlog,{...input,cursor:first.nextCursor!});
+  expect(cards(second).map(card => card.number)).toEqual([99,100,102]);
+  expect(second.nextCursor).toBeNull();
+  await expect(queryBoard(actor,p.id,backlog,{...input,search:'other',cursor:first.nextCursor!}))
+    .rejects.toMatchObject({code:'invalid'});
+});

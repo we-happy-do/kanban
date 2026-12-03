@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { idSchema,parse,typeFilterSchema,type Actor,type Id,type Page,type TypeFilter } from '../contracts';
 import { db } from '../db';
 import { toWorkItem,workItemFrom,workItemSelect,type WorkItem,type WorkItemRow } from '../work-items/types';
-import { digestScope,makeCursor,parseCursor,reportingPageSize,requireReportScope } from './queries';
+import { digestScope,makeCursor,parseCursor } from '../cursor';
+import { reportingPageSize,requireReportScope } from './queries';
 import type { MemberRow,MemberStats } from './types';
 
 const scopeFor=(iterationId:Id)=>({kind:'iteration' as const,iterationId});

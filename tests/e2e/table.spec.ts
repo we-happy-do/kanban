@@ -31,6 +31,24 @@ test('three groups, reorder, pin, inline title edit, conflict, archive/restore a
     await expect(page.getByLabel('标题输入 BOARD-1')).toHaveCount(0);
     await expect(page.getByRole('button',{name:'迁移选中项'})).toHaveCount(0);
     await expect(page.getByRole('region',{name:'批量操作'})).toHaveCount(0);
+    const firstRow = page.getByRole('row',{name:/排入迭代/});
+    const assignee = page.getByRole('dialog',{name:'负责人',exact:true});
+    await expect(assignee).toBeHidden();
+    const assigneeTrigger = firstRow.getByRole('button',{name:'负责人：未分配'});
+    await assigneeTrigger.press('Enter');
+    const unassigned = assignee.getByRole('button',{name:'未分配'});
+    await expect(unassigned).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(unassigned).toBeFocused();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ArrowDown');
+    await expect(assignee).toBeHidden();
+    await expect(assigneeTrigger).toBeFocused();
+    expect((await getItem(actor,p.id,first.id)).assigneeId).toBeNull();
+    await assigneeTrigger.click();
+    await assignee.getByRole('button',{name:'工作区管理员'}).click();
+    await expect(firstRow.getByRole('button',{name:'负责人：工作区管理员'})).toBeVisible();
+    await expect(assignee).toBeHidden();
 
     // Status control carries data-status-category and displays full status text
     const firstStatus = page.getByRole('row',{name:/排入迭代/}).getByLabel('状态');

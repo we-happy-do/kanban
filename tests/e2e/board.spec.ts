@@ -6,6 +6,7 @@ import { login,SESSION_COOKIE } from '../../src/server/accounts/auth';
 import { createProject } from '../../src/server/projects/access';
 import { createItem } from '../../src/server/work-items/commands';
 import { listStatuses,saveIteration,setIterationArchived } from '../../src/server/work-items/settings';
+import { db } from '../../src/server/db';
 
 test('finishes_card_from_table_filtered_to_open_statuses',async({page,context})=>{
   const clean=await withTestDatabase();
@@ -81,5 +82,40 @@ test('finishes_card_from_table_filtered_to_open_statuses',async({page,context})=
     await page.goto(`${web.url}/projects/${p.id}?scope=${archivedIter.id}&tab=board`);
     await expect(page.getByRole('region',{name:'工作项看板'})).toBeVisible();
     await expect(page.getByRole('button',{name:'新建工作项'})).toHaveCount(0);
+  } finally {try{await web?.close();}finally{await clean();}}
+});
+
+test('pages a filtered board and returns to the first page',async({page,context})=>{
+  const clean=await withTestDatabase();
+  let web:Awaited<ReturnType<typeof startTestWeb>>|undefined;
+  try {
+    const password='Board paging browser password 2026!';
+    const actor={kind:'user' as const,...await bootstrapAdmin({login:'root',displayName:'看板负责人',password})};
+    const p=await createProject(actor,{code:'PAGES',name:'看板分页',adminUserId:actor.userId});
+    const [status]=await listStatuses(actor,p.id);
+    await db.query(`insert into work_items(id,project_id,number,title,type,status_id,priority,created_at)
+      select gen_random_uuid(),$1,n,'分页卡片','task',$2,'normal',timestamptz '2026-01-01' + make_interval(secs => n)
+      from generate_series(1,103) n`,[p.id,status.id]);
+    web=await startTestWeb();
+    await context.addCookies([{name:SESSION_COOKIE,value:(await login('root',password)).secret,url:web.url}]);
+    const query=new URLSearchParams({scope:'backlog',tab:'board',lanes:'1',q:'分页卡片'});
+    await page.goto(`${web.url}/projects/${p.id}?${query}`);
+    const board=page.getByRole('region',{name:'工作项看板'});
+    const cards=board.getByRole('article');
+    await expect(cards).toHaveCount(100);
+    await board.getByRole('link',{name:'下一页'}).click();
+    await expect(cards).toHaveCount(3);
+    await expect(board.getByRole('link',{name:/PAGES-101/})).toBeVisible();
+    const pagedUrl=new URL(page.url());
+    expect(pagedUrl.searchParams.get('q')).toBe('分页卡片');
+    expect(pagedUrl.searchParams.get('lanes')).toBe('1');
+    await board.getByRole('link',{name:'返回首页'}).click();
+    await expect(cards).toHaveCount(100);
+    await expect(board.getByRole('link',{name:/PAGES-1 ·/})).toBeVisible();
+    const anchor = JSON.parse(Buffer.from(pagedUrl.searchParams.get('cursor')!, 'base64url').toString());
+    anchor.key.createdAt = '2026-01-01T00:00:00+23:59';
+    pagedUrl.searchParams.set('cursor',Buffer.from(JSON.stringify(anchor)).toString('base64url'));
+    expect((await page.goto(pagedUrl.toString()))?.status()).toBe(200);
+    await expect(cards).toHaveCount(100);
   } finally {try{await web?.close();}finally{await clean();}}
 });

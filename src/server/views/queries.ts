@@ -50,7 +50,7 @@ export function groupRows<T extends Groupable>(rows: T[], keys: readonly GroupKe
     .map(([key,g])=>({ key,label:g.label,count:g.rows.length,children:rest.length ? groupRows(g.rows,rest) : [],rows:rest.length ? [] : g.rows }));
 }
 
-const prioritySql = "case w.priority when 'urgent' then 4 when 'high' then 3 when 'normal' then 2 else 1 end";
+export const prioritySql = "case w.priority when 'urgent' then 4 when 'high' then 3 when 'normal' then 2 else 1 end";
 const sorts: Record<ColumnKey, {sql:string;cast:'text'|'int'}> = {
   number:{sql:'w.number',cast:'int'}, title:{sql:'lower(w.title)',cast:'text'}, status:{sql:'s.position',cast:'int'},
   assignee:{sql:"coalesce(lower(a.display_name),'')",cast:'text'}, type:{sql:'w.type',cast:'text'}, priority:{sql:prioritySql,cast:'int'},
@@ -66,9 +66,10 @@ export async function matchingSql(actor: Actor, projectId: Id, scope: Scope, inp
   await requireScope(projectId, scope);
   const filters = parse(filtersSchema,input.filters);
   const search = parse(z.string().max(240).optional(),input.search)?.trim() ?? '';
-  const params: unknown[] = [projectId,scopeId(scope)];
+  const params: unknown[] = [projectId];
   const parameter = (value: unknown) => `$${params.push(value)}`;
-  const where = [`w.project_id=$1`, `w.iteration_id is not distinct from $2::uuid`, `w.archived_at is ${input.archived ? 'not ' : ''}null`];
+  const iteration = scope.kind === 'iteration' ? `w.iteration_id=${parameter(scope.iterationId)}::uuid` : 'w.iteration_id is null';
+  const where = ['w.project_id=$1', iteration, `w.archived_at is ${input.archived ? 'not ' : ''}null`];
   if (filters.statusIds?.length) where.push(`w.status_id=any(${parameter(filters.statusIds)}::uuid[])`);
   if (filters.types?.length) where.push(`w.type=any(${parameter(filters.types)}::text[])`);
   if (filters.priorities?.length) where.push(`w.priority=any(${parameter(filters.priorities)}::text[])`);

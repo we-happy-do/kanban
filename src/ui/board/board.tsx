@@ -6,21 +6,21 @@ import { DndContext,PointerSensor,pointerWithin,useDraggable,useDroppable,useSen
 import { useId,useOptimistic,useState,useTransition,type ReactNode } from 'react';
 import type { Id } from '@/server/contracts';
 import type { ProjectRef } from '@/server/projects/access';
-import type { TableRow } from '@/server/views/queries';
 import { priorityLabels } from '../table/config';
-import { canDrop,optimisticMove,type BoardColumn,type BoardResult,type Cell } from './model';
+import { canDrop,optimisticMove,type BoardCard,type BoardColumn,type BoardResult,type Cell } from './model';
 import './board.css';
 
 type ChangeStatus=(itemId:Id,version:number,statusId:Id)=>Promise<{ok:true}|{ok:false;error:string}>;
-type Props={board:BoardResult;project:ProjectRef;swimlanes:boolean;ignoredFilter:boolean;toggleHref:string;changeStatus:ChangeStatus;createButton?:ReactNode};
-export function Board({board,project,swimlanes,ignoredFilter,toggleHref,changeStatus,createButton}:Props) {
+type Props={board:BoardResult;project:ProjectRef;swimlanes:boolean;ignoredFilter:boolean;toggleHref:string;changeStatus:ChangeStatus;
+  createButton?:ReactNode;firstHref?:string;nextHref?:string};
+export function Board({board,project,swimlanes,ignoredFilter,toggleHref,changeStatus,createButton,firstHref,nextHref}:Props) {
   const router=useRouter();
   const id=useId();
   const sensors=useSensors(useSensor(PointerSensor,{activationConstraint:{distance:6}}));
-  const [shown,optimistic]=useOptimistic(board,(base,{item,target}:{item:TableRow;target:Cell})=>optimisticMove(base,item,target));
+  const [shown,optimistic]=useOptimistic(board,(base,{item,target}:{item:BoardCard;target:Cell})=>optimisticMove(base,item,target));
   const [pending,start]=useTransition();
   const [notice,setNotice]=useState<{text:string;ok:boolean}>();
-  function move(item:TableRow,source:Cell,target:Cell) {
+  function move(item:BoardCard,source:Cell,target:Cell) {
     if(pending||!canDrop(source,target)) return;
     start(async()=>{
       optimistic({item,target});
@@ -33,7 +33,7 @@ export function Board({board,project,swimlanes,ignoredFilter,toggleHref,changeSt
     });
   }
   function drop({active,over}:DragEndEvent) {
-    const card=active.data.current as {item:TableRow;source:Cell}|undefined;
+    const card=active.data.current as {item:BoardCard;source:Cell}|undefined;
     const target=over?.data.current as Cell|undefined;
     if(card&&target) move(card.item,card.source,target);
   }
@@ -41,19 +41,25 @@ export function Board({board,project,swimlanes,ignoredFilter,toggleHref,changeSt
     <div className="board-toolbar" role="toolbar" aria-label="看板工具栏">
       <div className="board-toolbar-left">
         <Link href={toggleHref} className="ws-btn">{swimlanes?'关闭负责人泳道':'按负责人分泳道'}</Link>
+        {firstHref&&<Link href={firstHref} className="ws-btn">返回首页</Link>}
+        {nextHref&&<Link href={nextHref} className="ws-btn" prefetch={false}>下一页</Link>}
+        {(firstHref||nextHref)&&<span className="board-toolbar-note">列计数仅含当前页</span>}
         {ignoredFilter&&<span className="board-toolbar-note">表格的状态筛选不作用于看板</span>}
       </div>
       {createButton&&<div className="board-toolbar-right">{createButton}</div>}
     </div>
     {notice&&<p role={notice.ok?'status':'alert'}>{notice.text}</p>}
     <DndContext id={id} sensors={sensors} collisionDetection={pointerWithin} onDragEnd={drop}>
-      {shown.lanes.map(lane=><section key={lane.id} aria-label={lane.label} className="board-lane">
-        {swimlanes&&<h3>{lane.label}</h3>}
-        <div className="board-columns">{lane.columns.map(column=><Column key={column.status.id} laneId={lane.id} column={column}>
-          {column.items.map(item=><Card key={`${item.id}:${item.version}`} item={item} project={project} source={{statusId:column.status.id,laneId:lane.id}}
-            options={lane.columns.map(c=>c.status)} busy={pending} move={move}/>)}
-        </Column>)}</div>
-      </section>)}
+      {shown.lanes.map(lane=>{
+        const options=lane.columns.map(column=>column.status);
+        return <section key={lane.id} aria-label={lane.label} className="board-lane">
+          {swimlanes&&<h3>{lane.label}</h3>}
+          <div className="board-columns">{lane.columns.map(column=><Column key={column.status.id} laneId={lane.id} column={column}>
+            {column.items.map(item=><Card key={`${item.id}:${item.version}`} item={item} project={project} source={{statusId:column.status.id,laneId:lane.id}}
+              options={options} busy={pending} move={move}/>)}
+          </Column>)}</div>
+        </section>;
+      })}
     </DndContext>
   </section>;
 }
@@ -64,8 +70,8 @@ function Column({laneId,column,children}:{laneId:string;column:BoardColumn;child
     <h4>{column.status.name}（{column.items.length}）</h4>{children}
   </section>;
 }
-function Card({item,project,source,options,busy,move}:{item:TableRow;project:ProjectRef;source:Cell;options:BoardColumn['status'][];
-  busy:boolean;move:(item:TableRow,source:Cell,target:Cell)=>void}) {
+function Card({item,project,source,options,busy,move}:{item:BoardCard;project:ProjectRef;source:Cell;options:BoardColumn['status'][];
+  busy:boolean;move:(item:BoardCard,source:Cell,target:Cell)=>void}) {
   const {attributes,listeners,setNodeRef,transform}=useDraggable({id:item.id,data:{item,source},disabled:busy});
   const short=`${project.code}-${item.number}`;
   return <article className="board-card" ref={setNodeRef} style={transform?{transform:`translate3d(${transform.x}px,${transform.y}px,0)`,position:'relative',zIndex:3}:undefined}>
