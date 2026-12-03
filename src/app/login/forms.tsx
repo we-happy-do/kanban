@@ -107,7 +107,7 @@ export function ChangePasswordForm() {
           name="password"
           autoComplete="new-password"
           placeholder="请输入至少 12 位新密码"
-          minLength={12}
+          minLength={6}
           maxLength={256}
         />
       </div>

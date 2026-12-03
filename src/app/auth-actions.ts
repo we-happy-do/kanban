@@ -37,7 +37,7 @@ export async function changePasswordAction(_state: LoginState, form: FormData): 
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
     if (error.code === 'unauthenticated') redirect('/login');
-    return { error: '无法更改密码，请确认当前凭据有效且新密码至少有 12 个字符。' };
+    return { error: '无法更改密码，请确认当前凭据有效且新密码至少有 6 个字符。' };
   }
   return applySession(session);
 }

@@ -1,21 +1,38 @@
 #!/usr/bin/env fish
 
 # Local development only. Run this script; do not source it.
-if contains -- --help $argv; or contains -- -h $argv
-    echo '用法：fish setup.fish'
-    echo '安装依赖、启动本地 PostgreSQL、迁移数据库、按需创建管理员，并启动开发服务器。'
-    echo '需要 Node.js 24；可用 NODE24_BIN 指定其 bin 目录。'
-    exit 0
-end
-if test (count $argv) -ne 0
-    echo '用法：fish setup.fish' >&2
-    exit 2
+set -l reset_password 0
+for arg in $argv
+    switch $arg
+        case --help -h
+            echo '用法：fish setup.fish [--reset-password]'
+            echo '安装依赖、启动本地 PostgreSQL、迁移数据库、通过 @clack/prompts TUI 配置或重置管理员密码，并启动开发服务器。'
+            echo '选项：'
+            echo '  --reset-password  强制打开 TUI 重置本地管理员 (admin) 密码'
+            echo '需要 Node.js 24；可用 NODE24_BIN 指定其 bin 目录（也会自动探测 fnm）。'
+            exit 0
+        case --reset-password
+            set reset_password 1
+        case '*'
+            echo '用法：fish setup.fish [--reset-password]' >&2
+            exit 2
+    end
 end
 
 cd -- (path dirname (status filename)); or exit 1
 
 if set -q NODE24_BIN[1]
     set -lx PATH "$NODE24_BIN" $PATH
+else if not string match -qr '^v24\.' -- (node --version 2>/dev/null)
+    if command -q fnm
+        set -l fnm_v24 (fnm ls 2>/dev/null | string match -r 'v24\.[0-9]+\.[0-9]+' | tail -n 1)
+        if test -n "$fnm_v24"
+            set -l fnm_node (fnm exec --using="$fnm_v24" which node 2>/dev/null)
+            if test -n "$fnm_node"
+                set -lx PATH (path dirname "$fnm_node") $PATH
+            end
+        end
+    end
 end
 if not string match -qr '^v24\.' -- (node --version 2>/dev/null)
     echo '需要 Node.js 24 LTS。请切换版本，或设置 NODE24_BIN 后重试。' >&2
@@ -49,17 +66,11 @@ end
 npm run db:migrate; or exit 1
 set -l has_accounts (docker compose -f compose.dev.yaml exec -T postgres psql -X -qAt -v ON_ERROR_STOP=1 -U kanban_dev -d kanban_dev -c 'SELECT EXISTS (SELECT 1 FROM accounts);'); or exit 1
 if test "$has_accounts" = f
-    if not isatty stdin
-        echo '首次初始化需要在交互终端输入管理员密码。' >&2
-        exit 1
-    end
-    set -l password
-    read -s -P '管理员密码（至少 12 个字符）: ' password; or exit 1
-    printf '\n'
-    printf '%s\n' "$password" | npm run admin:bootstrap -- admin '本地管理员'
-    set -l bootstrap_status $pipestatus[2]
-    set -e password
-    test $bootstrap_status -eq 0; or exit $bootstrap_status
+    npm run admin:tui -- --mode init; or exit $status
+else if test $reset_password -eq 1
+    npm run admin:tui -- --mode reset; or exit $status
+else if isatty stdin
+    npm run admin:tui -- --mode prompt; or exit $status
 end
 
 printf '打开 %s/login 登录。\n' "$APP_BASE_URL"

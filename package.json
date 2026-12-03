@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": {"node": "24.x"},
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -11,6 +13,8 @@
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
     "admin:bootstrap": "tsx scripts/bootstrap-admin.ts",
+    "admin:reset-password": "tsx scripts/reset-admin-password.ts",
+    "admin:tui": "tsx scripts/setup-admin-tui.ts",
     "db:migrate": "node-pg-migrate up --migrations-dir db/migrations --migration-file-language sql",
     "test": "npm run test:unit && npm run test:integration && npm run test:e2e",
     "test:unit": "vitest run --project unit --passWithNoTests",
@@ -29,6 +33,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@clack/prompts": "^1.9.0",
     "@playwright/test": "1.58.2",
     "@types/node": "24.19.4",
     "@types/pg": "8.23.1",
