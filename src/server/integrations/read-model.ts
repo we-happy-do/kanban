@@ -16,6 +16,7 @@ import { getIterationMemberStats } from '../reporting/members';
 import { changeCategorySchema, categories } from '../reporting/types';
 import { defaultView, queryTable } from '../views/queries';
 import { getItem } from '../work-items/commands';
+import { listItemComments } from '../work-items/comments';
 import type { ItemSnapshot } from '../work-items/events';
 import { listIterations, requireScope } from '../work-items/settings';
 import { sameScope, type WorkItem } from '../work-items/types';
@@ -34,6 +35,7 @@ export const readInputs = {
     type: typeFilterSchema.optional(),
     archived: z.boolean().optional(),
   }),
+  list_item_comments: project.extend({ itemId: idSchema, cursor }),
   get_iteration_member_stats: iteration,
   list_changes: scoped.extend({
     ...dateRangeSchema.shape,
@@ -138,6 +140,23 @@ export async function read(operation: ReadOperation, actor: Actor, raw: unknown)
         scope,
         items: page.items.map((row) => workItem(p, row, row.assigneeName)),
         nextCursor: page.nextCursor,
+      };
+    }
+    case 'list_item_comments': {
+      const { projectId, itemId, cursor } = parse(readInputs.list_item_comments, raw);
+      const { items, nextCursor } = await listItemComments(actor, projectId, itemId, { cursor });
+      return {
+        projectId,
+        itemId,
+        items: items.map((comment) => ({
+          id: comment.id,
+          author: { id: comment.author.id, displayName: comment.author.displayName },
+          body: comment.body,
+          mentionedUserIds: comment.mentionedUserIds,
+          createdAt: comment.createdAt,
+          updatedAt: comment.updatedAt,
+        })),
+        nextCursor,
       };
     }
     case 'get_iteration_member_stats': {

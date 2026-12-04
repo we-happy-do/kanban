@@ -24,6 +24,9 @@ export function IssueToken({ projectId }: { projectId: string }) {
             required
           />
         </label>
+        <label>
+          <input type="checkbox" name="allowComments" /> 允许读取评论
+        </label>
         <button type="submit" className="ws-btn ws-btn-primary" disabled={pending}>
           签发只读令牌
         </button>

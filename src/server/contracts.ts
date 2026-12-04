@@ -23,7 +23,8 @@ export const dateRangeSchema = z.object({
 });
 export type DateRange = z.infer<typeof dateRangeSchema>;
 export type Page<T> = { items: T[]; nextCursor: string | null };
-export type Actor = { kind: 'user'; userId: Id } | { kind: 'token'; tokenId: Id; projectId: Id };
+export type Actor =
+  { kind: 'user'; userId: Id } | { kind: 'token'; tokenId: Id; projectId: Id; allowComments: boolean };
 export type ErrorCode = 'unauthenticated' | 'not_found' | 'forbidden' | 'invalid' | 'conflict';
 export class DomainError extends Error {
   constructor(

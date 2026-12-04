@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: 团队项目管理 · 只读 API
   version: 1.0.0
-  description: 项目令牌仅能读取自身项目。工作项与事件默认每页 50 项；请原样传递下一页游标及原筛选条件。
+  description: 项目令牌仅能读取自身项目。工作项、评论与事件默认每页 50 项；请原样传递下一页游标及原筛选条件。
 servers:
   - url: /api/v1
 security:
@@ -73,6 +73,30 @@ paths:
                       items: { type: array, items: { $ref: '#/components/schemas/WorkItem' } }
         '400': { $ref: '#/components/responses/Invalid' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /projects/{projectId}/items/{itemId}/comments:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/ItemId' }]
+    get:
+      operationId: list_item_comments
+      description: 需要签发时启用评论读取权限。支持读取归档工作项的未删除评论，按创建时间和 ID 升序分页。
+      parameters: [{ $ref: '#/components/parameters/Cursor' }]
+      responses:
+        '200':
+          description: 评论分页，末页的 nextCursor 为 null
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [projectId, itemId, items, nextCursor]
+                properties:
+                  projectId: { type: string, format: uuid }
+                  itemId: { type: string, format: uuid }
+                  items: { type: array, items: { $ref: '#/components/schemas/Comment' } }
+                  nextCursor: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
   /projects/{projectId}/iterations/{iterationId}/member-stats:
     parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/IterationId' }]
@@ -155,6 +179,7 @@ components:
   parameters:
     ProjectId: { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
     IterationId: { name: iterationId, in: path, required: true, schema: { type: string, format: uuid } }
+    ItemId: { name: itemId, in: path, required: true, schema: { type: string, format: uuid } }
     Scope: { name: scope, in: query, required: true, description: backlog 或同项目迭代 UUID, schema: { type: string } }
     Type: { name: type, in: query, schema: { $ref: '#/components/schemas/Type' } }
     Cursor: { name: cursor, in: query, schema: { type: string } }
@@ -177,6 +202,11 @@ components:
   responses:
     Unauthorized: { description: 缺少、无效、已撤销或已过期的令牌 }
     Invalid: { description: 参数无效或游标不匹配 }
+    Forbidden:
+      description: 令牌未启用评论读取权限
+      content:
+        application/json:
+          schema: { type: object, required: [error], properties: { error: { const: forbidden } } }
     NotFound: { description: 路径或范围不存在，或不在令牌授权范围内 }
   schemas:
     Type: { type: string, enum: [task, requirement, defect, all] }
@@ -230,6 +260,23 @@ components:
       properties:
         id: { type: string, format: uuid }
         displayName: { type: [string, 'null'] }
+    Comment:
+      type: object
+      additionalProperties: false
+      required: [id, author, body, mentionedUserIds, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        author:
+          type: object
+          additionalProperties: false
+          required: [id, displayName]
+          properties:
+            id: { type: string, format: uuid }
+            displayName: { type: string }
+        body: { type: string }
+        mentionedUserIds: { type: array, items: { type: string, format: uuid } }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     Snapshot:
       type: object
       required: [scope, type, statusId, statusCategory, assignee, archivedAt]

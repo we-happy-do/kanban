@@ -4,6 +4,8 @@
 
 - JSON：`GET https://<站点>/api/v1/projects`，并发送 `Authorization: Bearer <令牌>`。路径、筛选和字段见 [OpenAPI](api/openapi.yaml)。
 - MCP：地址 `https://<站点>/api/mcp`，协议 Streamable HTTP，同样使用 Bearer 头。只接收 POST；无 SSE、无服务器会话。显式 `Origin` 必须与 `APP_BASE_URL` 同源，无 `Origin` 的服务端客户端也必须认证。
+- 评论读取需要在签发令牌时勾选「允许读取评论」。现有令牌及未勾选的令牌仅限元数据，请重新签发以启用评论权限。对当前项目读取评论时，仅元数据令牌会收到 HTTP `403`（`forbidden`），MCP 会返回 `isError: true` 和 `forbidden`。
+- 评论可通过 `GET /api/v1/projects/{projectId}/items/{itemId}/comments` 或 `list_item_comments`（`{ projectId, itemId, cursor? }`）读取。归档工作项的未删除评论也可读取。每页最多 50 条，将 `nextCursor` 原样传给同一工作项的下一次调用，值为 `null` 时已到末页。
 - 工作项范围显式传入 `{"kind":"backlog"}` 或 `{"kind":"iteration","iterationId":"…"}`。统计和完整摘要只接受迭代。越权 ID 和不存在的 ID 不作区分。
 - 归档、状态和类型按事件发生时的快照查证；迁出用前值，其他用后值。查询时间使用 `[from,to)`，两端都要带时区。摘要默认 `task`，且 `created_completed` 是 `created` 的子集，不是流转完成。
 - 下钻时调用 `list_changes`，显式传入摘要返回的类型与时间、同一迭代范围和单个类别；将 `nextCursor` 原样传给下一次同参数调用。工作项来源链接供有网页访问权限的团队成员打开。

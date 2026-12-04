@@ -34,11 +34,20 @@ test('project_can_rotate_named_tokens_without_showing_secret_again', async () =>
   await supplementProjectAdmin(old, p.id, userId);
   await setProjectMembership(next, p.id, old.userId, null);
   const actor = await authenticateToken(a.secret);
-  expect(actor).toEqual({ kind: 'token', tokenId: a.id, projectId: p.id });
+  expect(actor).toEqual({ kind: 'token', tokenId: a.id, projectId: p.id, allowComments: false });
   await expect(requireProject(actor!, p.id, 'write')).rejects.toMatchObject({ code: 'forbidden' });
-  const b = await issueToken(next, p.id, { name: '周报', ...dates });
+  const b = await issueToken(next, p.id, { name: '周报', ...dates, allowComments: true });
+  expect(await authenticateToken(b.secret)).toEqual({
+    kind: 'token',
+    tokenId: b.id,
+    projectId: p.id,
+    allowComments: true,
+  });
   const metadata = await listTokens(next, p.id);
-  expect(metadata.map((row) => row.id).sort()).toEqual([a.id, b.id].sort());
+  expect(Object.fromEntries(metadata.map((row) => [row.id, row.allowComments]))).toEqual({
+    [a.id]: false,
+    [b.id]: true,
+  });
   expect(JSON.stringify(metadata)).not.toMatch(new RegExp(`${a.secret}|${b.secret}|digest`));
   await expect(revokeToken(old, p.id, a.id)).rejects.toMatchObject({ code: 'not_found' });
   await revokeToken(next, p.id, a.id);

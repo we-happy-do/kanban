@@ -13,6 +13,7 @@ export async function issueProjectToken(projectId: Id, _state: TokenState, form:
     const secret = await issueToken(actor, projectId, {
       name: String(form.get('name') ?? ''),
       expiresAt: String(form.get('expiresAt') ?? ''),
+      allowComments: form.get('allowComments') === 'on',
     });
     revalidatePath(`/projects/${projectId}/settings/tokens`);
     return { secret: secret.secret };

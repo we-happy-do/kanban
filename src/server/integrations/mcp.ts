@@ -8,6 +8,8 @@ const descriptions: Record<ReadOperation, string> = {
   list_projects: 'List the projects authorized for this token.',
   list_iterations: 'List iterations for the specified project, including historical iterations.',
   list_items: 'List work items in an explicit backlog or iteration scope. Use nextCursor for subsequent pages.',
+  list_item_comments:
+    'List non-deleted comments for one work item, including archived items. Requires a token with comment access. Use nextCursor for subsequent pages.',
   get_iteration_member_stats: 'Read current member totals for one iteration, by type (default task).',
   list_changes: 'List event sources in [from,to) with explicit offset, scope, optional type/category and cursor.',
   get_iteration_change_summary:

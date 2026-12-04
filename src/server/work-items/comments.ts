@@ -119,6 +119,7 @@ export async function listItemComments(
   input: { cursor?: string; limit?: number } = {},
 ): Promise<Page<WorkItemComment>> {
   await requireProject(actor, projectId, 'read');
+  if (actor.kind === 'token' && !actor.allowComments) throw new DomainError('forbidden');
   await requireItem(db, projectId, itemId);
   const limit = parse(z.int().min(1).max(commentPageSize), input.limit ?? commentPageSize);
   const context = digestScope('comments', projectId, itemId);
