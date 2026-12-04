@@ -46,7 +46,12 @@ export async function administerWorkspace(_state: AdminState, form: FormData): P
         await supplementProjectAdmin(actor, projectId, userId);
         break;
       case 'create-project':
-        await createProject(actor, { code: text(form, 'code'), name: text(form, 'name'), adminUserId: userId });
+        await createProject(actor, {
+          code: text(form, 'code'),
+          name: text(form, 'name'),
+          adminUserId: userId,
+          templateId: text(form, 'templateId') || undefined,
+        });
         break;
       default:
         throw new DomainError('invalid');

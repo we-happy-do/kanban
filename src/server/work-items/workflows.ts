@@ -39,9 +39,15 @@ export async function assertWorkflowInvariants(client: PoolClient, projectId: Id
 
 export async function getProjectWorkflowConfig(actor: Actor, projectId: Id): Promise<ProjectWorkflowConfig> {
   await requireProject(actor, projectId, 'read');
+  return readProjectWorkflowConfig(db, projectId);
+}
+export async function readProjectWorkflowConfig(
+  sql: Pick<typeof db, 'query'>,
+  projectId: Id,
+): Promise<ProjectWorkflowConfig> {
   const {
     rows: [config],
-  } = await db.query<ProjectWorkflowConfig>(
+  } = await sql.query<ProjectWorkflowConfig>(
     `select
     jsonb_object_agg(types.item_type,coalesce(d.status_id,legacy.id)) as "typeDefaults",
     jsonb_object_agg(types.item_type,coalesce(r.enforce_transitions,false)) as rules,
