@@ -7,6 +7,9 @@ import { itemTypeSchema, prioritySchema, type Id, type ItemType, type Priority }
 import type { WorkItem, WorkItemFields } from '@/server/work-items/types';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
 import { resolveStatusColor } from '@/ui/workspace/status-colors';
+import { ActivitySection } from './activity-section';
+import { ChecklistSection } from './checklist-section';
+import { SafeMarkdown } from './safe-markdown';
 import '@/ui/workspace/workspace.css';
 import '@/ui/shell/app-shell.css';
 import './item-detail.css';
@@ -51,10 +54,13 @@ export function ItemDetailEditor({
   const [error, setError] = useState<string | null>(initialError);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [preview, setPreview] = useState(false);
 
   const { project, statuses, members, iterations } = initialDetail;
   const item = overrideItem && overrideItem.version >= initialDetail.item.version ? overrideItem : initialDetail.item;
 
+  const description = draft ?? item.description;
   const stage = statuses.find((s) => s.id === item.statusId);
   const statusColor = stage ? resolveStatusColor(stage.color, stage.category) : undefined;
   const scopeValue = item.scope.kind === 'iteration' ? item.scope.iterationId : 'backlog';
@@ -74,7 +80,8 @@ export function ItemDetailEditor({
   const dueDateId = `${baseId}-due-date`;
   const restoreStatusId = `${baseId}-restore-status`;
 
-  const gridClass = mode === 'drawer' ? 'item-detail-grid item-detail-grid-drawer' : 'item-detail-grid';
+  const drawerLayout = mode === 'drawer' ? ' item-detail-grid-drawer' : '';
+  const gridClass = `item-detail-grid${drawerLayout}`;
 
   function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -88,7 +95,7 @@ export function ItemDetailEditor({
 
     const patch: Partial<WorkItemFields> = {
       title,
-      description: String(form.get('description') ?? ''),
+      description,
       statusId: String(form.get('statusId') ?? ''),
       assigneeId: String(form.get('assigneeId') ?? '') || null,
       type: String(form.get('type') ?? item.type) as ItemType,
@@ -105,6 +112,7 @@ export function ItemDetailEditor({
           return;
         }
         setOverrideItem(res.item);
+        setDraft(null);
         setError(null);
         setSavedNotice(`已保存工作项（v${res.item.version}）`);
         onItemChange?.(res.item);
@@ -226,7 +234,7 @@ export function ItemDetailEditor({
               <div className="app-card-body">
                 {mode === 'drawer' && <h3 className="item-readonly-title">{item.title}</h3>}
                 {item.description ? (
-                  <p className="item-readonly-desc">{item.description}</p>
+                  <SafeMarkdown source={item.description} className="item-markdown item-readonly-desc" />
                 ) : (
                   <p className="item-readonly-desc item-readonly-desc-empty">暂无详情描述</p>
                 )}
@@ -347,19 +355,40 @@ export function ItemDetailEditor({
                   />
                 </div>
                 <div className="app-field">
-                  <label className="app-label" htmlFor={descId}>
-                    详情描述
-                  </label>
-                  <textarea
-                    id={descId}
-                    className="app-textarea item-detail-desc-textarea"
-                    name="description"
-                    defaultValue={item.description}
-                    rows={mode === 'drawer' ? 8 : 10}
-                    maxLength={50_000}
-                    placeholder="输入工作项详情描述、背景说明或验收标准..."
-                    disabled={pending}
-                  />
+                  <div className="item-description-header">
+                    <label id={`${descId}-label`} className="app-label" htmlFor={preview ? undefined : descId}>
+                      详情描述
+                    </label>
+                    <div className="item-description-toggle" role="group" aria-label="描述显示模式">
+                      <button type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>
+                        编辑
+                      </button>
+                      <button type="button" aria-pressed={preview} onClick={() => setPreview(true)}>
+                        预览
+                      </button>
+                    </div>
+                  </div>
+                  {preview ? (
+                    <div className="item-description-preview" role="region" aria-labelledby={`${descId}-label`}>
+                      {description.trim() ? (
+                        <SafeMarkdown source={description} className="item-markdown" />
+                      ) : (
+                        <p className="item-collaboration-empty">暂无详情描述</p>
+                      )}
+                    </div>
+                  ) : (
+                    <textarea
+                      id={descId}
+                      className="app-textarea item-detail-desc-textarea"
+                      name="description"
+                      value={description}
+                      onChange={(event) => setDraft(event.currentTarget.value)}
+                      rows={mode === 'drawer' ? 8 : 10}
+                      maxLength={50_000}
+                      placeholder="输入工作项详情描述、背景说明或验收标准..."
+                      disabled={pending}
+                    />
+                  )}
                 </div>
               </div>
               <div className="app-card-footer">
@@ -494,6 +523,26 @@ export function ItemDetailEditor({
           </form>
         </div>
       )}
+
+      <div className={`item-detail-collaboration${drawerLayout}`}>
+        <ChecklistSection
+          projectId={project.id}
+          itemId={item.id}
+          checklists={initialDetail.checklists}
+          readOnly={Boolean(item.archivedAt)}
+        />
+        <ActivitySection
+          projectId={project.id}
+          itemId={item.id}
+          members={members}
+          comments={initialDetail.comments}
+          commentsNextCursor={initialDetail.commentsNextCursor}
+          activities={initialDetail.activities}
+          currentUserId={initialDetail.currentUserId}
+          isProjectAdmin={initialDetail.isProjectAdmin}
+          readOnly={Boolean(item.archivedAt)}
+        />
+      </div>
     </>
   );
 }

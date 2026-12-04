@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
 import { DomainError } from '@/server/contracts';
 import { getProject, listProjectMembers, requireProject } from '@/server/projects/access';
-import { getItem } from '@/server/work-items/commands';
+import { loadItemDetailPayload } from '@/server/work-items/detail';
 import { listIterations, listStatuses } from '@/server/work-items/settings';
 import { queryTable } from '@/server/views/queries';
 import { queryBoard } from '@/server/views/board';
@@ -23,7 +23,6 @@ import {
   manageProjectStatus,
   saveItemInlineAction,
   updateBoardStatus,
-  type ItemDetailPayload,
 } from './actions';
 import { changeSavedView, setScopeAction } from './view-actions';
 
@@ -141,14 +140,11 @@ export default async function ProjectPage({ params, searchParams }: Props) {
   const canCreate = !selected?.archivedAt && !archived;
   const createItemAction = createItemInline.bind(null, projectId, scope);
   const todayIso = new Date().toISOString().slice(0, 10);
-  const drawerItem = requestedItemId
-    ? await getItem(actor, projectId, requestedItemId).catch((problem) => {
+  const drawerDetail = requestedItemId
+    ? await loadItemDetailPayload(actor, projectId, requestedItemId).catch((problem) => {
         if (problem instanceof DomainError && problem.code === 'not_found') return null;
         throw problem;
       })
-    : null;
-  const drawerDetail: ItemDetailPayload | null = drawerItem
-    ? { item: drawerItem, project, statuses, members, iterations }
     : null;
   return (
     <div className="ws-page">

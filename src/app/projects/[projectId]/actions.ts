@@ -17,17 +17,10 @@ import {
   type StatusColor,
 } from '@/server/contracts';
 import { addProjectMember, setProjectMembership } from '@/server/accounts/admin';
+import { requireProject } from '@/server/projects/access';
+import { loadItemDetailPayload, type ItemDetailPayload } from '@/server/work-items/detail';
+import { archiveItem, createItem, editItem, restoreItem } from '@/server/work-items/commands';
 import {
-  getProject,
-  listProjectMembers,
-  requireProject,
-  type ProjectMember,
-  type ProjectRef,
-} from '@/server/projects/access';
-import { archiveItem, createItem, editItem, getItem, restoreItem } from '@/server/work-items/commands';
-import {
-  listIterations,
-  listStatuses,
   reorderStatus,
   saveIteration,
   saveStatus,
@@ -35,13 +28,7 @@ import {
   setIterationArchived,
   setStatusEnabled,
 } from '@/server/work-items/settings';
-import {
-  fieldsSchema,
-  type Iteration,
-  type Status,
-  type WorkItem,
-  type WorkItemFields,
-} from '@/server/work-items/types';
+import { fieldsSchema, type WorkItem, type WorkItemFields } from '@/server/work-items/types';
 import { requirePageActor, requireSameOrigin } from '../../login/session';
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? '');
@@ -149,13 +136,7 @@ export async function changeArchive(projectId: Id, itemId: Id, version: number, 
   });
 }
 
-export type ItemDetailPayload = {
-  item: WorkItem;
-  project: ProjectRef;
-  statuses: Status[];
-  members: ProjectMember[];
-  iterations: Iteration[];
-};
+export type { ItemDetailPayload } from '@/server/work-items/detail';
 
 const itemSaveErrorText: Record<ErrorCode, string> = {
   conflict: '工作项已更改，请检查当前版本后重试。',
@@ -180,14 +161,7 @@ export async function getItemDetailAction(
   const actor = await requirePageActor();
   try {
     await requireSameOrigin();
-    const [item, project, statuses, members, iterations] = await Promise.all([
-      getItem(actor, projectId, itemId),
-      getProject(actor, projectId),
-      listStatuses(actor, projectId),
-      listProjectMembers(actor, projectId),
-      listIterations(actor, projectId),
-    ]);
-    return { ok: true, data: { item, project, statuses, members, iterations } };
+    return { ok: true, data: await loadItemDetailPayload(actor, projectId, itemId) };
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
     return { ok: false, code: error.code };
