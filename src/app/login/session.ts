@@ -12,8 +12,9 @@ export async function currentSession() {
 }
 
 export async function requirePageActor() {
-  try { return await requireBusinessActor(await sessionCookie()); }
-  catch (error) {
+  try {
+    return await requireBusinessActor(await sessionCookie());
+  } catch (error) {
     if (!(error instanceof DomainError)) throw error;
     redirect(error.code === 'forbidden' ? '/change-password' : '/login');
   }

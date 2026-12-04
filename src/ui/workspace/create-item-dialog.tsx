@@ -72,12 +72,7 @@ export function CreateItemDialog({ statuses, createAction }: Props) {
 
   return (
     <>
-      <button
-        ref={triggerRef}
-        type="button"
-        className="ws-btn ws-btn-primary"
-        onClick={openDialog}
-      >
+      <button ref={triggerRef} type="button" className="ws-btn ws-btn-primary" onClick={openDialog}>
         新建工作项
       </button>
       <dialog

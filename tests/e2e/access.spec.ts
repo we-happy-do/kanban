@@ -5,31 +5,45 @@ import { createProject, listProjectMembers } from '../../src/server/projects/acc
 import { createAccount, supplementProjectAdmin } from '../../src/server/accounts/admin';
 import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
 
-test('adding an existing account does not demote a project administrator', async ({page,context}) => {
-  const cleanup=await withTestDatabase();
-  let web:Awaited<ReturnType<typeof startTestWeb>>|undefined;
+test('adding an existing account does not demote a project administrator', async ({ page, context }) => {
+  const cleanup = await withTestDatabase();
+  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
   try {
-    const password='Browser admin test 2026!';
-    const {bootstrapAdmin}=await import('../../src/server/accounts/admin');
-    const actor={kind:'user' as const,...await bootstrapAdmin({login:'root',displayName:'初始管理员',password})};
-    const teammate=await createAccount(actor,{login:'teammate',displayName:'共同管理员'});
-    await changePassword((await login('teammate',teammate.credential)).secret,password);
-    const p=await createProject(actor,{code:'ROLES',name:'成员维护',adminUserId:actor.userId});
-    await supplementProjectAdmin(actor,p.id,teammate.userId);
-    web=await startTestWeb();
-    await context.addCookies([{name:SESSION_COOKIE,value:(await login('root',password)).secret,url:web.url}]);
+    const password = 'Browser admin test 2026!';
+    const { bootstrapAdmin } = await import('../../src/server/accounts/admin');
+    const actor = {
+      kind: 'user' as const,
+      ...(await bootstrapAdmin({ login: 'root', displayName: '初始管理员', password })),
+    };
+    const teammate = await createAccount(actor, { login: 'teammate', displayName: '共同管理员' });
+    await changePassword((await login('teammate', teammate.credential)).secret, password);
+    const p = await createProject(actor, { code: 'ROLES', name: '成员维护', adminUserId: actor.userId });
+    await supplementProjectAdmin(actor, p.id, teammate.userId);
+    web = await startTestWeb();
+    await context.addCookies([{ name: SESSION_COOKIE, value: (await login('root', password)).secret, url: web.url }]);
     await page.goto(`${web.url}/projects/${p.id}/settings`);
-    await page.getByRole('textbox',{name:'成员登录名'}).fill('teammate');
-    const posted=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/settings'));
-    await page.getByRole('button',{name:'添加成员'}).click();
+    await page.getByRole('textbox', { name: '成员登录名' }).fill('teammate');
+    const posted = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/settings'));
+    await page.getByRole('button', { name: '添加成员' }).click();
     await posted;
-    await expect.poll(async()=> (await listProjectMembers(actor,p.id)).find(row=>row.id===teammate.userId)?.role).toBe('admin');
-    const teammateRow=page.getByRole('listitem').filter({hasText:'共同管理员 · 项目管理员'});
-    await expect(teammateRow.getByRole('button',{name:'改为普通成员'})).toBeVisible();
-  } finally {try{await web?.close();}finally{await cleanup();}}
+    await expect
+      .poll(async () => (await listProjectMembers(actor, p.id)).find((row) => row.id === teammate.userId)?.role)
+      .toBe('admin');
+    const teammateRow = page.getByRole('listitem').filter({ hasText: '共同管理员 · 项目管理员' });
+    await expect(teammateRow.getByRole('button', { name: '改为普通成员' })).toBeVisible();
+  } finally {
+    try {
+      await web?.close();
+    } finally {
+      await cleanup();
+    }
+  }
 });
 
-test('issues a temporary credential, blocks business actions, and allows password change over loopback HTTP', async ({ page, context }) => {
+test('issues a temporary credential, blocks business actions, and allows password change over loopback HTTP', async ({
+  page,
+  context,
+}) => {
   const cleanup = await withTestDatabase();
   let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
   try {
@@ -58,7 +72,12 @@ test('issues a temporary credential, blocks business actions, and allows passwor
     await page.getByLabel('密码或临时凭据').fill(secret);
     await page.getByRole('button', { name: '登录', exact: true }).click();
     await expect(page).toHaveURL(`${url}/change-password`);
-    expect((await context.cookies(url)).find(cookie => cookie.name === 'kanban_session')).toMatchObject({ httpOnly: true, secure: false, sameSite: 'Lax', path: '/' });
+    expect((await context.cookies(url)).find((cookie) => cookie.name === 'kanban_session')).toMatchObject({
+      httpOnly: true,
+      secure: false,
+      sameSite: 'Lax',
+      path: '/',
+    });
     await page.goto(`${url}/admin`);
     await expect(page).toHaveURL(`${url}/change-password`);
     await adminTab.getByLabel('新账户登录名').fill('must-not-create');
@@ -71,6 +90,10 @@ test('issues a temporary credential, blocks business actions, and allows passwor
     await page.getByRole('button', { name: '保存密码' }).click();
     await expect(page).toHaveURL(`${url}/projects`);
   } finally {
-    try { await web?.close(); } finally { await cleanup(); }
+    try {
+      await web?.close();
+    } finally {
+      await cleanup();
+    }
   }
 });

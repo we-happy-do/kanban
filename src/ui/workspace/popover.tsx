@@ -125,7 +125,9 @@ export function WorkspacePopover({
       >
         <span className="ws-popover-trigger-label">{label}</span>
         {typeof badge === 'number' && badge > 0 && <span className="ws-popover-badge">{badge}</span>}
-        <span className="ws-popover-caret" aria-hidden="true">▾</span>
+        <span className="ws-popover-caret" aria-hidden="true">
+          ▾
+        </span>
       </button>
       {open && (
         <div

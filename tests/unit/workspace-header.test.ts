@@ -26,7 +26,10 @@ test('resolveScopeRedirect handles stats, changes, board, and table scope switch
 
   const from = '2026-10-01T00:00:00+08:00';
   const to = '2026-10-10T23:59:59+08:00';
-  const changesUrl = new URL(resolveScopeRedirect('changes', pid, 'backlog', { from, to, type: 'all' }), 'http://localhost');
+  const changesUrl = new URL(
+    resolveScopeRedirect('changes', pid, 'backlog', { from, to, type: 'all' }),
+    'http://localhost',
+  );
   expect(changesUrl.pathname).toBe(`/projects/${pid}/changes`);
   expect(changesUrl.searchParams.get('scope')).toBe('backlog');
   expect(changesUrl.searchParams.get('from')).toBe(from);
@@ -34,7 +37,10 @@ test('resolveScopeRedirect handles stats, changes, board, and table scope switch
   expect(changesUrl.searchParams.get('type')).toBe('all');
   expect(changesUrl.searchParams.has('cursor')).toBe(false);
 
-  const boardUrl = new URL(resolveScopeRedirect('board', pid, iterId, { q: 'abc', swimlanes: true }), 'http://localhost');
+  const boardUrl = new URL(
+    resolveScopeRedirect('board', pid, iterId, { q: 'abc', swimlanes: true }),
+    'http://localhost',
+  );
   expect(boardUrl.pathname).toBe(`/projects/${pid}`);
   expect(boardUrl.searchParams.get('scope')).toBe(iterId);
   expect(boardUrl.searchParams.get('tab')).toBe('board');
@@ -42,7 +48,10 @@ test('resolveScopeRedirect handles stats, changes, board, and table scope switch
   expect(boardUrl.searchParams.get('q')).toBe('abc');
   expect(boardUrl.searchParams.has('archived')).toBe(false);
 
-  const tableUrl = new URL(resolveScopeRedirect('table', pid, iterId, { q: 'hello', view: 'view-1' }), 'http://localhost');
+  const tableUrl = new URL(
+    resolveScopeRedirect('table', pid, iterId, { q: 'hello', view: 'view-1' }),
+    'http://localhost',
+  );
   expect(tableUrl.pathname).toBe(`/projects/${pid}`);
   expect(tableUrl.searchParams.get('scope')).toBe(iterId);
   expect(tableUrl.searchParams.get('q')).toBe('hello');

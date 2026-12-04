@@ -4,6 +4,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 
 FROM base AS dependencies
 COPY package.json package-lock.json ./
+COPY .husky/install.mjs ./.husky/
 RUN npm ci
 
 FROM dependencies AS build
@@ -13,6 +14,7 @@ RUN npm run build
 
 FROM base AS ops
 COPY package.json package-lock.json ./
+COPY .husky/install.mjs ./.husky/
 RUN npm ci --omit=dev
 COPY tsconfig.json ./
 COPY db/migrations ./db/migrations

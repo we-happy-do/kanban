@@ -47,7 +47,8 @@ body:has(.ws-page) {
   overflow-x: clip;
   background: var(--ws-bg);
   color: var(--ws-text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
   font-size: 14px;
   line-height: 1.5;
 }
@@ -206,19 +207,19 @@ body:has(.ws-page) {
   border: 1px solid transparent;
 }
 
-.ws-status-pill[data-category="unstarted"] {
+.ws-status-pill[data-category='unstarted'] {
   background: var(--ws-status-unstarted-bg);
   color: var(--ws-status-unstarted-fg);
   border-color: var(--ws-status-unstarted-border);
 }
 
-.ws-status-pill[data-category="started"] {
+.ws-status-pill[data-category='started'] {
   background: var(--ws-status-started-bg);
   color: var(--ws-status-started-fg);
   border-color: var(--ws-status-started-border);
 }
 
-.ws-status-pill[data-category="completed"] {
+.ws-status-pill[data-category='completed'] {
   background: var(--ws-status-completed-bg);
   color: var(--ws-status-completed-fg);
   border-color: var(--ws-status-completed-border);
@@ -248,14 +249,16 @@ body:has(.ws-page) {
   font-weight: 500;
   white-space: nowrap;
   border-bottom: 2px solid transparent;
-  transition: color 0.15s ease, border-color 0.15s ease;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .ws-tab:hover {
   color: var(--ws-text);
 }
 
-.ws-tab[aria-current="page"] {
+.ws-tab[aria-current='page'] {
   color: var(--ws-primary);
   font-weight: 600;
   border-bottom-color: var(--ws-primary);
@@ -290,7 +293,7 @@ body:has(.ws-page) {
   border-color: var(--ws-border-strong);
 }
 
-.ws-popover-trigger[aria-expanded="true"] {
+.ws-popover-trigger[aria-expanded='true'] {
   border-color: var(--ws-primary);
   background: var(--ws-primary-soft);
   color: var(--ws-primary);
@@ -338,11 +341,11 @@ body:has(.ws-page) {
   box-shadow: var(--ws-shadow-md);
 }
 
-.ws-popover-panel[data-align="left"] {
+.ws-popover-panel[data-align='left'] {
   left: 0;
 }
 
-.ws-popover-panel[data-align="right"] {
+.ws-popover-panel[data-align='right'] {
   right: 0;
 }
 
@@ -386,7 +389,7 @@ body:has(.ws-page) {
   background: var(--ws-surface-hover);
 }
 
-.ws-scope-option[aria-current="true"] {
+.ws-scope-option[aria-current='true'] {
   background: var(--ws-primary-soft);
   color: var(--ws-primary);
   font-weight: 600;

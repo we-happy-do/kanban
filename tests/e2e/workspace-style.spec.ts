@@ -20,7 +20,10 @@ test.describe.serial('P1 workspace layout, narrow viewport, and permission matri
   test.beforeAll(async () => {
     clean = await withTestDatabase();
     try {
-      const root = { kind: 'user' as const, ...(await bootstrapAdmin({ login: 'ws_root', displayName: '工作区管理员', password })) };
+      const root = {
+        kind: 'user' as const,
+        ...(await bootstrapAdmin({ login: 'ws_root', displayName: '工作区管理员', password })),
+      };
       const admin = await createAccount(root, { login: 'ws_admin', displayName: '项目管理员' });
       const member = await createAccount(root, { login: 'ws_member', displayName: '普通成员' });
       const signIn = async (loginName: string, credential: string) =>
@@ -50,7 +53,8 @@ test.describe.serial('P1 workspace layout, narrow viewport, and permission matri
         priority: 'normal',
       });
       await createItem(adminActor, project.id, {
-        title: '迭代核心任务：验证冻结标题列与宽表横向滚动展示效果，这是一个超长标题用于测试窄屏下省略号截断不会遮挡其他列内容',
+        title:
+          '迭代核心任务：验证冻结标题列与宽表横向滚动展示效果，这是一个超长标题用于测试窄屏下省略号截断不会遮挡其他列内容',
         scope: { kind: 'iteration', iterationId: activeIter.id },
         priority: 'high',
         assigneeId: member.userId,
@@ -80,7 +84,10 @@ test.describe.serial('P1 workspace layout, narrow viewport, and permission matri
     }
   });
 
-  test('desktop 1280x800: full-width table without sidebar and seamless shared header across 4 tabs', async ({ page, context }) => {
+  test('desktop 1280x800: full-width table without sidebar and seamless shared header across 4 tabs', async ({
+    page,
+    context,
+  }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
     await page.goto(`${projectUrl}?scope=${activeIterId}`);
@@ -99,7 +106,10 @@ test.describe.serial('P1 workspace layout, narrow viewport, and permission matri
 
     const tabs = ['看板', '成员统计', '变更记录', '表格'] as const;
     for (const tabName of tabs) {
-      await page.getByRole('navigation', { name: '项目视图' }).getByRole('link', { name: tabName, exact: true }).click();
+      await page
+        .getByRole('navigation', { name: '项目视图' })
+        .getByRole('link', { name: tabName, exact: true })
+        .click();
       await expect(header).toBeVisible();
       await expect(page.getByRole('button', { name: '切换范围', exact: true })).toContainText('当前迭代');
       await expect(
@@ -109,7 +119,10 @@ test.describe.serial('P1 workspace layout, narrow viewport, and permission matri
     }
   });
 
-  test('narrow 390x844: no page horizontal overflow, wrapped toolbar, in-viewport popovers, scrollable table with sticky title', async ({ page, context }) => {
+  test('narrow 390x844: no page horizontal overflow, wrapped toolbar, in-viewport popovers, scrollable table with sticky title', async ({
+    page,
+    context,
+  }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
     await page.goto(`${projectUrl}?scope=${activeIterId}`);
@@ -193,12 +206,18 @@ test.describe.serial('P1 workspace layout, narrow viewport, and permission matri
     await checkNoPageOverflow();
 
     // Narrow reporting pages wrap wide tables in .ws-scroll-x without page overflow
-    await page.getByRole('navigation', { name: '项目视图' }).getByRole('link', { name: '成员统计', exact: true }).click();
+    await page
+      .getByRole('navigation', { name: '项目视图' })
+      .getByRole('link', { name: '成员统计', exact: true })
+      .click();
     await expect(page).toHaveURL(/\/stats/);
     await expect(page.locator('.ws-scroll-x table')).toBeVisible();
     await checkNoPageOverflow();
 
-    await page.getByRole('navigation', { name: '项目视图' }).getByRole('link', { name: '变更记录', exact: true }).click();
+    await page
+      .getByRole('navigation', { name: '项目视图' })
+      .getByRole('link', { name: '变更记录', exact: true })
+      .click();
     await expect(page).toHaveURL(/\/changes/);
     const changesScroll = page.locator('.ws-scroll-x').last();
     await expect(changesScroll.locator('table')).toBeVisible();
@@ -213,7 +232,10 @@ test.describe.serial('P1 workspace layout, narrow viewport, and permission matri
     }
   });
 
-  test('popover keyboard Tab-out, More draft reset on CSV export, and CreateItemDialog whitespace validation', async ({ page, context }) => {
+  test('popover keyboard Tab-out, More draft reset on CSV export, and CreateItemDialog whitespace validation', async ({
+    page,
+    context,
+  }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
     await page.goto(`${projectUrl}?scope=${activeIterId}`);
@@ -274,7 +296,11 @@ test.describe.serial('P1 workspace layout, narrow viewport, and permission matri
     await expect(page.getByLabel('标题', { exact: true })).toHaveValue('弹窗新建验证任务');
   });
 
-  test('scope and permission matrix: backlog, active iteration, archived iteration, admin vs member', async ({ page, context, browser }) => {
+  test('scope and permission matrix: backlog, active iteration, archived iteration, admin vs member', async ({
+    page,
+    context,
+    browser,
+  }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
 
@@ -285,17 +311,24 @@ test.describe.serial('P1 workspace layout, narrow viewport, and permission matri
     await expect(page.locator('.ws-header .ws-badge-archived')).toHaveCount(0);
     await expect(page.getByRole('button', { name: '新建工作项', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: '项目设置', exact: true })).toBeVisible();
-    await expect(page.getByRole('navigation', { name: '项目视图' }).getByRole('link', { name: '成员统计' })).toHaveCount(0);
+    await expect(
+      page.getByRole('navigation', { name: '项目视图' }).getByRole('link', { name: '成员统计' }),
+    ).toHaveCount(0);
 
     // 2. Admin switches to active iteration
     await page.getByRole('button', { name: '切换范围', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: /当前迭代/ }).click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: /当前迭代/ })
+      .click();
     await expect(page.getByRole('button', { name: '切换范围', exact: true })).toContainText('当前迭代');
     await expect(page.locator('.ws-header-dates')).toHaveText('2026-11-01 ~ 2026-11-14');
     await expect(page.locator('.ws-header .ws-badge-archived')).toHaveCount(0);
     await expect(page.getByRole('button', { name: '新建工作项', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: '项目设置', exact: true })).toBeVisible();
-    await expect(page.getByRole('navigation', { name: '项目视图' }).getByRole('link', { name: '成员统计' })).toBeVisible();
+    await expect(
+      page.getByRole('navigation', { name: '项目视图' }).getByRole('link', { name: '成员统计' }),
+    ).toBeVisible();
 
     // Admin can save team views
     await page.getByRole('button', { name: '视图', exact: true }).click();
@@ -327,7 +360,9 @@ test.describe.serial('P1 workspace layout, narrow viewport, and permission matri
       // Active iteration: no 项目设置, has 成员统计, cannot save team views
       await memberPage.goto(`${projectUrl}?scope=${activeIterId}`);
       await expect(memberPage.getByRole('link', { name: '项目设置', exact: true })).toHaveCount(0);
-      await expect(memberPage.getByRole('navigation', { name: '项目视图' }).getByRole('link', { name: '成员统计' })).toBeVisible();
+      await expect(
+        memberPage.getByRole('navigation', { name: '项目视图' }).getByRole('link', { name: '成员统计' }),
+      ).toBeVisible();
       await memberPage.getByRole('button', { name: '视图', exact: true }).click();
       await expect(memberPage.getByLabel('视图可见性')).toHaveCount(0);
       await expect(memberPage.getByRole('button', { name: '保存新视图', exact: true })).toBeVisible();
@@ -340,7 +375,9 @@ test.describe.serial('P1 workspace layout, narrow viewport, and permission matri
 
       // Backlog: no 成员统计, no 项目设置, has 新建工作项
       await memberPage.goto(`${projectUrl}?scope=backlog`);
-      await expect(memberPage.getByRole('navigation', { name: '项目视图' }).getByRole('link', { name: '成员统计' })).toHaveCount(0);
+      await expect(
+        memberPage.getByRole('navigation', { name: '项目视图' }).getByRole('link', { name: '成员统计' }),
+      ).toHaveCount(0);
       await expect(memberPage.getByRole('link', { name: '项目设置', exact: true })).toHaveCount(0);
       await expect(memberPage.getByRole('button', { name: '新建工作项', exact: true })).toBeVisible();
     } finally {

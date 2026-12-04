@@ -13,7 +13,9 @@ async function main() {
     process.stdout.write('Workspace administrator initialized.\n');
     return 0;
   } catch {
-    process.stderr.write('Administrator initialization failed. Check configuration or whether the workspace is already initialized.\n');
+    process.stderr.write(
+      'Administrator initialization failed. Check configuration or whether the workspace is already initialized.\n',
+    );
     return 1;
   }
 }

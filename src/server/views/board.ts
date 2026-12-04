@@ -1,36 +1,39 @@
 import { z } from 'zod';
-import { idSchema,prioritySchema,type Actor,type Id,type Scope } from '../contracts';
-import { digestScope,makeCursor,parseCursor } from '../cursor';
+import { idSchema, prioritySchema, type Actor, type Id, type Scope } from '../contracts';
+import { digestScope, makeCursor, parseCursor } from '../cursor';
 import { db } from '../db';
 import { listStatuses } from '../work-items/settings';
 import { scopeId } from '../work-items/types';
-import { boardFilters,buildBoard,type BoardCard,type BoardResult } from '../../ui/board/model';
-import { matchingSql,priorityRank,prioritySql,tableRowFrom,type Filters } from './queries';
+import { boardFilters, buildBoard, type BoardCard, type BoardResult } from '../../ui/board/model';
+import { matchingSql, priorityRank, prioritySql, tableRowFrom, type Filters } from './queries';
 export { canDrop } from '../../ui/board/model';
 
 const pageSize = 100;
-const postgresYear = (date:string) => !date.startsWith('0000-');
+const postgresYear = (date: string) => !date.startsWith('0000-');
 const anchorSchema = z.object({
-  priority:prioritySchema,
-  dueDate:z.iso.date().refine(postgresYear).nullable(),
-  createdAt:z.iso.datetime({precision:3}).refine(postgresYear),
-  id:idSchema,
+  priority: prioritySchema,
+  dueDate: z.iso.date().refine(postgresYear).nullable(),
+  createdAt: z.iso.datetime({ precision: 3 }).refine(postgresYear),
+  id: idSchema,
 });
 const sortKeys = [`-(${prioritySql})`, "coalesce(w.due_date,'infinity'::date)", 'w.created_at', 'w.id'];
 const cardSelect = `w.id,w.number,w.title,w.status_id as "statusId",w.assignee_id as "assigneeId",a.display_name as "assigneeName",
   case when a.id is not null then m.exited_at is null and a.disabled_at is null end as "assigneeActive",
   w.priority,w.due_date::text as "dueDate",w.created_at as "createdAt",w.version`;
-type BoardRow = Omit<BoardCard,'createdAt'> & {createdAt:Date};
+type BoardRow = Omit<BoardCard, 'createdAt'> & { createdAt: Date };
 
 export async function queryBoard(
-  actor:Actor,projectId:Id,scope:Scope,input:{filters:Filters;search?:string;swimlanes:boolean;cursor?:string}
-):Promise<BoardResult & {nextCursor:string|null}> {
-  const [statuses,query] = await Promise.all([
-    listStatuses(actor,projectId),
-    matchingSql(actor,projectId,scope,{filters:boardFilters(input.filters),search:input.search}),
+  actor: Actor,
+  projectId: Id,
+  scope: Scope,
+  input: { filters: Filters; search?: string; swimlanes: boolean; cursor?: string },
+): Promise<BoardResult & { nextCursor: string | null }> {
+  const [statuses, query] = await Promise.all([
+    listStatuses(actor, projectId),
+    matchingSql(actor, projectId, scope, { filters: boardFilters(input.filters), search: input.search }),
   ]);
-  const context = digestScope('board',projectId,scopeId(scope),query.filters,query.search,input.swimlanes);
-  const previous = parseCursor(input.cursor,context,anchorSchema);
+  const context = digestScope('board', projectId, scopeId(scope), query.filters, query.search, input.swimlanes);
+  const previous = parseCursor(input.cursor, context, anchorSchema);
   query.where.push('s.enabled');
   if (previous) {
     const rank = query.parameter(-priorityRank[previous.priority]);
@@ -39,12 +42,21 @@ export async function queryBoard(
     const id = query.parameter(previous.id);
     query.where.push(`(${sortKeys.join(',')}) > (${rank}::int,${due}::date,${created}::timestamptz,${id}::uuid)`);
   }
-  const {rows} = await db.query<BoardRow>(`select ${cardSelect} from ${tableRowFrom}
-    where ${query.where.join(' and ')} order by ${sortKeys.join(',')} limit ${pageSize+1}`,query.params);
-  const items = rows.slice(0,pageSize).map(row => ({...row,createdAt:row.createdAt.toISOString()}));
+  const { rows } = await db.query<BoardRow>(
+    `select ${cardSelect} from ${tableRowFrom}
+    where ${query.where.join(' and ')} order by ${sortKeys.join(',')} limit ${pageSize + 1}`,
+    query.params,
+  );
+  const items = rows.slice(0, pageSize).map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
   const last = items.at(-1);
-  const nextCursor = last && rows.length > pageSize ? makeCursor(context,{
-    priority:last.priority,dueDate:last.dueDate,createdAt:last.createdAt,id:last.id,
-  }) : null;
-  return {...buildBoard(statuses,items,input.swimlanes),nextCursor};
+  const nextCursor =
+    last && rows.length > pageSize
+      ? makeCursor(context, {
+          priority: last.priority,
+          dueDate: last.dueDate,
+          createdAt: last.createdAt,
+          id: last.id,
+        })
+      : null;
+  return { ...buildBoard(statuses, items, input.swimlanes), nextCursor };
 }

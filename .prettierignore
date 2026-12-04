@@ -1,0 +1,22 @@
+# 本地配置、依赖和生成产物
+/.agents/
+/.aws/
+/.codex/
+/.husky/_/
+/.next*/
+/.env*
+/.stitch/
+/.superpowers/
+/.vscode/
+/.worktrees/
+/coverage/
+/node_modules/
+/out/
+/playwright-report/
+/test-results/
+/next-env.d.ts
+/package-lock.json
+*.tsbuildinfo
+
+# 已提交的数据库迁移只增不改
+/db/migrations/

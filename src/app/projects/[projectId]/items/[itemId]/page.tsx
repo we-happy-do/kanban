@@ -271,7 +271,12 @@ export default async function ItemPage({
                     <label className="app-label" htmlFor="item-assignee">
                       负责人
                     </label>
-                    <select id="item-assignee" className="app-select" name="assigneeId" defaultValue={item.assigneeId ?? ''}>
+                    <select
+                      id="item-assignee"
+                      className="app-select"
+                      name="assigneeId"
+                      defaultValue={item.assigneeId ?? ''}
+                    >
                       <option value="">未分配</option>
                       {members
                         .filter((m) => m.active || m.id === item.assigneeId)

@@ -24,25 +24,36 @@ services:
     networks: [backend]
 
   migrate:
-    build: {context: ., target: ops}
+    build: { context: ., target: ops }
     environment: *app-env
-    command: ['sh', '-ec', 'node --import tsx --input-type=module -e "import { configuredAppUrl } from ''./src/server/accounts/auth.ts''; configuredAppUrl()" && exec npm run db:migrate']
+    command:
+      [
+        'sh',
+        '-ec',
+        'node --import tsx --input-type=module -e "import { configuredAppUrl } from ''./src/server/accounts/auth.ts''; configuredAppUrl()" && exec npm run db:migrate',
+      ]
     depends_on:
-      postgres: {condition: service_healthy}
+      postgres: { condition: service_healthy }
     networks: [backend]
 
   web:
-    build: {context: ., target: web}
+    build: { context: ., target: web }
     environment: *app-env
     depends_on:
-      migrate: {condition: service_completed_successfully}
+      migrate: { condition: service_completed_successfully }
     healthcheck:
-      test: ['CMD', 'node', '-e', 'fetch("http://127.0.0.1:3000/api/health").then(r=>process.exit(r.ok?0:1),()=>process.exit(1))']
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          'fetch("http://127.0.0.1:3000/api/health").then(r=>process.exit(r.ok?0:1),()=>process.exit(1))',
+        ]
       interval: 5s
       timeout: 5s
       retries: 12
     restart: unless-stopped
-    networks: [backend,frontend]
+    networks: [backend, frontend]
 
   proxy:
     image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
@@ -57,12 +68,12 @@ services:
       - caddy-data:/data
       - caddy-config:/config
     depends_on:
-      web: {condition: service_healthy}
+      web: { condition: service_healthy }
     restart: unless-stopped
     networks: [frontend]
 
 networks:
-  backend: {internal: true}
+  backend: { internal: true }
   frontend: {}
 volumes:
   postgres-data:

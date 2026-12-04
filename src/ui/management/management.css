@@ -35,11 +35,13 @@
   border-radius: var(--ws-radius-md);
   box-shadow: var(--ws-shadow-sm);
   overflow: hidden;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .project-card::before {
-  content: "";
+  content: '';
   position: absolute;
   top: 0;
   left: 0;

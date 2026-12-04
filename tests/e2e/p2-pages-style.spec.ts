@@ -70,7 +70,9 @@ test.describe.serial('P2 app pages style unification (Task 1: auth & projects)',
     }
   });
 
-  test('/login renders styled auth card, toggles password visibility, shows alert on error, and fits 390px viewport', async ({ page }) => {
+  test('/login renders styled auth card, toggles password visibility, shows alert on error, and fits 390px viewport', async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`${web!.url}/login`);
 
@@ -104,7 +106,9 @@ test.describe.serial('P2 app pages style unification (Task 1: auth & projects)',
     await expectNoPageOverflow(page);
   });
 
-  test('temporary credential login redirects to /change-password with auth card and no 390px overflow', async ({ page }) => {
+  test('temporary credential login redirects to /change-password with auth card and no 390px overflow', async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`${web!.url}/login`);
     await page.getByLabel('登录名').fill(tempLogin);
@@ -122,7 +126,9 @@ test.describe.serial('P2 app pages style unification (Task 1: auth & projects)',
     await expectNoPageOverflow(page);
   });
 
-  test('/projects renders shared topbar, 2-column project cards, role-based admin link, empty state, and fits 390px viewport', async ({ browser }) => {
+  test('/projects renders shared topbar, 2-column project cards, role-based admin link, empty state, and fits 390px viewport', async ({
+    browser,
+  }) => {
     // 1. Workspace admin sees topbar, 工作区管理 link, and project cards
     const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
@@ -502,7 +508,10 @@ test.describe.serial('P2 app pages style unification (Task 3: stats & changes re
       await expect(detailCard.locator('.ws-status-pill[data-category="started"]')).toBeVisible();
 
       await detailCard.getByRole('link', { name: '已完成', exact: true }).click();
-      await expect(detailCard.getByRole('link', { name: '已完成', exact: true })).toHaveAttribute('aria-current', 'page');
+      await expect(detailCard.getByRole('link', { name: '已完成', exact: true })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
       await expect(detailCard.getByRole('link', { name: /负责人流转完成任务/ })).toBeVisible();
       await expect(detailCard.getByRole('link', { name: /负责人进行中任务/ })).toHaveCount(0);
 
@@ -620,7 +629,9 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       await expect(page.locator('.ws-page')).toBeVisible();
       await expect(page.locator('.app-subbar')).toBeVisible();
       await expect(page.locator('.app-subbar').getByRole('link', { name: /返回项目/ })).toBeVisible();
-      await expect(page.locator('.app-subbar').getByRole('link', { name: '管理 AI 只读令牌', exact: true })).toBeVisible();
+      await expect(
+        page.locator('.app-subbar').getByRole('link', { name: '管理 AI 只读令牌', exact: true }),
+      ).toBeVisible();
 
       const cards = page.locator('.app-card');
       await expect(cards).toHaveCount(3);
@@ -636,7 +647,10 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       await createIterForm.getByLabel('结束日期').fill('2026-12-14');
       await createIterForm.getByRole('button', { name: '新建迭代', exact: true }).click();
 
-      const iterItem = cards.nth(0).getByRole('listitem').filter({ has: page.locator('input[value="Q4 新迭代"]') });
+      const iterItem = cards
+        .nth(0)
+        .getByRole('listitem')
+        .filter({ has: page.locator('input[value="Q4 新迭代"]') });
       await expect(iterItem).toBeVisible();
 
       // Archive iteration
@@ -689,7 +703,9 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       await secretBox.getByRole('button', { name: '隐藏', exact: true }).click();
       await expect(secretBox).toHaveCount(0);
 
-      const tokenRow = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: '周报只读脚本', exact: true }) });
+      const tokenRow = page
+        .getByRole('row')
+        .filter({ has: page.getByRole('rowheader', { name: '周报只读脚本', exact: true }) });
       await expect(tokenRow).toBeVisible();
       await tokenRow.getByRole('button', { name: '撤销令牌', exact: true }).click();
       await expect(tokenRow).toContainText('已撤销');
@@ -698,7 +714,9 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
     }
   });
 
-  test('/admin renders topbar, 2 cards, temporary credential in .app-secret-box, and fits 390px', async ({ browser }) => {
+  test('/admin renders topbar, 2 cards, temporary credential in .app-secret-box, and fits 390px', async ({
+    browser,
+  }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
       await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);

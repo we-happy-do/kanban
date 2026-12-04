@@ -48,8 +48,18 @@ paths:
         - { $ref: '#/components/parameters/Type' }
         - { $ref: '#/components/parameters/Cursor' }
         - { name: q, in: query, schema: { type: string, maxLength: 240 } }
-        - { name: archived, in: query, description: 仅列表模式；1 表示已归档，否则未归档, schema: { type: string, enum: ['0', '1'] } }
-        - { name: itemId, in: query, description: 按 ID 取得显式范围中的单项；不应用列表筛选, schema: { type: string, format: uuid } }
+        - {
+            name: archived,
+            in: query,
+            description: 仅列表模式；1 表示已归档，否则未归档,
+            schema: { type: string, enum: ['0', '1'] },
+          }
+        - {
+            name: itemId,
+            in: query,
+            description: 按 ID 取得显式范围中的单项；不应用列表筛选,
+            schema: { type: string, format: uuid },
+          }
       responses:
         '200':
           description: 工作项数据不含描述、登录名、邮箱或凭据
@@ -109,7 +119,12 @@ paths:
     parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/IterationId' }]
     get:
       operationId: get_iteration_change_summary
-      parameters: [{ $ref: '#/components/parameters/From' }, { $ref: '#/components/parameters/To' }, { $ref: '#/components/parameters/Type' }]
+      parameters:
+        [
+          { $ref: '#/components/parameters/From' },
+          { $ref: '#/components/parameters/To' },
+          { $ref: '#/components/parameters/Type' },
+        ]
       responses:
         '200':
           description: 完整摘要，不分页；默认任务；新建即完成是新建的子集
@@ -143,8 +158,22 @@ components:
     Scope: { name: scope, in: query, required: true, description: backlog 或同项目迭代 UUID, schema: { type: string } }
     Type: { name: type, in: query, schema: { $ref: '#/components/schemas/Type' } }
     Cursor: { name: cursor, in: query, schema: { type: string } }
-    From: { name: from, in: query, required: true, description: 区间起点（含）须带时区, schema: { type: string, format: date-time } }
-    To: { name: to, in: query, required: true, description: 区间终点（不含）须带时区, schema: { type: string, format: date-time } }
+    From:
+      {
+        name: from,
+        in: query,
+        required: true,
+        description: 区间起点（含）须带时区,
+        schema: { type: string, format: date-time },
+      }
+    To:
+      {
+        name: to,
+        in: query,
+        required: true,
+        description: 区间终点（不含）须带时区,
+        schema: { type: string, format: date-time },
+      }
   responses:
     Unauthorized: { description: 缺少、无效、已撤销或已过期的令牌 }
     Invalid: { description: 参数无效或游标不匹配 }

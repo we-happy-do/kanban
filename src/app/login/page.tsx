@@ -23,9 +23,7 @@ export default async function LoginPage() {
           <p className="app-auth-subtitle">团队项目管理 · 工作区账号登录</p>
         </div>
         <SignInForm />
-        <p className="app-auth-note">
-          使用临时凭据首次登录后将引导设置个人新密码；如需重置凭据请联系工作区管理员。
-        </p>
+        <p className="app-auth-note">使用临时凭据首次登录后将引导设置个人新密码；如需重置凭据请联系工作区管理员。</p>
       </main>
     </div>
   );

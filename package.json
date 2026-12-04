@@ -10,8 +10,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
+    "prepare": "node .husky/install.mjs",
     "admin:bootstrap": "tsx scripts/bootstrap-admin.ts",
     "admin:reset-password": "tsx scripts/reset-admin-password.ts",
     "admin:tui": "tsx scripts/setup-admin-tui.ts",
@@ -41,7 +44,18 @@
     "@types/react-dom": "19.3.0",
     "eslint": "9.39.5",
     "eslint-config-next": "16.4.6",
+    "eslint-config-prettier": "10.1.9",
+    "husky": "9.1.7",
+    "lint-staged": "17.6.3",
+    "prettier": "3.10.2",
     "typescript": "5.9.3",
     "vitest": "5.1.2"
+  },
+  "lint-staged": {
+    "*.{js,jsx,cjs,mjs,ts,tsx,cts,mts}": [
+      "prettier --write",
+      "eslint"
+    ],
+    "*.{css,html,json,jsonc,md,mdx,yaml,yml}": "prettier --write"
   }
 }

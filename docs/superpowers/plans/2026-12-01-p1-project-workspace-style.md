@@ -49,6 +49,7 @@
 ### Task 1: 工作台视觉令牌、纯函数模型与四页共用 `<ProjectHeader>`
 
 **Files:**
+
 - Create: `src/ui/workspace/workspace.css`
 - Create: `src/ui/workspace/model.ts`
 - Create: `src/ui/workspace/popover.tsx`
@@ -61,6 +62,7 @@
 - Test: `tests/e2e/reporting.spec.ts`
 
 **Interfaces:**
+
 - Consumes: `ProjectRef`, `requireProject` (`src/server/projects/access.ts`); `Iteration`, `Scope` (`src/server/work-items/types.ts`, `src/server/contracts.ts`); `Filters`, `ViewConfig` (`src/server/views/queries.ts`); `setScopeAction` (`src/app/projects/[projectId]/view-actions.ts`).
 - Produces:
   - `WorkspaceTab = 'table' | 'board' | 'stats' | 'changes'` (`src/ui/workspace/model.ts`)
@@ -74,11 +76,13 @@
 - [ ] **Step 1: 编写纯函数单测 `tests/unit/workspace-header.test.ts` 与四页共用页头 E2E 断言**
 
 在 `tests/unit/workspace-header.test.ts` 编写断言：
+
 - `formatIterationRange({ startsOn: '2026-11-01', endsOn: '2026-11-10' })` 返回 `'2026-11-01 ~ 2026-11-10'`；
 - `countActiveFilters({})` 返回 `0`，`countActiveFilters({ statusIds: ['a', 'b'], types: ['task'] })` 返回 `2`（按非空筛选维度计数）；
 - `resolveScopeRedirect('stats', pid, 'backlog', { type: 'task' })` 返回 `/projects/${pid}?scope=backlog`；`resolveScopeRedirect('stats', pid, iterId, { type: 'defect' })` 返回 `/projects/${pid}/stats?scope=${iterId}&type=defect`；`resolveScopeRedirect('changes', pid, 'backlog', { from, to, type: 'all' })` 保留 `from/to/type` 且不含 `cursor`；`resolveScopeRedirect('board', pid, iterId, { q: 'abc', swimlanes: true })` 保留 `tab=board&lanes=1&q=abc` 且清除 `archived`。
 
 在 `tests/e2e/reporting.spec.ts` 补充覆盖：
+
 - 在迭代内检查 4 个页签（`表格`、`看板`、`成员统计`、`变更记录`）均渲染同一共用页头，当前页签带 `aria-current="page"`，且页头显示迭代日期范围 `2026-10-01 ~ 2026-10-10`；
 - 普通成员账号不显示「项目设置」链接，项目管理员显示「项目设置」链接；
 - 打开页头范围浮层，验证历史归档迭代默认折叠在 `<details>`（「历史迭代」）内，键盘浏览选项不会触发跳转，展开历史迭代并按回车／点击可切换并显示「已归档」标识；
@@ -116,6 +120,7 @@ git commit -m "feat(ui): add shared project workspace header and collapsible sco
 ### Task 2: 单行表格工具栏（显式应用浮层＋「更多」菜单＋归档提示条）与共用 `<dialog>` 新建弹窗（表格＋看板）
 
 **Files:**
+
 - Create: `src/ui/workspace/create-item-dialog.tsx`
 - Create: `src/ui/table/toolbar.tsx`
 - Modify: `src/ui/table/config.tsx:1-77`
@@ -128,6 +133,7 @@ git commit -m "feat(ui): add shared project workspace header and collapsible sco
 - Test: `tests/e2e/board.spec.ts`
 
 **Interfaces:**
+
 - Consumes: `WorkspacePopover` (`src/ui/workspace/popover.tsx`); `countActiveFilters` (`src/ui/workspace/model.ts`); `SavedView` (`src/server/views/preferences.ts`); `ColumnKey`, `Filters`, `GroupKey`, `ViewConfig` (`src/server/views/queries.ts`); `Status` (`src/server/work-items/types.ts`); `ProjectMember` (`src/server/projects/access.ts`); `addItem` (`src/app/projects/[projectId]/actions.ts`).
 - Produces:
   - `CreateItemDialog(props: { statuses: Status[]; createAction: (form: FormData) => Promise<void> })` (`src/ui/workspace/create-item-dialog.tsx`)
@@ -137,11 +143,13 @@ git commit -m "feat(ui): add shared project workspace header and collapsible sco
 - [ ] **Step 1: 更新 `tests/e2e/views-export.spec.ts` 与 `tests/e2e/board.spec.ts` 覆盖新工具栏、浮层放弃草稿与 `<dialog>` 新建**
 
 在 `tests/e2e/views-export.spec.ts` 更新并新增断言：
+
 - 通过点击工具栏 `视图` 浮层按钮完成个人／团队视图创建、切换、编辑与删除，保留原有权限隔离与失效导出 404 断言；
 - 通过工具栏独立搜索框（回车或点「搜索」）过滤，通过 `更多` 菜单打开「导出 CSV」链接验证跨页全量导出；
 - **新增 Review Focus 断言：** 打开 `筛选` 浮层勾选某项后按 `Esc`（不点「应用」），验证 URL 无变化、`筛选` 按钮不显示生效计数、重新打开浮层勾选状态已重置，且此时保存的视图与导出的 CSV 均不含该未应用筛选。
 
 在 `tests/e2e/board.spec.ts` 更新并新增断言：
+
 - 通过工具栏 `筛选` 浮层勾选状态与类型并点击浮层内「应用」生效；
 - 通过 `更多` 菜单进入「已归档」，再切到「看板」，验证 `archived` 被清除且看板精简工具栏右侧显示 `新建工作项` 按钮；
 - 点击看板右侧 `新建工作项` 按钮打开 `<dialog>` 弹窗（验证「新建标题」「初始状态」字段可见，按 `Esc` 可关闭），在历史归档迭代下验证 `新建工作项` 按钮隐藏；保留全部原有跨列拖拽、切回表格筛选保持与成员统计断言。
@@ -179,11 +187,13 @@ git commit -m "feat(ui): ship workspace toolbar popovers and shared create-item 
 ### Task 3: 高密度浅色表格、点击 `✎` 原地改标题与按需批量操作条
 
 **Files:**
+
 - Modify: `src/ui/table/work-table.tsx:1-102`
 - Modify: `src/ui/table/table.css:1-13`
 - Test: `tests/e2e/table.spec.ts`
 
 **Interfaces:**
+
 - Consumes: `WorkTable` 既有 `Props` 签名不变（`project, scope, statuses, members, iterations, config, result, archived, href, mutate`），视觉令牌来自 `src/ui/workspace/workspace.css`。
 - Produces:
   - 标题单元格默认仅显示标题 `<Link>` + `<button type="button" aria-label={`编辑标题 ${short}`}>`（点击后原地切换为输入框 `aria-label={`标题输入 ${short}`}` + `保存` + `取消`）；
@@ -193,6 +203,7 @@ git commit -m "feat(ui): ship workspace toolbar popovers and shared create-item 
 - [ ] **Step 1: 更新 `tests/e2e/table.spec.ts` 覆盖新表格交互与 Review Focus 场景**
 
 在 `tests/e2e/table.spec.ts` 中调整并新增断言：
+
 - 适配新页头标题结构（匹配项目名与代号）；通过 `分组` 浮层配置三级分组并用 `↑` 调序、点击「应用」；通过 `更多` → 列设置勾选「冻结标题列」并点击「应用」；验证冻结标题列 `position: sticky` 且计算背景色为不透明纯白（`rgb(255, 255, 255)`）；
 - 验证默认标题列**不**常驻标题输入框；点击 `编辑标题 BOARD-1` 后出现输入框，按 `Esc` 取消恢复链接且不发请求；再次点开改标题并按 `Enter`（或点「保存」）成功更新并展示 `role="status"` 提示；
 - 验证并发冲突（测试后端直接先 `editItem` 递增 `version` 后再在页面提交标题编辑）展示 `role="alert"` 冲突提示且不覆盖新标题；
@@ -230,10 +241,12 @@ git commit -m "feat(ui): style compact workspace table with inline title edit an
 ### Task 4: 全量验收（更新 `release.spec.ts`＋新增窄屏与视觉验收 E2E＋全套门禁）
 
 **Files:**
+
 - Modify: `tests/e2e/release.spec.ts:1-121`
 - Create: `tests/e2e/workspace-style.spec.ts`
 
 **Interfaces:**
+
 - Consumes: Task 1–3 完成的 `ProjectHeader`、`TableToolbar`、`CreateItemDialog`、`WorkTable`、`Board`。
 - Produces: 覆盖全部 P1 验收标准（含 1280px 桌面宽度、390px 窄屏无横向溢出、浮层视口内展示、冻结标题列滚动验证、待办池／普通迭代／历史迭代＋管理员／普通成员权限矩阵）的独立 E2E 套件。
 

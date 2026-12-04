@@ -304,7 +304,9 @@
   font-family: inherit;
   font-size: 14px;
   line-height: 1.45;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
 }
 
 .app-input,

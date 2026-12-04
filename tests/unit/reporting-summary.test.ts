@@ -1,9 +1,5 @@
 import { expect, test } from 'vitest';
-import {
-  changeCategoryTone,
-  formatCompletionRate,
-  summarizeMemberStats,
-} from '../../src/ui/reporting/summary';
+import { changeCategoryTone, formatCompletionRate, summarizeMemberStats } from '../../src/ui/reporting/summary';
 
 test('summarizeMemberStats returns zeroed summary with null rate for empty members', () => {
   expect(summarizeMemberStats([])).toEqual({

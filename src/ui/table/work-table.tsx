@@ -56,10 +56,9 @@ export function WorkTable({
 
   const detail = (id: Id) => `/projects/${project.id}/items/${id}`;
   const currentScope = scope.kind === 'backlog' ? 'backlog' : scope.iterationId;
-  const options = [
-    { id: 'backlog', name: '待办池' },
-    ...iterations.filter((i) => !i.archivedAt),
-  ].filter((i) => i.id !== currentScope);
+  const options = [{ id: 'backlog', name: '待办池' }, ...iterations.filter((i) => !i.archivedAt)].filter(
+    (i) => i.id !== currentScope,
+  );
 
   const run = (
     operation: Parameters<TableMutation>[0],
@@ -96,14 +95,16 @@ export function WorkTable({
     });
 
   const columns = config.titlePinned
-    ? (['title' as const, ...config.columns.filter((c) => c !== 'title')])
+    ? ['title' as const, ...config.columns.filter((c) => c !== 'title')]
     : config.columns;
-  const visible = useMemo(() =>
-    result.kind === 'flat' ? result.items : result.kind === 'grouped' ? flatten(result.groups) : [], [result]);
-  const visibleIds = useMemo(() => new Set(visible.map(row => row.id)), [visible]);
+  const visible = useMemo(
+    () => (result.kind === 'flat' ? result.items : result.kind === 'grouped' ? flatten(result.groups) : []),
+    [result],
+  );
+  const visibleIds = useMemo(() => new Set(visible.map((row) => row.id)), [visible]);
   const selectedIds = new Set(selected);
-  const picked = selected.filter(id => visibleIds.has(id));
-  const activeMembers = useMemo(() => members.filter(member => member.active), [members]);
+  const picked = selected.filter((id) => visibleIds.has(id));
+  const activeMembers = useMemo(() => members.filter((member) => member.active), [members]);
   const pinned = (name: ColumnKey) =>
     name === 'title' ? `work-title${config.titlePinned ? ' work-table-pinned' : ''}` : undefined;
   const statusLabel = (row: TableRow) =>
@@ -164,11 +165,9 @@ export function WorkTable({
                   setEditingId(null);
                   return;
                 }
-                run(
-                  { kind: 'edit', id: row.id, version: row.version, patch: { title } },
-                  row,
-                  { onSuccess: () => setEditingId((cur) => (cur === row.id ? null : cur)) },
-                );
+                run({ kind: 'edit', id: row.id, version: row.version, patch: { title } }, row, {
+                  onSuccess: () => setEditingId((cur) => (cur === row.id ? null : cur)),
+                });
               }}
             >
               <input
@@ -190,12 +189,7 @@ export function WorkTable({
               <button type="submit" className="ws-btn ws-btn-primary ws-btn-xs" disabled={pending}>
                 保存
               </button>
-              <button
-                type="button"
-                className="ws-btn ws-btn-xs"
-                disabled={pending}
-                onClick={() => setEditingId(null)}
-              >
+              <button type="button" className="ws-btn ws-btn-xs" disabled={pending} onClick={() => setEditingId(null)}>
                 取消
               </button>
             </form>
@@ -237,9 +231,15 @@ export function WorkTable({
           )
         );
       case 'assignee':
-        return archived ? assigneeLabel(row) : (
-          <AssigneeCell assignee={row} activeMembers={activeMembers} pending={pending}
-            change={assigneeId => run({kind:'edit',id:row.id,version:row.version,patch:{assigneeId}},row)} />
+        return archived ? (
+          assigneeLabel(row)
+        ) : (
+          <AssigneeCell
+            assignee={row}
+            activeMembers={activeMembers}
+            pending={pending}
+            change={(assigneeId) => run({ kind: 'edit', id: row.id, version: row.version, patch: { assigneeId } }, row)}
+          />
         );
       case 'type':
         return archived ? typeLabels[row.type] : choice('类型', 'type', row.type, Object.entries(typeLabels));
@@ -415,9 +415,7 @@ export function WorkTable({
       {result.kind === 'group_limit' ? (
         <p role="alert" className="ws-alert">
           超过 1,000 项，请收窄筛选或{' '}
-          <Link href={link(href, { config: JSON.stringify({ ...config, groupBy: [] }), cursor: null })}>
-            切回平铺
-          </Link>
+          <Link href={link(href, { config: JSON.stringify({ ...config, groupBy: [] }), cursor: null })}>切回平铺</Link>
           。
         </p>
       ) : visible.length === 0 ? (

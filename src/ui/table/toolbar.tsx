@@ -455,9 +455,7 @@ export function TableToolbar({
                     type="button"
                     className="ws-btn"
                     style={smallBtnStyle}
-                    onClick={() =>
-                      setFilterDraft({ statusIds: [], assignees: [], types: [], priorities: [] })
-                    }
+                    onClick={() => setFilterDraft({ statusIds: [], assignees: [], types: [], priorities: [] })}
                   >
                     清空
                   </button>
@@ -630,7 +628,15 @@ export function TableToolbar({
                     ))}
                   </ol>
                 )}
-                <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', fontSize: '13px' }}>
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                    fontSize: '13px',
+                  }}
+                >
                   <span>添加排序字段</span>
                   <select
                     style={selectStyle}
@@ -681,9 +687,7 @@ export function TableToolbar({
           <WorkspacePopover
             label="更多"
             align="right"
-            onDismiss={() =>
-              setColumnsDraft({ columns: [...config.columns], titlePinned: config.titlePinned })
-            }
+            onDismiss={() => setColumnsDraft({ columns: [...config.columns], titlePinned: config.titlePinned })}
           >
             {(close) => (
               <div style={panelBodyStyle}>
@@ -764,9 +768,7 @@ export function TableToolbar({
                               type="button"
                               className="ws-btn"
                               style={smallBtnStyle}
-                              onClick={() =>
-                                setColumnsDraft((prev) => ({ ...prev, columns: [...prev.columns, k] }))
-                              }
+                              onClick={() => setColumnsDraft((prev) => ({ ...prev, columns: [...prev.columns, k] }))}
                             >
                               显示{columnLabels[k]}
                             </button>

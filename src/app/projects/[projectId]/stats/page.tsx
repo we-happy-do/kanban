@@ -142,9 +142,7 @@ export default async function StatsPage({
           <div className="app-card report-kpi-card">
             <span className="report-kpi-label">整体完成率</span>
             <div className="report-kpi-value-row">
-              <span className="report-kpi-value report-kpi-value-primary">
-                {formatCompletionRate(summary.rate)}
-              </span>
+              <span className="report-kpi-value report-kpi-value-primary">{formatCompletionRate(summary.rate)}</span>
               <span className="report-kpi-sub">
                 {summary.completed} / {summary.total}
               </span>
@@ -176,10 +174,8 @@ export default async function StatsPage({
                     report.members.map((m) => {
                       const key = a(m.assigneeId);
                       const isSelected = member !== undefined && member.assigneeId === m.assigneeId;
-                      const ratePercent =
-                        m.rate === null ? 0 : Math.min(100, Math.max(0, m.rate * 100));
-                      const initial =
-                        m.assigneeId === null ? '—' : (Array.from(m.displayName.trim())[0] ?? '—');
+                      const ratePercent = m.rate === null ? 0 : Math.min(100, Math.max(0, m.rate * 100));
+                      const initial = m.assigneeId === null ? '—' : (Array.from(m.displayName.trim())[0] ?? '—');
                       return (
                         <tr key={key} data-selected={isSelected ? 'true' : undefined}>
                           <th scope="row">

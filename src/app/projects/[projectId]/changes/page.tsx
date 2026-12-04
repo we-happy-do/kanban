@@ -60,7 +60,9 @@ export default async function ChangesPage({
 
   const reports = await Promise.all([
     listChanges(actor, projectId, scope, input),
-    scope.kind === 'iteration' ? getIterationChangeSummary(actor, projectId, scope.iterationId, { type, from, to }) : null,
+    scope.kind === 'iteration'
+      ? getIterationChangeSummary(actor, projectId, scope.iterationId, { type, from, to })
+      : null,
   ]).catch((error) => {
     if (error instanceof DomainError && error.code === 'invalid') return null;
     return missing(error);
@@ -100,27 +102,13 @@ export default async function ChangesPage({
               <label htmlFor="changes-from" className="app-label">
                 开始时间（含时区）
               </label>
-              <input
-                id="changes-from"
-                name="from"
-                defaultValue={from}
-                required
-                maxLength={40}
-                className="app-input"
-              />
+              <input id="changes-from" name="from" defaultValue={from} required maxLength={40} className="app-input" />
             </div>
             <div className="app-field">
               <label htmlFor="changes-to" className="app-label">
                 结束时间（不含该时刻）
               </label>
-              <input
-                id="changes-to"
-                name="to"
-                defaultValue={to}
-                required
-                maxLength={40}
-                className="app-input"
-              />
+              <input id="changes-to" name="to" defaultValue={to} required maxLength={40} className="app-input" />
             </div>
             <div className="app-field">
               <label htmlFor="changes-type" className="app-label">

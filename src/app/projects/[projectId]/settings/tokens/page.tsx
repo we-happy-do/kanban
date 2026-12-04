@@ -87,7 +87,8 @@ export default async function TokensPage({ params }: { params: Promise<{ project
                       <td>
                         {t.revokedAt ? (
                           <span className="app-chip app-chip-muted">
-                            已撤销：<LocalTime value={t.revokedAt.toISOString()} />
+                            已撤销：
+                            <LocalTime value={t.revokedAt.toISOString()} />
                           </span>
                         ) : (
                           <RevokeToken projectId={projectId} tokenId={t.id} />

@@ -41,13 +41,33 @@ function PasswordInput({
         onClick={() => setVisible((prev) => !prev)}
       >
         {visible ? (
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
             <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
             <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
             <line x1="1" y1="1" x2="23" y2="23" />
           </svg>
         ) : (
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
             <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
             <circle cx="12" cy="12" r="3" />
           </svg>
@@ -65,7 +85,9 @@ export function SignInForm() {
   return (
     <form action={action} className="app-auth-form">
       <div className="app-field">
-        <label htmlFor={loginId} className="app-label">登录名</label>
+        <label htmlFor={loginId} className="app-label">
+          登录名
+        </label>
         <input
           id={loginId}
           name="login"
@@ -77,7 +99,9 @@ export function SignInForm() {
         />
       </div>
       <div className="app-field">
-        <label htmlFor={passwordId} className="app-label">密码或临时凭据</label>
+        <label htmlFor={passwordId} className="app-label">
+          密码或临时凭据
+        </label>
         <PasswordInput
           id={passwordId}
           name="password"
@@ -86,7 +110,11 @@ export function SignInForm() {
           maxLength={256}
         />
       </div>
-      {state.error && <p role="alert" className="ws-alert app-auth-alert">{state.error}</p>}
+      {state.error && (
+        <p role="alert" className="ws-alert app-auth-alert">
+          {state.error}
+        </p>
+      )}
       <button type="submit" disabled={pending} className="ws-btn ws-btn-primary app-btn-full">
         登录
       </button>
@@ -101,7 +129,9 @@ export function ChangePasswordForm() {
   return (
     <form action={action} className="app-auth-form">
       <div className="app-field">
-        <label htmlFor={passwordId} className="app-label">新密码</label>
+        <label htmlFor={passwordId} className="app-label">
+          新密码
+        </label>
         <PasswordInput
           id={passwordId}
           name="password"
@@ -111,7 +141,11 @@ export function ChangePasswordForm() {
           maxLength={256}
         />
       </div>
-      {state.error && <p role="alert" className="ws-alert app-auth-alert">{state.error}</p>}
+      {state.error && (
+        <p role="alert" className="ws-alert app-auth-alert">
+          {state.error}
+        </p>
+      )}
       <button type="submit" disabled={pending} className="ws-btn ws-btn-primary app-btn-full">
         保存密码
       </button>

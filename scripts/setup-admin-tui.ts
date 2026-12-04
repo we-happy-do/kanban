@@ -45,7 +45,7 @@ async function resetAdminPassword(rawLogin: string, rawPassword: string): Promis
   const login = loginSchema.parse(rawLogin);
   const validPassword = passwordSchema.parse(rawPassword);
   const hash = await hashPassword(validPassword);
-  return transaction(async client => {
+  return transaction(async (client) => {
     const res = await client.query<{ id: string }>(
       `update accounts
          set password_hash = $1,

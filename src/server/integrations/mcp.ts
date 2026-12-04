@@ -1,31 +1,44 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { DomainError,type Actor } from '../contracts';
-import { read,readInputs,type ReadOperation } from './read-model';
+import { DomainError, type Actor } from '../contracts';
+import { read, readInputs, type ReadOperation } from './read-model';
 
-const descriptions:Record<ReadOperation,string>={
-  list_projects:'List the projects authorized for this token.',
-  list_iterations:'List iterations for the specified project, including historical iterations.',
-  list_items:'List work items in an explicit backlog or iteration scope. Use nextCursor for subsequent pages.',
-  get_iteration_member_stats:'Read current member totals for one iteration, by type (default task).',
-  list_changes:'List event sources in [from,to) with explicit offset, scope, optional type/category and cursor.',
-  get_iteration_change_summary:'Count every event and distinct work item by category for one iteration and interval; default type task. Use list_changes with the same inputs and one category for source pages.',
+const descriptions: Record<ReadOperation, string> = {
+  list_projects: 'List the projects authorized for this token.',
+  list_iterations: 'List iterations for the specified project, including historical iterations.',
+  list_items: 'List work items in an explicit backlog or iteration scope. Use nextCursor for subsequent pages.',
+  get_iteration_member_stats: 'Read current member totals for one iteration, by type (default task).',
+  list_changes: 'List event sources in [from,to) with explicit offset, scope, optional type/category and cursor.',
+  get_iteration_change_summary:
+    'Count every event and distinct work item by category for one iteration and interval; default type task. Use list_changes with the same inputs and one category for source pages.',
 };
 
-export async function executeMcp(request:Request,actor:Actor):Promise<Response> {
-  const server=new McpServer({name:'team-kanban',version:'1.0.0'});
-  const transport=new WebStandardStreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true,maxRequestBodySize:65_536});
-  for(const name of Object.keys(readInputs) as ReadOperation[]){
-    server.registerTool(name,{description:descriptions[name],inputSchema:readInputs[name],annotations:{readOnlyHint:true,openWorldHint:false}},async (raw:unknown):Promise<CallToolResult>=>{
-      try {
-        const data=await read(name,actor,raw);
-        return {structuredContent:data,content:[{type:'text',text:JSON.stringify(data)}]};
-      } catch(error) {
-        const code=error instanceof DomainError?error.code:'internal';
-        return {isError:true,content:[{type:'text',text:code}]};
-      }
-    });
+export async function executeMcp(request: Request, actor: Actor): Promise<Response> {
+  const server = new McpServer({ name: 'team-kanban', version: '1.0.0' });
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+    maxRequestBodySize: 65_536,
+  });
+  for (const name of Object.keys(readInputs) as ReadOperation[]) {
+    server.registerTool(
+      name,
+      {
+        description: descriptions[name],
+        inputSchema: readInputs[name],
+        annotations: { readOnlyHint: true, openWorldHint: false },
+      },
+      async (raw: unknown): Promise<CallToolResult> => {
+        try {
+          const data = await read(name, actor, raw);
+          return { structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] };
+        } catch (error) {
+          const code = error instanceof DomainError ? error.code : 'internal';
+          return { isError: true, content: [{ type: 'text', text: code }] };
+        }
+      },
+    );
   }
   try {
     await server.connect(transport);

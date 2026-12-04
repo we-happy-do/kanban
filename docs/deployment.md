@@ -15,6 +15,7 @@
    ```
 
    建议使用 `openssl rand -hex 32` 生成数据库密码，避免手动处理 URL 转义。不要把 `.env` 写入仓库、镜像或日志，也不要在共享终端输出 `docker compose config` 的完整结果。不要设置生产 `TEST_DATABASE_URL`。
+
 2. `docker compose config --quiet && docker compose up --build -d`。`postgres` 健康后，`migrate` 使用 ops 镜像验证 HTTPS 配置并执行迁移；其退出码为 0 后才启动非 root 的 `web`。检查 `docker compose ps -a` 与 `docker compose logs migrate`；用 `curl -fsS "$APP_BASE_URL/api/health"` 检查代理与数据库链路。响应应为 `{"status":"ok"}`。
 3. 用受控的输入初始化首管理员；密码不出现在命令行，也不会由应用记录。文件必须只含一行密码并限制权限，使用后依组织秘密管理策略处置。
 

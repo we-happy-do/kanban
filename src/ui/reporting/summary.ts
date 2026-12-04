@@ -11,9 +11,7 @@ export type MemberSummary = {
 export type ReportingChipTone = 'primary' | 'success' | 'warn' | 'danger' | 'muted';
 
 /** Aggregate member totals and completion rate while clamping ratePercent to 0..100. */
-export function summarizeMemberStats(
-  members: Pick<MemberRow, 'total' | 'completed'>[],
-): MemberSummary {
+export function summarizeMemberStats(members: Pick<MemberRow, 'total' | 'completed'>[]): MemberSummary {
   let total = 0;
   let completed = 0;
   for (const member of members) {

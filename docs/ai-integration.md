@@ -28,8 +28,11 @@ try {
   const result = await client.callTool({
     name: 'get_iteration_change_summary',
     arguments: {
-      projectId: PROJECT_ID, iterationId: ITERATION_ID, type: 'task',
-      from: new Date(now - 7 * 86400_000).toISOString(), to: new Date(now).toISOString(),
+      projectId: PROJECT_ID,
+      iterationId: ITERATION_ID,
+      type: 'task',
+      from: new Date(now - 7 * 86400_000).toISOString(),
+      to: new Date(now).toISOString(),
     },
   });
   if (result.isError) throw new Error('Summary not available for these selectors');

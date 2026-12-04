@@ -1,121 +1,149 @@
-import { expect,test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { startTestWeb } from '../support/fixtures';
 import { withTestDatabase } from '../support/setup-db';
 import { bootstrapAdmin } from '../../src/server/accounts/admin';
-import { login,SESSION_COOKIE } from '../../src/server/accounts/auth';
+import { login, SESSION_COOKIE } from '../../src/server/accounts/auth';
 import { createProject } from '../../src/server/projects/access';
 import { createItem } from '../../src/server/work-items/commands';
-import { listStatuses,saveIteration,setIterationArchived } from '../../src/server/work-items/settings';
+import { listStatuses, saveIteration, setIterationArchived } from '../../src/server/work-items/settings';
 import { db } from '../../src/server/db';
 
-test('finishes_card_from_table_filtered_to_open_statuses',async({page,context})=>{
-  const clean=await withTestDatabase();
-  let web:Awaited<ReturnType<typeof startTestWeb>>|undefined;
+test('finishes_card_from_table_filtered_to_open_statuses', async ({ page, context }) => {
+  const clean = await withTestDatabase();
+  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
   try {
-    const password='Board browser password 2026!';
-    const actor={kind:'user' as const,...await bootstrapAdmin({login:'root',displayName:'看板负责人',password})};
-    const p=await createProject(actor,{code:'FLOW',name:'看板联动',adminUserId:actor.userId});
-    const i=await saveIteration(actor,p.id,{name:'当前迭代',startsOn:'2026-10-01',endsOn:'2026-10-10'});
-    const archivedIter=await saveIteration(actor,p.id,{name:'历史归档迭代',startsOn:'2026-09-01',endsOn:'2026-09-10'});
-    await setIterationArchived(actor,p.id,archivedIter.id,true);
-    const scope={kind:'iteration' as const,iterationId:i.id};
-    const [open,,done]=await listStatuses(actor,p.id);
-    const task=await createItem(actor,p.id,{title:'拖入完成列',scope,assigneeId:actor.userId});
-    await createItem(actor,p.id,{title:'不匹配类型',scope,type:'defect'});
-    web=await startTestWeb();
-    await context.addCookies([{name:SESSION_COOKIE,value:(await login('root',password)).secret,url:web.url}]);
+    const password = 'Board browser password 2026!';
+    const actor = {
+      kind: 'user' as const,
+      ...(await bootstrapAdmin({ login: 'root', displayName: '看板负责人', password })),
+    };
+    const p = await createProject(actor, { code: 'FLOW', name: '看板联动', adminUserId: actor.userId });
+    const i = await saveIteration(actor, p.id, { name: '当前迭代', startsOn: '2026-10-01', endsOn: '2026-10-10' });
+    const archivedIter = await saveIteration(actor, p.id, {
+      name: '历史归档迭代',
+      startsOn: '2026-09-01',
+      endsOn: '2026-09-10',
+    });
+    await setIterationArchived(actor, p.id, archivedIter.id, true);
+    const scope = { kind: 'iteration' as const, iterationId: i.id };
+    const [open, , done] = await listStatuses(actor, p.id);
+    const task = await createItem(actor, p.id, { title: '拖入完成列', scope, assigneeId: actor.userId });
+    await createItem(actor, p.id, { title: '不匹配类型', scope, type: 'defect' });
+    web = await startTestWeb();
+    await context.addCookies([{ name: SESSION_COOKIE, value: (await login('root', password)).secret, url: web.url }]);
     await page.goto(`${web.url}/projects/${p.id}?scope=${i.id}`);
-    await expect(page.getByRole('link',{name:'看板',exact:true})).toBeVisible();
-    await page.getByRole('button',{name:/^筛选/}).click();
-    await page.getByRole('checkbox',{name:open.name,exact:true}).check();
-    await page.getByRole('checkbox',{name:'任务',exact:true}).check();
-    await page.getByRole('button',{name:'应用',exact:true}).click();
+    await expect(page.getByRole('link', { name: '看板', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: /^筛选/ }).click();
+    await page.getByRole('checkbox', { name: open.name, exact: true }).check();
+    await page.getByRole('checkbox', { name: '任务', exact: true }).check();
+    await page.getByRole('button', { name: '应用', exact: true }).click();
     await expect(page).toHaveURL(/config=/);
-    await expect(page.getByRole('button',{name:/^筛选/}).locator('.ws-popover-badge')).toHaveText('2');
-    await page.getByRole('button',{name:'更多',exact:true}).click();
-    await page.getByRole('link',{name:'已归档',exact:true}).click();
-    const archiveBanner=page.getByRole('region',{name:'归档模式'});
+    await expect(page.getByRole('button', { name: /^筛选/ }).locator('.ws-popover-badge')).toHaveText('2');
+    await page.getByRole('button', { name: '更多', exact: true }).click();
+    await page.getByRole('link', { name: '已归档', exact: true }).click();
+    const archiveBanner = page.getByRole('region', { name: '归档模式' });
     await expect(archiveBanner).toBeVisible();
-    await expect(archiveBanner.getByRole('link',{name:'返回当前工作项'})).toBeVisible();
-    await expect(page.getByRole('button',{name:'新建工作项'})).toHaveCount(0);
-    await page.getByRole('link',{name:'看板',exact:true}).click();
-    await expect(page.getByRole('button',{name:'新建工作项'})).toBeVisible();
-    const boardUrl=new URL(page.url());
+    await expect(archiveBanner.getByRole('link', { name: '返回当前工作项' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '新建工作项' })).toHaveCount(0);
+    await page.getByRole('link', { name: '看板', exact: true }).click();
+    await expect(page.getByRole('button', { name: '新建工作项' })).toBeVisible();
+    const boardUrl = new URL(page.url());
     expect(boardUrl.searchParams.get('scope')).toBe(i.id);
     expect(boardUrl.searchParams.has('archived')).toBe(false);
     await expect(page.getByText('表格的状态筛选不作用于看板')).toBeVisible();
-    await page.getByRole('button',{name:'新建工作项'}).click();
-    const createDialog=page.getByRole('dialog');
+    await page.getByRole('button', { name: '新建工作项' }).click();
+    const createDialog = page.getByRole('dialog');
     await expect(createDialog).toBeVisible();
     await expect(createDialog.getByLabel('新建标题')).toBeVisible();
     await expect(createDialog.getByLabel('初始状态')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(createDialog).not.toBeVisible();
-    const legacyUrl=new URL(boardUrl);
-    legacyUrl.searchParams.set('archived','1');
+    const legacyUrl = new URL(boardUrl);
+    legacyUrl.searchParams.set('archived', '1');
     await page.goto(legacyUrl.href);
-    await expect(page.getByRole('button',{name:'新建工作项'})).toBeVisible();
-    await expect(page.getByRole('link',{name:'表格',exact:true})).not.toHaveAttribute('href',/archived=/);
-    await expect(page.getByRole('link',{name:/不匹配类型/})).toHaveCount(0);
-    const handle=page.getByTestId(`drag-${task.id}`);
-    const column=page.getByRole('region',{name:'已完成',exact:true});
+    await expect(page.getByRole('button', { name: '新建工作项' })).toBeVisible();
+    await expect(page.getByRole('link', { name: '表格', exact: true })).not.toHaveAttribute('href', /archived=/);
+    await expect(page.getByRole('link', { name: /不匹配类型/ })).toHaveCount(0);
+    const handle = page.getByTestId(`drag-${task.id}`);
+    const column = page.getByRole('region', { name: '已完成', exact: true });
     await expect(column).toBeVisible();
     await handle.scrollIntoViewIfNeeded();
-    const a=await handle.boundingBox(),b=await column.boundingBox();
-    if (!a||!b) throw new Error('board drag nodes are missing');
-    await page.mouse.move(a.x+a.width/2,a.y+a.height/2);
+    const a = await handle.boundingBox(),
+      b = await column.boundingBox();
+    if (!a || !b) throw new Error('board drag nodes are missing');
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
     await page.mouse.down();
-    await page.mouse.move(a.x+a.width/2+8,a.y+a.height/2,{steps:2});
-    await page.mouse.move(b.x+b.width/2,b.y+b.height/2,{steps:18});
+    await page.mouse.move(a.x + a.width / 2 + 8, a.y + a.height / 2, { steps: 2 });
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 18 });
     await page.mouse.up();
-    await expect(column.getByRole('link',{name:/FLOW-1.*拖入完成列/})).toBeVisible();
-    await expect(page.getByRole('status').filter({hasText:'状态已更新'})).toBeVisible();
-    await column.getByRole('link',{name:/FLOW-1/}).click();
-    await expect(page.getByRole('combobox',{name:'状态',exact:true})).toHaveValue(done.id);
-    await expect(page.getByRole('combobox',{name:'负责人',exact:true})).toHaveValue(actor.userId);
+    await expect(column.getByRole('link', { name: /FLOW-1.*拖入完成列/ })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: '状态已更新' })).toBeVisible();
+    await column.getByRole('link', { name: /FLOW-1/ }).click();
+    await expect(page.getByRole('combobox', { name: '状态', exact: true })).toHaveValue(done.id);
+    await expect(page.getByRole('combobox', { name: '负责人', exact: true })).toHaveValue(actor.userId);
     await page.goBack();
-    await page.getByRole('link',{name:'表格',exact:true}).click();
-    await expect(page.getByRole('region',{name:'工作项表格'})).toBeVisible();
-    await expect(page.getByRole('link',{name:'拖入完成列'})).toHaveCount(0);
-    await page.getByRole('link',{name:'成员统计'}).click();
-    await expect(page.getByRole('row').filter({has:page.getByRole('rowheader',{name:'看板负责人'})})).toContainText('100%');
+    await page.getByRole('link', { name: '表格', exact: true }).click();
+    await expect(page.getByRole('region', { name: '工作项表格' })).toBeVisible();
+    await expect(page.getByRole('link', { name: '拖入完成列' })).toHaveCount(0);
+    await page.getByRole('link', { name: '成员统计' }).click();
+    await expect(
+      page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: '看板负责人' }) }),
+    ).toContainText('100%');
     await page.goto(`${web.url}/projects/${p.id}?scope=${archivedIter.id}&tab=board`);
-    await expect(page.getByRole('region',{name:'工作项看板'})).toBeVisible();
-    await expect(page.getByRole('button',{name:'新建工作项'})).toHaveCount(0);
-  } finally {try{await web?.close();}finally{await clean();}}
+    await expect(page.getByRole('region', { name: '工作项看板' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '新建工作项' })).toHaveCount(0);
+  } finally {
+    try {
+      await web?.close();
+    } finally {
+      await clean();
+    }
+  }
 });
 
-test('pages a filtered board and returns to the first page',async({page,context})=>{
-  const clean=await withTestDatabase();
-  let web:Awaited<ReturnType<typeof startTestWeb>>|undefined;
+test('pages a filtered board and returns to the first page', async ({ page, context }) => {
+  const clean = await withTestDatabase();
+  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
   try {
-    const password='Board paging browser password 2026!';
-    const actor={kind:'user' as const,...await bootstrapAdmin({login:'root',displayName:'看板负责人',password})};
-    const p=await createProject(actor,{code:'PAGES',name:'看板分页',adminUserId:actor.userId});
-    const [status]=await listStatuses(actor,p.id);
-    await db.query(`insert into work_items(id,project_id,number,title,type,status_id,priority,created_at)
+    const password = 'Board paging browser password 2026!';
+    const actor = {
+      kind: 'user' as const,
+      ...(await bootstrapAdmin({ login: 'root', displayName: '看板负责人', password })),
+    };
+    const p = await createProject(actor, { code: 'PAGES', name: '看板分页', adminUserId: actor.userId });
+    const [status] = await listStatuses(actor, p.id);
+    await db.query(
+      `insert into work_items(id,project_id,number,title,type,status_id,priority,created_at)
       select gen_random_uuid(),$1,n,'分页卡片','task',$2,'normal',timestamptz '2026-01-01' + make_interval(secs => n)
-      from generate_series(1,103) n`,[p.id,status.id]);
-    web=await startTestWeb();
-    await context.addCookies([{name:SESSION_COOKIE,value:(await login('root',password)).secret,url:web.url}]);
-    const query=new URLSearchParams({scope:'backlog',tab:'board',lanes:'1',q:'分页卡片'});
+      from generate_series(1,103) n`,
+      [p.id, status.id],
+    );
+    web = await startTestWeb();
+    await context.addCookies([{ name: SESSION_COOKIE, value: (await login('root', password)).secret, url: web.url }]);
+    const query = new URLSearchParams({ scope: 'backlog', tab: 'board', lanes: '1', q: '分页卡片' });
     await page.goto(`${web.url}/projects/${p.id}?${query}`);
-    const board=page.getByRole('region',{name:'工作项看板'});
-    const cards=board.getByRole('article');
+    const board = page.getByRole('region', { name: '工作项看板' });
+    const cards = board.getByRole('article');
     await expect(cards).toHaveCount(100);
-    await board.getByRole('link',{name:'下一页'}).click();
+    await board.getByRole('link', { name: '下一页' }).click();
     await expect(cards).toHaveCount(3);
-    await expect(board.getByRole('link',{name:/PAGES-101/})).toBeVisible();
-    const pagedUrl=new URL(page.url());
+    await expect(board.getByRole('link', { name: /PAGES-101/ })).toBeVisible();
+    const pagedUrl = new URL(page.url());
     expect(pagedUrl.searchParams.get('q')).toBe('分页卡片');
     expect(pagedUrl.searchParams.get('lanes')).toBe('1');
-    await board.getByRole('link',{name:'返回首页'}).click();
+    await board.getByRole('link', { name: '返回首页' }).click();
     await expect(cards).toHaveCount(100);
-    await expect(board.getByRole('link',{name:/PAGES-1 ·/})).toBeVisible();
+    await expect(board.getByRole('link', { name: /PAGES-1 ·/ })).toBeVisible();
     const anchor = JSON.parse(Buffer.from(pagedUrl.searchParams.get('cursor')!, 'base64url').toString());
     anchor.key.createdAt = '2026-01-01T00:00:00+23:59';
-    pagedUrl.searchParams.set('cursor',Buffer.from(JSON.stringify(anchor)).toString('base64url'));
+    pagedUrl.searchParams.set('cursor', Buffer.from(JSON.stringify(anchor)).toString('base64url'));
     expect((await page.goto(pagedUrl.toString()))?.status()).toBe(200);
     await expect(cards).toHaveCount(100);
-  } finally {try{await web?.close();}finally{await clean();}}
+  } finally {
+    try {
+      await web?.close();
+    } finally {
+      await clean();
+    }
+  }
 });

@@ -38,13 +38,22 @@ export function ProjectHeader({
       <div className="ws-header-inner">
         <div className="ws-header-top">
           <div className="ws-header-left">
-            <Link href="/projects" className="ws-back-link">我的项目</Link>
-            <span className="ws-header-sep" aria-hidden="true">/</span>
+            <Link href="/projects" className="ws-back-link">
+              我的项目
+            </Link>
+            <span className="ws-header-sep" aria-hidden="true">
+              /
+            </span>
             <h1 className="ws-project-title">
               <span className="ws-project-name">{project.name}</span>
               <span className="ws-project-code">{project.code}</span>
             </h1>
-            <WorkspacePopover key={currentScopeValue} label={currentScopeName} ariaLabel="切换范围" panelClassName="ws-scope-popover">
+            <WorkspacePopover
+              key={currentScopeValue}
+              label={currentScopeName}
+              ariaLabel="切换范围"
+              panelClassName="ws-scope-popover"
+            >
               {() => (
                 <form action={switchScope} className="ws-scope-form">
                   <button
@@ -96,48 +105,30 @@ export function ProjectHeader({
                 </form>
               )}
             </WorkspacePopover>
-            {selected && (
-              <span className="ws-header-dates">{formatIterationRange(selected)}</span>
-            )}
-            {selected?.archivedAt && (
-              <span className="ws-badge ws-badge-archived">已归档</span>
-            )}
+            {selected && <span className="ws-header-dates">{formatIterationRange(selected)}</span>}
+            {selected?.archivedAt && <span className="ws-badge ws-badge-archived">已归档</span>}
           </div>
           <div className="ws-header-right">
             {admin && (
-              <Link href={`/projects/${project.id}/settings`} className="ws-settings-link">项目设置</Link>
+              <Link href={`/projects/${project.id}/settings`} className="ws-settings-link">
+                项目设置
+              </Link>
             )}
           </div>
         </div>
         <nav aria-label="项目视图" className="ws-tabs">
-          <Link
-            href={tabHrefs.table}
-            className="ws-tab"
-            aria-current={activeTab === 'table' ? 'page' : undefined}
-          >
+          <Link href={tabHrefs.table} className="ws-tab" aria-current={activeTab === 'table' ? 'page' : undefined}>
             表格
           </Link>
-          <Link
-            href={tabHrefs.board}
-            className="ws-tab"
-            aria-current={activeTab === 'board' ? 'page' : undefined}
-          >
+          <Link href={tabHrefs.board} className="ws-tab" aria-current={activeTab === 'board' ? 'page' : undefined}>
             看板
           </Link>
           {tabHrefs.stats && (
-            <Link
-              href={tabHrefs.stats}
-              className="ws-tab"
-              aria-current={activeTab === 'stats' ? 'page' : undefined}
-            >
+            <Link href={tabHrefs.stats} className="ws-tab" aria-current={activeTab === 'stats' ? 'page' : undefined}>
               成员统计
             </Link>
           )}
-          <Link
-            href={tabHrefs.changes}
-            className="ws-tab"
-            aria-current={activeTab === 'changes' ? 'page' : undefined}
-          >
+          <Link href={tabHrefs.changes} className="ws-tab" aria-current={activeTab === 'changes' ? 'page' : undefined}>
             变更记录
           </Link>
         </nav>

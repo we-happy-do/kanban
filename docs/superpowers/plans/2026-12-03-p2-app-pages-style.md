@@ -46,6 +46,7 @@
 ### Task 1: 共用应用壳层、身份认证页（`/login`、`/change-password`）与我的项目（`/projects`）
 
 **Files:**
+
 - Create: `src/ui/shell/app-shell.css`
 - Create: `src/ui/shell/app-topbar.tsx`
 - Create: `src/ui/management/management.css`
@@ -57,6 +58,7 @@
 - Test: `tests/e2e/p2-pages-style.spec.ts`
 
 **Interfaces:**
+
 - Consumes: `workspace.css`（`.ws-page`、`--ws-*`、`.ws-btn`、`.ws-btn-primary`、`.ws-alert`）；`signIn`、`changePasswordAction`、`signOut`（`src/app/auth-actions.ts`）；`listVisibleProjects`（`src/server/projects/access.ts`）；`canAdministerWorkspace`（`src/server/accounts/admin.ts`）。
 - Produces:
   - `AppTopBar(props: { title: string; actions: ReactNode })`（`src/ui/shell/app-topbar.tsx`）：渲染 `.app-topbar`，左侧为几何四宫格 SVG 标识（`aria-hidden="true"`）与标题文本（`<span>` 或 `<a>`），右侧为 `.app-topbar-actions`。
@@ -65,6 +67,7 @@
 - [ ] **Step 1: 编写 Task 1 E2E 断言 `tests/e2e/p2-pages-style.spec.ts`（登录、改密与我的项目）**
 
 创建 `tests/e2e/p2-pages-style.spec.ts`，使用独立 `withTestDatabase` + `startTestWeb` 套件覆盖：
+
 - `/login` 在 `1280×800` 与 `390×844` 下渲染 `.ws-page` 与 `.app-auth-card`（桌面卡片宽 `<= 440px`），提交错误密码展示高对比 `role="alert"`，密码可见性切换按钮（`aria-label="切换密码可见性"`）可切换 `input[name="password"]` 的 `type` 为 `text`/`password`，且窄屏无整页横向溢出；
 - 临时凭据登录后跳转到 `/change-password`，展示 `.app-auth-card`、新密码表单与「退出登录」按钮，窄屏无整页横向溢出；
 - 普通成员与工作区管理员访问 `/projects`：展示 `.app-topbar` 与 `.projects-grid` 项目卡片（含项目代号与名称链接），工作区管理员可见「工作区管理」入口而普通成员不可见，无项目成员可见空状态提示「暂无项目。请联系管理员。」；窄屏 `390×844` 下无整页横向溢出。
@@ -100,12 +103,14 @@ git commit -m "feat(ui): style login, change-password, and projects home with sh
 ### Task 2: 工作项详情页（`/projects/[projectId]/items/[itemId]`）
 
 **Files:**
+
 - Create: `src/ui/item-detail/item-detail.css`
 - Modify: `src/app/projects/[projectId]/items/[itemId]/page.tsx:1-53`
 - Test: `tests/e2e/p2-pages-style.spec.ts`
 - Test: `tests/e2e/release.spec.ts`
 
 **Interfaces:**
+
 - Consumes: `workspace.css`（`.ws-page`、`.ws-status-pill`、`.ws-badge-archived`、`.ws-btn`、`.ws-btn-primary`、`.ws-alert`）；`app-shell.css`（`.app-subbar`、`.app-container-wide`、`.app-card`、`.app-field`、`.app-input`、`.app-select`、`.app-textarea`）；`saveItem`、`changeArchive`（`src/app/projects/[projectId]/actions.ts`）。
 - Produces:
   - `src/ui/item-detail/item-detail.css`：双栏详情网格（`.item-detail-grid`、`.item-detail-form` 使用 `display: contents`、`.item-detail-main`、`.item-detail-props`、`.item-detail-archive`、`.item-archived-banner`、`.item-readonly-desc` 及 `<= 900px` 单栏断点）。
@@ -113,6 +118,7 @@ git commit -m "feat(ui): style login, change-password, and projects home with sh
 - [ ] **Step 1: 在 `tests/e2e/p2-pages-style.spec.ts` 补充工作项详情页 E2E 断言**
 
 追加测试覆盖 Review Focus 1、2、4、5：
+
 - 活跃工作项详情页：验证 `<h1>` 包含 `{CODE}-{N} · {title}`，DOM 中不存在嵌套 `<form>`（`page.locator('form form')` 计数为 `0`），同时修改左栏「标题」「详情描述」与右栏「状态」「优先级」「截止日期」后点击「保存工作项」，刷新后全部 5 项修改均持久化；
 - 并发冲突态：后端先递增版本再提交保存，页面展示 `role="alert"` 冲突横幅；
 - 归档与停用状态恢复态：点击「归档工作项」后展示归档提示条与只读描述；在后端停用该工作项原状态后刷新，页面展示必选「恢复后状态」下拉框，选择启用状态点击「恢复工作项」后回到可编辑状态；
@@ -149,6 +155,7 @@ git commit -m "feat(ui): style work item detail page with two-column layout and 
 ### Task 3: 报表正文区 — 成员统计（`/stats`）与变更记录（`/changes`）
 
 **Files:**
+
 - Create: `src/ui/reporting/summary.ts`
 - Create: `src/ui/reporting/reporting.css`
 - Modify: `src/app/projects/[projectId]/stats/page.tsx:1-66`
@@ -159,6 +166,7 @@ git commit -m "feat(ui): style work item detail page with two-column layout and 
 - Test: `tests/e2e/p2-pages-style.spec.ts`
 
 **Interfaces:**
+
 - Consumes: `ProjectHeader`（`src/ui/workspace/project-header.tsx`）；`workspace.css`（`.ws-page`、`.ws-main`、`.ws-scroll-x`、`.ws-status-pill`、`.ws-alert`）；`app-shell.css`；`MemberRow`、`ChangeCategory`（`src/server/reporting/types.ts`）；`listStatuses`（`src/server/work-items/settings.ts`）。
 - Produces:
   - `MemberSummary = { total: number; completed: number; rate: number | null; ratePercent: number }`（`src/ui/reporting/summary.ts`）
@@ -169,12 +177,14 @@ git commit -m "feat(ui): style work item detail page with two-column layout and 
 - [ ] **Step 1: 编写单测 `tests/unit/reporting-summary.test.ts` 与报表样式 E2E 断言**
 
 在 `tests/unit/reporting-summary.test.ts` 断言：
+
 - `summarizeMemberStats([])` 返回 `{ total: 0, completed: 0, rate: null, ratePercent: 0 }`；
 - `summarizeMemberStats([{ total: 8, completed: 6 }, { total: 4, completed: 3 }])` 返回 `{ total: 12, completed: 9, rate: 0.75, ratePercent: 75 }`；
 - `formatCompletionRate(null)` 返回 `'—'`，`formatCompletionRate(0.625)` 返回 `'62.5%'`，`formatCompletionRate(1)` 返回 `'100%'`；
 - `changeCategoryTone('completed')` 返回 `'success'`、`changeCategoryTone('archived')` 返回 `'danger'`、`changeCategoryTone('moved_in')` 返回 `'primary'`、`changeCategoryTone('created')` 返回 `'muted'`。
 
 在 `tests/e2e/p2-pages-style.spec.ts` 追加断言：
+
 - `/stats`：验证 3 张汇总卡（统计事项总数、已完成事项、整体完成率，无 `NaN`）、空迭代时显示 `0` / `—`、选中成员后右侧明细卡显示 `全部` / `已完成` 切换链接与带 `data-category` 的语义状态胶囊，且精确 `rowheader` 匹配不被装饰首字徽章破坏；`/stats?scope=backlog` 渲染 `.ws-page` 居中提示卡；
 - `/changes`：验证筛选卡、「完整摘要」表中 `新建即完成` 子集标记、「事件来源」表语义变更徽章与非法时间区间 `role="alert"`；
 - `390×844` 下 `/stats`、`/stats?scope=backlog`、`/changes` 均无整页横向溢出且宽表保留在 `.ws-scroll-x` 内。
@@ -211,6 +221,7 @@ git commit -m "feat(ui): style member stats and changes reporting pages"
 ### Task 4: 项目设置（`/settings`）、AI 只读令牌（`/settings/tokens`）与工作区管理（`/admin`）及全量门禁验收
 
 **Files:**
+
 - Modify: `src/ui/management/management.css`
 - Modify: `src/app/projects/[projectId]/settings/page.tsx:1-62`
 - Modify: `src/app/projects/[projectId]/settings/tokens/page.tsx:1-28`
@@ -221,6 +232,7 @@ git commit -m "feat(ui): style member stats and changes reporting pages"
 - Test: `tests/e2e/p2-pages-style.spec.ts`
 
 **Interfaces:**
+
 - Consumes: `workspace.css`；`app-shell.css`（`.app-subbar`、`.app-container`、`.app-card`、`.app-inline-form`、`.app-chip*`、`.app-table`、`.app-secret-box`、`.app-status-banner`）；`AppTopBar`（`src/ui/shell/app-topbar.tsx`）；现有 Server Actions（`changeSettings`、`issueProjectToken`、`revokeProjectToken`、`administerWorkspace`、`signOut`）。
 - Produces:
   - 完整 `src/ui/management/management.css`（覆盖项目卡片、设置三区卡片行内编辑条、状态行排序/启停操作组、成员列表、令牌页与工作区管理页）。
@@ -228,6 +240,7 @@ git commit -m "feat(ui): style member stats and changes reporting pages"
 - [ ] **Step 1: 在 `tests/e2e/p2-pages-style.spec.ts` 补充设置、令牌与工作区管理 E2E 断言**
 
 追加测试覆盖 Review Focus 4、5：
+
 - `/projects/[projectId]/settings`：验证返回子顶栏与「管理 AI 只读令牌」链接、三张卡片（`迭代`、`状态`、`成员`），执行新建迭代、归档迭代与状态改名正常生效；`390×844` 无整页横向溢出；
 - `/projects/[projectId]/settings/tokens`：验证签发只读令牌后 `.app-secret-box` 显示一次性密钥且窄屏不产生横向溢出，点击「隐藏」收起密钥，点击「撤销令牌」后状态更新为「已撤销」；
 - `/admin`：验证 `.app-topbar`、「账户」与「项目」两张卡片，发放临时凭据后 `data-testid="temporary-credential"` 位于 `.app-secret-box` 且在 `390×844` 窄屏下无整页横向溢出。

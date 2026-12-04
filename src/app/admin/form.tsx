@@ -14,11 +14,7 @@ export type AdminFormProps = {
 export function AdminForm({ operation, label, children, className, variant = 'default' }: AdminFormProps) {
   const [state, action, pending] = useActionState(administerWorkspace, {});
   const btnClass =
-    variant === 'primary'
-      ? 'ws-btn ws-btn-primary'
-      : variant === 'danger'
-        ? 'ws-btn app-btn-danger'
-        : 'ws-btn';
+    variant === 'primary' ? 'ws-btn ws-btn-primary' : variant === 'danger' ? 'ws-btn app-btn-danger' : 'ws-btn';
 
   return (
     <form action={action} className={className ? `mgmt-admin-form ${className}` : 'mgmt-admin-form'}>

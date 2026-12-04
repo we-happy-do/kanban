@@ -12,7 +12,7 @@ async function main() {
     const login = loginSchema.parse(rawLogin);
     const password = passwordSchema.parse((await readFile('/dev/stdin', 'utf8')).replace(/\r?\n$/, ''));
     const hash = await hashPassword(password);
-    const updated = await transaction(async client => {
+    const updated = await transaction(async (client) => {
       const res = await client.query<{ id: string }>(
         `update accounts
            set password_hash = $1,

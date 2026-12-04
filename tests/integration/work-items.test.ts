@@ -23,10 +23,22 @@ beforeAll(async () => {
   settings = await import('../../src/server/work-items/settings');
   events = await import('../../src/server/work-items/events');
 });
-afterAll(async () => { await cleanup?.(); });
-const project = async () => (await createProject(actor, { name: '项目', code: `P${++sequence}`, adminUserId: actor.kind === 'user' ? actor.userId : '' })).id;
+afterAll(async () => {
+  await cleanup?.();
+});
+const project = async () =>
+  (
+    await createProject(actor, {
+      name: '项目',
+      code: `P${++sequence}`,
+      adminUserId: actor.kind === 'user' ? actor.userId : '',
+    })
+  ).id;
 const item = (p: Id, title = '待办', scope: Scope = backlog) => commands.createItem(actor, p, { title, scope });
-const sprint = async (p: Id) => iteration((await settings.saveIteration(actor, p, { name: '迭代', startsOn: '2026-10-01', endsOn: '2026-10-08' })).id);
+const sprint = async (p: Id) =>
+  iteration(
+    (await settings.saveIteration(actor, p, { name: '迭代', startsOn: '2026-10-01', endsOn: '2026-10-08' })).id,
+  );
 async function member(p: Id) {
   const user = (await createAccount(actor, { login: `user${++sequence}`, displayName: '成员' })).userId;
   await setProjectMembership(actor, p, user, 'member');
@@ -43,14 +55,20 @@ async function ordered<A, B>(p: Id, first: () => Promise<A>, second: () => Promi
   const wait = async (count: number) => {
     for (let n = 0; n < 100; n++) {
       // PostgreSQL reports both hard and queue-order blockers.
-      const { rows: [{ waiting }] } = await db.query<{ waiting: number }>(`select count(*)::int as waiting from pg_stat_activity
+      const {
+        rows: [{ waiting }],
+      } = await db.query<{ waiting: number }>(`select count(*)::int as waiting from pg_stat_activity
         where wait_event_type='Lock' and query like '%from projects%' and pg_blocking_pids(pid) <> '{}'`);
       if (waiting >= count) return;
       await sleep(15);
     }
     throw new Error(`Expected ${count} service call(s) to wait on project lock ${pid}`);
   };
-  const observe = <T>(run: () => Promise<T>) => run().then(value => ({ ok: true as const, value }), error => ({ ok: false as const, error }));
+  const observe = <T>(run: () => Promise<T>) =>
+    run().then(
+      (value) => ({ ok: true as const, value }),
+      (error) => ({ ok: false as const, error }),
+    );
   try {
     const a = observe(first);
     await wait(1);
@@ -58,57 +76,83 @@ async function ordered<A, B>(p: Id, first: () => Promise<A>, second: () => Promi
     await wait(2);
     await lock.query('commit');
     return await Promise.all([a, b]);
-  } finally { await lock.end(); }
+  } finally {
+    await lock.end();
+  }
 }
 
 test('last_active_status_cannot_be_disabled_even_concurrently', async () => {
   const p = await project();
-  const initial = (await settings.listStatuses(actor, p)).find(s => s.category === 'started')!;
+  const initial = (await settings.listStatuses(actor, p)).find((s) => s.category === 'started')!;
   const other = await settings.saveStatus(actor, p, { name: '评审中', category: 'started' });
-  const results = await Promise.allSettled([initial.id, other.id].map(id => settings.setStatusEnabled(actor, p, id, false)));
-  expect(results.filter(x => x.status === 'fulfilled')).toHaveLength(1);
-  expect((await settings.listStatuses(actor, p)).filter(s => s.category === 'started' && s.enabled)).toHaveLength(1);
+  const results = await Promise.allSettled(
+    [initial.id, other.id].map((id) => settings.setStatusEnabled(actor, p, id, false)),
+  );
+  expect(results.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+  expect((await settings.listStatuses(actor, p)).filter((s) => s.category === 'started' && s.enabled)).toHaveLength(1);
 });
 
 test('moves_preserve_concurrent_title_edits', async () => {
-  const p = await project(), target = await sprint(p), task = await item(p);
-  const [edit, move] = await ordered(p, () => commands.editItem(actor, p, task.id, task.version, { title: '更新标题' }),
-    () => commands.moveItems(actor, p, { ids: [task.id], source: backlog, target }));
+  const p = await project(),
+    target = await sprint(p),
+    task = await item(p);
+  const [edit, move] = await ordered(
+    p,
+    () => commands.editItem(actor, p, task.id, task.version, { title: '更新标题' }),
+    () => commands.moveItems(actor, p, { ids: [task.id], source: backlog, target }),
+  );
   expect(edit.ok && move.ok).toBe(true);
   expect(await commands.getItem(actor, p, task.id)).toMatchObject({ title: '更新标题', scope: target });
 });
 
 test('rejects_atomic_move_when_source_or_target_changes', async () => {
-  const p = await project(), target = await sprint(p), one = await item(p), two = await item(p);
+  const p = await project(),
+    target = await sprint(p),
+    one = await item(p),
+    two = await item(p);
   if (target.kind !== 'iteration') throw new Error('fixture');
   const move = () => commands.moveItems(actor, p, { ids: [two.id, one.id], source: backlog, target });
-  const [archived, rejected] = await ordered(p, () => settings.setIterationArchived(actor, p, target.iterationId, true), move);
+  const [archived, rejected] = await ordered(
+    p,
+    () => settings.setIterationArchived(actor, p, target.iterationId, true),
+    move,
+  );
   expect(archived.ok).toBe(true);
   expect(rejected).toMatchObject({ ok: false, error: { code: 'conflict' } });
-  expect(await Promise.all([one.id, two.id].map(async id => (await commands.getItem(actor, p, id)).scope))).toEqual([backlog, backlog]);
+  expect(await Promise.all([one.id, two.id].map(async (id) => (await commands.getItem(actor, p, id)).scope))).toEqual([
+    backlog,
+    backlog,
+  ]);
   await settings.setIterationArchived(actor, p, target.iterationId, false);
   await commands.moveItems(actor, p, { ids: [one.id], source: backlog, target });
   await expect(move()).rejects.toMatchObject({ code: 'conflict' });
   expect((await commands.getItem(actor, p, two.id)).scope).toEqual(backlog);
-  const [movedFirst, archiveSecond] = await ordered(p,
+  const [movedFirst, archiveSecond] = await ordered(
+    p,
     () => commands.moveItems(actor, p, { ids: [two.id], source: backlog, target }),
-    () => settings.setIterationArchived(actor, p, target.iterationId, true));
+    () => settings.setIterationArchived(actor, p, target.iterationId, true),
+  );
   expect(movedFirst.ok && archiveSecond.ok).toBe(true);
   expect((await commands.getItem(actor, p, two.id)).scope).toEqual(target);
 });
 
 test('optimistic_edit_rejects_stale_version', async () => {
-  const p = await project(), task = await item(p);
+  const p = await project(),
+    task = await item(p);
   await commands.editItem(actor, p, task.id, task.version, { title: '先更新' });
-  await expect(commands.editItem(actor, p, task.id, task.version, { title: '过时更新' })).rejects.toMatchObject({ code: 'conflict' });
+  await expect(commands.editItem(actor, p, task.id, task.version, { title: '过时更新' })).rejects.toMatchObject({
+    code: 'conflict',
+  });
   expect((await commands.getItem(actor, p, task.id)).title).toBe('先更新');
 });
 
 test('creation_in_completed_status_emits_only_created', async () => {
   const p = await project();
-  const done = (await settings.listStatuses(actor, p)).find(s => s.category === 'completed')!;
+  const done = (await settings.listStatuses(actor, p)).find((s) => s.category === 'completed')!;
   const task = await commands.createItem(actor, p, { title: '已完成', scope: backlog, statusId: done.id });
-  expect(await events.listItemEvents(actor, p, task.id)).toMatchObject([{ kind: 'created', before: null, after: { scope: backlog, statusCategory: 'completed' } }]);
+  expect(await events.listItemEvents(actor, p, task.id)).toMatchObject([
+    { kind: 'created', before: null, after: { scope: backlog, statusCategory: 'completed' } },
+  ]);
 });
 
 test('restore_from_disabled_status_emits_restore_and_status', async () => {
@@ -118,24 +162,35 @@ test('restore_from_disabled_status_emits_restore_and_status', async () => {
   const archived = await commands.archiveItem(actor, p, task.id, task.version);
   await settings.setStatusEnabled(actor, p, special.id, false);
   await expect(commands.restoreItem(actor, p, task.id, archived.version)).rejects.toMatchObject({ code: 'invalid' });
-  const standard = (await settings.listStatuses(actor, p)).find(s => s.category === 'unstarted')!;
+  const standard = (await settings.listStatuses(actor, p)).find((s) => s.category === 'unstarted')!;
   const restored = await commands.restoreItem(actor, p, task.id, archived.version, standard.id);
   expect(restored).toMatchObject({ archivedAt: null, statusId: standard.id });
-  const recent = (await events.listItemEvents(actor, p, task.id)).filter(e => ['restored','status'].includes(e.kind));
-  expect(recent.map(e => e.kind).sort()).toEqual(['restored','status']);
-  expect(recent[0]).toMatchObject({ changeId: recent[1].changeId, occurredAt: recent[1].occurredAt,
-    before: { statusCategory: 'completed' }, after: { statusCategory: 'unstarted' } });
+  const recent = (await events.listItemEvents(actor, p, task.id)).filter((e) =>
+    ['restored', 'status'].includes(e.kind),
+  );
+  expect(recent.map((e) => e.kind).sort()).toEqual(['restored', 'status']);
+  expect(recent[0]).toMatchObject({
+    changeId: recent[1].changeId,
+    occurredAt: recent[1].occurredAt,
+    before: { statusCategory: 'completed' },
+    after: { statusCategory: 'unstarted' },
+  });
 });
 
 test('keeps_inactive_assignee_on_unrelated_edit_but_rejects_new_assignment', async () => {
-  const p = await project(), a = await member(p), b = await member(p), c = await member(p);
+  const p = await project(),
+    a = await member(p),
+    b = await member(p),
+    c = await member(p);
   let task = await commands.createItem(actor, p, { title: '初始', scope: backlog, assigneeId: a });
   await disableAccount(actor, a);
   await setProjectMembership(actor, p, b, null);
   task = await commands.editItem(actor, p, task.id, task.version, { title: '省略负责人' });
   task = await commands.editItem(actor, p, task.id, task.version, { title: '保留旧负责人', assigneeId: a });
   expect(task.assigneeId).toBe(a);
-  await expect(commands.editItem(actor, p, task.id, task.version, { assigneeId: b })).rejects.toMatchObject({ code: 'invalid' });
+  await expect(commands.editItem(actor, p, task.id, task.version, { assigneeId: b })).rejects.toMatchObject({
+    code: 'invalid',
+  });
   task = await commands.editItem(actor, p, task.id, task.version, { assigneeId: null });
   expect(task.assigneeId).toBeNull();
   task = await commands.editItem(actor, p, task.id, task.version, { assigneeId: c });
@@ -143,24 +198,41 @@ test('keeps_inactive_assignee_on_unrelated_edit_but_rejects_new_assignment', asy
 });
 
 test('assignment_after_member_deactivation_fails_under_shared_project_lock', async () => {
-  const p = await project(), a = await member(p), b = await member(p), task = await item(p);
-  const [disabled, assignment] = await ordered(p, () => disableAccount(actor, a),
-    () => commands.editItem(actor, p, task.id, task.version, { assigneeId: a }));
+  const p = await project(),
+    a = await member(p),
+    b = await member(p),
+    task = await item(p);
+  const [disabled, assignment] = await ordered(
+    p,
+    () => disableAccount(actor, a),
+    () => commands.editItem(actor, p, task.id, task.version, { assigneeId: a }),
+  );
   expect(disabled.ok).toBe(true);
   expect(assignment).toMatchObject({ ok: false, error: { code: 'invalid' } });
-  const [assignmentFirst, disabledSecond] = await ordered(p,
-    () => commands.editItem(actor, p, task.id, task.version, { assigneeId: b }), () => disableAccount(actor, b));
+  const [assignmentFirst, disabledSecond] = await ordered(
+    p,
+    () => commands.editItem(actor, p, task.id, task.version, { assigneeId: b }),
+    () => disableAccount(actor, b),
+  );
   expect(assignmentFirst.ok && disabledSecond.ok).toBe(true);
   expect((await commands.getItem(actor, p, task.id)).assigneeId).toBe(b);
 });
 
 test('isolates_project_references_and_never_reuses_numbers', async () => {
-  const p = await project(), foreign = await project(), foreignScope = await sprint(foreign), foreignUser = await member(foreign);
+  const p = await project(),
+    foreign = await project(),
+    foreignScope = await sprint(foreign),
+    foreignUser = await member(foreign);
   const foreignStatus = (await settings.listStatuses(actor, foreign))[0].id;
   await expect(item(p, '错误迭代', foreignScope)).rejects.toMatchObject({ code: 'not_found' });
-  await expect(commands.createItem(actor, p, { title: '错误状态', scope: backlog, statusId: foreignStatus })).rejects.toMatchObject({ code: 'invalid' });
-  await expect(commands.createItem(actor, p, { title: '错误负责人', scope: backlog, assigneeId: foreignUser })).rejects.toMatchObject({ code: 'invalid' });
-  const one = await item(p), other = await item(foreign);
+  await expect(
+    commands.createItem(actor, p, { title: '错误状态', scope: backlog, statusId: foreignStatus }),
+  ).rejects.toMatchObject({ code: 'invalid' });
+  await expect(
+    commands.createItem(actor, p, { title: '错误负责人', scope: backlog, assigneeId: foreignUser }),
+  ).rejects.toMatchObject({ code: 'invalid' });
+  const one = await item(p),
+    other = await item(foreign);
   await commands.archiveItem(actor, p, one.id, one.version);
   const two = await item(p);
   expect([one.number, two.number, other.number]).toEqual([1, 2, 1]);

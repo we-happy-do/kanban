@@ -6,7 +6,9 @@ function connectionPool(): Pool {
     const connectionString = process.env.DATABASE_URL;
     if (!connectionString) throw new Error('DATABASE_URL is required');
     pool = new Pool({ connectionString, connectionTimeoutMillis: 3_000, max: 10 });
-    pool.on('error', () => { console.error('Idle database connection failed'); });
+    pool.on('error', () => {
+      console.error('Idle database connection failed');
+    });
   }
   return pool;
 }
@@ -26,8 +28,11 @@ export async function transaction<T>(run: (client: PoolClient) => Promise<T>): P
     await client.query('COMMIT');
     return result;
   } catch (error) {
-    try { await client.query('ROLLBACK'); }
-    catch { discard = true; }
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      discard = true;
+    }
     throw error;
   } finally {
     client.release(discard);

@@ -31,12 +31,54 @@
   color: var(--ws-text-secondary);
 }
 
-.board-lane { margin-block: 1rem; }
-.board-columns { display: flex; gap: .7rem; overflow-x: auto; padding-bottom: .5rem; align-items: stretch; }
-.board-column { background: var(--ws-surface-hover); border: 1px solid var(--ws-border); flex: 0 0 15rem; min-height: 13rem; padding: .6rem; border-radius: var(--ws-radius-md); }
-.board-column[data-over=true] { outline: 2px solid var(--ws-primary); outline-offset: -2px; background: var(--ws-primary-soft); }
-.board-column > h4 { margin: .2rem 0 .7rem; color: var(--ws-text); font-size: 13px; font-weight: 600; }
-.board-card { background: var(--ws-surface); color: var(--ws-text); border: 1px solid var(--ws-border); border-radius: var(--ws-radius-sm); padding: .6rem; margin-block: .4rem; overflow-wrap: anywhere; box-shadow: var(--ws-shadow-sm); }
-.board-card p { font-size: .86rem; margin: .4rem 0; color: var(--ws-text-secondary); }
-.board-drag { touch-action: none; cursor: grab; }
-.board-drag:active { cursor: grabbing; }
+.board-lane {
+  margin-block: 1rem;
+}
+.board-columns {
+  display: flex;
+  gap: 0.7rem;
+  overflow-x: auto;
+  padding-bottom: 0.5rem;
+  align-items: stretch;
+}
+.board-column {
+  background: var(--ws-surface-hover);
+  border: 1px solid var(--ws-border);
+  flex: 0 0 15rem;
+  min-height: 13rem;
+  padding: 0.6rem;
+  border-radius: var(--ws-radius-md);
+}
+.board-column[data-over='true'] {
+  outline: 2px solid var(--ws-primary);
+  outline-offset: -2px;
+  background: var(--ws-primary-soft);
+}
+.board-column > h4 {
+  margin: 0.2rem 0 0.7rem;
+  color: var(--ws-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.board-card {
+  background: var(--ws-surface);
+  color: var(--ws-text);
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-sm);
+  padding: 0.6rem;
+  margin-block: 0.4rem;
+  overflow-wrap: anywhere;
+  box-shadow: var(--ws-shadow-sm);
+}
+.board-card p {
+  font-size: 0.86rem;
+  margin: 0.4rem 0;
+  color: var(--ws-text-secondary);
+}
+.board-drag {
+  touch-action: none;
+  cursor: grab;
+}
+.board-drag:active {
+  cursor: grabbing;
+}

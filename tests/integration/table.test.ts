@@ -6,71 +6,128 @@ import { createItem } from '../../src/server/work-items/commands';
 import { listStatuses, saveIteration } from '../../src/server/work-items/settings';
 import { db } from '../../src/server/db';
 
-const backlog = {kind:'backlog'} as const;
+const backlog = { kind: 'backlog' } as const;
 let cleanup: () => Promise<void>;
-let actor: {kind:'user';userId:string};
+let actor: { kind: 'user'; userId: string };
 let views: typeof import('../../src/server/views/queries');
 beforeAll(async () => {
   cleanup = await withTestDatabase();
-  actor = {kind:'user',...await bootstrapAdmin({ login:'root',displayName:'管理员',password:'Table test password 2026!' })};
+  actor = {
+    kind: 'user',
+    ...(await bootstrapAdmin({ login: 'root', displayName: '管理员', password: 'Table test password 2026!' })),
+  };
   views = await import('../../src/server/views/queries');
 });
-afterAll(async () => { await cleanup?.(); });
+afterAll(async () => {
+  await cleanup?.();
+});
 
 test('groups_filtered_rows_and_rejects_over_limit_without_truncation', async () => {
-  const p = await createProject(actor,{code:'GROUP',name:'项目',adminUserId:actor.userId});
-  const [open, running, done] = await listStatuses(actor,p.id);
-  for (const [title,statusId,type] of [['已完',done.id,'task'],['待办',open.id,'task'],['需求',open.id,'requirement'],['处理中',running.id,'task']] as const) {
-    await createItem(actor,p.id,{title,scope:backlog,statusId,type});
+  const p = await createProject(actor, { code: 'GROUP', name: '项目', adminUserId: actor.userId });
+  const [open, running, done] = await listStatuses(actor, p.id);
+  for (const [title, statusId, type] of [
+    ['已完', done.id, 'task'],
+    ['待办', open.id, 'task'],
+    ['需求', open.id, 'requirement'],
+    ['处理中', running.id, 'task'],
+  ] as const) {
+    await createItem(actor, p.id, { title, scope: backlog, statusId, type });
   }
-  const config = {...views.defaultView,groupBy:['status','assignee','type'] as const,filters:{statusIds:[done.id,open.id],types:['task'] as const}};
-  const result = await views.queryTable(actor,p.id,backlog,{config:{...config,groupBy:[...config.groupBy],filters:{...config.filters,types:[...config.filters.types]}}});
-  expect(result).toMatchObject({kind:'grouped',groups:[{key:open.id,count:1},{key:done.id,count:1}]});
-  await db.query(`insert into work_items(id,project_id,number,title,type,status_id,priority)
-    select gen_random_uuid(),$1,100+n,'自动任务','task',$2,'normal' from generate_series(1,999) n`,[p.id,open.id]);
-  expect(await views.queryTable(actor,p.id,backlog,{config:{...views.defaultView,groupBy:['status'],filters:{types:['task'],statusIds:[open.id,done.id]}}})).toEqual({kind:'group_limit'});
+  const config = {
+    ...views.defaultView,
+    groupBy: ['status', 'assignee', 'type'] as const,
+    filters: { statusIds: [done.id, open.id], types: ['task'] as const },
+  };
+  const result = await views.queryTable(actor, p.id, backlog, {
+    config: {
+      ...config,
+      groupBy: [...config.groupBy],
+      filters: { ...config.filters, types: [...config.filters.types] },
+    },
+  });
+  expect(result).toMatchObject({
+    kind: 'grouped',
+    groups: [
+      { key: open.id, count: 1 },
+      { key: done.id, count: 1 },
+    ],
+  });
+  await db.query(
+    `insert into work_items(id,project_id,number,title,type,status_id,priority)
+    select gen_random_uuid(),$1,100+n,'自动任务','task',$2,'normal' from generate_series(1,999) n`,
+    [p.id, open.id],
+  );
+  expect(
+    await views.queryTable(actor, p.id, backlog, {
+      config: {
+        ...views.defaultView,
+        groupBy: ['status'],
+        filters: { types: ['task'], statusIds: [open.id, done.id] },
+      },
+    }),
+  ).toEqual({ kind: 'group_limit' });
 });
 
 test('paging is stable and scoped and search treats percent and underscore literally', async () => {
-  const p = await createProject(actor,{code:'FIND',name:'项目',adminUserId:actor.userId});
-  const [status] = await listStatuses(actor,p.id);
-  await db.query(`insert into work_items(id,project_id,number,title,type,status_id,priority)
-    select gen_random_uuid(),$1,n,'same','task',$2,'normal' from generate_series(1,51) n`,[p.id,status.id]);
-  await db.query("update work_items set title='Literal %_ mark' where project_id=$1 and number=51",[p.id]);
-  const config = {...views.defaultView,sort:[{key:'title' as const,direction:'asc' as const}]};
-  const first = await views.queryTable(actor,p.id,backlog,{config});
+  const p = await createProject(actor, { code: 'FIND', name: '项目', adminUserId: actor.userId });
+  const [status] = await listStatuses(actor, p.id);
+  await db.query(
+    `insert into work_items(id,project_id,number,title,type,status_id,priority)
+    select gen_random_uuid(),$1,n,'same','task',$2,'normal' from generate_series(1,51) n`,
+    [p.id, status.id],
+  );
+  await db.query("update work_items set title='Literal %_ mark' where project_id=$1 and number=51", [p.id]);
+  const config = { ...views.defaultView, sort: [{ key: 'title' as const, direction: 'asc' as const }] };
+  const first = await views.queryTable(actor, p.id, backlog, { config });
   if (first.kind !== 'flat' || !first.nextCursor) throw new Error('expected one page and a continuation');
-  const second = await views.queryTable(actor,p.id,backlog,{config,cursor:first.nextCursor});
-  expect(second.kind === 'flat' && second.items.filter(x => !first.items.some(r => r.id === x.id))).toHaveLength(1);
-  const i = await saveIteration(actor,p.id,{name:'另一范围',startsOn:'2026-01-01',endsOn:'2026-01-02'});
-  await expect(views.queryTable(actor,p.id,{kind:'iteration',iterationId:i.id},{config,cursor:first.nextCursor})).rejects.toMatchObject({code:'invalid'});
-  expect(await views.queryTable(actor,p.id,backlog,{config,search:'%_'})).toMatchObject({kind:'flat',items:[{number:51}],nextCursor:null});
-  expect(await views.queryTable(actor,p.id,backlog,{config,search:'FIND-51'})).toMatchObject({kind:'flat',items:[{number:51}]});
+  const second = await views.queryTable(actor, p.id, backlog, { config, cursor: first.nextCursor });
+  expect(second.kind === 'flat' && second.items.filter((x) => !first.items.some((r) => r.id === x.id))).toHaveLength(1);
+  const i = await saveIteration(actor, p.id, { name: '另一范围', startsOn: '2026-01-01', endsOn: '2026-01-02' });
+  await expect(
+    views.queryTable(actor, p.id, { kind: 'iteration', iterationId: i.id }, { config, cursor: first.nextCursor }),
+  ).rejects.toMatchObject({ code: 'invalid' });
+  expect(await views.queryTable(actor, p.id, backlog, { config, search: '%_' })).toMatchObject({
+    kind: 'flat',
+    items: [{ number: 51 }],
+    nextCursor: null,
+  });
+  expect(await views.queryTable(actor, p.id, backlog, { config, search: 'FIND-51' })).toMatchObject({
+    kind: 'flat',
+    items: [{ number: 51 }],
+  });
 });
 
 test('the board pages cards in rank order without loading descriptions', async () => {
   const { queryBoard } = await import('../../src/server/views/board');
-  const p = await createProject(actor,{code:'CARD',name:'项目',adminUserId:actor.userId});
-  const [status] = await listStatuses(actor,p.id);
-  await db.query(`insert into work_items(id,project_id,number,title,description,type,status_id,priority,due_date,created_at)
+  const p = await createProject(actor, { code: 'CARD', name: '项目', adminUserId: actor.userId });
+  const [status] = await listStatuses(actor, p.id);
+  await db.query(
+    `insert into work_items(id,project_id,number,title,description,type,status_id,priority,due_date,created_at)
     select gen_random_uuid(),$1,n,'Board card','Details only','task',$2,
            case when n=103 then 'urgent' else 'normal' end,
            case when n=101 then date '2026-01-05' end,
            timestamptz '2026-01-01' + make_interval(secs => n)
-    from generate_series(1,103) n`,[p.id,status.id]);
-  const input = {filters:{},search:'Board card',swimlanes:true};
+    from generate_series(1,103) n`,
+    [p.id, status.id],
+  );
+  const input = { filters: {}, search: 'Board card', swimlanes: true };
   const cards = (board: Awaited<ReturnType<typeof queryBoard>>) =>
-    board.lanes.flatMap(lane => lane.columns.flatMap(column => column.items));
+    board.lanes.flatMap((lane) => lane.columns.flatMap((column) => column.items));
 
-  const first = await queryBoard(actor,p.id,backlog,input);
+  const first = await queryBoard(actor, p.id, backlog, input);
   expect(cards(first)).toHaveLength(100);
-  expect(cards(first).slice(0,3).map(card => card.number)).toEqual([103,101,1]);
-  expect(cards(first).every(card => !('description' in card))).toBe(true);
+  expect(
+    cards(first)
+      .slice(0, 3)
+      .map((card) => card.number),
+  ).toEqual([103, 101, 1]);
+  expect(cards(first).every((card) => !('description' in card))).toBe(true);
   expect(first.nextCursor).toBeTruthy();
 
-  const second = await queryBoard(actor,p.id,backlog,{...input,cursor:first.nextCursor!});
-  expect(cards(second).map(card => card.number)).toEqual([99,100,102]);
+  const second = await queryBoard(actor, p.id, backlog, { ...input, cursor: first.nextCursor! });
+  expect(cards(second).map((card) => card.number)).toEqual([99, 100, 102]);
   expect(second.nextCursor).toBeNull();
-  await expect(queryBoard(actor,p.id,backlog,{...input,search:'other',cursor:first.nextCursor!}))
-    .rejects.toMatchObject({code:'invalid'});
+  await expect(
+    queryBoard(actor, p.id, backlog, { ...input, search: 'other', cursor: first.nextCursor! }),
+  ).rejects.toMatchObject({ code: 'invalid' });
 });
