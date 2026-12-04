@@ -13,7 +13,6 @@ import {
   listStatuses,
   saveIteration,
   saveStatus,
-  setDefaultStatus,
   setIterationArchived,
   setStatusEnabled,
 } from '../../src/server/work-items/settings';
@@ -223,27 +222,31 @@ test('rich_events_resolve_historical_labels_for_inactive_members_statuses_and_it
     endsOn: '2026-12-04',
   });
   const scope = { kind: 'iteration', iterationId: iteration.id } as const;
-  const item = await createItem(admin, projectId, { title: '历史工作项', scope, assigneeId: assignee.userId });
+  const prior = await saveStatus(admin, projectId, { name: '待安排', category: 'unstarted' });
+  const item = await createItem(admin, projectId, {
+    title: '历史工作项',
+    scope,
+    assigneeId: assignee.userId,
+    statusId: prior.id,
+  });
   const started = (await listStatuses(admin, projectId)).find(({ category }) => category === 'started')!;
   await editItem(admin, projectId, item.id, item.version, { statusId: started.id, assigneeId: null });
   await moveItems(admin, projectId, { ids: [item.id], source: scope, target: backlog });
   await setIterationArchived(admin, projectId, iteration.id, true);
-  const replacement = await saveStatus(admin, projectId, { name: '待安排', category: 'unstarted' });
-  await setDefaultStatus(admin, projectId, replacement.id);
   await setStatusEnabled(admin, projectId, item.statusId, false);
   await setProjectMembership(admin, projectId, assignee.userId, null);
   const events = await collaboration.listRichItemEvents(admin, projectId, item.id);
   expect(events.find((event) => event.kind === 'created')).toMatchObject({
     actorName: '管理员',
     beforeStatusName: null,
-    afterStatusName: '未开始',
+    afterStatusName: '待安排',
     beforeAssigneeName: null,
     afterAssigneeName: '原负责人',
     beforeIterationName: null,
     afterIterationName: '第一迭代',
   });
   expect(events.find((event) => event.kind === 'status')).toMatchObject({
-    beforeStatusName: '未开始',
+    beforeStatusName: '待安排',
     afterStatusName: '进行中',
     beforeAssigneeName: '原负责人',
     afterAssigneeName: null,

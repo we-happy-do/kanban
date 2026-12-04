@@ -9,6 +9,7 @@ const status = (id: string, position: number, enabled = true): Status => ({
   position,
   enabled,
   isDefault: false,
+  applicableTypes: ['task', 'requirement', 'defect'],
   category: 'started',
 });
 const row = (id: string, extra: Partial<TableRow> = {}): TableRow => ({

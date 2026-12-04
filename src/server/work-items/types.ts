@@ -39,6 +39,7 @@ export type Status = {
   position: number;
   enabled: boolean;
   isDefault: boolean;
+  applicableTypes: ItemType[];
 };
 export type Iteration = { id: Id; name: string; startsOn: string; endsOn: string; archivedAt: string | null };
 
