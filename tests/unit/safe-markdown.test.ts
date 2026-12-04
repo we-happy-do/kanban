@@ -70,6 +70,32 @@ test.each([
   expect(html).toBe('<div><p>' + escaped + ' <strong>后续</strong></p></div>');
 });
 
+test('does not close Markdown emphasis on a delimiter inside an HTML comment', () => {
+  const source = '**前缀 <!-- ** [注释](https://example.com) --> [正文](https://example.com/docs)';
+  const html = renderToStaticMarkup(createElement(SafeMarkdown, { source }));
+
+  expect(html).toContain('**前缀 &lt;!-- ** [注释](https://example.com) --&gt; <a href="https://example.com/docs"');
+  expect(html).toContain('>正文</a>');
+  expect(html).not.toContain('<strong>');
+});
+
+test('renders raw tags with underscores in their names literally', () => {
+  const source = '<data_tag title="[属性](https://example.com)">原文</data_tag>';
+  const html = renderToStaticMarkup(createElement(SafeMarkdown, { source }));
+
+  expect(html).toBe(
+    '<div><p>&lt;data_tag title=&quot;[属性](https://example.com)&quot;&gt;原文&lt;/data_tag&gt;</p></div>',
+  );
+});
+
+test('preserves inline code precedence over raw HTML comments', () => {
+  const source = '`<!--` [正文](https://example.com/docs)';
+  const html = renderToStaticMarkup(createElement(SafeMarkdown, { source }));
+
+  expect(html).toContain('<code>&lt;!--</code> <a href="https://example.com/docs"');
+  expect(html).toContain('>正文</a>');
+});
+
 test('renders rejected links with nested parentheses literally', () => {
   const source = '[**标签**](javascript:void(encodeURIComponent(alert(1))))';
   const html = renderToStaticMarkup(createElement(SafeMarkdown, { source }));

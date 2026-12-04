@@ -2,7 +2,7 @@ import React, { type ReactElement, type ReactNode } from 'react';
 
 const inlinePattern =
   /(?<linkPrefix>!?\[(?<label>[^\[\]\n]+)\]\()|`(?<code>[^`\n]+)`|\*\*(?<bold>[^*\n]+)\*\*|\*(?<italic>[^*\n]+)\*|~~(?<strike>[^~\n]+)~~/y;
-const tagStartPattern = /<\/?[a-zA-Z][a-zA-Z0-9:-]*(?=[\s/>])/y;
+const tagStartPattern = /<\/?[a-zA-Z][a-zA-Z0-9_:-]*(?=[\s/>])/y;
 const headingPattern = /^ {0,3}(#{1,3})[ \t]+(?=.)/;
 const listPattern = /^ {0,3}(?:([-+*])|(\d{1,9})\.)[ \t]+(?=.)/;
 const quotePattern = /^ {0,3}>[ \t]?/;
@@ -48,6 +48,13 @@ function rawHtmlEnd(source: string, start: number): number | undefined {
   }
 }
 
+function containsRawHtml(source: string, start: number, token: string): boolean {
+  for (let offset = token.indexOf('<'); offset !== -1; offset = token.indexOf('<', offset + 1)) {
+    if (rawHtmlEnd(source, start + offset) !== undefined) return true;
+  }
+  return false;
+}
+
 // 配对整行的括号，避免逐个扫描多个未闭合链接的剩余文本。
 function closingParentheses(source: string, start: number, end: number): Map<number, number> {
   const pairs = new Map<number, number>();
@@ -84,6 +91,11 @@ function renderInline(source: string, start: number, end: number): { nodes: Reac
 
     const tokenEnd = inlinePattern.lastIndex;
     const { linkPrefix, label, code, bold, italic, strike } = match.groups!;
+    if (!code && containsRawHtml(source, index, match[0])) {
+      index++;
+      continue;
+    }
+
     let node: ReactNode;
     let nextIndex = tokenEnd;
 
