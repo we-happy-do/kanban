@@ -44,14 +44,12 @@ type ChecklistPatch = { title?: string; completed?: boolean };
 type CommentRow = Omit<WorkItemComment, 'createdAt' | 'updatedAt'> & { createdAt: Date; updatedAt: Date };
 type ChecklistRow = Omit<WorkItemChecklistItem, 'createdAt'> & { createdAt: Date };
 
+const postgresText = z.string().refine((text) => !text.includes('\0'));
 const commentSchema = z.object({
-  body: z
-    .string()
-    .max(10000)
-    .refine((body) => body.trim().length > 0),
+  body: postgresText.max(10000).refine((body) => body.trim().length > 0),
   mentionedUserIds: z.array(idSchema).default([]),
 });
-const checklistTitle = z.string().trim().min(1).max(240);
+const checklistTitle = postgresText.trim().min(1).max(240);
 const checklistPatch = z.object({ title: checklistTitle.optional(), completed: z.boolean().optional() });
 const checklistDirection = z.enum(['up', 'down']);
 const commentAnchor = z.object({

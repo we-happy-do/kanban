@@ -4,7 +4,7 @@ import { bootstrapAdmin, createAccount, disableAccount, setProjectMembership } f
 import { changePassword, login } from '../../src/server/accounts/auth';
 import type { Actor, Id } from '../../src/server/contracts';
 import { digestScope, makeCursor } from '../../src/server/cursor';
-import { db } from '../../src/server/db';
+import { db, transaction } from '../../src/server/db';
 import { createProject } from '../../src/server/projects/access';
 import * as collaboration from '../../src/server/work-items/comments';
 import { archiveItem, createItem, editItem, getItem, moveItems } from '../../src/server/work-items/commands';
@@ -254,18 +254,56 @@ test('rich_events_resolve_historical_labels_for_inactive_members_statuses_and_it
   });
 });
 
-test('comments_and_checklists_reject_tab_and_newline_only_text', async () => {
+test.each([
+  { kind: 'tab and newline only', text: '\t\n ' },
+  { kind: 'embedded NUL', text: '有效\0文字' },
+])('comments_and_checklists_reject_invalid_text ($kind)', async ({ text }) => {
   const projectId = await project();
   const { id } = await task(projectId);
   const comment = await collaboration.createComment(admin, projectId, id, { body: '有效评论' });
   const check = await collaboration.addChecklistItem(admin, projectId, id, { title: '有效清单' });
-  const blank = '\t\n ';
   for (const mutate of [
-    () => collaboration.createComment(admin, projectId, id, { body: blank }),
-    () => collaboration.updateComment(admin, projectId, id, comment.id, { body: blank }),
-    () => collaboration.addChecklistItem(admin, projectId, id, { title: blank }),
-    () => collaboration.updateChecklistItem(admin, projectId, id, check.id, { title: blank }),
+    () => collaboration.createComment(admin, projectId, id, { body: text }),
+    () => collaboration.updateComment(admin, projectId, id, comment.id, { body: text }),
+    () => collaboration.addChecklistItem(admin, projectId, id, { title: text }),
+    () => collaboration.updateChecklistItem(admin, projectId, id, check.id, { title: text }),
   ]) {
     await expect(mutate()).rejects.toMatchObject({ code: 'invalid' });
   }
+});
+
+test('comment_waiting_on_project_lock_rechecks_archival_before_insert', async () => {
+  const projectId = await project();
+  const { id } = await task(projectId);
+  const { pending } = await transaction(async (client) => {
+    const {
+      rows: [locker],
+    } = await client.query<{ pid: number }>('select pg_backend_pid() as pid from projects where id=$1 for update', [
+      projectId,
+    ]);
+    const pending = collaboration.createComment(admin, projectId, id, { body: '排队写入' }).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    await expect
+      .poll(async () => {
+        const {
+          rows: [row],
+        } = await db.query<{ blocked: boolean }>(
+          `select exists (
+          select 1 from pg_stat_activity where $1=any(pg_blocking_pids(pid)) and query like '%from projects%'
+        ) as blocked`,
+          [locker.pid],
+        );
+        return row.blocked;
+      })
+      .toBe(true);
+    await client.query('update work_items set archived_at=clock_timestamp() where project_id=$1 and id=$2', [
+      projectId,
+      id,
+    ]);
+    return { pending };
+  });
+  await expect(pending).resolves.toMatchObject({ code: 'conflict' });
+  expect((await collaboration.listItemComments(admin, projectId, id)).items).toEqual([]);
 });
