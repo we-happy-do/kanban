@@ -24,6 +24,63 @@ function mentionPattern(mentions: Mention[]) {
   return names.length ? new RegExp(`(${names.join('|')})(?=$|[\\s\\p{P}\\p{S}])`, 'gu') : null;
 }
 
+type MentionRange = { id: Id; start: number; end: number };
+type CommentDraft = { body: string; mentions: MentionRange[] };
+
+function initialDraft(members: ProjectMember[], comment?: WorkItemComment): CommentDraft {
+  if (!comment) return { body: '', mentions: [] };
+
+  const idsByName = new Map<string, Id[]>();
+  for (const id of comment.mentionedUserIds) {
+    const member = members.find((member) => member.id === id);
+    if (!member) continue;
+    const name = '@' + member.displayName;
+    idsByName.set(name, [...(idsByName.get(name) ?? []), id]);
+  }
+  const pattern = mentionPattern(members.filter((member) => comment.mentionedUserIds.includes(member.id)));
+  const mentions: MentionRange[] = [];
+  if (pattern) {
+    for (const { 0: text, index } of comment.body.matchAll(pattern)) {
+      const ids = idsByName.get(text);
+      if (!ids?.length) continue;
+      // The stored IDs are unique and ordered by their first occurrence.
+      const id = ids.length > 1 ? ids.shift()! : ids[0];
+      mentions.push({ id, start: index, end: index + text.length });
+    }
+  }
+  return { body: comment.body, mentions };
+}
+
+function rebaseMentions(
+  mentions: MentionRange[],
+  body: string,
+  start: number,
+  end: number,
+  insertedLength: number,
+): MentionRange[] {
+  const offset = insertedLength - (end - start);
+  return mentions.flatMap((mention) => {
+    if (mention.end > start && mention.start < end) return [];
+    const next =
+      mention.start >= end ? { ...mention, start: mention.start + offset, end: mention.end + offset } : mention;
+    return next.end === body.length || /^[\s\p{P}\p{S}]/u.test(body.slice(next.end)) ? [next] : [];
+  });
+}
+
+function updateDraft(draft: CommentDraft, body: string, cursor: number): CommentDraft {
+  // The caret limits the unchanged prefix and suffix when equal mention text repeats.
+  let start = 0;
+  let oldEnd = draft.body.length;
+  let newEnd = body.length;
+  const prefixLimit = Math.min(cursor, oldEnd, newEnd);
+  while (start < prefixLimit && draft.body[start] === body[start]) start++;
+  while (newEnd > cursor && oldEnd > start && body[newEnd - 1] === draft.body[oldEnd - 1]) {
+    oldEnd--;
+    newEnd--;
+  }
+  return { body, mentions: rebaseMentions(draft.mentions, body, start, oldEnd, newEnd - start) };
+}
+
 function CommentBody({ comment, members }: { comment: WorkItemComment; members: ProjectMember[] }) {
   const pattern = mentionPattern(members.filter(({ id }) => comment.mentionedUserIds.includes(id)));
   return (
@@ -59,14 +116,13 @@ function CommentForm({
   const id = useId();
   const listId = `${id}-mentions`;
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const [body, setBody] = useState(initial?.body ?? '');
-  const [mentions, setMentions] = useState(() => members.filter(({ id }) => initial?.mentionedUserIds.includes(id)));
+  const listRef = useRef<HTMLUListElement>(null);
+  const [{ body, mentions }, setDraft] = useState(() => initialDraft(members, initial));
   const [trigger, setTrigger] = useState<{ start: number; end: number; query: string } | null>(null);
   const [activeOption, setActiveOption] = useState(-1);
+  const activeMembers = members.filter((member) => member.active);
   const candidates = trigger
-    ? members
-        .filter((member) => member.active && member.displayName.toLocaleLowerCase().includes(trigger.query))
-        .slice(0, 8)
+    ? activeMembers.filter((member) => member.displayName.toLocaleLowerCase().includes(trigger.query)).slice(0, 8)
     : [];
   const optionId = (member: ProjectMember) => `${listId}-${member.id}`;
 
@@ -81,17 +137,44 @@ function CommentForm({
     setActiveOption(-1);
   }
 
+  function candidateLabel(member: ProjectMember) {
+    const peers = activeMembers.filter((peer) => peer.id !== member.id && peer.displayName === member.displayName);
+    if (!peers.length) return member.displayName;
+    let length = 8;
+    while (peers.some((peer) => peer.id.slice(0, length) === member.id.slice(0, length))) length++;
+    return member.displayName + '（成员 ' + member.id.slice(0, length) + '）';
+  }
+
   function selectMention(member: ProjectMember) {
     if (!trigger) return;
-    const insert = `@${member.displayName} `;
-    setBody(body.slice(0, trigger.start) + insert + body.slice(trigger.end));
-    setMentions((current) => [...current.filter(({ id }) => id !== member.id), member]);
+    const { start } = trigger;
+    const previous = mentions.find((mention) => mention.start === start);
+    const end = Math.max(trigger.end, previous?.end ?? 0);
+    const text = '@' + member.displayName;
+    const insert = text + (body[end] === ' ' ? '' : ' ');
+    const nextBody = body.slice(0, start) + insert + body.slice(end);
+    const nextMentions = rebaseMentions(mentions, nextBody, start, end, insert.length);
+    nextMentions.push({ id: member.id, start, end: start + text.length });
+    setDraft({ body: nextBody, mentions: nextMentions });
     setTrigger(null);
-    const cursor = trigger.start + insert.length;
+    const cursor = start + text.length + 1;
     requestAnimationFrame(() => {
       inputRef.current?.focus();
       inputRef.current?.setSelectionRange(cursor, cursor);
     });
+  }
+
+  function highlightOption(direction: 1 | -1) {
+    const first = direction === 1 ? 0 : candidates.length - 1;
+    const next = activeOption < 0 ? first : (activeOption + direction + candidates.length) % candidates.length;
+    setActiveOption(next);
+    const list = listRef.current;
+    const option = list?.children[next];
+    if (!list || !(option instanceof HTMLElement)) return;
+    const top = option.offsetTop;
+    const bottom = top + option.offsetHeight;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
   }
 
   return (
@@ -99,12 +182,8 @@ function CommentForm({
       className="item-comment-form"
       onSubmit={(event) => {
         event.preventDefault();
-        const pattern = mentionPattern(mentions);
-        const handles = new Set(pattern ? Array.from(body.matchAll(pattern), ([handle]) => handle) : []);
-        onSubmit({
-          body,
-          mentionedUserIds: mentions.filter(({ displayName }) => handles.has(`@${displayName}`)).map(({ id }) => id),
-        });
+        const ordered = mentions.toSorted((a, b) => a.start - b.start);
+        onSubmit({ body, mentionedUserIds: [...new Set(ordered.map(({ id }) => id))] });
       }}
     >
       <label className="app-label" htmlFor={id}>
@@ -127,7 +206,7 @@ function CommentForm({
           disabled={pending}
           onChange={(event) => {
             const { value, selectionStart } = event.currentTarget;
-            setBody(value);
+            setDraft((draft) => updateDraft(draft, value, selectionStart));
             setTriggerAt(value, selectionStart);
           }}
           onClick={(event) => setTriggerAt(body, event.currentTarget.selectionStart)}
@@ -136,14 +215,7 @@ function CommentForm({
             if (!candidates.length || event.nativeEvent.isComposing) return;
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               event.preventDefault();
-              const step = event.key === 'ArrowDown' ? 1 : -1;
-              setActiveOption((index) =>
-                index < 0
-                  ? step === 1
-                    ? 0
-                    : candidates.length - 1
-                  : (index + step + candidates.length) % candidates.length,
-              );
+              highlightOption(event.key === 'ArrowDown' ? 1 : -1);
             } else if (event.key === 'Enter' && candidates[activeOption]) {
               event.preventDefault();
               selectMention(candidates[activeOption]);
@@ -161,7 +233,7 @@ function CommentForm({
           }}
         />
         {candidates.length > 0 && (
-          <ul role="listbox" id={listId} aria-label="可提及的项目成员" className="item-mention-options">
+          <ul ref={listRef} role="listbox" id={listId} aria-label="可提及的项目成员" className="item-mention-options">
             {candidates.map((member, index) => (
               <li
                 key={member.id}
@@ -171,7 +243,7 @@ function CommentForm({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => selectMention(member)}
               >
-                {member.displayName}
+                {candidateLabel(member)}
               </li>
             ))}
           </ul>
@@ -257,9 +329,12 @@ export function ActivitySection({
   }
   const nextCursor = more ? more.nextCursor : commentsNextCursor;
   const entries: TimelineEntry[] = [];
-  if (filter !== 'events') {
-    for (const comment of byId.values()) entries.push({ kind: 'comment', date: comment.createdAt, comment });
+  for (const comment of byId.values()) {
+    if (filter !== 'events' || editing === comment.id) {
+      entries.push({ kind: 'comment', date: comment.createdAt, comment });
+    }
   }
+  const hasVisibleEntries = (filter !== 'events' && byId.size > 0) || (filter !== 'comments' && activities.length > 0);
   if (filter !== 'comments') {
     for (const event of activities) entries.push({ kind: 'event', date: event.occurredAt, event });
   }
@@ -310,7 +385,7 @@ export function ActivitySection({
           </p>
         )}
         {entries.length ? (
-          <ol className="item-timeline">
+          <ol className="item-timeline" hidden={!hasVisibleEntries}>
             {entries.map((entry) => {
               if (entry.kind === 'event') {
                 const { event } = entry;
@@ -327,7 +402,7 @@ export function ActivitySection({
               const { comment } = entry;
               const canEdit = !readOnly && (comment.author.id === currentUserId || isProjectAdmin);
               return (
-                <li key={`comment-${comment.id}`} className="item-timeline-comment">
+                <li key={`comment-${comment.id}`} className="item-timeline-comment" hidden={filter === 'events'}>
                   <div className="item-comment-meta">
                     <strong>{comment.author.displayName}</strong>
                     <LocalTime value={comment.createdAt} />
@@ -356,7 +431,8 @@ export function ActivitySection({
                           <button
                             type="button"
                             className="ws-btn"
-                            disabled={pending}
+                            disabled={pending || editing !== null}
+                            title={editing ? '请先保存或取消正在编辑的评论' : undefined}
                             onClick={() => setEditing(comment.id)}
                           >
                             编辑
@@ -382,7 +458,8 @@ export function ActivitySection({
               );
             })}
           </ol>
-        ) : (
+        ) : null}
+        {!hasVisibleEntries && (
           <p className="item-collaboration-empty">{filter === 'comments' ? '暂无评论' : '暂无操作记录'}</p>
         )}
         {nextCursor && filter !== 'events' && (

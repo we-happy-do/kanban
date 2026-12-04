@@ -606,6 +606,11 @@
   background: var(--ws-surface-subtle);
 }
 
+.item-timeline[hidden],
+.item-timeline-comment[hidden] {
+  display: none;
+}
+
 .item-timeline-event {
   padding: 3px 10px;
   border-inline-start: 2px solid var(--ws-border);
