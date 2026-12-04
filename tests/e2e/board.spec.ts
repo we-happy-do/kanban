@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { startTestWeb } from '../support/fixtures';
 import { withTestDatabase } from '../support/setup-db';
-import { bootstrapAdmin } from '../../src/server/accounts/admin';
+import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { login, SESSION_COOKIE } from '../../src/server/accounts/auth';
 import { createProject } from '../../src/server/projects/access';
 import { createItem } from '../../src/server/work-items/commands';
@@ -92,6 +92,67 @@ test('finishes_card_from_table_filtered_to_open_statuses', async ({ page, contex
     await page.goto(`${web.url}/projects/${p.id}?scope=${archivedIter.id}&tab=board`);
     await expect(page.getByRole('region', { name: '工作项看板' })).toBeVisible();
     await expect(page.getByRole('button', { name: '新建工作项' })).toHaveCount(0);
+  } finally {
+    try {
+      await web?.close();
+    } finally {
+      await clean();
+    }
+  }
+});
+
+test('shows former assignees on board cards with and without swimlanes', async ({ page, context }) => {
+  const clean = await withTestDatabase();
+  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
+  try {
+    const password = 'Board assignee browser password 2026!';
+    const actor = {
+      kind: 'user' as const,
+      ...(await bootstrapAdmin({ login: 'root', displayName: '看板管理员', password })),
+    };
+    const project = await createProject(actor, { code: 'OWNERS', name: '看板负责人', adminUserId: actor.userId });
+    const iteration = await saveIteration(actor, project.id, {
+      name: '当前迭代',
+      startsOn: '2026-10-01',
+      endsOn: '2026-10-10',
+    });
+    const scope = { kind: 'iteration' as const, iterationId: iteration.id };
+    const active = await createAccount(actor, { login: 'board_active', displayName: '在职成员' });
+    const former = await createAccount(actor, { login: 'board_former', displayName: '历史成员' });
+    await setProjectMembership(actor, project.id, active.userId, 'member');
+    await setProjectMembership(actor, project.id, former.userId, 'member');
+    await createItem(actor, project.id, { title: '在职成员负责的卡片', scope, assigneeId: active.userId });
+    await createItem(actor, project.id, { title: '历史成员负责的卡片', scope, assigneeId: former.userId });
+    await createItem(actor, project.id, { title: '未指派的卡片', scope });
+    await setProjectMembership(actor, project.id, former.userId, null);
+
+    web = await startTestWeb();
+    await context.addCookies([{ name: SESSION_COOKIE, value: (await login('root', password)).secret, url: web.url }]);
+    await page.goto(`${web.url}/projects/${project.id}?scope=${iteration.id}&tab=board`);
+    const cardFields = page.getByRole('button', { name: '卡片字段', exact: true });
+    await cardFields.click();
+    await expect(page.getByRole('checkbox', { name: '负责人', exact: true })).toBeChecked();
+    await cardFields.click();
+
+    const board = page.getByRole('region', { name: '工作项看板' });
+    const cardAssignee = (title: RegExp) =>
+      board
+        .locator('article.board-card')
+        .filter({ has: page.getByRole('link', { name: title }) })
+        .locator('.board-card-assignee');
+    const expectCardAssignees = async () => {
+      await expect(cardAssignee(/在职成员负责的卡片$/)).toHaveText('在职成员');
+      await expect(cardAssignee(/历史成员负责的卡片$/)).toHaveText('历史成员（已退出）');
+      await expect(cardAssignee(/未指派的卡片$/)).toHaveText('未分配');
+    };
+
+    const enableSwimlanes = page.getByRole('link', { name: '按负责人分泳道', exact: true });
+    await expect(enableSwimlanes).toBeVisible();
+    await expectCardAssignees();
+
+    await enableSwimlanes.click();
+    await expect(page.getByRole('link', { name: '关闭负责人泳道', exact: true })).toBeVisible();
+    await expectCardAssignees();
   } finally {
     try {
       await web?.close();
