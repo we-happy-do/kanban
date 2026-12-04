@@ -57,6 +57,34 @@ test('neutralizes_raw_html_and_dangerous_link_protocols', () => {
   expect(html).not.toMatch(/<[^>]*\s(?:onerror\s*=|href\s*=\s*["'](?:javascript|data):)/i);
 });
 
+test.each([
+  ['<!-- [注释](https://example.com) -->', '&lt;!-- [注释](https://example.com) --&gt;'],
+  ['<!-- 说明\n# [注释](https://example.com)\n-->', '&lt;!-- 说明\n# [注释](https://example.com)\n--&gt;'],
+  [
+    '<span\n title="[属性](https://example.com)"\n>原文</span>',
+    '&lt;span\n title=&quot;[属性](https://example.com)&quot;\n&gt;原文&lt;/span&gt;',
+  ],
+])('renders HTML comments and multiline tags literally (%s)', (source, escaped) => {
+  const html = renderToStaticMarkup(createElement(SafeMarkdown, { source: source + ' **后续**' }));
+
+  expect(html).toBe('<div><p>' + escaped + ' <strong>后续</strong></p></div>');
+});
+
+test('renders rejected links with nested parentheses literally', () => {
+  const source = '[**标签**](javascript:void(encodeURIComponent(alert(1))))';
+  const html = renderToStaticMarkup(createElement(SafeMarkdown, { source }));
+
+  expect(html).toBe('<div><p>' + source + '</p></div>');
+});
+
+test('renders safe URLs with balanced parentheses and leaves nearby Markdown active', () => {
+  const source = 'a < b [示例](https://example.com/doc(a(b))) **后续**';
+  const html = renderToStaticMarkup(createElement(SafeMarkdown, { source }));
+
+  expect(html).toContain('a &lt; b <a href="https://example.com/doc(a(b))"');
+  expect(html).toContain('>示例</a> <strong>后续</strong>');
+});
+
 test.each(['http://example.com', 'https://example.com/docs', 'HTTPS://example.com'])('allows %s as a link', (href) => {
   expect(isSafeMarkdownHref(href)).toBe(true);
 });
