@@ -316,10 +316,28 @@ export function ActivitySection({
   const [filter, setFilter] = useState<Filter>('all');
   const [more, setMore] = useState<Page<WorkItemComment>>();
   const [changes, setChanges] = useState<Record<Id, WorkItemComment | null>>({});
+  const [firstPage, setFirstPage] = useState({ comments, removedIds: new Set<Id>() });
   const [editing, setEditing] = useState<Id | null>(null);
   const [composerVersion, setComposerVersion] = useState(0);
   const [error, setError] = useState('');
   const [pending, startTransition] = useTransition();
+
+  let removedIds = firstPage.removedIds;
+  if (firstPage.comments !== comments) {
+    removedIds = new Set(removedIds);
+    const visibleIds = new Set(comments.map(({ id }) => id));
+    const last = comments.at(-1);
+    for (const comment of firstPage.comments) {
+      // A missing row past the new cursor may have shifted to the next page.
+      const withinPage =
+        !commentsNextCursor ||
+        (last &&
+          (comment.createdAt < last.createdAt || (comment.createdAt === last.createdAt && comment.id <= last.id)));
+      if (withinPage && !visibleIds.has(comment.id)) removedIds.add(comment.id);
+    }
+    for (const id of visibleIds) removedIds.delete(id);
+    setFirstPage({ comments, removedIds });
+  }
 
   const byId = new Map((more?.items ?? []).map((comment) => [comment.id, comment]));
   for (const comment of comments) byId.set(comment.id, comment);
@@ -327,10 +345,17 @@ export function ActivitySection({
     if (comment === null) byId.delete(id);
     else if ((byId.get(id)?.updatedAt ?? '') <= comment.updatedAt) byId.set(id, comment);
   }
+  for (const id of removedIds) byId.delete(id);
+
+  const canEdit = (comment: WorkItemComment) => !readOnly && (comment.author.id === currentUserId || isProjectAdmin);
+  const editedComment = editing ? byId.get(editing) : undefined;
+  const activeEdit = editedComment && canEdit(editedComment) ? editedComment.id : null;
+  if (editing !== activeEdit) setEditing(activeEdit);
+
   const nextCursor = more ? more.nextCursor : commentsNextCursor;
   const entries: TimelineEntry[] = [];
   for (const comment of byId.values()) {
-    if (filter !== 'events' || editing === comment.id) {
+    if (filter !== 'events' || activeEdit === comment.id) {
       entries.push({ kind: 'comment', date: comment.createdAt, comment });
     }
   }
@@ -400,14 +425,13 @@ export function ActivitySection({
               }
 
               const { comment } = entry;
-              const canEdit = !readOnly && (comment.author.id === currentUserId || isProjectAdmin);
               return (
                 <li key={`comment-${comment.id}`} className="item-timeline-comment" hidden={filter === 'events'}>
                   <div className="item-comment-meta">
                     <strong>{comment.author.displayName}</strong>
                     <LocalTime value={comment.createdAt} />
                   </div>
-                  {canEdit && editing === comment.id ? (
+                  {activeEdit === comment.id ? (
                     <CommentForm
                       members={members}
                       initial={comment}
@@ -426,13 +450,13 @@ export function ActivitySection({
                   ) : (
                     <>
                       <CommentBody comment={comment} members={members} />
-                      {canEdit && (
+                      {canEdit(comment) && (
                         <div className="item-collaboration-controls">
                           <button
                             type="button"
                             className="ws-btn"
-                            disabled={pending || editing !== null}
-                            title={editing ? '请先保存或取消正在编辑的评论' : undefined}
+                            disabled={pending || activeEdit !== null}
+                            title={activeEdit ? '请先保存或取消正在编辑的评论' : undefined}
                             onClick={() => setEditing(comment.id)}
                           >
                             编辑
