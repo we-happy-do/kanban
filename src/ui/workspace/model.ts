@@ -6,6 +6,7 @@ export type WorkspaceTab = 'table' | 'board' | 'stats' | 'changes';
 
 export type ScopeRedirectQuery = {
   q?: string;
+  qf?: string;
   view?: string;
   override?: ViewConfig;
   swimlanes?: boolean;
@@ -52,6 +53,7 @@ export function resolveScopeRedirect(
 
   const query = new URLSearchParams({ scope: scopeValue });
   if (preserved.q) query.set('q', preserved.q);
+  if (preserved.qf) query.set('qf', preserved.qf);
   if (preserved.view) query.set('view', preserved.view);
   if (preserved.override) query.set('config', JSON.stringify(preserved.override));
   if (tab === 'board') query.set('tab', 'board');

@@ -13,6 +13,7 @@ export type BoardCard = Pick<
   | 'id'
   | 'number'
   | 'title'
+  | 'type'
   | 'statusId'
   | 'assigneeId'
   | 'assigneeName'
@@ -22,6 +23,45 @@ export type BoardCard = Pick<
   | 'createdAt'
   | 'version'
 >;
+
+export type CardFieldPrefs = {
+  number: boolean;
+  type: boolean;
+  priority: boolean;
+  assignee: boolean;
+  dueDate: boolean;
+};
+
+export const defaultCardFields: CardFieldPrefs = {
+  number: true,
+  type: true,
+  priority: true,
+  assignee: true,
+  dueDate: true,
+};
+
+export const boardFieldsStorageKey = (projectId: Id) => `kanban:board-fields:${projectId}`;
+
+export function parseCardFieldPrefs(raw: string | null): CardFieldPrefs {
+  if (!raw) return { ...defaultCardFields };
+  try {
+    const parsed = JSON.parse(raw) as Partial<Record<keyof CardFieldPrefs, unknown>> | null;
+    if (!parsed || typeof parsed !== 'object') return { ...defaultCardFields };
+    return {
+      number: typeof parsed.number === 'boolean' ? parsed.number : defaultCardFields.number,
+      type: typeof parsed.type === 'boolean' ? parsed.type : defaultCardFields.type,
+      priority: typeof parsed.priority === 'boolean' ? parsed.priority : defaultCardFields.priority,
+      assignee: typeof parsed.assignee === 'boolean' ? parsed.assignee : defaultCardFields.assignee,
+      dueDate: typeof parsed.dueDate === 'boolean' ? parsed.dueDate : defaultCardFields.dueDate,
+    };
+  } catch {
+    return { ...defaultCardFields };
+  }
+}
+
+export function isCardOverdue(dueDate: string | null, category: Status['category'], todayIso: string): boolean {
+  return Boolean(dueDate && category !== 'completed' && dueDate < todayIso);
+}
 export type BoardColumn = { status: Status; items: BoardCard[] };
 export type BoardLane = { id: string; label: string; columns: BoardColumn[] };
 export type BoardResult = { lanes: BoardLane[] };

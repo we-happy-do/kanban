@@ -11,6 +11,7 @@ import { categories, changeCategorySchema } from '@/server/reporting/types';
 import { listIterations, listStatuses } from '@/server/work-items/settings';
 import { resolveScope, urlScope } from '@/server/views/preferences';
 import { categoryLabels, eventLabels, typeLabels } from '@/ui/reporting/labels';
+import { ChangesFilterBar } from '@/ui/reporting/changes-filter-bar';
 import { LocalTime } from '@/ui/reporting/local-time';
 import { changeCategoryTone } from '@/ui/reporting/summary';
 import { ProjectHeader } from '@/ui/workspace/project-header';
@@ -75,6 +76,7 @@ export default async function ChangesPage({
   };
   const iterationName = (id: string) => iterations.find((i) => i.id === id)?.name ?? '迭代';
   const statusName = (id: string) => statuses.find((s) => s.id === id)?.name ?? '—';
+  const activeIteration = scope.kind === 'iteration' ? iterations.find((i) => i.id === scope.iterationId) : undefined;
   const [events, summary] = reports ?? [null, null];
   const tabHrefs = {
     table: `${path}?scope=${scopeValue}`,
@@ -95,55 +97,22 @@ export default async function ChangesPage({
         switchScope={setScopeAction.bind(null, projectId, { scope: scopeValue, tab: 'changes', type, from, to })}
       />
       <main className="ws-main report-main">
-        <section className="app-card report-filter-bar">
-          <form action={`${path}/changes`} className="report-changes-form">
-            <input type="hidden" name="scope" value={scopeValue} />
-            <div className="app-field">
-              <label htmlFor="changes-from" className="app-label">
-                开始时间（含时区）
-              </label>
-              <input id="changes-from" name="from" defaultValue={from} required maxLength={40} className="app-input" />
-            </div>
-            <div className="app-field">
-              <label htmlFor="changes-to" className="app-label">
-                结束时间（不含该时刻）
-              </label>
-              <input id="changes-to" name="to" defaultValue={to} required maxLength={40} className="app-input" />
-            </div>
-            <div className="app-field">
-              <label htmlFor="changes-type" className="app-label">
-                工作项类型
-              </label>
-              <select id="changes-type" name="type" defaultValue={type} className="app-select">
-                {Object.entries(typeLabels).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="app-field">
-              <label htmlFor="changes-category" className="app-label">
-                变更类别
-              </label>
-              <select id="changes-category" name="category" defaultValue={category ?? ''} className="app-select">
-                <option value="">全部原始事件</option>
-                {categories.map((key) => (
-                  <option key={key} value={key}>
-                    {categoryLabels[key]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="report-filter-submit">
-              <button className="ws-btn ws-btn-primary">查询变更</button>
-            </div>
-          </form>
-        </section>
+        <ChangesFilterBar
+          projectId={projectId}
+          scopeValue={scopeValue}
+          from={from}
+          to={to}
+          type={type}
+          category={category}
+          iteration={
+            activeIteration ? { startsOn: activeIteration.startsOn, endsOn: activeIteration.endsOn } : undefined
+          }
+        />
 
         {!reports && (
           <p role="alert" className="ws-alert">
-            区间或游标无效。请使用带时区的 ISO 时间，例如 2026-01-01T09:00:00+08:00，且结束时间晚于开始时间。
+            区间或游标无效。请确认开始日期不晚于结束日期（或使用带时区的 ISO 时间，例如
+            2026-01-01T09:00:00+08:00，且结束时间晚于开始时间）。
           </p>
         )}
 

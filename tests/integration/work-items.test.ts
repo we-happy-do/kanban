@@ -238,3 +238,294 @@ test('isolates_project_references_and_never_reuses_numbers', async () => {
   expect([one.number, two.number, other.number]).toEqual([1, 2, 1]);
   await expect(commands.getItem(actor, p, other.id)).rejects.toMatchObject({ code: 'not_found' });
 });
+
+test('saves_and_updates_optional_status_color', async () => {
+  const p = await project();
+  const created = await settings.saveStatus(actor, p, { name: '提测中', category: 'started', color: 'violet' });
+  expect(created).toMatchObject({ name: '提测中', category: 'started', color: 'violet' });
+  expect((await settings.listStatuses(actor, p)).find((s) => s.id === created.id)).toMatchObject({ color: 'violet' });
+
+  const updated = await settings.saveStatus(actor, p, { id: created.id, name: '待发布', color: 'amber' });
+  expect(updated).toMatchObject({ id: created.id, name: '待发布', color: 'amber' });
+
+  const renamed = await settings.saveStatus(actor, p, { id: created.id, name: '待上线' });
+  expect(renamed).toMatchObject({ id: created.id, name: '待上线', color: 'amber' });
+
+  const cleared = await settings.saveStatus(actor, p, { id: created.id, name: '待发布', color: null });
+  expect(cleared).toMatchObject({ id: created.id, name: '待发布', color: null });
+  expect((await settings.listStatuses(actor, p)).find((s) => s.id === created.id)).toMatchObject({ color: null });
+
+  await expect(
+    settings.saveStatus(actor, p, { name: '无效色', category: 'started', color: 'neon' as never }),
+  ).rejects.toMatchObject({ code: 'invalid' });
+  await expect(
+    settings.saveStatus(actor, p, { id: created.id, name: '待发布', color: 'neon' as never }),
+  ).rejects.toMatchObject({ code: 'invalid' });
+});
+
+test('bulk_updates_status_assignee_priority_and_archive_with_shared_change_id', async () => {
+  const p = await project(),
+    u = await member(p);
+  const statuses = await settings.listStatuses(actor, p);
+  const doing = statuses.find((s) => s.category === 'started')!;
+  const done = statuses.find((s) => s.category === 'completed')!;
+  const a = await commands.createItem(actor, p, { title: '任务A', scope: backlog, priority: 'normal' });
+  const b = await commands.createItem(actor, p, {
+    title: '任务B',
+    scope: backlog,
+    statusId: doing.id,
+    assigneeId: u,
+    priority: 'high',
+  });
+
+  // 1. Status update: only a changes to doing; b is unchanged (no version bump, no duplicate event)
+  expect(
+    await commands.bulkUpdateItems(actor, p, { ids: [a.id, b.id], operation: { kind: 'status', statusId: doing.id } }),
+  ).toEqual({ updated: 1 });
+  expect(await commands.getItem(actor, p, a.id)).toMatchObject({ statusId: doing.id, version: a.version + 1 });
+  expect(await commands.getItem(actor, p, b.id)).toMatchObject({ statusId: doing.id, version: b.version });
+  expect((await events.listItemEvents(actor, p, b.id)).filter((e) => e.kind === 'status')).toHaveLength(0);
+
+  // Both change to done -> shared changeId and occurredAt
+  expect(
+    await commands.bulkUpdateItems(actor, p, { ids: [a.id, b.id], operation: { kind: 'status', statusId: done.id } }),
+  ).toEqual({ updated: 2 });
+  const aDoneEv = (await events.listItemEvents(actor, p, a.id)).find(
+    (e) => e.kind === 'status' && e.after.statusId === done.id,
+  )!;
+  const bDoneEv = (await events.listItemEvents(actor, p, b.id)).find(
+    (e) => e.kind === 'status' && e.after.statusId === done.id,
+  )!;
+  expect(aDoneEv).toBeDefined();
+  expect(bDoneEv).toBeDefined();
+  expect(aDoneEv.changeId).toBe(bDoneEv.changeId);
+  expect(aDoneEv.occurredAt).toBe(bDoneEv.occurredAt);
+  expect(aDoneEv.before).toMatchObject({ statusId: doing.id, statusCategory: 'started' });
+  expect(aDoneEv.after).toMatchObject({ statusId: done.id, statusCategory: 'completed' });
+
+  // Re-applying same status is a no-op
+  expect(
+    await commands.bulkUpdateItems(actor, p, { ids: [a.id, b.id], operation: { kind: 'status', statusId: done.id } }),
+  ).toEqual({ updated: 0 });
+  expect((await events.listItemEvents(actor, p, a.id)).filter((e) => e.kind === 'status')).toHaveLength(2);
+
+  // 2. Assignee update: set u (only a changes), then set null (both change with shared changeId)
+  expect(
+    await commands.bulkUpdateItems(actor, p, { ids: [a.id, b.id], operation: { kind: 'assignee', assigneeId: u } }),
+  ).toEqual({ updated: 1 });
+  expect(await commands.getItem(actor, p, a.id)).toMatchObject({ assigneeId: u, version: a.version + 3 });
+  expect(await commands.getItem(actor, p, b.id)).toMatchObject({ assigneeId: u, version: b.version + 1 });
+  expect((await events.listItemEvents(actor, p, b.id)).filter((e) => e.kind === 'assignee')).toHaveLength(0);
+
+  expect(
+    await commands.bulkUpdateItems(actor, p, { ids: [a.id, b.id], operation: { kind: 'assignee', assigneeId: null } }),
+  ).toEqual({ updated: 2 });
+  expect(await commands.getItem(actor, p, a.id)).toMatchObject({ assigneeId: null, version: a.version + 4 });
+  expect(await commands.getItem(actor, p, b.id)).toMatchObject({ assigneeId: null, version: b.version + 2 });
+  const aUnassignEv = (await events.listItemEvents(actor, p, a.id)).find(
+    (e) => e.kind === 'assignee' && e.after.assigneeId === null,
+  )!;
+  const bUnassignEv = (await events.listItemEvents(actor, p, b.id)).find(
+    (e) => e.kind === 'assignee' && e.after.assigneeId === null,
+  )!;
+  expect(aUnassignEv.changeId).toBe(bUnassignEv.changeId);
+  expect(aUnassignEv.occurredAt).toBe(bUnassignEv.occurredAt);
+
+  // 3. Priority update: only a changes to high (no invalid event kinds written)
+  const aEventsBeforePriority = await events.listItemEvents(actor, p, a.id);
+  const bEventsBeforePriority = await events.listItemEvents(actor, p, b.id);
+  expect(
+    await commands.bulkUpdateItems(actor, p, { ids: [a.id, b.id], operation: { kind: 'priority', priority: 'high' } }),
+  ).toEqual({ updated: 1 });
+  expect(await commands.getItem(actor, p, a.id)).toMatchObject({ priority: 'high', version: a.version + 5 });
+  expect(await commands.getItem(actor, p, b.id)).toMatchObject({ priority: 'high', version: b.version + 2 });
+  expect(await events.listItemEvents(actor, p, a.id)).toEqual(aEventsBeforePriority);
+  expect(await events.listItemEvents(actor, p, b.id)).toEqual(bEventsBeforePriority);
+
+  // 4. Bulk archive: both archived with shared changeId and occurredAt
+  expect(await commands.bulkUpdateItems(actor, p, { ids: [a.id, b.id], operation: { kind: 'archive' } })).toEqual({
+    updated: 2,
+  });
+  const aArchived = await commands.getItem(actor, p, a.id);
+  const bArchived = await commands.getItem(actor, p, b.id);
+  expect(aArchived.archivedAt).not.toBeNull();
+  expect(bArchived.archivedAt).not.toBeNull();
+  expect(aArchived.version).toBe(a.version + 6);
+  expect(bArchived.version).toBe(b.version + 3);
+  const aArchEv = (await events.listItemEvents(actor, p, a.id)).find((e) => e.kind === 'archived')!;
+  const bArchEv = (await events.listItemEvents(actor, p, b.id)).find((e) => e.kind === 'archived')!;
+  expect(aArchEv.changeId).toBe(bArchEv.changeId);
+  expect(aArchEv.occurredAt).toBe(bArchEv.occurredAt);
+  expect(aArchEv.before?.archivedAt).toBeNull();
+  expect(aArchEv.after.archivedAt).toBe(aArchived.archivedAt);
+});
+
+test('rejects_bulk_update_atomically_when_any_item_is_archived_or_cross_project', async () => {
+  const p = await project(),
+    foreign = await project();
+  const done = (await settings.listStatuses(actor, p)).find((s) => s.category === 'completed')!;
+  const foreignStatus = (await settings.listStatuses(actor, foreign)).find((s) => s.category === 'completed')!;
+  const valid = await item(p, '有效项');
+  const archived = await commands.archiveItem(actor, p, (await item(p, '已归档项')).id, 1);
+  const other = await item(foreign, '他项目项');
+  const u = await member(p);
+  await disableAccount(actor, u);
+
+  const beforeValid = await commands.getItem(actor, p, valid.id);
+  const beforeEvents = await events.listItemEvents(actor, p, valid.id);
+
+  await expect(
+    commands.bulkUpdateItems(actor, p, {
+      ids: [valid.id, archived.id],
+      operation: { kind: 'status', statusId: done.id },
+    }),
+  ).rejects.toMatchObject({ code: 'conflict' });
+  await expect(
+    commands.bulkUpdateItems(actor, p, {
+      ids: [valid.id, archived.id],
+      operation: { kind: 'priority', priority: 'urgent' },
+    }),
+  ).rejects.toMatchObject({ code: 'conflict' });
+  await expect(
+    commands.bulkUpdateItems(actor, p, { ids: [valid.id, archived.id], operation: { kind: 'archive' } }),
+  ).rejects.toMatchObject({ code: 'conflict' });
+  await expect(
+    commands.bulkUpdateItems(actor, p, { ids: [valid.id, other.id], operation: { kind: 'status', statusId: done.id } }),
+  ).rejects.toMatchObject({ code: 'not_found' });
+  await expect(
+    commands.bulkUpdateItems(actor, p, { ids: [valid.id], operation: { kind: 'status', statusId: foreignStatus.id } }),
+  ).rejects.toMatchObject({ code: 'invalid' });
+  await expect(
+    commands.bulkUpdateItems(actor, p, { ids: [valid.id], operation: { kind: 'assignee', assigneeId: u } }),
+  ).rejects.toMatchObject({ code: 'invalid' });
+
+  expect(await commands.getItem(actor, p, valid.id)).toEqual(beforeValid);
+  expect(await events.listItemEvents(actor, p, valid.id)).toEqual(beforeEvents);
+});
+
+test('rejects_bulk_update_atomically_when_any_item_version_drifted', async () => {
+  const p = await project();
+  const doing = (await settings.listStatuses(actor, p)).find((s) => s.category === 'started')!;
+  const a = await item(p, '项A');
+  const b = await item(p, '项B');
+  const versions = { [a.id]: a.version, [b.id]: b.version };
+
+  // Concurrently edit item b (bumping its version), while caller still holds initial versions
+  const editedB = await commands.editItem(actor, p, b.id, b.version, { title: '并发修改项B' });
+  const aEventsBefore = await events.listItemEvents(actor, p, a.id);
+  const bEventsBefore = await events.listItemEvents(actor, p, b.id);
+
+  await expect(
+    commands.bulkUpdateItems(actor, p, {
+      ids: [a.id, b.id],
+      versions,
+      operation: { kind: 'status', statusId: doing.id },
+    }),
+  ).rejects.toMatchObject({ code: 'conflict' });
+
+  expect(await commands.getItem(actor, p, a.id)).toEqual(a);
+  expect(await commands.getItem(actor, p, b.id)).toEqual(editedB);
+  expect(await events.listItemEvents(actor, p, a.id)).toEqual(aEventsBefore);
+  expect(await events.listItemEvents(actor, p, b.id)).toEqual(bEventsBefore);
+
+  // Also test ordered() true concurrency under project lock
+  const c = await item(p, '项C');
+  const d = await item(p, '项D');
+  const staleVersions = { [c.id]: c.version, [d.id]: d.version };
+  const cEventsBefore = await events.listItemEvents(actor, p, c.id);
+  const dEventsBefore = await events.listItemEvents(actor, p, d.id);
+
+  const [concurrentEdit, bulkRejected] = await ordered(
+    p,
+    () => commands.editItem(actor, p, d.id, d.version, { title: '锁队列并发修改D' }),
+    () =>
+      commands.bulkUpdateItems(actor, p, {
+        ids: [c.id, d.id],
+        versions: staleVersions,
+        operation: { kind: 'status', statusId: doing.id },
+      }),
+  );
+  expect(concurrentEdit.ok).toBe(true);
+  expect(bulkRejected).toMatchObject({ ok: false, error: { code: 'conflict' } });
+  expect(await commands.getItem(actor, p, c.id)).toEqual(c);
+  expect((await commands.getItem(actor, p, d.id)).statusId).toBe(d.statusId);
+  expect(await events.listItemEvents(actor, p, c.id)).toEqual(cEventsBefore);
+  expect(await events.listItemEvents(actor, p, d.id)).toEqual(dEventsBefore);
+});
+
+test('creates_item_with_all_optional_fields_and_rejects_blank_or_archived_scope', async () => {
+  const p = await project(),
+    u = await member(p),
+    target = await sprint(p);
+  if (target.kind !== 'iteration') throw new Error('fixture');
+  const started = (await settings.listStatuses(actor, p)).find((s) => s.category === 'started')!;
+  const created = await commands.createItem(actor, p, {
+    title: '完整字段工作项',
+    scope: target,
+    statusId: started.id,
+    type: 'defect',
+    assigneeId: u,
+    priority: 'urgent',
+    dueDate: '2026-12-20',
+  });
+  expect(created).toMatchObject({
+    title: '完整字段工作项',
+    scope: target,
+    statusId: started.id,
+    type: 'defect',
+    assigneeId: u,
+    priority: 'urgent',
+    dueDate: '2026-12-20',
+  });
+  expect(await commands.getItem(actor, p, created.id)).toMatchObject({
+    title: '完整字段工作项',
+    scope: target,
+    statusId: started.id,
+    type: 'defect',
+    assigneeId: u,
+    priority: 'urgent',
+    dueDate: '2026-12-20',
+  });
+
+  await expect(commands.createItem(actor, p, { title: '', scope: backlog })).rejects.toMatchObject({ code: 'invalid' });
+  await expect(commands.createItem(actor, p, { title: '   \t\n  ', scope: backlog })).rejects.toMatchObject({
+    code: 'invalid',
+  });
+
+  await settings.setIterationArchived(actor, p, target.iterationId, true);
+  await expect(commands.createItem(actor, p, { title: '归档迭代新建', scope: target })).rejects.toMatchObject({
+    code: 'conflict',
+  });
+});
+
+test('cannot_disable_default_status_or_status_with_active_work_items', async () => {
+  const p = await project();
+  const initialStatuses = await settings.listStatuses(actor, p);
+  const defaultUnstarted = initialStatuses.find((s) => s.isDefault)!;
+  await settings.saveStatus(actor, p, { name: '待排期', category: 'unstarted' });
+
+  // Default status cannot be disabled even when another unstarted status exists
+  await expect(settings.setStatusEnabled(actor, p, defaultUnstarted.id, false)).rejects.toMatchObject({
+    code: 'conflict',
+  });
+
+  // Status still referenced by an active work item cannot be disabled
+  const review = await settings.saveStatus(actor, p, { name: '评审中', category: 'started' });
+  const activeTask = await commands.createItem(actor, p, { title: '评审任务', scope: backlog, statusId: review.id });
+  await expect(settings.setStatusEnabled(actor, p, review.id, false)).rejects.toMatchObject({ code: 'conflict' });
+  expect((await settings.listStatuses(actor, p)).find((s) => s.id === review.id)?.enabled).toBe(true);
+
+  // Archiving the active item allows disabling the non-default, non-last status
+  await commands.archiveItem(actor, p, activeTask.id, activeTask.version);
+  await settings.setStatusEnabled(actor, p, review.id, false);
+  expect((await settings.listStatuses(actor, p)).find((s) => s.id === review.id)?.enabled).toBe(false);
+});
+
+test('getItem_rejects_cross_project_and_malformed_ids_with_not_found', async () => {
+  const projectA = await project();
+  const projectB = await project();
+  const itemInProjectB = await item(projectB, '他项目工作项');
+
+  await expect(commands.getItem(actor, projectA, itemInProjectB.id)).rejects.toMatchObject({ code: 'not_found' });
+  await expect(commands.getItem(actor, projectA, 'not-a-uuid')).rejects.toMatchObject({ code: 'not_found' });
+});

@@ -2,6 +2,7 @@ import { requireBusinessActor } from '@/server/accounts/auth';
 import { DomainError } from '@/server/contracts';
 import { exportTableCsv } from '@/server/views/csv';
 import { listViews, resolveScope, urlScope, viewSelection } from '@/server/views/preferences';
+import { parseQuickFilters } from '@/server/views/quick-filters';
 import { sessionCookie } from '../../../login/session';
 
 export async function GET(request: Request, { params }: { params: Promise<{ projectId: string }> }) {
@@ -19,10 +20,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ proj
     );
     if (unavailable) throw new DomainError('not_found');
     if (override && !custom) throw new DomainError('invalid');
+    const quickFilters = parseQuickFilters(q.get('qf') ?? undefined);
     return await exportTableCsv(actor, projectId, scope, {
       config,
       search: q.get('q') ?? undefined,
       archived: q.get('archived') === '1',
+      quickFilters,
     });
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;

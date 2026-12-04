@@ -566,12 +566,19 @@ test.describe.serial('P2 app pages style unification (Task 3: stats & changes re
       await expectNoPageOverflow(page);
       await expect(page.locator('.ws-scroll-x table')).toHaveCount(2);
 
-      // Invalid range shows role="alert"
+      // Invalid range via date picker inputs shows role="alert"
       await page.setViewportSize({ width: 1280, height: 800 });
-      await page.getByLabel('开始时间（含时区）').fill('2026-12-10T00:00:00+08:00');
-      await page.getByLabel('结束时间（不含该时刻）').fill('2026-12-01T00:00:00+08:00');
+      await page.getByLabel('开始日期').fill('2026-12-10');
+      await page.getByLabel('结束日期').fill('2026-12-01');
       await page.getByRole('button', { name: '查询变更', exact: true }).click();
       const alert = page.locator('main').getByRole('alert');
+      await expect(alert).toBeVisible();
+      await expect(alert).toHaveClass(/ws-alert/);
+
+      // Direct invalid ISO URL query also shows role="alert"
+      await page.goto(
+        `${web!.url}/projects/${projectId}/changes?scope=${activeIterId}&from=not-an-iso&to=2026-12-01T00:00:00%2B08:00`,
+      );
       await expect(alert).toBeVisible();
       await expect(alert).toHaveClass(/ws-alert/);
     } finally {

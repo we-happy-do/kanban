@@ -3,21 +3,26 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type CSSProperties, type FormEvent } from 'react';
-import type { ProjectMember } from '@/server/projects/access';
+import type { CreateItemInlineInput, CreateItemInlineResult } from '@/app/projects/[projectId]/actions';
+import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { SavedView } from '@/server/views/preferences';
 import type { ColumnKey, Filters, GroupKey, SortKey, ViewConfig } from '@/server/views/queries';
+import type { QuickFilterKey } from '@/server/views/quick-filters';
 import type { Status } from '@/server/work-items/types';
 import { CreateItemDialog } from '@/ui/workspace/create-item-dialog';
 import { countActiveFilters } from '@/ui/workspace/model';
 import { WorkspacePopover } from '@/ui/workspace/popover';
+import { QuickFilterBar } from '@/ui/workspace/quick-filter-bar';
 import { columnLabels, priorityLabels, typeLabels } from './config';
 import { SavedViews } from './saved-views';
 
 export type TableToolbarProps = {
+  project: ProjectRef;
   path: string;
   scopeValue: string;
   config: ViewConfig;
   search: string;
+  quickFilters?: QuickFilterKey[];
   href: string;
   exportHref: string;
   archived: boolean;
@@ -30,7 +35,7 @@ export type TableToolbarProps = {
   createView: (form: FormData) => Promise<void>;
   updateView: (form: FormData) => Promise<void>;
   removeView: (form: FormData) => Promise<void>;
-  createItem: (form: FormData) => Promise<void>;
+  createItem: (raw: CreateItemInlineInput) => Promise<CreateItemInlineResult>;
 };
 
 type FilterDraft = {
@@ -248,10 +253,12 @@ const archiveBannerStyle: CSSProperties = {
 };
 
 export function TableToolbar({
+  project,
   path,
   scopeValue,
   config,
   search,
+  quickFilters = [],
   href,
   exportHref,
   archived,
@@ -352,6 +359,8 @@ export function TableToolbar({
               搜索
             </button>
           </form>
+
+          <QuickFilterBar active={quickFilters} href={href} includeOpen={true} />
 
           <WorkspacePopover
             label="筛选"
@@ -825,7 +834,9 @@ export function TableToolbar({
         </div>
 
         <div style={rightGroupStyle}>
-          {canCreate && <CreateItemDialog statuses={statuses} createAction={createItem} />}
+          {canCreate && (
+            <CreateItemDialog project={project} statuses={statuses} members={members} createAction={createItem} />
+          )}
         </div>
       </div>
 

@@ -14,7 +14,8 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 12px;
+  gap: 8px 10px;
+  max-width: 100%;
   padding: 8px 12px;
   border: 1px solid var(--ws-status-started-border);
   border-radius: var(--ws-radius-md);
@@ -29,21 +30,62 @@
   white-space: nowrap;
 }
 
-.ws-bulk-target {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ws-text-secondary);
-}
-
-.ws-bulk-target select {
+.ws-bulk-select {
   height: 28px;
+  max-width: 100%;
   padding: 0 8px;
   border: 1px solid var(--ws-border-strong);
   border-radius: var(--ws-radius-sm);
   background: var(--ws-surface);
   color: var(--ws-text);
-  font-size: 13px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ws-bulk-select:hover {
+  border-color: var(--ws-primary);
+}
+
+.ws-bulk-move {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.ws-bulk-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  color: var(--ws-text-secondary);
+}
+
+.ws-bulk-target select {
+  height: 28px;
+  max-width: 100%;
+  padding: 0 8px;
+  border: 1px solid var(--ws-border-strong);
+  border-radius: var(--ws-radius-sm);
+  background: var(--ws-surface);
+  color: var(--ws-text);
+  font-size: 12px;
+}
+
+.ws-bulk-archive {
+  color: var(--ws-danger-fg);
+  border-color: var(--ws-danger-border);
+}
+
+.ws-bulk-archive:hover {
+  background: var(--ws-danger-bg);
+  border-color: var(--ws-danger-fg);
+}
+
+.ws-bulk-clear {
+  margin-left: auto;
 }
 
 .ws-btn-sm {
@@ -441,6 +483,44 @@
 
 .work-group > summary:hover {
   background: var(--ws-surface-hover);
+}
+
+/* Quick-create row */
+.work-quick-create {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 6px 10px;
+  border: 1px dashed var(--ws-border-strong);
+  border-radius: var(--ws-radius-md);
+  background: var(--ws-surface-subtle);
+  max-width: 100%;
+}
+
+.work-quick-create:focus-within {
+  border-style: solid;
+  border-color: var(--ws-primary);
+  background: var(--ws-surface);
+}
+
+.work-quick-create-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--ws-text);
+  font-size: 13px;
+}
+
+.work-quick-create-input::placeholder {
+  color: var(--ws-text-muted);
+}
+
+.work-quick-create-input:focus-visible {
+  box-shadow: none;
 }
 
 /* Empty & pager */

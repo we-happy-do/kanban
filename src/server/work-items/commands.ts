@@ -1,7 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
-import { type Actor, type Id, type Scope, DomainError, idSchema, parse, scopeSchema } from '../contracts';
+import {
+  type Actor,
+  type Id,
+  type Scope,
+  DomainError,
+  idSchema,
+  parse,
+  prioritySchema,
+  scopeSchema,
+} from '../contracts';
 import { db, transaction } from '../db';
 import { lockProject, requireProject } from '../projects/access';
 import { appendEvents, type EventKind } from './events';
@@ -233,5 +242,120 @@ export async function moveItems(
     for (const item of items)
       await appendEvents(client, actor, item, { ...item, scope: target }, ['moved'], changeId, time);
     return { moved: items.length };
+  });
+}
+
+export const bulkUpdateOperationSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('status'), statusId: idSchema }),
+  z.object({ kind: z.literal('assignee'), assigneeId: idSchema.nullable() }),
+  z.object({ kind: z.literal('priority'), priority: prioritySchema }),
+  z.object({ kind: z.literal('archive') }),
+]);
+export type BulkUpdateOperation = z.infer<typeof bulkUpdateOperationSchema>;
+
+export const bulkUpdateVersionsSchema = z.record(idSchema, versionSchema);
+
+const bulkUpdateSchema = z
+  .object({
+    ids: z.array(idSchema).min(1).max(1000),
+    versions: bulkUpdateVersionsSchema.optional(),
+    operation: bulkUpdateOperationSchema,
+  })
+  .refine(
+    (x) =>
+      new Set(x.ids).size === x.ids.length &&
+      (!x.versions ||
+        (Object.keys(x.versions).length === x.ids.length && x.ids.every((id) => Object.hasOwn(x.versions!, id)))),
+  );
+
+export async function bulkUpdateItems(
+  actor: Actor,
+  projectId: Id,
+  raw: { ids: Id[]; versions?: Record<Id, number>; operation: BulkUpdateOperation },
+): Promise<{ updated: number }> {
+  const { ids, versions, operation } = parse(bulkUpdateSchema, raw);
+  return transaction(async (client) => {
+    await lockProject(client, actor, projectId, 'write');
+    if (operation.kind === 'status') await enabledStatus(client, projectId, operation.statusId);
+    if (operation.kind === 'assignee' && operation.assigneeId)
+      await requireAssignee(client, projectId, operation.assigneeId);
+
+    const { rows } = await client.query<WorkItemRow>(
+      `select ${workItemSelect} from ${workItemFrom} where w.project_id=$1
+        and w.id=any($2::uuid[]) order by w.id for update of w`,
+      [projectId, ids],
+    );
+    if (rows.length !== ids.length) throw new DomainError('not_found');
+    const items = rows.map(toWorkItem);
+    if (items.some((w) => w.archivedAt)) throw new DomainError('conflict');
+    if (versions && items.some((w) => !Object.hasOwn(versions, w.id) || w.version !== versions[w.id])) {
+      throw new DomainError('conflict', '所选工作项已被其他人修改，请刷新后重试');
+    }
+
+    const changed = items.filter((item) => {
+      switch (operation.kind) {
+        case 'status':
+          return item.statusId !== operation.statusId;
+        case 'assignee':
+          return item.assigneeId !== operation.assigneeId;
+        case 'priority':
+          return item.priority !== operation.priority;
+        case 'archive':
+          return true;
+      }
+    });
+    if (changed.length === 0) return { updated: 0 };
+
+    const changedIds = changed.map((item) => item.id);
+    switch (operation.kind) {
+      case 'status':
+        await client.query(
+          'update work_items set status_id=$3,version=version+1 where project_id=$1 and id=any($2::uuid[])',
+          [projectId, changedIds, operation.statusId],
+        );
+        break;
+      case 'assignee':
+        await client.query(
+          'update work_items set assignee_id=$3,version=version+1 where project_id=$1 and id=any($2::uuid[])',
+          [projectId, changedIds, operation.assigneeId],
+        );
+        break;
+      case 'priority':
+        await client.query(
+          'update work_items set priority=$3,version=version+1 where project_id=$1 and id=any($2::uuid[])',
+          [projectId, changedIds, operation.priority],
+        );
+        break;
+      case 'archive':
+        await client.query(
+          'update work_items set archived_at=clock_timestamp(),version=version+1 where project_id=$1 and id=any($2::uuid[])',
+          [projectId, changedIds],
+        );
+        break;
+    }
+
+    const eventKind: EventKind | null =
+      operation.kind === 'status'
+        ? 'status'
+        : operation.kind === 'assignee'
+          ? 'assignee'
+          : operation.kind === 'archive'
+            ? 'archived'
+            : null;
+    if (eventKind) {
+      const { rows: afterRows } = await client.query<WorkItemRow>(
+        `select ${workItemSelect} from ${workItemFrom} where w.project_id=$1 and w.id=any($2::uuid[]) order by w.id`,
+        [projectId, changedIds],
+      );
+      const afterById = new Map(afterRows.map(toWorkItem).map((item) => [item.id, item]));
+      const changeId = randomUUID(),
+        time = new Date();
+      for (const item of changed) {
+        const after = afterById.get(item.id);
+        if (!after) throw new DomainError('not_found');
+        await appendEvents(client, actor, item, after, [eventKind], changeId, time);
+      }
+    }
+    return { updated: changed.length };
   });
 }

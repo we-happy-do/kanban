@@ -12,32 +12,121 @@ import {
   useSensors,
   type DragEndEvent,
 } from '@dnd-kit/core';
-import { useId, useOptimistic, useState, useTransition, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useOptimistic,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
+import type {
+  CreateItemInlineInput,
+  CreateItemInlineResult,
+  ManageProjectStatusInput,
+} from '@/app/projects/[projectId]/actions';
 import type { Id } from '@/server/contracts';
-import type { ProjectRef } from '@/server/projects/access';
-import { priorityLabels } from '../table/config';
-import { canDrop, optimisticMove, type BoardCard, type BoardColumn, type BoardResult, type Cell } from './model';
+import type { ProjectMember, ProjectRef } from '@/server/projects/access';
+import type { ViewConfig } from '@/server/views/queries';
+import type { QuickFilterKey } from '@/server/views/quick-filters';
+import type { Status } from '@/server/work-items/types';
+import { priorityLabels, typeLabels } from '../table/config';
+import { resolveStatusColor } from '../workspace/status-colors';
+import { BoardToolbar } from './board-toolbar';
+import {
+  boardFieldsStorageKey,
+  canDrop,
+  isCardOverdue,
+  optimisticMove,
+  parseCardFieldPrefs,
+  type BoardCard,
+  type BoardColumn,
+  type BoardResult,
+  type CardFieldPrefs,
+  type Cell,
+} from './model';
+import { StatusManagerDialog } from './status-manager-dialog';
 import './board.css';
 
 type ChangeStatus = (itemId: Id, version: number, statusId: Id) => Promise<{ ok: true } | { ok: false; error: string }>;
+type ManageStatus = (raw: ManageProjectStatusInput) => Promise<{ ok: true } | { ok: false; error: string }>;
+type BoardNotice = { text: string; ok: boolean; id?: Id };
+type CreateItemAction = (raw: CreateItemInlineInput) => Promise<CreateItemInlineResult>;
+
+const emptyConfig: ViewConfig = {
+  columns: [],
+  filters: {},
+  groupBy: [],
+  sort: [],
+  titlePinned: true,
+};
+
+const boardFieldsChangeEvent = 'kanban-board-fields';
+
+function subscribeBoardFields(onStoreChange: () => void) {
+  window.addEventListener('storage', onStoreChange);
+  window.addEventListener(boardFieldsChangeEvent, onStoreChange);
+  return () => {
+    window.removeEventListener('storage', onStoreChange);
+    window.removeEventListener(boardFieldsChangeEvent, onStoreChange);
+  };
+}
+
+const getServerBoardFields = () => null;
+
+function detailHref(baseHref: string | undefined, projectId: Id, itemId: Id): string {
+  if (!baseHref) return `/projects/${projectId}/items/${itemId}`;
+  const [path, query] = baseHref.split('?');
+  const next = new URLSearchParams(query);
+  next.set('item', itemId);
+  return `${path}?${next}`;
+}
+
 type Props = {
   board: BoardResult;
   project: ProjectRef;
+  statuses?: Status[];
+  members?: ProjectMember[];
+  admin?: boolean;
   swimlanes: boolean;
   ignoredFilter: boolean;
+  config?: ViewConfig;
+  search?: string;
+  quickFilters?: QuickFilterKey[];
+  href?: string;
+  today?: string;
   toggleHref: string;
   changeStatus: ChangeStatus;
+  manageStatus?: ManageStatus;
+  canCreate?: boolean;
+  createItem?: CreateItemAction;
   createButton?: ReactNode;
   firstHref?: string;
   nextHref?: string;
 };
+
 export function Board({
   board,
   project,
+  statuses = [],
+  members = [],
+  admin = false,
   swimlanes,
   ignoredFilter,
+  config = emptyConfig,
+  search = '',
+  quickFilters = [],
+  href,
+  today,
   toggleHref,
   changeStatus,
+  manageStatus,
+  canCreate = false,
+  createItem,
   createButton,
   firstHref,
   nextHref,
@@ -49,7 +138,46 @@ export function Board({
     optimisticMove(base, item, target),
   );
   const [pending, start] = useTransition();
-  const [notice, setNotice] = useState<{ text: string; ok: boolean }>();
+  const [notice, setNotice] = useState<BoardNotice>();
+  const [statusDialog, setStatusDialog] = useState<{ open: boolean; focusAdd: boolean }>({
+    open: false,
+    focusAdd: false,
+  });
+
+  const storageKey = boardFieldsStorageKey(project.id);
+  const rawCardFields = useSyncExternalStore(
+    subscribeBoardFields,
+    () => {
+      try {
+        return window.localStorage.getItem(storageKey);
+      } catch {
+        return null;
+      }
+    },
+    getServerBoardFields,
+  );
+  const cardFields = useMemo(() => parseCardFieldPrefs(rawCardFields), [rawCardFields]);
+
+  function updateCardFields(next: CardFieldPrefs) {
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(next));
+      window.dispatchEvent(new Event(boardFieldsChangeEvent));
+    } catch {
+      // Ignore storage quota / private-mode write failures
+    }
+  }
+
+  const todayIso = useMemo(() => today ?? new Date().toISOString().slice(0, 10), [today]);
+  const allStatuses = useMemo(
+    () => (statuses.length > 0 ? statuses : (shown.lanes[0]?.columns.map((c) => c.status) ?? [])),
+    [statuses, shown.lanes],
+  );
+  const activeMemberIds = useMemo(() => new Set(members.filter((m) => m.active).map((m) => m.id)), [members]);
+
+  function openStatusManager(focusAdd = false) {
+    setStatusDialog({ open: true, focusAdd });
+  }
+
   function move(item: BoardCard, source: Cell, target: Cell) {
     if (pending || !canDrop(source, target)) return;
     start(async () => {
@@ -67,82 +195,426 @@ export function Board({
       }
     });
   }
+
   function drop({ active, over }: DragEndEvent) {
     const card = active.data.current as { item: BoardCard; source: Cell } | undefined;
     const target = over?.data.current as Cell | undefined;
     if (card && target) move(card.item, card.source, target);
   }
+
+  function handleQuickCreate(statusId: Id, laneId: string, title: string, onDone: () => void) {
+    if (!createItem) return;
+    const trimmed = title.trim();
+    if (!trimmed) {
+      setNotice({ text: '标题不能为空。', ok: false });
+      return;
+    }
+    const assigneeId =
+      swimlanes && laneId !== 'all'
+        ? laneId === 'unassigned'
+          ? null
+          : activeMemberIds.has(laneId)
+            ? laneId
+            : undefined
+        : undefined;
+    start(async () => {
+      try {
+        const res = await createItem({
+          title: trimmed,
+          statusId,
+          ...(assigneeId !== undefined ? { assigneeId } : {}),
+        });
+        if (!res.ok) {
+          setNotice({ text: res.error, ok: false });
+          return;
+        }
+        onDone();
+        setNotice({
+          text: `已创建 ${project.code}-${res.item.number}：${res.item.title}`,
+          ok: true,
+          id: res.item.id,
+        });
+        router.refresh();
+      } catch {
+        setNotice({ text: '创建失败，请刷新后重试。', ok: false });
+      }
+    });
+  }
+
+  function handleColumnManage(input: ManageProjectStatusInput, successText?: string) {
+    if (!manageStatus) return;
+    start(async () => {
+      try {
+        const res = await manageStatus(input);
+        if (!res.ok) {
+          setNotice({ text: res.error, ok: false });
+          return;
+        }
+        if (successText) {
+          setNotice({ text: successText, ok: true });
+        }
+        router.refresh();
+      } catch {
+        setNotice({ text: '状态操作失败，请刷新后重试。', ok: false });
+      }
+    });
+  }
+
   return (
     <section aria-label="工作项看板">
-      <div className="board-toolbar" role="toolbar" aria-label="看板工具栏">
-        <div className="board-toolbar-left">
-          <Link href={toggleHref} className="ws-btn">
-            {swimlanes ? '关闭负责人泳道' : '按负责人分泳道'}
-          </Link>
-          {firstHref && (
-            <Link href={firstHref} className="ws-btn">
-              返回首页
-            </Link>
+      <BoardToolbar
+        href={href ?? toggleHref}
+        config={config}
+        search={search}
+        quickFilters={quickFilters}
+        members={members}
+        swimlanes={swimlanes}
+        ignoredFilter={ignoredFilter}
+        toggleHref={toggleHref}
+        firstHref={firstHref}
+        nextHref={nextHref}
+        cardFields={cardFields}
+        onChangeCardFields={updateCardFields}
+        admin={admin && !!manageStatus}
+        onOpenStatusManager={() => openStatusManager(false)}
+        createButton={createButton}
+      />
+
+      {notice && (
+        <p role={notice.ok ? 'status' : 'alert'} className={notice.ok ? 'board-notice' : 'ws-alert'}>
+          {notice.text}
+          {notice.id && (
+            <>
+              {' '}
+              <Link href={detailHref(href, project.id, notice.id)} scroll={false} className="board-notice-link">
+                查看详情
+              </Link>
+            </>
           )}
-          {nextHref && (
-            <Link href={nextHref} className="ws-btn" prefetch={false}>
-              下一页
-            </Link>
-          )}
-          {(firstHref || nextHref) && <span className="board-toolbar-note">列计数仅含当前页</span>}
-          {ignoredFilter && <span className="board-toolbar-note">表格的状态筛选不作用于看板</span>}
-        </div>
-        {createButton && <div className="board-toolbar-right">{createButton}</div>}
-      </div>
-      {notice && <p role={notice.ok ? 'status' : 'alert'}>{notice.text}</p>}
+        </p>
+      )}
+
       <DndContext id={id} sensors={sensors} collisionDetection={pointerWithin} onDragEnd={drop}>
-        {shown.lanes.map((lane) => {
+        {shown.lanes.map((lane, laneIndex) => {
           const options = lane.columns.map((column) => column.status);
           return (
             <section key={lane.id} aria-label={lane.label} className="board-lane">
               {swimlanes && <h3>{lane.label}</h3>}
               <div className="board-columns">
-                {lane.columns.map((column) => (
-                  <Column key={column.status.id} laneId={lane.id} column={column}>
-                    {column.items.map((item) => (
-                      <Card
-                        key={`${item.id}:${item.version}`}
-                        item={item}
-                        project={project}
-                        source={{ statusId: column.status.id, laneId: lane.id }}
-                        options={options}
-                        busy={pending}
-                        move={move}
-                      />
-                    ))}
-                  </Column>
-                ))}
+                {lane.columns.map((column) => {
+                  const statusIndex = allStatuses.findIndex((s) => s.id === column.status.id);
+                  return (
+                    <Column
+                      key={column.status.id}
+                      laneId={lane.id}
+                      column={column}
+                      adminMenu={
+                        admin && manageStatus ? (
+                          <ColumnHeaderMenu
+                            statusName={column.status.name}
+                            canMoveLeft={statusIndex > 0}
+                            canMoveRight={statusIndex >= 0 && statusIndex < allStatuses.length - 1}
+                            busy={pending}
+                            onEdit={() => openStatusManager(false)}
+                            onMoveLeft={() =>
+                              handleColumnManage({
+                                kind: 'reorder',
+                                id: column.status.id,
+                                direction: 'up',
+                              })
+                            }
+                            onMoveRight={() =>
+                              handleColumnManage({
+                                kind: 'reorder',
+                                id: column.status.id,
+                                direction: 'down',
+                              })
+                            }
+                            onDisable={() =>
+                              handleColumnManage(
+                                {
+                                  kind: 'toggle',
+                                  id: column.status.id,
+                                  enabled: false,
+                                },
+                                `已停用状态“${column.status.name}”。`,
+                              )
+                            }
+                          />
+                        ) : null
+                      }
+                      footer={
+                        canCreate && createItem ? (
+                          <ColumnQuickCreate
+                            statusName={column.status.name}
+                            busy={pending}
+                            onSubmit={(title, onDone) => handleQuickCreate(column.status.id, lane.id, title, onDone)}
+                          />
+                        ) : null
+                      }
+                    >
+                      {column.items.map((item) => (
+                        <Card
+                          key={`${item.id}:${item.version}`}
+                          item={item}
+                          project={project}
+                          itemHref={detailHref(href, project.id, item.id)}
+                          statusCategory={column.status.category}
+                          todayIso={todayIso}
+                          cardFields={cardFields}
+                          source={{ statusId: column.status.id, laneId: lane.id }}
+                          options={options}
+                          busy={pending}
+                          move={move}
+                        />
+                      ))}
+                    </Column>
+                  );
+                })}
+                {admin && manageStatus && laneIndex === 0 && (
+                  <div className="board-column-ghost">
+                    <button type="button" className="board-column-ghost-btn" onClick={() => openStatusManager(true)}>
+                      + 添加状态列
+                    </button>
+                  </div>
+                )}
               </div>
             </section>
           );
         })}
       </DndContext>
+
+      {admin && manageStatus && (
+        <StatusManagerDialog
+          open={statusDialog.open}
+          focusAdd={statusDialog.focusAdd}
+          statuses={allStatuses}
+          manageStatus={manageStatus}
+          onClose={() => setStatusDialog({ open: false, focusAdd: false })}
+        />
+      )}
     </section>
   );
 }
 
-function Column({ laneId, column, children }: { laneId: string; column: BoardColumn; children: React.ReactNode }) {
+function Column({
+  laneId,
+  column,
+  adminMenu,
+  children,
+  footer,
+}: {
+  laneId: string;
+  column: BoardColumn;
+  adminMenu?: ReactNode;
+  children: ReactNode;
+  footer?: ReactNode;
+}) {
   const { setNodeRef, isOver } = useDroppable({
     id: `${laneId}:${column.status.id}`,
     data: { laneId, statusId: column.status.id },
   });
+  const statusColor = resolveStatusColor(column.status.color, column.status.category);
   return (
     <section aria-label={column.status.name} className="board-column" data-over={isOver} ref={setNodeRef}>
-      <h4>
-        {column.status.name}（{column.items.length}）
-      </h4>
-      {children}
+      <div className="board-column-header">
+        <h4 className="board-column-title">
+          <span className="ws-status-dot" data-status-color={statusColor} aria-hidden="true" />
+          <span className="board-column-name">{column.status.name}</span>
+          <span className="board-column-count">{column.items.length}</span>
+        </h4>
+        {adminMenu}
+      </div>
+      <div className="board-column-cards">{children}</div>
+      {footer}
     </section>
   );
 }
+
+function ColumnHeaderMenu({
+  statusName,
+  canMoveLeft,
+  canMoveRight,
+  busy,
+  onEdit,
+  onMoveLeft,
+  onMoveRight,
+  onDisable,
+}: {
+  statusName: string;
+  canMoveLeft: boolean;
+  canMoveRight: boolean;
+  busy: boolean;
+  onEdit: () => void;
+  onMoveLeft: () => void;
+  onMoveRight: () => void;
+  onDisable: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    const onPointerDown = (event: MouseEvent | PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && rootRef.current && !rootRef.current.contains(target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [open]);
+
+  function choose(action: () => void) {
+    setOpen(false);
+    action();
+  }
+
+  return (
+    <div ref={rootRef} className="board-col-menu">
+      <button
+        ref={triggerRef}
+        type="button"
+        className="board-col-menu-trigger"
+        aria-label={`列操作 ${statusName}`}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-controls={open ? menuId : undefined}
+        disabled={busy}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        ⋯
+      </button>
+      {open && (
+        <div id={menuId} role="menu" aria-label={`${statusName} 列操作`} className="board-col-menu-panel">
+          <button type="button" role="menuitem" className="board-col-menu-item" onClick={() => choose(onEdit)}>
+            编辑状态
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="board-col-menu-item"
+            disabled={!canMoveLeft || busy}
+            onClick={() => choose(onMoveLeft)}
+          >
+            左移
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="board-col-menu-item"
+            disabled={!canMoveRight || busy}
+            onClick={() => choose(onMoveRight)}
+          >
+            右移
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="board-col-menu-item board-col-menu-danger"
+            disabled={busy}
+            onClick={() => choose(onDisable)}
+          >
+            停用
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ColumnQuickCreate({
+  statusName,
+  busy,
+  onSubmit,
+}: {
+  statusName: string;
+  busy: boolean;
+  onSubmit: (title: string, onDone: () => void) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState('');
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  function cancel() {
+    setTitle('');
+    setOpen(false);
+    queueMicrotask(() => triggerRef.current?.focus());
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    onSubmit(title, () => {
+      setTitle('');
+      setOpen(false);
+    });
+  }
+
+  return (
+    <div className="board-quick-add">
+      {open ? (
+        <form className="board-quick-add-form" onSubmit={handleSubmit}>
+          <input
+            type="text"
+            className="board-quick-add-input"
+            aria-label={`在${statusName}列快速新建`}
+            placeholder="输入标题，回车保存..."
+            maxLength={240}
+            autoFocus
+            value={title}
+            disabled={busy}
+            onChange={(event) => setTitle(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                cancel();
+              }
+            }}
+          />
+          <div className="board-quick-add-actions">
+            <button type="submit" className="ws-btn ws-btn-primary board-quick-add-btn-sm" disabled={busy}>
+              创建
+            </button>
+            <button type="button" className="ws-btn board-quick-add-btn-sm" disabled={busy} onClick={cancel}>
+              取消
+            </button>
+          </div>
+        </form>
+      ) : (
+        <button
+          ref={triggerRef}
+          type="button"
+          className="board-quick-add-trigger"
+          disabled={busy}
+          onClick={() => setOpen(true)}
+        >
+          + 快速新建
+        </button>
+      )}
+    </div>
+  );
+}
+
 function Card({
   item,
   project,
+  itemHref,
+  statusCategory,
+  todayIso,
+  cardFields,
   source,
   options,
   busy,
@@ -150,6 +622,10 @@ function Card({
 }: {
   item: BoardCard;
   project: ProjectRef;
+  itemHref: string;
+  statusCategory: Status['category'];
+  todayIso: string;
+  cardFields: CardFieldPrefs;
   source: Cell;
   options: BoardColumn['status'][];
   busy: boolean;
@@ -161,6 +637,9 @@ function Card({
     disabled: busy,
   });
   const short = `${project.code}-${item.number}`;
+  const overdue = isCardOverdue(item.dueDate, statusCategory, todayIso);
+  const showBadges = cardFields.type || cardFields.priority || (cardFields.dueDate && Boolean(item.dueDate));
+
   return (
     <article
       className="board-card"
@@ -171,25 +650,55 @@ function Card({
           : undefined
       }
     >
-      <button
-        type="button"
-        className="board-drag"
-        data-testid={`drag-${item.id}`}
-        {...attributes}
-        {...listeners}
-        aria-label={`拖动 ${short}`}
-        disabled={busy}
-      >
-        ⠿
-      </button>{' '}
-      <Link href={`/projects/${project.id}/items/${item.id}`}>
-        {short} · {item.title}
-      </Link>
-      <p>
-        {item.assigneeName ?? '未分配'} · {priorityLabels[item.priority]}
-        {item.dueDate && ` · ${item.dueDate}`}
-      </p>
-      <label>
+      <div className="board-card-top">
+        <button
+          type="button"
+          className="board-drag"
+          data-testid={`drag-${item.id}`}
+          {...attributes}
+          {...listeners}
+          aria-label={`拖动 ${short}`}
+          disabled={busy}
+        >
+          ⠿
+        </button>
+        <Link href={itemHref} scroll={false} className="board-card-link">
+          {cardFields.number && <span className="board-card-number">{short} · </span>}
+          {item.title}
+        </Link>
+      </div>
+
+      {showBadges && (
+        <div className="board-card-badges">
+          {cardFields.type && (
+            <span className="board-chip board-chip-type" data-item-type={item.type}>
+              {typeLabels[item.type]}
+            </span>
+          )}
+          {cardFields.priority && (
+            <span className="board-chip board-chip-priority" data-priority={item.priority}>
+              {priorityLabels[item.priority]}
+            </span>
+          )}
+          {cardFields.dueDate && item.dueDate && (
+            <span
+              className={overdue ? 'board-card-due board-card-due-overdue' : 'board-card-due'}
+              data-overdue={overdue ? 'true' : undefined}
+            >
+              {overdue ? `已逾期 · ${item.dueDate}` : item.dueDate}
+            </span>
+          )}
+        </div>
+      )}
+
+      {cardFields.assignee && (
+        <p className="board-card-assignee">
+          {item.assigneeName ?? '未分配'}
+          {item.assigneeActive === false ? '（已退出）' : ''}
+        </p>
+      )}
+
+      <label className="board-card-status">
         流转状态{' '}
         <select
           aria-label={`流转状态 ${short}`}

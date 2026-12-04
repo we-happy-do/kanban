@@ -1,0 +1,536 @@
+import { expect, test, type Page } from '@playwright/test';
+import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
+import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
+import { createProject } from '../../src/server/projects/access';
+import { createItem, editItem, getItem } from '../../src/server/work-items/commands';
+import { listStatuses, saveIteration } from '../../src/server/work-items/settings';
+import { startTestWeb } from '../support/fixtures';
+import { withTestDatabase } from '../support/setup-db';
+
+const password = 'P3 Phase A browser password 2026!';
+
+async function expectNoPageOverflow(page: Page) {
+  const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  }));
+  expect(scrollWidth).toBeLessThanOrEqual(innerWidth);
+}
+
+function localTodayIso(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function localPastIso(daysAgo: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - daysAgo);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () => {
+  let clean: (() => Promise<void>) | undefined;
+  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
+  let adminActor: { kind: 'user'; userId: string };
+  let adminSecret = '';
+  let memberSecret = '';
+  let adminUserId = '';
+  let memberUserId = '';
+  let projectId = '';
+  let iterId = '';
+  let iterStartsOn = '';
+  let iterEndsOn = '';
+  let doneStatusId = '';
+  let mineOverdueId = '';
+  let memberHighId = '';
+
+  test.beforeAll(async () => {
+    clean = await withTestDatabase();
+    try {
+      const root = {
+        kind: 'user' as const,
+        ...(await bootstrapAdmin({ login: 'p3_root', displayName: '工作区超管', password })),
+      };
+      const admin = await createAccount(root, { login: 'p3_admin', displayName: '项目管理员甲' });
+      const member = await createAccount(root, { login: 'p3_member', displayName: '开发成员乙' });
+
+      adminSecret = (await changePassword((await login('p3_admin', admin.credential)).secret, password)).secret;
+      memberSecret = (await changePassword((await login('p3_member', member.credential)).secret, password)).secret;
+      adminUserId = admin.userId;
+      memberUserId = member.userId;
+      adminActor = { kind: 'user', userId: adminUserId };
+
+      const project = await createProject(root, {
+        code: 'PHA',
+        name: 'PhaseA 验收项目',
+        adminUserId,
+      });
+      projectId = project.id;
+      await setProjectMembership(adminActor, projectId, memberUserId, 'member');
+
+      iterStartsOn = localPastIso(3);
+      iterEndsOn = localTodayIso();
+      const iteration = await saveIteration(adminActor, projectId, {
+        name: 'PhaseA 迭代一',
+        startsOn: iterStartsOn,
+        endsOn: iterEndsOn,
+      });
+      iterId = iteration.id;
+
+      const statuses = await listStatuses(adminActor, projectId);
+      const todoStatus = statuses.find((s) => s.category === 'unstarted')!;
+      const doingStatus = statuses.find((s) => s.category === 'started')!;
+      doneStatusId = statuses.find((s) => s.category === 'completed')!.id;
+
+      const mineOverdue = await createItem(adminActor, projectId, {
+        title: '管理员逾期高优任务',
+        scope: { kind: 'iteration', iterationId: iterId },
+        type: 'task',
+        priority: 'urgent',
+        statusId: doingStatus.id,
+        assigneeId: adminUserId,
+        dueDate: localPastIso(2),
+      });
+      mineOverdueId = mineOverdue.id;
+
+      const memberHigh = await createItem(adminActor, projectId, {
+        title: '成员高优需求',
+        scope: { kind: 'iteration', iterationId: iterId },
+        type: 'requirement',
+        priority: 'high',
+        statusId: todoStatus.id,
+        assigneeId: memberUserId,
+      });
+      memberHighId = memberHigh.id;
+
+      await createItem(adminActor, projectId, {
+        title: '已完成验收任务',
+        scope: { kind: 'iteration', iterationId: iterId },
+        type: 'task',
+        priority: 'normal',
+        statusId: doneStatusId,
+        assigneeId: adminUserId,
+        dueDate: localPastIso(2),
+      });
+
+      await createItem(adminActor, projectId, {
+        title: '普通待办缺陷',
+        scope: { kind: 'iteration', iterationId: iterId },
+        type: 'defect',
+        priority: 'normal',
+        statusId: todoStatus.id,
+      });
+
+      web = await startTestWeb();
+    } catch (error) {
+      await web?.close().catch(() => undefined);
+      await clean?.().catch(() => undefined);
+      throw error;
+    }
+  });
+
+  test.afterAll(async () => {
+    try {
+      await web?.close();
+    } finally {
+      await clean?.();
+    }
+  });
+
+  test('1. Custom status color in settings & in-place Board StatusManagerDialog + trailing ghost column', async ({
+    browser,
+  }) => {
+    const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const memberCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+      await adminCtx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      const page = await adminCtx.newPage();
+
+      // Create custom colored status in settings
+      await page.goto(`${web!.url}/projects/${projectId}/settings`);
+      await page.getByLabel('新状态名称').fill('待验收');
+      await page.getByLabel('状态语义').selectOption('started');
+      await page.getByLabel('状态颜色').selectOption('violet');
+      await page.getByRole('button', { name: '添加状态', exact: true }).click();
+
+      const statusRow = page.locator('.mgmt-row').filter({ has: page.locator('input[value="待验收"]') });
+      await expect(statusRow).toBeVisible();
+      await expect(statusRow.locator('.ws-status-pill')).toHaveAttribute('data-status-color', 'violet');
+      await expect(statusRow.locator('.ws-status-dot')).toHaveAttribute('data-status-color', 'violet');
+
+      // Visit board as admin: check colored dot & trailing + 添加状态列
+      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&tab=board`);
+      const reviewCol = page.locator('section.board-column[aria-label="待验收"]');
+      await expect(reviewCol).toBeVisible();
+      await expect(reviewCol.locator('.ws-status-dot')).toHaveAttribute('data-status-color', 'violet');
+
+      const ghostBtn = page.getByRole('button', { name: '+ 添加状态列' });
+      await expect(ghostBtn).toBeVisible();
+      await ghostBtn.click();
+
+      const dialog = page.getByRole('dialog', { name: '管理看板状态' });
+      await expect(dialog).toBeVisible();
+
+      // In-place create with color swatch
+      await dialog.getByLabel('新状态名称').fill('部署中');
+      await dialog.getByLabel('新状态语义').selectOption('started');
+      await dialog.getByRole('button', { name: '新状态颜色 琥珀黄' }).click();
+      await dialog.getByRole('button', { name: '添加状态', exact: true }).click();
+      await expect(dialog.getByLabel('状态名称 部署中')).toBeVisible();
+
+      // Reorder up
+      await dialog.getByRole('button', { name: '上移 部署中' }).click();
+
+      // Disable conflict error (cannot disable status with active items: 进行中)
+      await dialog.getByRole('button', { name: '停用 进行中' }).click();
+      await expect(dialog.getByRole('alert')).toContainText('无法停用');
+
+      await dialog.getByRole('button', { name: '完成', exact: true }).click();
+      await expect(dialog).toBeHidden();
+      await expect(page.locator('section.board-column[aria-label="部署中"]')).toBeVisible();
+
+      // Ordinary member does NOT see 管理状态 or + 添加状态列
+      await memberCtx.addCookies([{ name: SESSION_COOKIE, value: memberSecret, url: web!.url }]);
+      const memberPage = await memberCtx.newPage();
+      await memberPage.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&tab=board`);
+      await expect(memberPage.getByRole('button', { name: '管理状态' })).toHaveCount(0);
+      await expect(memberPage.getByRole('button', { name: '+ 添加状态列' })).toHaveCount(0);
+    } finally {
+      await adminCtx.close();
+      await memberCtx.close();
+    }
+  });
+
+  test('2. Board search, quick filters (open ignored), card field persistence, column quick-create & responsive overflow', async ({
+    browser,
+  }) => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      const page = await ctx.newPage();
+
+      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&tab=board`);
+      await expectNoPageOverflow(page);
+
+      // Search
+      await page.getByLabel('搜索标题或编号').fill('成员高优需求');
+      await page.getByRole('button', { name: '搜索', exact: true }).click();
+      await page.waitForURL(/q=/);
+      await expect(page.getByRole('link', { name: /成员高优需求/ })).toBeVisible();
+      await expect(page.getByRole('link', { name: /管理员逾期高优任务/ })).toHaveCount(0);
+
+      // Clear search
+      await page.getByLabel('搜索标题或编号').fill('');
+      await page.getByRole('button', { name: '搜索', exact: true }).click();
+      await page.waitForURL((url) => !url.searchParams.has('q'));
+
+      // Board quick filters omit 未完成 (open)
+      const qfBar = page.getByRole('group', { name: '快捷筛选' });
+      await expect(qfBar.getByRole('link', { name: '我负责的' })).toBeVisible();
+      await expect(qfBar.getByRole('link', { name: '已逾期' })).toBeVisible();
+      await expect(qfBar.getByRole('link', { name: '高优' })).toBeVisible();
+      await expect(qfBar.getByRole('link', { name: '未完成' })).toHaveCount(0);
+
+      // Click 我负责的 + 已逾期
+      await qfBar.getByRole('link', { name: '我负责的' }).click();
+      await page.waitForURL(/qf=mine/);
+      await expect(page.getByRole('link', { name: /管理员逾期高优任务/ })).toBeVisible();
+      await expect(page.getByRole('link', { name: /成员高优需求/ })).toHaveCount(0);
+
+      await qfBar.getByRole('link', { name: '已逾期' }).click();
+      await page.waitForURL(/qf=mine%2Coverdue|qf=mine,overdue/);
+      await expect(page.getByRole('link', { name: /管理员逾期高优任务/ })).toBeVisible();
+      await expect(page.getByRole('link', { name: /已完成验收任务/ })).toHaveCount(0);
+
+      await qfBar.getByRole('link', { name: '重置' }).click();
+      await page.waitForURL((url) => !url.searchParams.has('qf'));
+
+      // Table `open` quick filter does NOT hide completed column on board
+      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&tab=board&qf=open`);
+      const doneColumn = page.locator('section.board-column[aria-label="已完成"]');
+      await expect(doneColumn).toBeVisible();
+      await expect(doneColumn.getByRole('link', { name: /已完成验收任务/ })).toBeVisible();
+
+      // Card field toggle persistence
+      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&tab=board`);
+      await expect(page.locator('.board-chip-priority').first()).toBeVisible();
+      await page.getByRole('button', { name: '卡片字段' }).click();
+      await page.getByRole('checkbox', { name: '优先级' }).uncheck();
+      await expect(page.locator('.board-chip-priority')).toHaveCount(0);
+
+      await page.reload();
+      await expect(page.locator('.board-chip-priority')).toHaveCount(0);
+
+      await page.getByRole('button', { name: '卡片字段' }).click();
+      await page.getByRole('button', { name: '恢复默认' }).click();
+      await expect(page.locator('.board-chip-priority').first()).toBeVisible();
+
+      // Column-bottom inline quick-create
+      const todoColumn = page.locator('section.board-column[aria-label="未开始"]');
+      await todoColumn.getByRole('button', { name: '+ 快速新建' }).click();
+      const quickInput = todoColumn.getByLabel('在未开始列快速新建');
+      await quickInput.fill('看板快速新建任务');
+      await quickInput.press('Enter');
+      await expect(page.getByRole('status').filter({ hasText: '看板快速新建任务' })).toBeVisible();
+      await expect(todoColumn.getByRole('link', { name: /看板快速新建任务/ })).toBeVisible();
+
+      // Narrow 390x844 zero-overflow check on board
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expectNoPageOverflow(page);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('3. Table CreateItemDialog toast, inline quick-create, quick filters + saved view intersection, and atomic bulk edit', async ({
+    browser,
+  }) => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      const page = await ctx.newPage();
+
+      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}`);
+      await expectNoPageOverflow(page);
+
+      // Enhanced CreateItemDialog stays on page with status toast
+      await page.getByRole('button', { name: '新建工作项' }).click();
+      const createDialog = page.getByRole('dialog', { name: '新建工作项' });
+      await expect(createDialog).toBeVisible();
+      await createDialog.getByLabel('新建标题').fill('弹窗新建需求');
+      await createDialog.getByLabel('类型').selectOption('requirement');
+      await createDialog.getByLabel('优先级').selectOption('high');
+      await createDialog.getByRole('button', { name: '创建', exact: true }).click();
+
+      await expect(createDialog).toBeHidden();
+      expect(page.url()).toContain(`/projects/${projectId}?scope=${iterId}`);
+      expect(page.url()).not.toContain('/items/');
+      const toast = page.getByRole('status').filter({ hasText: '弹窗新建需求' });
+      await expect(toast).toBeVisible();
+      await expect(toast.getByRole('link', { name: '查看详情' })).toBeVisible();
+      await expect(page.getByRole('row', { name: /弹窗新建需求/ })).toBeVisible();
+
+      // Table inline quick-create
+      const tableQuickInput = page.getByLabel('快速新建工作项');
+      await tableQuickInput.fill('表格行内新建任务');
+      await tableQuickInput.press('Enter');
+      await expect(page.getByRole('status').filter({ hasText: '表格行内新建任务' })).toBeVisible();
+      await expect(page.getByRole('row', { name: /表格行内新建任务/ })).toBeVisible();
+
+      // Saved view filter + quick filter pill intersection
+      await page.getByRole('button', { name: /^筛选/ }).click();
+      const filterPopover = page.locator('fieldset', { hasText: '类型' });
+      await filterPopover.getByRole('checkbox', { name: '任务', exact: true }).check();
+      await page.getByRole('button', { name: '应用', exact: true }).click();
+      await page.waitForURL(/config=/);
+
+      await page.getByRole('button', { name: '视图' }).click();
+      await page.getByLabel('视图名称').fill('仅任务视图');
+      await page.getByRole('button', { name: '保存新视图' }).click();
+      await page.waitForURL(/view=/);
+
+      // Intersect saved view (types=['task']) with quick filter 我负责的 (qf=mine)
+      await page.getByRole('group', { name: '快捷筛选' }).getByRole('link', { name: '我负责的' }).click();
+      await page.waitForURL(/qf=mine/);
+      await expect(page.getByRole('row', { name: /管理员逾期高优任务/ })).toBeVisible();
+      await expect(page.getByRole('row', { name: /成员高优需求/ })).toHaveCount(0);
+      await expect(page.getByRole('row', { name: /弹窗新建需求/ })).toHaveCount(0);
+
+      // Reset filters back to all items in iteration
+      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}`);
+
+      // Contextual bulk edit: status, assignee, priority, archive
+      const row1 = page.getByRole('row', { name: /弹窗新建需求/ });
+      const row2 = page.getByRole('row', { name: /表格行内新建任务/ });
+      await row1.getByRole('checkbox').check();
+      await row2.getByRole('checkbox').check();
+
+      const bulkBar = page.getByRole('region', { name: '批量操作' });
+      await expect(bulkBar).toContainText('已选 2 项');
+
+      const doingStatus = (await listStatuses(adminActor, projectId)).find((s) => s.name === '进行中')!;
+      await bulkBar.getByLabel('批量改状态').selectOption(doingStatus.id);
+      await expect(page.getByRole('status')).toContainText('已批量更新 2 项');
+      await expect(row1.getByLabel('状态')).toHaveValue(doingStatus.id);
+      await expect(row2.getByLabel('状态')).toHaveValue(doingStatus.id);
+
+      await bulkBar.getByLabel('批量改负责人').selectOption(memberUserId);
+      await expect(page.getByRole('status')).toContainText('已批量更新 2 项');
+      await expect(row1.getByRole('button', { name: '负责人：开发成员乙' })).toBeVisible();
+
+      await bulkBar.getByLabel('批量改优先级').selectOption('urgent');
+      await expect(page.getByRole('status')).toContainText('已批量更新 2 项');
+      await expect(row1.getByLabel('优先级')).toHaveValue('urgent');
+
+      // Archive 1 row via bulk bar
+      await row1.getByRole('checkbox').uncheck();
+      await expect(bulkBar).toContainText('已选 1 项');
+      await bulkBar.getByRole('button', { name: '批量归档' }).click();
+      await expect(page.getByRole('status')).toContainText('已批量归档 1 项');
+      await expect(page.getByRole('row', { name: /表格行内新建任务/ })).toHaveCount(0);
+
+      // Narrow 390x844 zero-overflow check on table
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expectNoPageOverflow(page);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('4. Slide-over ItemDetailDrawer from Table & Board, multi-field save + optimistic lock, Escape/goBack preserving filters, standalone page, and invalid ?item=', async ({
+    browser,
+  }) => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      const page = await ctx.newPage();
+
+      // Open from Table with active qf=mine filter
+      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&qf=mine`);
+      await page.getByRole('link', { name: '管理员逾期高优任务' }).click();
+      await page.waitForURL(new RegExp(`item=${mineOverdueId}`));
+      expect(page.url()).toContain('qf=mine');
+
+      const drawer = page.getByRole('dialog');
+      await expect(drawer).toBeVisible();
+      await expectNoPageOverflow(page);
+
+      // Multi-field save
+      await drawer.getByLabel('标题').fill('管理员逾期高优任务（已更新）');
+      await drawer.getByLabel('详情描述').fill('Phase A 抽屉多字段编辑验证');
+      await drawer.getByLabel('优先级').selectOption('high');
+      await drawer.getByRole('button', { name: '保存工作项' }).click();
+      await expect(drawer.getByRole('status')).toContainText('已保存工作项');
+
+      // Optimistic lock conflict: mutate server-side while drawer holds previous version
+      const latest = await getItem(adminActor, projectId, mineOverdueId);
+      await editItem(adminActor, projectId, mineOverdueId, latest.version, {
+        title: '外部并发修改标题',
+      });
+      await drawer.getByLabel('标题').fill('抽屉滞后版本提交');
+      await drawer.getByRole('button', { name: '保存工作项' }).click();
+      await expect(drawer.getByRole('alert')).toContainText('工作项已更改');
+
+      // Escape closes drawer and preserves qf=mine
+      await page.keyboard.press('Escape');
+      await page.waitForURL((url) => !url.searchParams.has('item'));
+      await expect(drawer).toBeHidden();
+      expect(page.url()).toContain('qf=mine');
+
+      // Re-open & page.goBack() closes drawer cleanly
+      await page.getByRole('link', { name: '外部并发修改标题' }).click();
+      await page.waitForURL(new RegExp(`item=${mineOverdueId}`));
+      await expect(drawer).toBeVisible();
+      await page.goBack();
+      await page.waitForURL((url) => !url.searchParams.has('item'));
+      await expect(drawer).toBeHidden();
+
+      // Inline edit in table while drawer is closed, then reopen drawer to verify fresh state (no stale cache)
+      const versionBeforeInline = (await getItem(adminActor, projectId, mineOverdueId)).version;
+      const targetRow = page.getByRole('row', { name: /外部并发修改标题/ });
+      await targetRow.getByLabel('优先级').selectOption('low');
+      await expect(page.getByRole('status')).toContainText('已更新');
+      await expect(targetRow.getByLabel('优先级')).toHaveValue('low');
+
+      await page.getByRole('link', { name: '外部并发修改标题' }).click();
+      await page.waitForURL(new RegExp(`item=${mineOverdueId}`));
+      await expect(drawer).toBeVisible();
+      await expect(drawer.locator('.item-drawer-header .app-chip')).toHaveText(`v${versionBeforeInline + 1}`);
+      await expect(drawer.getByLabel('优先级')).toHaveValue('low');
+      await expect(drawer.getByLabel('标题')).toHaveValue('外部并发修改标题');
+      await drawer.getByRole('button', { name: '关闭' }).click();
+      await page.waitForURL((url) => !url.searchParams.has('item'));
+      await expect(drawer).toBeHidden();
+
+      // Open from Board and navigate to standalone page via 独立页打开 ↗
+      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&tab=board`);
+      await page.getByRole('link', { name: /成员高优需求/ }).click();
+      await page.waitForURL(new RegExp(`item=${memberHighId}`));
+      await expect(drawer).toBeVisible();
+
+      // Check narrow 390x844 drawer overflow before navigating away
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expectNoPageOverflow(page);
+      await page.setViewportSize({ width: 1280, height: 800 });
+
+      await drawer.getByRole('link', { name: /独立页打开/ }).click();
+      await page.waitForURL(new RegExp(`/projects/${projectId}/items/${memberHighId}$`));
+      await expect(page.getByRole('heading', { level: 1 })).toContainText('成员高优需求');
+
+      // Invalid ?item= param safely dismisses without crash or open dialog
+      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&item=00000000-0000-4000-8000-000000000000`);
+      await expect(page.locator('.work-table')).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+
+      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&item=not-a-uuid`);
+      await expect(page.locator('.work-table')).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('5. Changes page quick presets, date picker inputs, invalid range alert, and responsive overflow', async ({
+    browser,
+  }) => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      const page = await ctx.newPage();
+
+      await page.goto(`${web!.url}/projects/${projectId}/changes?scope=${iterId}`);
+      await expectNoPageOverflow(page);
+      await expect(page.locator('.report-tz-badge')).toContainText('本地时区');
+
+      const presetGroup = page.getByRole('group', { name: '快捷时间范围' });
+      await expect(presetGroup.getByRole('button', { name: '今天' })).toBeVisible();
+      await expect(presetGroup.getByRole('button', { name: '近 7 天' })).toBeVisible();
+      await expect(presetGroup.getByRole('button', { name: '本周' })).toBeVisible();
+      await expect(presetGroup.getByRole('button', { name: '当前迭代' })).toBeVisible();
+      await expect(presetGroup.getByRole('button', { name: '自定义' })).toBeVisible();
+
+      // Click 今天 preset -> valid [from, to) URL
+      await presetGroup.getByRole('button', { name: '今天' }).click();
+      await page.waitForURL(/from=.*T00%3A00%3A00/);
+      await expect(presetGroup.getByRole('button', { name: '今天' })).toHaveAttribute('aria-pressed', 'true');
+      const todayUrl = new URL(page.url());
+      expect(todayUrl.searchParams.get('from')).toMatch(/^\d{4}-\d{2}-\d{2}T00:00:00[+-]\d{2}:\d{2}$/);
+      expect(todayUrl.searchParams.get('to')).toMatch(/^\d{4}-\d{2}-\d{2}T00:00:00[+-]\d{2}:\d{2}$/);
+
+      // Click 近 7 天 preset
+      await presetGroup.getByRole('button', { name: '近 7 天' }).click();
+      await expect(presetGroup.getByRole('button', { name: '近 7 天' })).toHaveAttribute('aria-pressed', 'true');
+
+      // Click 当前迭代 preset -> aligns with iteration startsOn / endsOn
+      await presetGroup.getByRole('button', { name: '当前迭代' }).click();
+      await expect(presetGroup.getByRole('button', { name: '当前迭代' })).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByLabel('开始日期')).toHaveValue(iterStartsOn);
+      await expect(page.getByLabel('结束日期')).toHaveValue(iterEndsOn);
+
+      // Verify events render for this range
+      await expect(page.locator('.report-events-table')).toBeVisible();
+
+      // Narrow 390x844 zero-overflow check on Changes page
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expectNoPageOverflow(page);
+      await page.setViewportSize({ width: 1280, height: 800 });
+
+      // Invalid date range via date picker inputs shows role="alert"
+      await page.getByLabel('开始日期').fill('2026-12-10');
+      await page.getByLabel('结束日期').fill('2026-12-01');
+      await page.getByRole('button', { name: '查询变更', exact: true }).click();
+      const alert = page.locator('main').getByRole('alert');
+      await expect(alert).toBeVisible();
+      await expect(alert).toHaveClass(/ws-alert/);
+
+      // Backlog scope does not show 当前迭代 preset
+      await page.goto(`${web!.url}/projects/${projectId}/changes?scope=backlog`);
+      await expect(presetGroup.getByRole('button', { name: '当前迭代' })).toHaveCount(0);
+    } finally {
+      await ctx.close();
+    }
+  });
+});

@@ -1,6 +1,7 @@
 import type { Actor, Id, Scope } from '../contracts';
 import { getProject } from '../projects/access';
 import { allMatchingRows, type ColumnKey, type TableRow, type ViewConfig } from './queries';
+import type { QuickFilterKey } from './quick-filters';
 
 const heading: Record<ColumnKey, string> = {
   number: '编号',
@@ -22,7 +23,7 @@ export async function exportTableCsv(
   actor: Actor,
   projectId: Id,
   scope: Scope,
-  input: { config: ViewConfig; search?: string; archived?: boolean },
+  input: { config: ViewConfig; search?: string; archived?: boolean; quickFilters?: readonly QuickFilterKey[] },
 ): Promise<Response> {
   const project = await getProject(actor, projectId);
   const rows = await allMatchingRows(actor, project.id, scope, input);

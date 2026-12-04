@@ -10,6 +10,7 @@ import { requirePageActor, requireSameOrigin } from '../../login/session';
 type Location = {
   scope: string;
   q?: string;
+  qf?: string;
   archived?: boolean;
   view?: string;
   override?: ViewConfig;
@@ -30,6 +31,7 @@ function location(projectId: Id, at: Location, error?: string) {
   }
   const query = new URLSearchParams({ scope: at.scope });
   if (at.q) query.set('q', at.q);
+  if (at.qf) query.set('qf', at.qf);
   if (at.view) query.set('view', at.view);
   if (at.archived) query.set('archived', '1');
   if (tab === 'board') query.set('tab', 'board');

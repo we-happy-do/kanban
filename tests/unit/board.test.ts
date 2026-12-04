@@ -5,6 +5,7 @@ import type { Status } from '../../src/server/work-items/types';
 const status = (id: string, position: number, enabled = true): Status => ({
   id,
   name: id,
+  color: null,
   position,
   enabled,
   isDefault: false,
@@ -14,6 +15,7 @@ const row = (id: string, extra: Partial<TableRow> = {}): TableRow => ({
   id,
   statusId: 'open',
   statusName: 'open',
+  statusColor: null,
   statusPosition: 1,
   assigneeId: null,
   assigneeName: null,
@@ -70,4 +72,43 @@ test('rejects_same_column_and_cross_lane_drops', async () => {
   expect(canDrop(source, { statusId: 'open', laneId: 'alice' })).toBe(false);
   expect(canDrop(source, { statusId: 'done', laneId: 'bob' })).toBe(false);
   expect(canDrop(source, { statusId: 'done', laneId: 'alice' })).toBe(true);
+});
+
+test('resolves_custom_status_color_and_category_defaults', async () => {
+  const { resolveStatusColor, statusColorOptions } = await import('../../src/ui/workspace/status-colors');
+  expect(statusColorOptions).toHaveLength(8);
+  expect(resolveStatusColor(null, 'unstarted')).toBe('slate');
+  expect(resolveStatusColor(undefined, 'started')).toBe('blue');
+  expect(resolveStatusColor(null, 'completed')).toBe('emerald');
+  expect(resolveStatusColor('violet', 'unstarted')).toBe('violet');
+});
+
+test('carries_card_type_status_color_and_card_field_prefs', async () => {
+  const { buildBoard, defaultCardFields, parseCardFieldPrefs, isCardOverdue } =
+    await import('../../src/ui/board/model');
+  const board = buildBoard(
+    [{ ...status('review', 1), color: 'violet' }],
+    [row('card-1', { statusId: 'review', type: 'defect' })],
+    false,
+  );
+  expect(board.lanes[0].columns[0].status.color).toBe('violet');
+  expect(board.lanes[0].columns[0].items[0].type).toBe('defect');
+  expect(defaultCardFields).toEqual({
+    number: true,
+    type: true,
+    priority: true,
+    assignee: true,
+    dueDate: true,
+  });
+  expect(parseCardFieldPrefs('{"number":false,"dueDate":false}')).toEqual({
+    number: false,
+    type: true,
+    priority: true,
+    assignee: true,
+    dueDate: false,
+  });
+  expect(parseCardFieldPrefs('not-json')).toEqual(defaultCardFields);
+  expect(isCardOverdue('2026-01-01', 'started', '2026-01-02')).toBe(true);
+  expect(isCardOverdue('2026-01-01', 'completed', '2026-01-02')).toBe(false);
+  expect(isCardOverdue('2026-01-02', 'started', '2026-01-02')).toBe(false);
 });

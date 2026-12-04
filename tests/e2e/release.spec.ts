@@ -122,8 +122,10 @@ test('release: scheduling, filtering, board, member stats and attributable read-
     await expect(destination.getByRole('link', { name: /REL-1/ })).toBeVisible();
     await expect(page.getByRole('status').filter({ hasText: '状态已更新' })).toBeVisible();
     await destination.getByRole('link', { name: /REL-1/ }).click();
-    await expect(page.getByRole('heading', { name: /REL-1 · 首批拖动验收/ })).toBeVisible();
-    await expect(page.getByRole('combobox', { name: '状态', exact: true })).toHaveValue(done.id);
+    const drawer = page.getByRole('dialog', { name: /REL-1/ });
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByLabel('标题', { exact: true })).toHaveValue('首批拖动验收（已编辑）');
+    await expect(drawer.getByRole('combobox', { name: '状态', exact: true })).toHaveValue(done.id);
     await page.goBack();
     await page.getByRole('link', { name: '表格', exact: true }).click();
     await expect(page.getByRole('region', { name: '工作项表格' })).toBeVisible();

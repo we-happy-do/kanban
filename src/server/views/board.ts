@@ -6,6 +6,7 @@ import { listStatuses } from '../work-items/settings';
 import { scopeId } from '../work-items/types';
 import { boardFilters, buildBoard, type BoardCard, type BoardResult } from '../../ui/board/model';
 import { matchingSql, priorityRank, prioritySql, tableRowFrom, type Filters } from './queries';
+import { boardQuickFilters, type QuickFilterKey } from './quick-filters';
 export { canDrop } from '../../ui/board/model';
 
 const pageSize = 100;
@@ -17,7 +18,7 @@ const anchorSchema = z.object({
   id: idSchema,
 });
 const sortKeys = [`-(${prioritySql})`, "coalesce(w.due_date,'infinity'::date)", 'w.created_at', 'w.id'];
-const cardSelect = `w.id,w.number,w.title,w.status_id as "statusId",w.assignee_id as "assigneeId",a.display_name as "assigneeName",
+const cardSelect = `w.id,w.number,w.title,w.type,w.status_id as "statusId",w.assignee_id as "assigneeId",a.display_name as "assigneeName",
   case when a.id is not null then m.exited_at is null and a.disabled_at is null end as "assigneeActive",
   w.priority,w.due_date::text as "dueDate",w.created_at as "createdAt",w.version`;
 type BoardRow = Omit<BoardCard, 'createdAt'> & { createdAt: Date };
@@ -26,13 +27,31 @@ export async function queryBoard(
   actor: Actor,
   projectId: Id,
   scope: Scope,
-  input: { filters: Filters; search?: string; swimlanes: boolean; cursor?: string },
+  input: {
+    filters: Filters;
+    search?: string;
+    quickFilters?: readonly QuickFilterKey[];
+    swimlanes: boolean;
+    cursor?: string;
+  },
 ): Promise<BoardResult & { nextCursor: string | null }> {
   const [statuses, query] = await Promise.all([
     listStatuses(actor, projectId),
-    matchingSql(actor, projectId, scope, { filters: boardFilters(input.filters), search: input.search }),
+    matchingSql(actor, projectId, scope, {
+      filters: boardFilters(input.filters),
+      search: input.search,
+      quickFilters: boardQuickFilters(input.quickFilters ?? []),
+    }),
   ]);
-  const context = digestScope('board', projectId, scopeId(scope), query.filters, query.search, input.swimlanes);
+  const context = digestScope(
+    'board',
+    projectId,
+    scopeId(scope),
+    query.filters,
+    query.search,
+    query.quickFilters,
+    input.swimlanes,
+  );
   const previous = parseCursor(input.cursor, context, anchorSchema);
   query.where.push('s.enabled');
   if (previous) {

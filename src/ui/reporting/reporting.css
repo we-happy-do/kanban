@@ -69,9 +69,31 @@
   line-height: 1.5;
 }
 
+.report-preset-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+
+.report-tz-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-sm);
+  background: var(--ws-surface-subtle);
+  color: var(--ws-text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
 .report-changes-form {
   display: grid;
-  grid-template-columns: minmax(185px, 1.25fr) minmax(185px, 1.25fr) minmax(120px, 0.8fr) minmax(140px, 0.9fr) auto;
+  grid-template-columns: minmax(150px, 1fr) minmax(150px, 1fr) minmax(120px, 0.85fr) minmax(140px, 0.95fr) auto;
   gap: 10px 12px;
   align-items: end;
 }
@@ -265,30 +287,39 @@
 .report-segment {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 2px;
   padding: 3px;
+  max-width: 100%;
   border-radius: var(--ws-radius-sm);
   background: var(--ws-surface-hover);
   border: 1px solid var(--ws-border);
 }
 
-.report-segment-link {
+.report-segment-link,
+.report-segment-btn {
   display: inline-flex;
   align-items: center;
   padding: 4px 10px;
+  border: none;
   border-radius: 4px;
+  background: transparent;
+  font-family: inherit;
   font-size: 12px;
   font-weight: 500;
   color: var(--ws-text-secondary);
   text-decoration: none;
   white-space: nowrap;
+  cursor: pointer;
 }
 
-.report-segment-link:hover {
+.report-segment-link:hover,
+.report-segment-btn:hover {
   color: var(--ws-text);
 }
 
-.report-segment-link[aria-current='page'] {
+.report-segment-link[aria-current='page'],
+.report-segment-btn[data-active='true'] {
   background: var(--ws-surface);
   color: var(--ws-primary);
   font-weight: 600;

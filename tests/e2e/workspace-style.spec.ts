@@ -292,6 +292,12 @@ test.describe.serial('P1 workspace layout, narrow viewport, and permission matri
 
     await titleInput.fill('弹窗新建验证任务');
     await createDialog.getByRole('button', { name: '创建', exact: true }).click();
+    await expect(createDialog).not.toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`scope=${activeIterId}`));
+    const createdToast = page.getByRole('status');
+    await expect(createdToast).toContainText('已创建');
+    await expect(page.getByRole('link', { name: '弹窗新建验证任务' })).toBeVisible();
+    await createdToast.getByRole('link', { name: '查看详情' }).click();
     await expect(page).toHaveURL(/\/projects\/[^/]+\/items\//);
     await expect(page.getByLabel('标题', { exact: true })).toHaveValue('弹窗新建验证任务');
   });

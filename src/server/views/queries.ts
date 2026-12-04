@@ -9,6 +9,7 @@ import {
   type Actor,
   type Id,
   type Scope,
+  type StatusColor,
 } from '../contracts';
 import { db } from '../db';
 import { requireProject } from '../projects/access';
@@ -21,6 +22,12 @@ import {
   type WorkItem,
   type WorkItemRow,
 } from '../work-items/types';
+import {
+  appendQuickFilterClauses,
+  normalizeQuickFilters,
+  quickFilterSchema,
+  type QuickFilterKey,
+} from './quick-filters';
 
 export const columnKeys = ['number', 'title', 'status', 'assignee', 'type', 'priority', 'dueDate'] as const;
 export type ColumnKey = (typeof columnKeys)[number];
@@ -75,11 +82,13 @@ export const priorityRank = { low: 1, normal: 2, high: 3, urgent: 4 };
 
 export type TableRow = WorkItem & {
   statusName: string;
+  statusColor: StatusColor | null;
   statusPosition: number;
   assigneeName: string | null;
   assigneeActive: boolean | null;
 };
-type TableRowDb = WorkItemRow & Pick<TableRow, 'statusName' | 'statusPosition' | 'assigneeName' | 'assigneeActive'>;
+type TableRowDb = WorkItemRow &
+  Pick<TableRow, 'statusName' | 'statusColor' | 'statusPosition' | 'assigneeName' | 'assigneeActive'>;
 type Groupable = Pick<
   TableRow,
   'statusId' | 'statusName' | 'statusPosition' | 'assigneeId' | 'assigneeName' | 'priority' | 'type'
@@ -142,7 +151,7 @@ const sorts: Record<ColumnKey, { sql: string; cast: 'text' | 'int' }> = {
   priority: { sql: prioritySql, cast: 'int' },
   dueDate: { sql: "coalesce(w.due_date::text,'9999-12-31')", cast: 'text' },
 };
-export const tableRowSelect = `${workItemSelect},s.name as "statusName",s.position as "statusPosition",a.display_name as "assigneeName",
+export const tableRowSelect = `${workItemSelect},s.name as "statusName",s.color as "statusColor",s.position as "statusPosition",a.display_name as "assigneeName",
   case when a.id is not null then m.exited_at is null and a.disabled_at is null end as "assigneeActive"`;
 export const tableRowFrom = `${workItemFrom} join projects p on p.id=w.project_id
   left join project_members m on m.project_id=w.project_id and m.user_id=w.assignee_id left join accounts a on a.id=m.user_id`;
@@ -151,12 +160,13 @@ export async function matchingSql(
   actor: Actor,
   projectId: Id,
   scope: Scope,
-  input: { filters: Filters; search?: string; archived?: boolean },
+  input: { filters: Filters; search?: string; archived?: boolean; quickFilters?: readonly QuickFilterKey[] },
 ) {
   await requireProject(actor, projectId, 'read');
   await requireScope(projectId, scope);
   const filters = parse(filtersSchema, input.filters);
   const search = parse(z.string().max(240).optional(), input.search)?.trim() ?? '';
+  const quickFilters = normalizeQuickFilters(parse(quickFilterSchema, input.quickFilters ?? []));
   const params: unknown[] = [projectId];
   const parameter = (value: unknown) => `$${params.push(value)}`;
   const iteration =
@@ -173,11 +183,12 @@ export async function matchingSql(
     ].filter(Boolean);
     where.push(`(${clauses.join(' or ')})`);
   }
+  appendQuickFilterClauses(where, parameter, actor, quickFilters);
   if (search) {
     const term = parameter(`%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
     where.push(`(w.title ilike ${term} or (p.code || '-' || w.number::text) ilike ${term})`);
   }
-  return { where, params, parameter, filters, search };
+  return { where, params, parameter, filters, search, quickFilters };
 }
 
 const cursorSchema = z.object({
@@ -189,17 +200,34 @@ export async function queryTable(
   actor: Actor,
   projectId: Id,
   scope: Scope,
-  input: { config: ViewConfig; search?: string; archived?: boolean; cursor?: string },
+  input: {
+    config: ViewConfig;
+    search?: string;
+    archived?: boolean;
+    quickFilters?: readonly QuickFilterKey[];
+    cursor?: string;
+  },
 ): Promise<TableResult> {
   const config = parse(viewConfigSchema, input.config);
   const query = await matchingSql(actor, projectId, scope, {
     filters: config.filters,
     search: input.search,
     archived: input.archived,
+    quickFilters: input.quickFilters,
   });
   const grouping = input.archived ? [] : config.groupBy;
   const context = createHash('sha256')
-    .update(JSON.stringify([projectId, scopeId(scope), !!input.archived, query.filters, query.search, config.sort]))
+    .update(
+      JSON.stringify([
+        projectId,
+        scopeId(scope),
+        !!input.archived,
+        query.filters,
+        query.search,
+        query.quickFilters,
+        config.sort,
+      ]),
+    )
     .digest('hex');
   const order = config.sort.map((s) => ({ ...sorts[s.key], direction: s.direction }));
   if (input.cursor) {
@@ -263,13 +291,14 @@ export async function allMatchingRows(
   actor: Actor,
   projectId: Id,
   scope: Scope,
-  input: { config: ViewConfig; search?: string; archived?: boolean },
+  input: { config: ViewConfig; search?: string; archived?: boolean; quickFilters?: readonly QuickFilterKey[] },
 ): Promise<TableRow[]> {
   const config = parse(viewConfigSchema, input.config);
   const query = await matchingSql(actor, projectId, scope, {
     filters: config.filters,
     search: input.search,
     archived: input.archived,
+    quickFilters: input.quickFilters,
   });
   const order = [...config.sort.map((s) => `(${sorts[s.key].sql}) ${s.direction}`), 'w.id asc'].join(',');
   return (

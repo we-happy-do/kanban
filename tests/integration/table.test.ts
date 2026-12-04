@@ -1,6 +1,6 @@
 import { beforeAll, afterAll, expect, test } from 'vitest';
 import { withTestDatabase } from '../support/setup-db';
-import { bootstrapAdmin } from '../../src/server/accounts/admin';
+import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { createProject } from '../../src/server/projects/access';
 import { createItem } from '../../src/server/work-items/commands';
 import { listStatuses, saveIteration } from '../../src/server/work-items/settings';
@@ -130,4 +130,129 @@ test('the board pages cards in rank order without loading descriptions', async (
   await expect(
     queryBoard(actor, p.id, backlog, { ...input, search: 'other', cursor: first.nextCursor! }),
   ).rejects.toMatchObject({ code: 'invalid' });
+});
+
+test('applies_quick_filters_intersected_with_view_filters_and_board_ignores_open', async () => {
+  const { queryBoard } = await import('../../src/server/views/board');
+  const { exportTableCsv } = await import('../../src/server/views/csv');
+  const p = await createProject(actor, { code: 'QFILT', name: '快捷筛选', adminUserId: actor.userId });
+  const other = await createAccount(actor, { login: 'qf-other', displayName: '协作者' });
+  await setProjectMembership(actor, p.id, other.userId, 'member');
+  const [openStatus, runningStatus, doneStatus] = await listStatuses(actor, p.id);
+  const {
+    rows: [dates],
+  } = await db.query<{ yesterday: string; today: string; future: string }>(
+    `select (current_date - 1)::text as yesterday, current_date::text as today, (current_date + 2)::text as future`,
+  );
+
+  const i1 = await createItem(actor, p.id, {
+    title: 'mine-open-overdue-high',
+    scope: backlog,
+    statusId: openStatus.id,
+    assigneeId: actor.userId,
+    priority: 'high',
+    dueDate: dates.yesterday,
+    type: 'task',
+  });
+  const i2 = await createItem(actor, p.id, {
+    title: 'mine-open-today-urgent',
+    scope: backlog,
+    statusId: runningStatus.id,
+    assigneeId: actor.userId,
+    priority: 'urgent',
+    dueDate: dates.today,
+    type: 'task',
+  });
+  const i3 = await createItem(actor, p.id, {
+    title: 'mine-done-overdue-high',
+    scope: backlog,
+    statusId: doneStatus.id,
+    assigneeId: actor.userId,
+    priority: 'high',
+    dueDate: dates.yesterday,
+    type: 'task',
+  });
+  const i4 = await createItem(actor, p.id, {
+    title: 'mine-open-future-normal-defect',
+    scope: backlog,
+    statusId: openStatus.id,
+    assigneeId: actor.userId,
+    priority: 'normal',
+    dueDate: dates.future,
+    type: 'defect',
+  });
+  const i5 = await createItem(actor, p.id, {
+    title: 'other-open-overdue-urgent',
+    scope: backlog,
+    statusId: openStatus.id,
+    assigneeId: other.userId,
+    priority: 'urgent',
+    dueDate: dates.yesterday,
+    type: 'task',
+  });
+
+  const ids = (res: Awaited<ReturnType<typeof views.queryTable>>) => {
+    if (res.kind !== 'flat') throw new Error('expected flat');
+    return res.items.map((row) => row.id);
+  };
+
+  expect(
+    ids(await views.queryTable(actor, p.id, backlog, { config: views.defaultView, quickFilters: ['mine'] })),
+  ).toEqual([i1.id, i2.id, i3.id, i4.id]);
+  expect(
+    ids(await views.queryTable(actor, p.id, backlog, { config: views.defaultView, quickFilters: ['open'] })),
+  ).toEqual([i1.id, i2.id, i4.id, i5.id]);
+  expect(
+    ids(await views.queryTable(actor, p.id, backlog, { config: views.defaultView, quickFilters: ['overdue'] })),
+  ).toEqual([i1.id, i5.id]);
+  expect(
+    ids(await views.queryTable(actor, p.id, backlog, { config: views.defaultView, quickFilters: ['high'] })),
+  ).toEqual([i1.id, i2.id, i3.id, i5.id]);
+
+  // Intersect quickFilters via AND with view config.filters without mutating config.filters
+  const taskOnlyConfig = { ...views.defaultView, filters: { types: ['task' as const] } };
+  expect(
+    ids(await views.queryTable(actor, p.id, backlog, { config: taskOnlyConfig, quickFilters: ['mine', 'open'] })),
+  ).toEqual([i1.id, i2.id]);
+  expect(
+    await views.allMatchingRows(actor, p.id, backlog, {
+      config: taskOnlyConfig,
+      quickFilters: ['mine', 'overdue', 'high'],
+    }),
+  ).toMatchObject([{ id: i1.id }]);
+  const csvRes = await exportTableCsv(actor, p.id, backlog, {
+    config: { ...taskOnlyConfig, columns: ['title'] },
+    quickFilters: ['mine', 'overdue', 'high'],
+  });
+  expect(await csvRes.text()).toBe('"标题"\r\n"mine-open-overdue-high"\r\n');
+
+  // Review Focus #1: Board ignores `open`, still renders all enabled status columns including completed, while enforcing mine/overdue/high
+  const boardWithOpenAndMine = await queryBoard(actor, p.id, backlog, {
+    filters: { types: ['task'] },
+    quickFilters: ['mine', 'open'],
+    swimlanes: false,
+  });
+  expect(boardWithOpenAndMine.lanes[0].columns.map((c) => c.status.id)).toEqual([
+    openStatus.id,
+    runningStatus.id,
+    doneStatus.id,
+  ]);
+  expect(
+    boardWithOpenAndMine.lanes[0].columns.find((c) => c.status.id === doneStatus.id)?.items.map((c) => c.id),
+  ).toEqual([i3.id]);
+  expect(boardWithOpenAndMine.lanes[0].columns.flatMap((c) => c.items.map((item) => item.id)).sort()).toEqual(
+    [i1.id, i2.id, i3.id].sort(),
+  );
+
+  const boardWithAllQuick = await queryBoard(actor, p.id, backlog, {
+    filters: {},
+    quickFilters: ['mine', 'open', 'overdue', 'high'],
+    swimlanes: false,
+  });
+  expect(boardWithAllQuick.lanes[0].columns.map((c) => c.status.id)).toEqual([
+    openStatus.id,
+    runningStatus.id,
+    doneStatus.id,
+  ]);
+  expect(boardWithAllQuick.lanes[0].columns.flatMap((c) => c.items.map((item) => item.id))).toEqual([i1.id]);
 });

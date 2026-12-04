@@ -9,6 +9,7 @@ import {
   type Priority,
   type Scope,
   type StatusCategory,
+  type StatusColor,
 } from '../contracts';
 
 export type WorkItemFields = {
@@ -34,6 +35,7 @@ export type Status = {
   id: Id;
   name: string;
   category: StatusCategory;
+  color: StatusColor | null;
   position: number;
   enabled: boolean;
   isDefault: boolean;

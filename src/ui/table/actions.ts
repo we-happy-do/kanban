@@ -2,7 +2,16 @@
 
 import { z } from 'zod';
 import { DomainError, idSchema, parse, scopeSchema, type Id, type Scope } from '@/server/contracts';
-import { archiveItem, editItem, moveItems, restoreItem } from '@/server/work-items/commands';
+import {
+  archiveItem,
+  bulkUpdateItems,
+  bulkUpdateOperationSchema,
+  bulkUpdateVersionsSchema,
+  editItem,
+  moveItems,
+  restoreItem,
+  type BulkUpdateOperation,
+} from '@/server/work-items/commands';
 import { fieldsSchema, versionSchema } from '@/server/work-items/types';
 import { requirePageActor, requireSameOrigin } from '@/app/login/session';
 
@@ -13,7 +22,7 @@ const errorText = {
   forbidden: '无权操作。',
   unauthenticated: '请先登录。',
 };
-export type MutationResult = { ok: true; moved?: number } | { ok: false; error: string };
+export type MutationResult = { ok: true; moved?: number; updated?: number } | { ok: false; error: string };
 
 export async function tableMutation(projectId: Id, raw: unknown): Promise<MutationResult> {
   const actor = await requirePageActor();
@@ -30,6 +39,12 @@ export async function tableMutation(projectId: Id, raw: unknown): Promise<Mutati
           source: scopeSchema,
           target: scopeSchema,
         }),
+        z.object({
+          kind: z.literal('bulk-update'),
+          ids: z.array(idSchema).min(1).max(1000),
+          versions: bulkUpdateVersionsSchema.optional(),
+          operation: bulkUpdateOperationSchema,
+        }),
       ]),
       raw,
     );
@@ -45,6 +60,8 @@ export async function tableMutation(projectId: Id, raw: unknown): Promise<Mutati
         break;
       case 'move':
         return { ok: true, ...(await moveItems(actor, projectId, input)) };
+      case 'bulk-update':
+        return { ok: true, ...(await bulkUpdateItems(actor, projectId, input)) };
     }
     return { ok: true };
   } catch (error) {
@@ -62,5 +79,6 @@ export type TableMutation = (
         patch: z.input<typeof fieldsSchema> | Partial<z.input<typeof fieldsSchema>>;
       }
     | { kind: 'archive' | 'restore'; id: Id; version: number; statusId?: Id }
-    | { kind: 'move'; ids: Id[]; source: Scope; target: Scope },
+    | { kind: 'move'; ids: Id[]; source: Scope; target: Scope }
+    | { kind: 'bulk-update'; ids: Id[]; versions?: Record<Id, number>; operation: BulkUpdateOperation },
 ) => Promise<MutationResult>;

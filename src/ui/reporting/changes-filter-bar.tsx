@@ -1,0 +1,231 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import { useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import type { TypeFilter } from '@/server/contracts';
+import { categories, type ChangeCategory } from '@/server/reporting/types';
+import { categoryLabels, typeLabels } from './labels';
+import {
+  detectRangePreset,
+  isoToLocalDate,
+  localDatesToIsoRange,
+  presetToLocalDates,
+  type IterationBounds,
+  type RangePreset,
+} from './range';
+
+const subscribe = () => () => {};
+const isClient = () => true;
+const isServer = () => false;
+
+type FilterDraft = {
+  key: string;
+  startDate: string;
+  endDate: string;
+  activePreset: RangePreset;
+  type: TypeFilter;
+  category: string;
+};
+
+export function ChangesFilterBar({
+  projectId,
+  scopeValue,
+  from,
+  to,
+  type,
+  category,
+  iteration,
+}: {
+  projectId: string;
+  scopeValue: string;
+  from: string;
+  to: string;
+  type: TypeFilter;
+  category?: ChangeCategory;
+  iteration?: IterationBounds;
+}) {
+  const router = useRouter();
+  const mounted = useSyncExternalStore(subscribe, isClient, isServer);
+  const startDateRef = useRef<HTMLInputElement>(null);
+
+  const propKey = `${from}|${to}|${type}|${category ?? ''}|${iteration?.startsOn ?? ''}|${iteration?.endsOn ?? ''}`;
+  const [draft, setDraft] = useState<FilterDraft | null>(null);
+
+  const base = useMemo(() => {
+    if (!mounted) {
+      return {
+        startDate: isoToLocalDate(from, 0, false) ?? '',
+        endDate: isoToLocalDate(to, 0, true) ?? '',
+        activePreset: 'custom' as RangePreset,
+        timeZone: '本地',
+      };
+    }
+    const now = new Date();
+    const offset = now.getTimezoneOffset();
+    const fallback = presetToLocalDates('7d', now, iteration);
+    return {
+      startDate: isoToLocalDate(from, offset, false) ?? fallback.startDate,
+      endDate: isoToLocalDate(to, offset, true) ?? fallback.endDate,
+      activePreset: detectRangePreset(from, to, now, offset, iteration),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || '本地',
+    };
+  }, [mounted, from, to, iteration]);
+
+  const current =
+    draft && draft.key === propKey
+      ? draft
+      : {
+          key: propKey,
+          startDate: base.startDate,
+          endDate: base.endDate,
+          activePreset: base.activePreset,
+          type,
+          category: category ?? '',
+        };
+
+  function patchDraft(partial: Partial<Omit<FilterDraft, 'key'>>) {
+    setDraft({ ...current, ...partial, key: propKey });
+  }
+
+  const presets: { key: RangePreset; label: string }[] = [
+    { key: 'today', label: '今天' },
+    { key: '7d', label: '近 7 天' },
+    { key: 'week', label: '本周' },
+    ...(iteration ? [{ key: 'iteration' as const, label: '当前迭代' }] : []),
+    { key: 'custom', label: '自定义' },
+  ];
+
+  function navigateWithRange(nextFrom: string, nextTo: string) {
+    const search = new URLSearchParams({
+      scope: scopeValue,
+      from: nextFrom,
+      to: nextTo,
+      type: current.type,
+    });
+    if (current.category) search.set('category', current.category);
+    router.push(`/projects/${projectId}/changes?${search.toString()}`);
+  }
+
+  function handlePresetClick(preset: RangePreset) {
+    if (preset === 'custom') {
+      patchDraft({ activePreset: 'custom' });
+      startDateRef.current?.focus();
+      return;
+    }
+    const now = new Date();
+    const dates = presetToLocalDates(preset, now, iteration);
+    patchDraft({
+      startDate: dates.startDate,
+      endDate: dates.endDate,
+      activePreset: preset,
+    });
+    const range = localDatesToIsoRange(dates.startDate, dates.endDate, now.getTimezoneOffset());
+    navigateWithRange(range.from, range.to);
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!current.startDate || !current.endDate) return;
+    const range = localDatesToIsoRange(current.startDate, current.endDate, new Date().getTimezoneOffset());
+    navigateWithRange(range.from, range.to);
+  }
+
+  return (
+    <section className="app-card report-filter-bar">
+      <div className="report-preset-row">
+        <div className="report-segment" role="group" aria-label="快捷时间范围">
+          {presets.map((preset) => {
+            const isActive = current.activePreset === preset.key;
+            return (
+              <button
+                key={preset.key}
+                type="button"
+                className="report-segment-btn"
+                data-active={isActive ? 'true' : undefined}
+                aria-pressed={isActive}
+                onClick={() => handlePresetClick(preset.key)}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+        <span className="report-tz-badge">本地时区 {base.timeZone}</span>
+      </div>
+
+      <form onSubmit={handleSubmit} className="report-changes-form">
+        <div className="app-field">
+          <label htmlFor="changes-start-date" className="app-label">
+            开始日期
+          </label>
+          <input
+            ref={startDateRef}
+            id="changes-start-date"
+            name="startDate"
+            type="date"
+            value={current.startDate}
+            onChange={(event) => patchDraft({ startDate: event.target.value, activePreset: 'custom' })}
+            required
+            className="app-input"
+          />
+        </div>
+        <div className="app-field">
+          <label htmlFor="changes-end-date" className="app-label">
+            结束日期
+          </label>
+          <input
+            id="changes-end-date"
+            name="endDate"
+            type="date"
+            value={current.endDate}
+            onChange={(event) => patchDraft({ endDate: event.target.value, activePreset: 'custom' })}
+            required
+            className="app-input"
+          />
+        </div>
+        <div className="app-field">
+          <label htmlFor="changes-type" className="app-label">
+            工作项类型
+          </label>
+          <select
+            id="changes-type"
+            name="type"
+            value={current.type}
+            onChange={(event) => patchDraft({ type: event.target.value as TypeFilter })}
+            className="app-select"
+          >
+            {Object.entries(typeLabels).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="app-field">
+          <label htmlFor="changes-category" className="app-label">
+            变更类别
+          </label>
+          <select
+            id="changes-category"
+            name="category"
+            value={current.category}
+            onChange={(event) => patchDraft({ category: event.target.value })}
+            className="app-select"
+          >
+            <option value="">全部原始事件</option>
+            {categories.map((key) => (
+              <option key={key} value={key}>
+                {categoryLabels[key]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="report-filter-submit">
+          <button type="submit" className="ws-btn ws-btn-primary">
+            查询变更
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}

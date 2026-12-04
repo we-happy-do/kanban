@@ -2,11 +2,14 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState, useTransition, type ReactNode } from 'react';
-import type { Id, Scope } from '@/server/contracts';
+import { useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from 'react';
+import type { CreateItemInlineInput, CreateItemInlineResult } from '@/app/projects/[projectId]/actions';
+import type { Id, Priority, Scope, StatusColor } from '@/server/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
+import type { BulkUpdateOperation } from '@/server/work-items/commands';
 import type { Iteration, Status } from '@/server/work-items/types';
 import type { ColumnKey, RowGroup, TableResult, TableRow, ViewConfig } from '@/server/views/queries';
+import { resolveStatusColor } from '../workspace/status-colors';
 import type { TableMutation } from './actions';
 import { AssigneeCell, assigneeLabel } from './assignee-cell';
 import { columnLabels, priorityLabels, typeLabels } from './config';
@@ -21,8 +24,10 @@ type Props = {
   config: ViewConfig;
   result: TableResult;
   archived: boolean;
+  canCreate?: boolean;
   href: string;
   mutate: TableMutation;
+  createItem?: (raw: CreateItemInlineInput) => Promise<CreateItemInlineResult>;
 };
 
 function link(href: string, changes: Record<string, string | null>) {
@@ -44,8 +49,10 @@ export function WorkTable({
   config,
   result,
   archived,
+  canCreate = false,
   href,
   mutate,
+  createItem,
 }: Props) {
   const router = useRouter();
   const [selected, select] = useState<Id[]>([]);
@@ -54,7 +61,7 @@ export function WorkTable({
   const [notice, setNotice] = useState<{ text: string; error?: boolean; id?: Id }>();
   const [pending, start] = useTransition();
 
-  const detail = (id: Id) => `/projects/${project.id}/items/${id}`;
+  const detail = (id: Id) => link(href, { item: id });
   const currentScope = scope.kind === 'backlog' ? 'backlog' : scope.iterationId;
   const options = [{ id: 'backlog', name: '待办池' }, ...iterations.filter((i) => !i.archivedAt)].filter(
     (i) => i.id !== currentScope,
@@ -73,9 +80,12 @@ export function WorkTable({
           setNotice({ text: res.error, error: true, id: row?.id });
           return;
         }
-        if (operation.kind === 'move') {
+        if (operation.kind === 'move' || (operation.kind === 'bulk-update' && operation.operation.kind === 'archive')) {
           select([]);
           setTarget('');
+          if (operation.kind === 'bulk-update') {
+            setEditingId((cur) => (cur && picked.includes(cur) ? null : cur));
+          }
         }
         callbacks?.onSuccess?.();
         const text =
@@ -83,9 +93,15 @@ export function WorkTable({
             ? '已更新，工作项可能已移位或不再匹配。'
             : operation.kind === 'move'
               ? `已迁移 ${res.moved} 项。`
-              : operation.kind === 'archive'
-                ? '已归档。'
-                : '已恢复。';
+              : operation.kind === 'bulk-update'
+                ? operation.operation.kind === 'archive'
+                  ? `已批量归档 ${res.updated ?? 0} 项。`
+                  : res.updated === 0
+                    ? '所选工作项无实际变更。'
+                    : `已批量更新 ${res.updated ?? 0} 项。`
+                : operation.kind === 'archive'
+                  ? '已归档。'
+                  : '已恢复。';
         setNotice({ text, id: row?.id });
         router.refresh();
       } catch {
@@ -104,7 +120,40 @@ export function WorkTable({
   const visibleIds = useMemo(() => new Set(visible.map((row) => row.id)), [visible]);
   const selectedIds = new Set(selected);
   const picked = selected.filter((id) => visibleIds.has(id));
+  const runBulkUpdate = (operation: BulkUpdateOperation) => {
+    const rowById = new Map(visible.map((row) => [row.id, row]));
+    const versions = Object.fromEntries(picked.map((id) => [id, rowById.get(id)!.version]));
+    run({ kind: 'bulk-update', ids: picked, versions, operation });
+  };
   const activeMembers = useMemo(() => members.filter((member) => member.active), [members]);
+  const allowQuickCreate = !archived && canCreate && !!createItem;
+  const enabledStatusIds = useMemo(() => new Set(statuses.filter((s) => s.enabled).map((s) => s.id)), [statuses]);
+
+  function submitQuickCreate(title: string, statusId: Id | undefined, clear: () => void) {
+    if (!createItem) return;
+    const trimmed = title.trim();
+    if (!trimmed) {
+      setNotice({ text: '标题不能为空。', error: true });
+      return;
+    }
+    start(async () => {
+      try {
+        const res = await createItem({
+          title: trimmed,
+          ...(statusId ? { statusId } : {}),
+        });
+        if (!res.ok) {
+          setNotice({ text: res.error, error: true });
+          return;
+        }
+        clear();
+        setNotice({ text: `已创建 ${project.code}-${res.item.number}：${res.item.title}`, id: res.item.id });
+        router.refresh();
+      } catch {
+        setNotice({ text: '创建失败，请刷新后重试。', error: true });
+      }
+    });
+  }
   const pinned = (name: ColumnKey) =>
     name === 'title' ? `work-title${config.titlePinned ? ' work-table-pinned' : ''}` : undefined;
   const statusLabel = (row: TableRow) =>
@@ -117,11 +166,12 @@ export function WorkTable({
       key: 'statusId' | 'type' | 'priority',
       currentValue: string,
       values: [string, string][],
-      extra?: { className?: string; statusCategory?: TableRow['statusCategory'] },
+      extra?: { className?: string; statusCategory?: TableRow['statusCategory']; statusColor?: StatusColor },
     ) => (
       <select
         className={extra?.className ?? 'work-cell-select'}
         data-status-category={extra?.statusCategory}
+        data-status-color={extra?.statusColor}
         aria-label={label}
         defaultValue={currentValue}
         disabled={pending}
@@ -197,7 +247,7 @@ export function WorkTable({
         }
         return (
           <div className="work-title-view">
-            <Link href={detail(row.id)} className="work-title-link">
+            <Link href={detail(row.id)} scroll={false} className="work-title-link">
               {row.title}
             </Link>
             {!archived && (
@@ -218,7 +268,11 @@ export function WorkTable({
         return <span className="work-cell-number">{short}</span>;
       case 'status':
         return archived ? (
-          <span className="work-status-badge" data-status-category={row.statusCategory}>
+          <span
+            className="work-status-badge"
+            data-status-category={row.statusCategory}
+            data-status-color={resolveStatusColor(row.statusColor, row.statusCategory)}
+          >
             {statusLabel(row)}
           </span>
         ) : (
@@ -227,7 +281,11 @@ export function WorkTable({
             'statusId',
             row.statusId,
             statuses.filter((s) => s.enabled).map((s) => [s.id, s.name]),
-            { className: 'work-cell-select work-status-select', statusCategory: row.statusCategory },
+            {
+              className: 'work-cell-select work-status-select',
+              statusCategory: row.statusCategory,
+              statusColor: resolveStatusColor(row.statusColor, row.statusCategory),
+            },
           )
         );
       case 'assignee':
@@ -319,7 +377,7 @@ export function WorkTable({
                 ))}
                 <td className="work-col-action">
                   {archived && !statuses.some((s) => s.id === w.statusId && s.enabled) ? (
-                    <Link href={detail(w.id)} className="work-row-link">
+                    <Link href={detail(w.id)} scroll={false} className="work-row-link">
                       选择恢复状态
                     </Link>
                   ) : (
@@ -346,50 +404,127 @@ export function WorkTable({
   }
 
   function groups(all: RowGroup<TableRow>[], level: number): ReactNode {
+    const isTopStatusGroup = level === 1 && config.groupBy[0] === 'status';
     return all.map((g) => (
       <details open key={g.key} className="work-group" data-group-level={level}>
         <summary>
           {g.label}（{g.count}）
         </summary>
         {g.children.length ? groups(g.children, level + 1) : rows(g.rows)}
+        {allowQuickCreate && isTopStatusGroup && enabledStatusIds.has(g.key) && (
+          <QuickCreateRow
+            groupLabel={g.label}
+            disabled={pending}
+            onSubmit={(title, clear) => submitQuickCreate(title, g.key, clear)}
+          />
+        )}
       </details>
     ));
   }
 
   return (
     <section aria-label="工作项表格" className="work-table-section">
-      {!archived && options.length > 0 && picked.length > 0 && (
+      {!archived && picked.length > 0 && (
         <div role="region" aria-label="批量操作" className="ws-bulk-bar">
           <span className="ws-bulk-count">已选 {picked.length} 项</span>
-          <label className="ws-bulk-target">
-            <span>迁移到</span>
-            <select value={target} onChange={(e) => setTarget(e.target.value)} disabled={pending}>
-              <option value="">选择范围</option>
-              {options.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {i.name}
+          <select
+            className="ws-bulk-select"
+            aria-label="批量改状态"
+            value=""
+            disabled={pending}
+            onChange={(e) => {
+              const statusId = e.currentTarget.value;
+              if (!statusId) return;
+              runBulkUpdate({ kind: 'status', statusId });
+            }}
+          >
+            <option value="">批量改状态</option>
+            {statuses
+              .filter((s) => s.enabled)
+              .map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
                 </option>
               ))}
-            </select>
-          </label>
+          </select>
+          <select
+            className="ws-bulk-select"
+            aria-label="批量改负责人"
+            value=""
+            disabled={pending}
+            onChange={(e) => {
+              const next = e.currentTarget.value;
+              if (!next) return;
+              runBulkUpdate({ kind: 'assignee', assigneeId: next === '__unassigned__' ? null : next });
+            }}
+          >
+            <option value="">批量改负责人</option>
+            <option value="__unassigned__">未分配</option>
+            {activeMembers.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.displayName}
+              </option>
+            ))}
+          </select>
+          <select
+            className="ws-bulk-select"
+            aria-label="批量改优先级"
+            value=""
+            disabled={pending}
+            onChange={(e) => {
+              const priority = e.currentTarget.value as Priority | '';
+              if (!priority) return;
+              runBulkUpdate({ kind: 'priority', priority });
+            }}
+          >
+            <option value="">批量改优先级</option>
+            {Object.entries(priorityLabels).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+          {options.length > 0 && (
+            <span className="ws-bulk-move">
+              <label className="ws-bulk-target">
+                <span>迁移到</span>
+                <select value={target} onChange={(e) => setTarget(e.target.value)} disabled={pending}>
+                  <option value="">选择范围</option>
+                  {options.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                className="ws-btn ws-btn-primary ws-btn-sm"
+                disabled={pending || !target || !picked.length}
+                onClick={() =>
+                  run({
+                    kind: 'move',
+                    ids: picked,
+                    source: scope,
+                    target: target === 'backlog' ? { kind: 'backlog' } : { kind: 'iteration', iterationId: target },
+                  })
+                }
+              >
+                迁移选中项
+              </button>
+            </span>
+          )}
           <button
             type="button"
-            className="ws-btn ws-btn-primary ws-btn-sm"
-            disabled={pending || !target || !picked.length}
-            onClick={() =>
-              run({
-                kind: 'move',
-                ids: picked,
-                source: scope,
-                target: target === 'backlog' ? { kind: 'backlog' } : { kind: 'iteration', iterationId: target },
-              })
-            }
+            className="ws-btn ws-btn-sm ws-bulk-archive"
+            disabled={pending || !picked.length}
+            onClick={() => runBulkUpdate({ kind: 'archive' })}
           >
-            迁移选中项
+            批量归档
           </button>
           <button
             type="button"
-            className="ws-btn ws-btn-sm"
+            className="ws-btn ws-btn-sm ws-bulk-clear"
             disabled={pending}
             onClick={() => {
               select([]);
@@ -405,7 +540,7 @@ export function WorkTable({
         <p role={notice.error ? 'alert' : 'status'} className={notice.error ? 'ws-alert' : 'ws-notice'}>
           {notice.text}{' '}
           {notice.id && (
-            <Link href={detail(notice.id)} className="work-notice-link">
+            <Link href={detail(notice.id)} scroll={false} className="work-notice-link">
               查看详情
             </Link>
           )}
@@ -419,11 +554,35 @@ export function WorkTable({
           。
         </p>
       ) : visible.length === 0 ? (
-        <p className="work-table-empty">没有匹配的工作项。</p>
+        <>
+          <p className="work-table-empty">没有匹配的工作项。</p>
+          {allowQuickCreate && (
+            <QuickCreateRow
+              disabled={pending}
+              onSubmit={(title, clear) => submitQuickCreate(title, undefined, clear)}
+            />
+          )}
+        </>
       ) : result.kind === 'grouped' ? (
-        groups(result.groups, 1)
+        <>
+          {groups(result.groups, 1)}
+          {allowQuickCreate && config.groupBy[0] !== 'status' && (
+            <QuickCreateRow
+              disabled={pending}
+              onSubmit={(title, clear) => submitQuickCreate(title, undefined, clear)}
+            />
+          )}
+        </>
       ) : (
-        rows(result.items)
+        <>
+          {rows(result.items)}
+          {allowQuickCreate && (
+            <QuickCreateRow
+              disabled={pending}
+              onSubmit={(title, clear) => submitQuickCreate(title, undefined, clear)}
+            />
+          )}
+        </>
       )}
 
       {result.kind === 'flat' && result.nextCursor && (
@@ -434,6 +593,52 @@ export function WorkTable({
         </p>
       )}
     </section>
+  );
+}
+
+function QuickCreateRow({
+  groupLabel,
+  disabled,
+  onSubmit,
+}: {
+  groupLabel?: string;
+  disabled: boolean;
+  onSubmit: (title: string, clear: () => void) => void;
+}) {
+  const [title, setTitle] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    onSubmit(title, () => setTitle(''));
+  }
+
+  return (
+    <form className="work-quick-create" onSubmit={handleSubmit}>
+      <input
+        ref={inputRef}
+        type="text"
+        className="work-quick-create-input"
+        aria-label={groupLabel ? `快速新建工作项（${groupLabel}）` : '快速新建工作项'}
+        placeholder="+ 快速新建工作项，回车保存..."
+        maxLength={240}
+        value={title}
+        disabled={disabled}
+        onChange={(event) => setTitle(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            setTitle('');
+            inputRef.current?.blur();
+          }
+        }}
+      />
+      {title.trim().length > 0 && (
+        <button type="submit" className="ws-btn ws-btn-primary ws-btn-xs" disabled={disabled}>
+          创建
+        </button>
+      )}
+    </form>
   );
 }
 

@@ -7,6 +7,7 @@ import { DomainError, statusCategorySchema } from '@/server/contracts';
 import { getProject, listProjectMembers, requireProject } from '@/server/projects/access';
 import { listIterations, listStatuses } from '@/server/work-items/settings';
 import type { Iteration } from '@/server/work-items/types';
+import { resolveStatusColor, statusColorOptions } from '@/ui/workspace/status-colors';
 import { requirePageActor } from '../../../login/session';
 import { changeSettings } from '../actions';
 
@@ -147,6 +148,17 @@ export default async function SettingsPage({
                       ))}
                     </select>
                   </label>
+                  <label className="app-field mgmt-field-compact">
+                    <span className="app-label">状态颜色</span>
+                    <select className="app-select" name="color" defaultValue="">
+                      <option value="">按语义默认</option>
+                      {statusColorOptions.map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <button type="submit" className="ws-btn ws-btn-primary">
                     添加状态
                   </button>
@@ -160,7 +172,27 @@ export default async function SettingsPage({
                         <span className="app-label">状态名</span>
                         <input className="app-input" name="name" defaultValue={s.name} required maxLength={120} />
                       </label>
-                      <span className="ws-status-pill" data-category={s.category}>
+                      <label className="app-field mgmt-field-compact">
+                        <span className="app-label">颜色</span>
+                        <select className="app-select" name="color" defaultValue={s.color ?? ''}>
+                          <option value="">按语义默认</option>
+                          {statusColorOptions.map((c) => (
+                            <option key={c.value} value={c.value}>
+                              {c.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <span
+                        className="ws-status-pill"
+                        data-category={s.category}
+                        data-status-color={resolveStatusColor(s.color, s.category)}
+                      >
+                        <span
+                          className="ws-status-dot"
+                          data-status-color={resolveStatusColor(s.color, s.category)}
+                          aria-hidden="true"
+                        />
                         {categoryNames[s.category]}
                       </span>
                       {s.isDefault && <span className="app-chip app-chip-primary">默认</span>}
