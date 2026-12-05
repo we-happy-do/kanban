@@ -13,7 +13,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ path
     const { path } = await params;
     if (path[0] !== 'projects') throw new DomainError('not_found');
     if (path.length === 1) return json(await read('list_projects', actor, {}));
-    const [, projectId, resource, iterationId, report] = path;
+    const [, projectId, resource, resourceId, report] = path;
     await requireProject(actor, projectId, 'read');
     const q = new URL(request.url).searchParams;
     const field = (name: string) => q.get(name) ?? undefined;
@@ -45,7 +45,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ path
           }),
         );
     }
+    if (path.length === 5 && resource === 'items' && report === 'comments')
+      return json(await read('list_item_comments', actor, { projectId, itemId: resourceId, cursor: field('cursor') }));
     if (path.length === 5 && resource === 'iterations') {
+      const iterationId = resourceId;
       if (report === 'member-stats')
         return json(await read('get_iteration_member_stats', actor, { projectId, iterationId, type }));
       if (report === 'change-summary')

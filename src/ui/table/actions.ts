@@ -66,7 +66,10 @@ export async function tableMutation(projectId: Id, raw: unknown): Promise<Mutati
     return { ok: true };
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
-    return { ok: false, error: errorText[error.code] };
+    return {
+      ok: false,
+      error: error.code === 'invalid' && error.message !== error.code ? error.message : errorText[error.code],
+    };
   }
 }
 

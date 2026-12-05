@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export const idSchema = z.uuid();
 export type Id = string;
+export const postgresText = z.string().refine((text) => !text.includes('\0'));
 export const scopeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('backlog') }),
   z.object({ kind: z.literal('iteration'), iterationId: idSchema }),
@@ -23,7 +24,8 @@ export const dateRangeSchema = z.object({
 });
 export type DateRange = z.infer<typeof dateRangeSchema>;
 export type Page<T> = { items: T[]; nextCursor: string | null };
-export type Actor = { kind: 'user'; userId: Id } | { kind: 'token'; tokenId: Id; projectId: Id };
+export type Actor =
+  { kind: 'user'; userId: Id } | { kind: 'token'; tokenId: Id; projectId: Id; allowComments: boolean };
 export type ErrorCode = 'unauthenticated' | 'not_found' | 'forbidden' | 'invalid' | 'conflict';
 export class DomainError extends Error {
   constructor(

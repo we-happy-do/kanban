@@ -3,7 +3,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { db } from '../../src/server/db';
-import { seedReadProjects, startTestWeb } from '../support/fixtures';
+import { issueToken } from '../../src/server/integrations/tokens';
+import { seedPagedComments, seedReadProjects, startTestWeb } from '../support/fixtures';
 import { withTestDatabase } from '../support/setup-db';
 
 let clean: () => Promise<void>;
@@ -34,6 +35,7 @@ const tools = [
   'list_projects',
   'list_iterations',
   'list_items',
+  'list_item_comments',
   'get_iteration_member_stats',
   'list_changes',
   'get_iteration_change_summary',
@@ -156,4 +158,49 @@ test('mcp_accepts_absent_origin_but_rejects_untrusted_origin', async () => {
     expect(rejected.headers.has('access-control-allow-origin')).toBe(false);
   }
   expect((await fetch(path, { headers: auth })).status).toBe(405);
+});
+
+test('mcp_list_item_comments_respects_token_scope_and_pagination', async () => {
+  const { actor, one, two } = fixture;
+  const args = { projectId: one.project.id, itemId: one.task.id };
+  const optIn = await issueToken(actor, args.projectId, {
+    name: '含评论',
+    expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+    allowComments: true,
+  });
+  await seedPagedComments(args.projectId, args.itemId, actor.userId);
+  const [metadataOnly, withComments] = await Promise.all([connect(one.token.secret), connect(optIn.secret)]);
+  try {
+    const call = (client: Client, cursor?: string) =>
+      client.callTool({ name: 'list_item_comments', arguments: { ...args, cursor } });
+    expect(await call(metadataOnly)).toMatchObject({
+      isError: true,
+      content: [{ type: 'text', text: 'forbidden' }],
+    });
+
+    const api = async (cursor?: string) => {
+      const url = new URL(`/api/v1/projects/${args.projectId}/items/${args.itemId}/comments`, web.url);
+      if (cursor) url.searchParams.set('cursor', cursor);
+      const response = await fetch(url, { headers: { Authorization: `Bearer ${optIn.secret}` } });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const first = await call(withComments);
+    expect(first.isError).not.toBe(true);
+    const page = await api();
+    expect(first.structuredContent).toEqual(page);
+    expect(first.structuredContent).toMatchObject({ ...args, nextCursor: expect.any(String) });
+    expect(page.items).toHaveLength(50);
+    const next = await call(withComments, page.nextCursor);
+    expect(next.isError).not.toBe(true);
+    expect(next.structuredContent).toEqual(await api(page.nextCursor));
+    expect(next.structuredContent).toMatchObject({ ...args, nextCursor: null, items: [{ body: '评论 52' }] });
+
+    for (const itemId of [two.task.id, randomUUID()]) {
+      const missing = await withComments.callTool({ name: 'list_item_comments', arguments: { ...args, itemId } });
+      expect(missing).toMatchObject({ isError: true, content: [{ type: 'text', text: 'not_found' }] });
+    }
+  } finally {
+    await Promise.all([metadataOnly.close(), withComments.close()]);
+  }
 });

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   type Actor,
   type Id,
+  type ItemType,
   type Scope,
   DomainError,
   idSchema,
@@ -72,16 +73,40 @@ async function requireAssignee(client: PoolClient, projectId: Id, id: Id) {
     throw new DomainError('invalid', '负责人必须是有效项目成员');
 }
 
-async function enabledStatus(client: PoolClient, projectId: Id, id?: Id): Promise<Id> {
+async function enabledStatus(client: PoolClient, projectId: Id, itemType: ItemType, id?: Id): Promise<Id> {
   const {
     rows: [row],
   } = await client.query<{ id: Id }>(
-    `select id from statuses where project_id=$1 and enabled and
-    ${id ? 'id=$2' : 'is_default'}`,
-    id ? [projectId, id] : [projectId],
+    `select id from statuses where project_id=$1 and enabled and $2=any(applicable_types)
+      and id=coalesce($3::uuid, (select status_id from project_type_defaults where project_id=$1 and item_type=$2),
+        (select id from statuses where project_id=$1 and is_default))`,
+    [projectId, itemType, id],
   );
-  if (!row) throw new DomainError('invalid', '请选择启用的状态');
+  if (!row) throw new DomainError('invalid', '请选择适用于该类型的启用状态');
   return row.id;
+}
+
+async function assertTransitions(client: PoolClient, projectId: Id, items: readonly WorkItem[], target: Id) {
+  const {
+    rows: [rejected],
+  } = await client.query<{ targets: string[] }>(
+    `with sources as (
+    select distinct item_type,from_id from unnest($2::text[],$3::uuid[]) src(item_type,from_id)
+    where from_id<>$4
+  )
+  select array_remove(array_agg(s.name order by s.position,s.id),null) as targets
+  from sources src join project_workflow_rules r on r.project_id=$1 and r.item_type=src.item_type and r.enforce_transitions
+  left join status_transitions e on e.project_id=r.project_id and e.item_type=r.item_type and e.from_status_id=src.from_id
+  left join statuses s on s.project_id=r.project_id and s.id=e.to_status_id and s.enabled and r.item_type=any(s.applicable_types)
+  group by src.item_type,src.from_id having count(*) filter (where s.id=$4)=0
+  order by src.item_type,src.from_id limit 1`,
+    [projectId, items.map((item) => item.type), items.map((item) => item.statusId), target],
+  );
+  if (rejected)
+    throw new DomainError(
+      'invalid',
+      '当前流转规则不允许流转至此状态，允许的目标状态：' + (rejected.targets.join('、') || '无'),
+    );
 }
 
 export async function createItem(
@@ -93,7 +118,7 @@ export async function createItem(
   return transaction(async (client) => {
     await lockProject(client, actor, projectId, 'write');
     await requireScope(projectId, input.scope, { sql: client, writable: true });
-    const statusId = await enabledStatus(client, projectId, input.statusId);
+    const statusId = await enabledStatus(client, projectId, input.type ?? 'task', input.statusId);
     if (input.assigneeId) await requireAssignee(client, projectId, input.assigneeId);
     const {
       rows: [counter],
@@ -151,7 +176,9 @@ export async function editItem(
     const statusId = set('statusId'),
       assigneeId = set('assigneeId'),
       type = set('type');
-    if (statusId !== before.statusId) await enabledStatus(client, projectId, statusId);
+    if (statusId !== before.statusId || type !== before.type) await enabledStatus(client, projectId, type, statusId);
+    if (statusId !== before.statusId && type === before.type)
+      await assertTransitions(client, projectId, [before], statusId);
     if (assigneeId && assigneeId !== before.assigneeId) await requireAssignee(client, projectId, assigneeId);
     await client.query(
       `update work_items set title=$3,description=$4,type=$5,status_id=$6,assignee_id=$7,priority=$8,due_date=$9,version=version+1
@@ -193,6 +220,7 @@ export async function restoreItem(
     const statusId = await enabledStatus(
       client,
       projectId,
+      before.type,
       replacementStatusId ? parse(idSchema, replacementStatusId) : before.statusId,
     );
     await client.query(
@@ -276,7 +304,6 @@ export async function bulkUpdateItems(
   const { ids, versions, operation } = parse(bulkUpdateSchema, raw);
   return transaction(async (client) => {
     await lockProject(client, actor, projectId, 'write');
-    if (operation.kind === 'status') await enabledStatus(client, projectId, operation.statusId);
     if (operation.kind === 'assignee' && operation.assigneeId)
       await requireAssignee(client, projectId, operation.assigneeId);
 
@@ -290,6 +317,17 @@ export async function bulkUpdateItems(
     if (items.some((w) => w.archivedAt)) throw new DomainError('conflict');
     if (versions && items.some((w) => !Object.hasOwn(versions, w.id) || w.version !== versions[w.id])) {
       throw new DomainError('conflict', '所选工作项已被其他人修改，请刷新后重试');
+    }
+
+    if (operation.kind === 'status') {
+      const types = [...new Set(items.map((item) => item.type))];
+      const target = await client.query(
+        `select 1 from statuses where project_id=$1 and id=$2 and enabled
+        and applicable_types @> $3::text[]`,
+        [projectId, operation.statusId, types],
+      );
+      if (!target.rowCount) throw new DomainError('invalid', '请选择适用于全部所选工作项类型的启用状态');
+      await assertTransitions(client, projectId, items, operation.statusId);
     }
 
     const changed = items.filter((item) => {

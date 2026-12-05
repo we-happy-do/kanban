@@ -5,11 +5,15 @@ import { db, transaction } from '../db';
 import { digest, opaque, validSecret } from '../accounts/passwords';
 import { lockProject, requireProject } from '../projects/access';
 
-const tokenInput = z.object({ name: z.string().trim().min(1).max(120), expiresAt: z.iso.datetime({ offset: true }) });
+const tokenInput = z.object({
+  name: z.string().trim().min(1).max(120),
+  expiresAt: z.iso.datetime({ offset: true }),
+  allowComments: z.boolean().default(false),
+});
 export async function issueToken(
   actor: Actor,
   projectId: Id,
-  raw: { name: string; expiresAt: string },
+  raw: { name: string; expiresAt: string; allowComments?: boolean },
 ): Promise<{ id: Id; secret: string }> {
   if (actor.kind !== 'user') throw new DomainError('forbidden');
   const input = parse(tokenInput, raw);
@@ -18,9 +22,9 @@ export async function issueToken(
     const id = randomUUID(),
       secret = opaque();
     const result = await client.query(
-      `insert into project_tokens(id,project_id,name,digest,issued_by,created_at,expires_at)
-      select $1,$2,$3,$4,$5,t,$6::timestamptz from (select clock_timestamp() as t) stamp where $6::timestamptz>t`,
-      [id, projectId, input.name, digest(secret), actor.userId, input.expiresAt],
+      `insert into project_tokens(id,project_id,name,digest,issued_by,created_at,expires_at,allow_comments)
+      select $1,$2,$3,$4,$5,t,$6::timestamptz,$7 from (select clock_timestamp() as t) stamp where $6::timestamptz>t`,
+      [id, projectId, input.name, digest(secret), actor.userId, input.expiresAt, input.allowComments],
     );
     if (!result.rowCount) throw new DomainError('invalid');
     return { id, secret };
@@ -48,9 +52,11 @@ export async function listTokens(actor: Actor, projectId: Id) {
       createdAt: Date;
       expiresAt: Date;
       revokedAt: Date | null;
+      allowComments: boolean;
     }>(
       `select t.id,t.name,
-    a.display_name as "issuedBy",t.created_at as "createdAt",t.expires_at as "expiresAt",t.revoked_at as "revokedAt"
+    a.display_name as "issuedBy",t.created_at as "createdAt",t.expires_at as "expiresAt",t.revoked_at as "revokedAt",
+    t.allow_comments as "allowComments"
     from project_tokens t join accounts a on a.id=t.issued_by where t.project_id=$1 order by t.created_at desc,t.id`,
       [projectId],
     )
@@ -61,8 +67,8 @@ export async function authenticateToken(secret: string): Promise<Extract<Actor, 
   if (!validSecret(secret)) return null;
   const {
     rows: [token],
-  } = await db.query<{ tokenId: Id; projectId: Id }>(
-    `select id as "tokenId",project_id as "projectId" from project_tokens
+  } = await db.query<Omit<Extract<Actor, { kind: 'token' }>, 'kind'>>(
+    `select id as "tokenId",project_id as "projectId",allow_comments as "allowComments" from project_tokens
     where digest=$1 and revoked_at is null and expires_at>clock_timestamp()`,
     [digest(secret)],
   );

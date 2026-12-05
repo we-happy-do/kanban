@@ -9,6 +9,7 @@ const status = (id: string, position: number, enabled = true): Status => ({
   position,
   enabled,
   isDefault: false,
+  applicableTypes: ['task', 'requirement', 'defect'],
   category: 'started',
 });
 const row = (id: string, extra: Partial<TableRow> = {}): TableRow => ({
@@ -111,4 +112,18 @@ test('carries_card_type_status_color_and_card_field_prefs', async () => {
   expect(isCardOverdue('2026-01-01', 'started', '2026-01-02')).toBe(true);
   expect(isCardOverdue('2026-01-01', 'completed', '2026-01-02')).toBe(false);
   expect(isCardOverdue('2026-01-02', 'started', '2026-01-02')).toBe(false);
+});
+
+test('filters_board_columns_when_single_type_filter_is_active', async () => {
+  const { buildBoard } = await import('../../src/ui/board/model');
+  const statuses: Status[] = [
+    { ...status('task', 1), applicableTypes: ['task'] },
+    { ...status('requirement', 2), applicableTypes: ['requirement'] },
+    status('shared', 3),
+  ];
+  const columns = (types: Status['applicableTypes']) =>
+    buildBoard(statuses, [], false, types).lanes[0].columns.map((column) => column.status.id);
+  expect(columns(['requirement'])).toEqual(['requirement', 'shared']);
+  expect(columns([])).toEqual(['task', 'requirement', 'shared']);
+  expect(columns(['task', 'requirement'])).toEqual(['task', 'requirement', 'shared']);
 });

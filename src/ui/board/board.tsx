@@ -35,6 +35,7 @@ import type { ViewConfig } from '@/server/views/queries';
 import type { QuickFilterKey } from '@/server/views/quick-filters';
 import type { Status } from '@/server/work-items/types';
 import { priorityLabels, typeLabels } from '../table/config';
+import { allowedStatusOptions, pickQuickCreateType, type ProjectWorkflowConfig } from '../workspace/workflow-helpers';
 import { resolveStatusColor } from '../workspace/status-colors';
 import { BoardToolbar } from './board-toolbar';
 import {
@@ -90,6 +91,7 @@ type Props = {
   board: BoardResult;
   project: ProjectRef;
   statuses?: Status[];
+  workflow?: ProjectWorkflowConfig;
   members?: ProjectMember[];
   admin?: boolean;
   swimlanes: boolean;
@@ -113,6 +115,7 @@ export function Board({
   board,
   project,
   statuses = [],
+  workflow,
   members = [],
   admin = false,
   swimlanes,
@@ -202,7 +205,7 @@ export function Board({
     if (card && target) move(card.item, card.source, target);
   }
 
-  function handleQuickCreate(statusId: Id, laneId: string, title: string, onDone: () => void) {
+  function handleQuickCreate(status: Status, laneId: string, title: string, onDone: () => void) {
     if (!createItem) return;
     const trimmed = title.trim();
     if (!trimmed) {
@@ -221,7 +224,8 @@ export function Board({
       try {
         const res = await createItem({
           title: trimmed,
-          statusId,
+          statusId: status.id,
+          type: pickQuickCreateType(status, config.filters.types),
           ...(assigneeId !== undefined ? { assigneeId } : {}),
         });
         if (!res.ok) {
@@ -348,7 +352,7 @@ export function Board({
                           <ColumnQuickCreate
                             statusName={column.status.name}
                             busy={pending}
-                            onSubmit={(title, onDone) => handleQuickCreate(column.status.id, lane.id, title, onDone)}
+                            onSubmit={(title, onDone) => handleQuickCreate(column.status, lane.id, title, onDone)}
                           />
                         ) : null
                       }
@@ -363,7 +367,7 @@ export function Board({
                           todayIso={todayIso}
                           cardFields={cardFields}
                           source={{ statusId: column.status.id, laneId: lane.id }}
-                          options={options}
+                          options={allowedStatusOptions(options, workflow, item.type, item.statusId)}
                           busy={pending}
                           move={move}
                         />
@@ -388,7 +392,9 @@ export function Board({
         <StatusManagerDialog
           open={statusDialog.open}
           focusAdd={statusDialog.focusAdd}
+          projectId={project.id}
           statuses={allStatuses}
+          workflow={workflow}
           manageStatus={manageStatus}
           onClose={() => setStatusDialog({ open: false, focusAdd: false })}
         />

@@ -7,6 +7,7 @@ import type { CreateItemInlineInput, CreateItemInlineResult } from '@/app/projec
 import type { Id, ItemType, Priority } from '@/server/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { Status } from '@/server/work-items/types';
+import { allowedStatusOptions, type ProjectWorkflowConfig } from './workflow-helpers';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
 
 export type CreatedItemSummary = {
@@ -18,6 +19,7 @@ export type CreatedItemSummary = {
 type Props = {
   project: ProjectRef;
   statuses: Status[];
+  workflow?: ProjectWorkflowConfig;
   members?: ProjectMember[];
   createAction: (raw: CreateItemInlineInput) => Promise<CreateItemInlineResult>;
   onCreated?: (item: CreatedItemSummary) => void;
@@ -95,7 +97,7 @@ const toastCloseStyle: CSSProperties = {
   cursor: 'pointer',
 };
 
-export function CreateItemDialog({ project, statuses, members = [], createAction, onCreated }: Props) {
+export function CreateItemDialog({ project, statuses, workflow, members = [], createAction, onCreated }: Props) {
   const router = useRouter();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -106,11 +108,17 @@ export function CreateItemDialog({ project, statuses, members = [], createAction
   const [createdToast, setCreatedToast] = useState<CreatedItemSummary | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const enabledStatuses = statuses.filter((s) => s.enabled);
+  const [type, setType] = useState<ItemType>('task');
+  const [explicitStatus, setExplicitStatus] = useState('');
+  const enabledStatuses = allowedStatusOptions(statuses, undefined, type);
+  const defaultStatus =
+    enabledStatuses.find((s) => s.id === workflow?.typeDefaults[type]) ?? enabledStatuses.find((s) => s.isDefault);
   const activeMembers = members.filter((m) => m.active);
 
   function openDialog() {
     formRef.current?.reset();
+    setType('task');
+    setExplicitStatus('');
     titleInputRef.current?.setCustomValidity('');
     setSubmitError(null);
     dialogRef.current?.showModal();
@@ -219,8 +227,14 @@ export function CreateItemDialog({ project, statuses, members = [], createAction
             <div style={gridStyle}>
               <label style={fieldStyle}>
                 初始状态
-                <select name="statusId" defaultValue="" disabled={pending} style={controlStyle}>
-                  <option value="">默认</option>
+                <select
+                  name="statusId"
+                  value={explicitStatus}
+                  onChange={(event) => setExplicitStatus(event.currentTarget.value)}
+                  disabled={pending}
+                  style={controlStyle}
+                >
+                  <option value="">{defaultStatus ? `默认（${defaultStatus.name}）` : '默认'}</option>
                   {enabledStatuses.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name}
@@ -230,7 +244,18 @@ export function CreateItemDialog({ project, statuses, members = [], createAction
               </label>
               <label style={fieldStyle}>
                 类型
-                <select name="type" defaultValue="task" disabled={pending} style={controlStyle}>
+                <select
+                  name="type"
+                  value={type}
+                  disabled={pending}
+                  style={controlStyle}
+                  onChange={(event) => {
+                    const next = event.currentTarget.value as ItemType;
+                    setType(next);
+                    if (!allowedStatusOptions(statuses, undefined, next).some((s) => s.id === explicitStatus))
+                      setExplicitStatus('');
+                  }}
+                >
                   {(Object.entries(typeLabels) as [ItemType, string][]).map(([value, label]) => (
                     <option key={value} value={value}>
                       {label}

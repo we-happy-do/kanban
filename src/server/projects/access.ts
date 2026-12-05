@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
-import { type Actor, type Id, DomainError, idSchema, parse } from '../contracts';
+import { type Actor, type Id, DomainError, idSchema, itemTypeSchema, parse } from '../contracts';
 import { db, transaction } from '../db';
+import { planTemplate, visibleTemplate, writeTemplate } from '../work-items/template-definition';
 
 export type ProjectRef = { id: Id; code: string; name: string };
 export type Permission = 'read' | 'write' | 'admin';
@@ -16,6 +17,7 @@ const projectInput = z.object({
     .regex(/^[A-Z0-9]{1,12}$/),
   name: z.string().trim().min(1).max(120),
   adminUserId: idSchema,
+  templateId: idSchema.optional(),
 });
 
 export async function requireProject(
@@ -101,7 +103,7 @@ export async function requireActiveAccount(client: PoolClient, userId: Id) {
 
 export async function createProject(
   actor: Actor,
-  raw: { code: string; name: string; adminUserId: Id },
+  raw: { code: string; name: string; adminUserId: Id; templateId?: Id },
 ): Promise<ProjectRef> {
   const input = parse(projectInput, raw);
   return transaction(async (client) => {
@@ -127,11 +129,22 @@ export async function createProject(
       input.adminUserId,
     ]);
     await client.query('insert into project_counters(project_id) values ($1)', [id]);
-    await client.query(
-      `insert into statuses(id,project_id,name,category,position,is_default) values
+    if (input.templateId) {
+      const template = await visibleTemplate(client, null, input.templateId);
+      await writeTemplate(client, id, template.definition, planTemplate(template, []));
+    } else {
+      const defaultId = randomUUID();
+      await client.query(
+        `insert into statuses(id,project_id,name,category,position,is_default) values
       ($2,$1,'未开始','unstarted',1,true),($3,$1,'进行中','started',2,false),($4,$1,'已完成','completed',3,false)`,
-      [id, randomUUID(), randomUUID(), randomUUID()],
-    );
+        [id, defaultId, randomUUID(), randomUUID()],
+      );
+      await client.query(
+        `insert into project_type_defaults(project_id,item_type,status_id)
+      select $1,t,$2 from unnest($3::text[]) t`,
+        [id, defaultId, itemTypeSchema.options],
+      );
+    }
     return project;
   });
 }

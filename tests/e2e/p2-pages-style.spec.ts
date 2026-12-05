@@ -624,7 +624,7 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
     }
   });
 
-  test('/settings renders subbar, tokens link, 3 section cards, executes iteration/status mutations, and fits 390px', async ({
+  test('/settings renders subbar, tokens link, settings cards, executes iteration/status mutations, and fits 390px', async ({
     browser,
   }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -641,7 +641,7 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       ).toBeVisible();
 
       const cards = page.locator('.app-card');
-      await expect(cards).toHaveCount(3);
+      await expect(cards).toHaveCount(5);
       await expect(cards.nth(0).getByRole('heading', { name: '迭代', exact: true })).toBeVisible();
       await expect(cards.nth(1).getByRole('heading', { name: '状态', exact: true })).toBeVisible();
       await expect(cards.nth(2).getByRole('heading', { name: '成员', exact: true })).toBeVisible();
