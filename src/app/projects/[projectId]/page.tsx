@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
 import { DomainError } from '@/server/contracts';
 import { getProject, listProjectMembers, requireProject } from '@/server/projects/access';
+import { getProjectWorkflowConfig } from '@/server/work-items/workflows';
 import { loadItemDetailPayload } from '@/server/work-items/detail';
 import { listIterations, listStatuses } from '@/server/work-items/settings';
 import { queryTable } from '@/server/views/queries';
@@ -78,7 +79,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
     boardTab
       ? queryBoard(actor, projectId, scope, { ...boardInput, cursor: anchor })
       : queryTable(actor, projectId, scope, { ...tableInput, cursor: anchor });
-  const [project, iterations, statuses, members, result, admin] = await Promise.all([
+  const [project, iterations, statuses, members, result, admin, workflow] = await Promise.all([
     getProject(actor, projectId),
     listIterations(actor, projectId),
     listStatuses(actor, projectId),
@@ -94,6 +95,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
         throw problem;
       },
     ),
+    getProjectWorkflowConfig(actor, projectId),
   ]).catch(notVisible);
   const selected = scope.kind === 'iteration' ? iterations.find((i) => i.id === scope.iterationId) : undefined;
   const path = `/projects/${projectId}`;
@@ -174,6 +176,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
             board={result}
             project={project}
             statuses={statuses}
+            workflow={workflow}
             members={members}
             admin={admin}
             swimlanes={swimlanes}
@@ -195,6 +198,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
                 <CreateItemDialog
                   project={project}
                   statuses={statuses}
+                  workflow={workflow}
                   members={members}
                   createAction={createItemAction}
                 />
@@ -218,6 +222,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
               selectedView={selectedView}
               admin={admin}
               statuses={statuses}
+              workflow={workflow}
               members={members}
               createView={change.bind(null, 'create')}
               updateView={change.bind(null, 'update')}
@@ -226,7 +231,19 @@ export default async function ProjectPage({ params, searchParams }: Props) {
             />
             <WorkTable
               key={href}
-              {...{ project, scope, statuses, members, iterations, config, result, archived, canCreate, href }}
+              {...{
+                project,
+                scope,
+                statuses,
+                members,
+                iterations,
+                config,
+                result,
+                archived,
+                canCreate,
+                href,
+                workflow,
+              }}
               mutate={tableMutation.bind(null, projectId)}
               createItem={createItemAction}
             />

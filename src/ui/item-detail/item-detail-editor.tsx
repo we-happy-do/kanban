@@ -6,6 +6,7 @@ import type { ItemDetailPayload } from '@/app/projects/[projectId]/actions';
 import { itemTypeSchema, prioritySchema, type Id, type ItemType, type Priority } from '@/server/contracts';
 import type { WorkItem, WorkItemFields } from '@/server/work-items/types';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
+import { allowedStatusOptions, pickRemappedStatus } from '@/ui/workspace/workflow-helpers';
 import { resolveStatusColor } from '@/ui/workspace/status-colors';
 import { ActivitySection } from './activity-section';
 import { ChecklistSection } from './checklist-section';
@@ -57,11 +58,33 @@ export function ItemDetailEditor({
   const [draft, setDraft] = useState<string | null>(null);
   const [preview, setPreview] = useState(false);
 
-  const { project, statuses, members, iterations } = initialDetail;
+  const [selection, setSelection] = useState<{ version: number; type: ItemType; statusId: Id }>();
+  const { project, statuses, members, iterations, workflow } = initialDetail;
   const item = overrideItem && overrideItem.version >= initialDetail.item.version ? overrideItem : initialDetail.item;
 
   const description = draft ?? item.description;
   const stage = statuses.find((s) => s.id === item.statusId);
+  const selected = selection?.version === item.version ? selection : { type: item.type, statusId: item.statusId };
+  const statusOptions = allowedStatusOptions(
+    statuses,
+    workflow,
+    selected.type,
+    selected.type === item.type ? item.statusId : undefined,
+  );
+  function selectType(type: ItemType) {
+    const current = statuses.find((s) => s.id === selected.statusId);
+    const options = allowedStatusOptions(statuses, workflow, type, type === item.type ? item.statusId : undefined);
+    const remapped = pickRemappedStatus(
+      statuses,
+      type,
+      current?.category ?? item.statusCategory,
+      workflow.typeDefaults[type],
+    );
+    const statusId = options.some((s) => s.id === selected.statusId)
+      ? selected.statusId
+      : (options.find((s) => s.id === remapped)?.id ?? options[0]?.id ?? '');
+    setSelection({ version: item.version, type, statusId });
+  }
   const statusColor = stage ? resolveStatusColor(stage.color, stage.category) : undefined;
   const scopeValue = item.scope.kind === 'iteration' ? item.scope.iterationId : 'backlog';
   const currentIteration = scopeValue === 'backlog' ? undefined : iterations.find((i) => i.id === scopeValue);
@@ -250,10 +273,10 @@ export function ItemDetailEditor({
                 <h2 className="app-card-title">恢复操作</h2>
               </div>
               <div className="app-card-body item-archive-body">
-                {!stage?.enabled ? (
+                {!stage?.enabled || !stage.applicableTypes.includes(item.type) ? (
                   <>
                     <p className="item-archive-note">
-                      原状态「{stage?.name ?? '当前状态'}」已停用，恢复前请选择一个启用状态。
+                      原状态「{stage?.name ?? '当前状态'}」已停用或不再适用，恢复前请选择适用于该类型的启用状态。
                     </p>
                     <div className="app-field">
                       <label className="app-label" htmlFor={restoreStatusId}>
@@ -270,13 +293,11 @@ export function ItemDetailEditor({
                         <option value="" disabled>
                           请选择启用的状态
                         </option>
-                        {statuses
-                          .filter((s) => s.enabled)
-                          .map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.name}
-                            </option>
-                          ))}
+                        {allowedStatusOptions(statuses, undefined, item.type).map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
                       </select>
                     </div>
                   </>
@@ -412,16 +433,17 @@ export function ItemDetailEditor({
                     id={statusId}
                     className="app-select"
                     name="statusId"
-                    defaultValue={item.statusId}
+                    value={selected.statusId}
+                    onChange={(event) =>
+                      setSelection({ version: item.version, type: selected.type, statusId: event.currentTarget.value })
+                    }
                     disabled={pending}
                   >
-                    {statuses
-                      .filter((s) => s.enabled)
-                      .map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                        </option>
-                      ))}
+                    {statusOptions.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div className="app-field">
@@ -450,7 +472,14 @@ export function ItemDetailEditor({
                   <label className="app-label" htmlFor={typeId}>
                     类型
                   </label>
-                  <select id={typeId} className="app-select" name="type" defaultValue={item.type} disabled={pending}>
+                  <select
+                    id={typeId}
+                    className="app-select"
+                    name="type"
+                    value={selected.type}
+                    disabled={pending}
+                    onChange={(event) => selectType(event.currentTarget.value as ItemType)}
+                  >
                     {itemTypeSchema.options.map((t) => (
                       <option key={t} value={t}>
                         {typeLabels[t]}

@@ -77,5 +77,5 @@ export async function queryBoard(
           id: last.id,
         })
       : null;
-  return { ...buildBoard(statuses, items, input.swimlanes), nextCursor };
+  return { ...buildBoard(statuses, items, input.swimlanes, query.filters.types), nextCursor };
 }

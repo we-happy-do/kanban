@@ -2,13 +2,19 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from 'react';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/app/projects/[projectId]/actions';
-import type { Id, Priority, Scope, StatusColor } from '@/server/contracts';
+import type { Id, ItemType, Priority, Scope, StatusColor } from '@/server/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { BulkUpdateOperation } from '@/server/work-items/commands';
 import type { Iteration, Status } from '@/server/work-items/types';
 import type { ColumnKey, RowGroup, TableResult, TableRow, ViewConfig } from '@/server/views/queries';
+import {
+  allowedStatusOptions,
+  pickQuickCreateType,
+  pickRemappedStatus,
+  type ProjectWorkflowConfig,
+} from '../workspace/workflow-helpers';
 import { resolveStatusColor } from '../workspace/status-colors';
 import type { TableMutation } from './actions';
 import { AssigneeCell, assigneeLabel } from './assignee-cell';
@@ -19,6 +25,7 @@ type Props = {
   project: ProjectRef;
   scope: Scope;
   statuses: Status[];
+  workflow?: ProjectWorkflowConfig;
   members: ProjectMember[];
   iterations: Iteration[];
   config: ViewConfig;
@@ -44,6 +51,7 @@ export function WorkTable({
   project,
   scope,
   statuses,
+  workflow,
   members,
   iterations,
   config,
@@ -60,6 +68,16 @@ export function WorkTable({
   const [editingId, setEditingId] = useState<Id | null>(null);
   const [notice, setNotice] = useState<{ text: string; error?: boolean; id?: Id }>();
   const [pending, start] = useTransition();
+  const remapDialog = useRef<HTMLDialogElement>(null);
+  const remapTitleId = useId();
+  const [remap, setRemap] = useState<{ row: TableRow; type: ItemType; statusId: Id }>();
+  useEffect(() => {
+    if (remap && !remapDialog.current?.open) remapDialog.current?.showModal();
+  }, [remap]);
+  function closeRemap() {
+    remapDialog.current?.close();
+    setRemap(undefined);
+  }
 
   const detail = (id: Id) => link(href, { item: id });
   const currentScope = scope.kind === 'backlog' ? 'backlog' : scope.iterationId;
@@ -127,9 +145,9 @@ export function WorkTable({
   };
   const activeMembers = useMemo(() => members.filter((member) => member.active), [members]);
   const allowQuickCreate = !archived && canCreate && !!createItem;
-  const enabledStatusIds = useMemo(() => new Set(statuses.filter((s) => s.enabled).map((s) => s.id)), [statuses]);
+  const enabledStatuses = new Map(statuses.filter((s) => s.enabled).map((s) => [s.id, s]));
 
-  function submitQuickCreate(title: string, statusId: Id | undefined, clear: () => void) {
+  function submitQuickCreate(title: string, status: Status | undefined, clear: () => void) {
     if (!createItem) return;
     const trimmed = title.trim();
     if (!trimmed) {
@@ -140,7 +158,7 @@ export function WorkTable({
       try {
         const res = await createItem({
           title: trimmed,
-          ...(statusId ? { statusId } : {}),
+          ...(status ? { statusId: status.id, type: pickQuickCreateType(status, config.filters.types) } : {}),
         });
         if (!res.ok) {
           setNotice({ text: res.error, error: true });
@@ -177,6 +195,15 @@ export function WorkTable({
         disabled={pending}
         onChange={(event) => {
           const element = event.currentTarget;
+          if (key === 'type') {
+            const type = element.value as ItemType;
+            if (!enabledStatuses.get(row.statusId)?.applicableTypes.includes(type)) {
+              element.value = currentValue;
+              const statusId = pickRemappedStatus(statuses, type, row.statusCategory, workflow?.typeDefaults[type]);
+              if (statusId) setRemap({ row, type, statusId });
+              return;
+            }
+          }
           run(
             {
               kind: 'edit',
@@ -280,7 +307,7 @@ export function WorkTable({
             '状态',
             'statusId',
             row.statusId,
-            statuses.filter((s) => s.enabled).map((s) => [s.id, s.name]),
+            allowedStatusOptions(statuses, workflow, row.type, row.statusId).map((s) => [s.id, s.name]),
             {
               className: 'work-cell-select work-status-select',
               statusCategory: row.statusCategory,
@@ -376,7 +403,7 @@ export function WorkTable({
                   </td>
                 ))}
                 <td className="work-col-action">
-                  {archived && !statuses.some((s) => s.id === w.statusId && s.enabled) ? (
+                  {archived && !enabledStatuses.get(w.statusId)?.applicableTypes.includes(w.type) ? (
                     <Link href={detail(w.id)} scroll={false} className="work-row-link">
                       选择恢复状态
                     </Link>
@@ -411,11 +438,11 @@ export function WorkTable({
           {g.label}（{g.count}）
         </summary>
         {g.children.length ? groups(g.children, level + 1) : rows(g.rows)}
-        {allowQuickCreate && isTopStatusGroup && enabledStatusIds.has(g.key) && (
+        {allowQuickCreate && isTopStatusGroup && enabledStatuses.has(g.key) && (
           <QuickCreateRow
             groupLabel={g.label}
             disabled={pending}
-            onSubmit={(title, clear) => submitQuickCreate(title, g.key, clear)}
+            onSubmit={(title, clear) => submitQuickCreate(title, enabledStatuses.get(g.key), clear)}
           />
         )}
       </details>
@@ -424,6 +451,58 @@ export function WorkTable({
 
   return (
     <section aria-label="工作项表格" className="work-table-section">
+      <dialog
+        ref={remapDialog}
+        aria-labelledby={remapTitleId}
+        className="ws-dialog work-remap-dialog"
+        onClose={() => setRemap(undefined)}
+        onCancel={(event) => {
+          if (pending) event.preventDefault();
+        }}
+      >
+        {remap && (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              const { row, type, statusId } = remap;
+              closeRemap();
+              run({ kind: 'edit', id: row.id, version: row.version, patch: { type, statusId } }, row);
+            }}
+          >
+            <header className="ws-dialog-header">
+              <h2 id={remapTitleId} className="ws-dialog-title">
+                切换工作项类型
+              </h2>
+            </header>
+            <div className="ws-dialog-body">
+              <label className="app-field">
+                <span className="app-label">{typeLabels[remap.type]}的目标状态</span>
+                <select
+                  className="app-select"
+                  value={remap.statusId}
+                  onChange={(event) => {
+                    setRemap({ ...remap, statusId: event.currentTarget.value });
+                  }}
+                >
+                  {allowedStatusOptions(statuses, undefined, remap.type).map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="ws-dialog-actions">
+              <button type="button" className="ws-btn" onClick={closeRemap}>
+                取消
+              </button>
+              <button type="submit" className="ws-btn ws-btn-primary">
+                确认切换
+              </button>
+            </div>
+          </form>
+        )}
+      </dialog>
       {!archived && picked.length > 0 && (
         <div role="region" aria-label="批量操作" className="ws-bulk-bar">
           <span className="ws-bulk-count">已选 {picked.length} 项</span>

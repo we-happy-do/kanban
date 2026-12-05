@@ -3,7 +3,13 @@ import { notFound } from 'next/navigation';
 import '@/ui/workspace/workspace.css';
 import '@/ui/shell/app-shell.css';
 import '@/ui/management/management.css';
-import { DomainError, statusCategorySchema } from '@/server/contracts';
+import { DomainError, itemTypeSchema, statusCategorySchema } from '@/server/contracts';
+import { canAdministerWorkspace } from '@/server/accounts/admin';
+import { listProjectAuditEvents, listWorkflowTemplates } from '@/server/work-items/templates';
+import { getProjectWorkflowConfig } from '@/server/work-items/workflows';
+import { WorkflowSettingsPanel } from '@/ui/settings/workflow-settings-panel';
+import { StatusTypeFields } from '@/ui/workspace/status-type-fields';
+import { typeLabels } from '@/ui/table/config';
 import { getProject, listProjectMembers, requireProject } from '@/server/projects/access';
 import { listIterations, listStatuses } from '@/server/work-items/settings';
 import type { Iteration } from '@/server/work-items/types';
@@ -18,7 +24,7 @@ export default async function SettingsPage({
   searchParams,
 }: {
   params: Promise<{ projectId: string }>;
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; statusType?: string }>;
 }) {
   const actor = await requirePageActor();
   const { projectId } = await params;
@@ -28,14 +34,23 @@ export default async function SettingsPage({
     if (error instanceof DomainError) notFound();
     throw error;
   }
-  const [project, iterations, statuses, members, { error }] = await Promise.all([
-    getProject(actor, projectId),
-    listIterations(actor, projectId),
-    listStatuses(actor, projectId),
-    listProjectMembers(actor, projectId),
-    searchParams,
-  ]);
-  const action = (operation: string, id?: string) => changeSettings.bind(null, projectId, operation, id);
+  const [project, iterations, statuses, members, { error, statusType }, workflow, templates, audits, workspaceAdmin] =
+    await Promise.all([
+      getProject(actor, projectId),
+      listIterations(actor, projectId),
+      listStatuses(actor, projectId),
+      listProjectMembers(actor, projectId),
+      searchParams,
+      getProjectWorkflowConfig(actor, projectId),
+      listWorkflowTemplates(actor, projectId),
+      listProjectAuditEvents(actor, projectId),
+      canAdministerWorkspace(actor),
+    ]);
+  const selectedType = itemTypeSchema.safeParse(statusType).data;
+  const action = (operation: string, id?: string) => changeSettings.bind(null, projectId, operation, id, selectedType);
+  const visibleStatuses = selectedType
+    ? statuses.filter((status) => status.applicableTypes.includes(selectedType))
+    : statuses;
   const activeMembersCount = members.filter((m) => m.active).length;
 
   const iterationFields = (i?: Iteration) => (
@@ -128,10 +143,31 @@ export default async function SettingsPage({
 
           <section className="app-card">
             <div className="app-card-header">
-              <h2 className="app-card-title">状态</h2>
-              <span className="app-card-meta">共 {statuses.length} 个状态 · 按看板列顺序展示</span>
+              <h2 className="app-card-title" id="project-statuses">
+                状态
+              </h2>
+              <span className="app-card-meta">共 {visibleStatuses.length} 个状态 · 按看板列顺序展示</span>
             </div>
             <div className="app-card-body">
+              <nav className="mgmt-workflow-types mgmt-status-filter" aria-label="按类型查看状态">
+                <Link
+                  className="ws-btn"
+                  aria-current={selectedType ? undefined : 'true'}
+                  href={`/projects/${projectId}/settings#project-statuses`}
+                >
+                  全部
+                </Link>
+                {itemTypeSchema.options.map((type) => (
+                  <Link
+                    className="ws-btn"
+                    key={type}
+                    aria-current={type === selectedType ? 'true' : undefined}
+                    href={`/projects/${projectId}/settings?statusType=${type}#project-statuses`}
+                  >
+                    {typeLabels[type]}
+                  </Link>
+                ))}
+              </nav>
               <div className="mgmt-create-strip">
                 <form action={action('status')} className="app-inline-form">
                   <label className="app-field mgmt-field-grow">
@@ -159,13 +195,14 @@ export default async function SettingsPage({
                       ))}
                     </select>
                   </label>
+                  <StatusTypeFields types={selectedType ? [selectedType] : undefined} />
                   <button type="submit" className="ws-btn ws-btn-primary">
                     添加状态
                   </button>
                 </form>
               </div>
               <ol className="mgmt-list">
-                {statuses.map((s, index) => (
+                {visibleStatuses.map((s) => (
                   <li key={s.id} className={s.enabled ? 'mgmt-row' : 'mgmt-row mgmt-row-muted'}>
                     <form action={action('status', s.id)} className="app-inline-form mgmt-inline-edit">
                       <label className="app-field mgmt-field-grow">
@@ -195,35 +232,49 @@ export default async function SettingsPage({
                         />
                         {categoryNames[s.category]}
                       </span>
-                      {s.isDefault && <span className="app-chip app-chip-primary">默认</span>}
+                      <StatusTypeFields key={s.applicableTypes.join()} types={s.applicableTypes} />
+                      {itemTypeSchema.options
+                        .filter((type) => workflow.typeDefaults[type] === s.id)
+                        .map((type) => (
+                          <span key={type} className="app-chip app-chip-primary">
+                            {typeLabels[type]}默认
+                          </span>
+                        ))}
                       {!s.enabled && <span className="app-chip app-chip-muted">已停用</span>}
                       <button type="submit" className="ws-btn">
                         保存名称
                       </button>
                     </form>
                     <form className="mgmt-actions">
-                      <button className="ws-btn" formAction={action('status-up', s.id)} disabled={index === 0}>
+                      <button
+                        className="ws-btn"
+                        formAction={action('status-up', s.id)}
+                        disabled={s.id === statuses[0]?.id}
+                      >
                         上移
                       </button>
                       <button
                         className="ws-btn"
                         formAction={action('status-down', s.id)}
-                        disabled={index === statuses.length - 1}
+                        disabled={s.id === statuses.at(-1)?.id}
                       >
                         下移
                       </button>
                       <button
                         className="ws-btn"
                         formAction={action(s.enabled ? 'status-disable' : 'status-enable', s.id)}
-                        disabled={s.isDefault}
+                        disabled={Object.values(workflow.typeDefaults).includes(s.id)}
                       >
                         {s.enabled ? '停用状态' : '启用状态'}
                       </button>
-                      {s.category === 'unstarted' && s.enabled && !s.isDefault && (
-                        <button className="ws-btn" formAction={action('status-default', s.id)}>
-                          设为默认
-                        </button>
-                      )}
+                      {s.category === 'unstarted' &&
+                        s.enabled &&
+                        !s.isDefault &&
+                        s.applicableTypes.includes('task') && (
+                          <button className="ws-btn" formAction={action('status-default', s.id)}>
+                            设为默认
+                          </button>
+                        )}
                     </form>
                   </li>
                 ))}
@@ -287,6 +338,7 @@ export default async function SettingsPage({
               </ul>
             </div>
           </section>
+          <WorkflowSettingsPanel {...{ projectId, statuses, workflow, templates, audits, workspaceAdmin }} />
         </div>
       </main>
     </div>

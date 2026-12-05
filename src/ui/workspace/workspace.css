@@ -694,3 +694,30 @@ body:has(.ws-page) {
     padding: 12px 12px 24px;
   }
 }
+
+.ws-status-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 0.8125rem;
+}
+
+.ws-status-types legend {
+  margin-bottom: 0.25rem;
+  color: var(--ws-text-secondary);
+}
+
+.ws-status-types label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  white-space: nowrap;
+}
+
+.ws-status-types input {
+  accent-color: var(--ws-primary);
+}

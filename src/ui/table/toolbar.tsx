@@ -9,6 +9,7 @@ import type { SavedView } from '@/server/views/preferences';
 import type { ColumnKey, Filters, GroupKey, SortKey, ViewConfig } from '@/server/views/queries';
 import type { QuickFilterKey } from '@/server/views/quick-filters';
 import type { Status } from '@/server/work-items/types';
+import type { ProjectWorkflowConfig } from '../workspace/workflow-helpers';
 import { CreateItemDialog } from '@/ui/workspace/create-item-dialog';
 import { countActiveFilters } from '@/ui/workspace/model';
 import { WorkspacePopover } from '@/ui/workspace/popover';
@@ -31,6 +32,7 @@ export type TableToolbarProps = {
   selectedView?: SavedView;
   admin: boolean;
   statuses: Status[];
+  workflow?: ProjectWorkflowConfig;
   members: ProjectMember[];
   createView: (form: FormData) => Promise<void>;
   updateView: (form: FormData) => Promise<void>;
@@ -267,6 +269,7 @@ export function TableToolbar({
   selectedView,
   admin,
   statuses,
+  workflow,
   members,
   createView,
   updateView,
@@ -835,7 +838,13 @@ export function TableToolbar({
 
         <div style={rightGroupStyle}>
           {canCreate && (
-            <CreateItemDialog project={project} statuses={statuses} members={members} createAction={createItem} />
+            <CreateItemDialog
+              project={project}
+              statuses={statuses}
+              workflow={workflow}
+              members={members}
+              createAction={createItem}
+            />
           )}
         </div>
       </div>

@@ -1,4 +1,4 @@
-import type { Id } from '@/server/contracts';
+import type { Id, ItemType } from '@/server/contracts';
 import type { Filters, TableRow } from '@/server/views/queries';
 import type { Status } from '@/server/work-items/types';
 
@@ -77,8 +77,16 @@ export function sortCards(rows: BoardCard[]) {
       a.id.localeCompare(b.id),
   );
 }
-export function buildBoard(statuses: Status[], items: BoardCard[], swimlanes: boolean): BoardResult {
-  const order = statuses.filter((s) => s.enabled).sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+export function buildBoard(
+  statuses: Status[],
+  items: BoardCard[],
+  swimlanes: boolean,
+  filteredTypes?: readonly ItemType[],
+): BoardResult {
+  const onlyType = filteredTypes?.length === 1 ? filteredTypes[0] : undefined;
+  const order = statuses
+    .filter((s) => s.enabled && (!onlyType || s.applicableTypes.includes(onlyType)))
+    .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
   const laneMap = new Map<string, BoardLane>();
   const lane = (id: string, label: string) => {
     let current = laneMap.get(id);

@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import {
   DomainError,
   idSchema,
+  itemTypeSchema,
   parse,
   statusCategorySchema,
   statusColorSchema,
@@ -232,13 +233,24 @@ export async function updateBoardStatus(
     return {
       ok: false,
       error:
-        error.code === 'conflict' ? '工作项已变化，未修改状态。请刷新后再试。' : '无法修改状态。请检查状态和项目权限。',
+        error.code === 'conflict'
+          ? '工作项已变化，未修改状态。请刷新后再试。'
+          : error.code === 'invalid' && error.message !== error.code
+            ? error.message
+            : '无法修改状态。请检查状态和项目权限。',
     };
   }
 }
 
 export type ManageProjectStatusInput =
-  | { kind: 'save'; id?: Id; name: string; category?: StatusCategory; color?: StatusColor | null }
+  | {
+      kind: 'save';
+      id?: Id;
+      name: string;
+      category?: StatusCategory;
+      color?: StatusColor | null;
+      applicableTypes?: ItemType[];
+    }
   | { kind: 'reorder'; id: Id; direction: 'up' | 'down' }
   | { kind: 'toggle'; id: Id; enabled: boolean }
   | { kind: 'default'; id: Id };
@@ -262,6 +274,7 @@ export async function manageProjectStatus(
         await saveStatus(actor, projectId, {
           ...(id ? { id } : {}),
           name: raw.name,
+          applicableTypes: raw.applicableTypes,
           ...(id ? {} : { category: parse(statusCategorySchema, raw.category) }),
           ...(raw.color !== undefined
             ? { color: raw.color === null ? null : parse(statusColorSchema, raw.color) }
@@ -298,7 +311,7 @@ export async function manageProjectStatus(
       case 'conflict':
         return {
           ok: false,
-          error: '无法停用：默认状态、该语义分类最后一个启用状态或仍有活跃工作项使用的状态不可停用。',
+          error: error.message === error.code ? '无法修改状态，请检查分类型默认状态和活跃工作项。' : error.message,
         };
       case 'not_found':
         return { ok: false, error: '项目或状态不存在或不可见。' };
@@ -311,15 +324,23 @@ export async function manageProjectStatus(
           error:
             raw?.kind === 'default'
               ? '仅已启用的“未开始”状态可设为默认状态。'
-              : '状态参数无效，请检查名称、语义分类或颜色。',
+              : '状态参数无效，请检查名称、语义分类、颜色和适用类型。',
         };
     }
   }
 }
 
-export async function changeSettings(projectId: Id, operation: string, id: Id | undefined, form: FormData) {
+export async function changeSettings(
+  projectId: Id,
+  operation: string,
+  id: Id | undefined,
+  statusType: ItemType | undefined,
+  form: FormData,
+) {
   const actor = await requirePageActor();
-  await mutate(`/projects/${projectId}/settings`, async () => {
+  const type = itemTypeSchema.safeParse(statusType).data;
+  const path = `/projects/${projectId}/settings${type ? `?statusType=${type}` : ''}`;
+  await mutate(path, async () => {
     await requireProject(actor, projectId, 'admin');
     const entity = () => parse(idSchema, id);
     switch (operation) {
@@ -342,6 +363,7 @@ export async function changeSettings(projectId: Id, operation: string, id: Id | 
         await saveStatus(actor, projectId, {
           id,
           name: text(form, 'name'),
+          applicableTypes: form.getAll('applicableTypes').map((value) => parse(itemTypeSchema, value)),
           category: id ? undefined : parse(statusCategorySchema, text(form, 'category')),
           color: form.has('color') ? (rawColor ? parse(statusColorSchema, rawColor) : null) : undefined,
         });

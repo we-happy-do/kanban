@@ -1,11 +1,20 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState, useTransition, type FormEvent, type MouseEvent } from 'react';
 import type { ManageProjectStatusInput } from '@/app/projects/[projectId]/actions';
-import { statusCategorySchema, type StatusCategory, type StatusColor } from '@/server/contracts';
+import {
+  itemTypeSchema,
+  statusCategorySchema,
+  type Id,
+  type StatusCategory,
+  type StatusColor,
+} from '@/server/contracts';
 import type { Status } from '@/server/work-items/types';
 import { resolveStatusColor, statusColorOptions } from '@/ui/workspace/status-colors';
+
+import { StatusTypeFields } from '../workspace/status-type-fields';
 
 const categoryNames: Record<StatusCategory, string> = {
   unstarted: '未开始',
@@ -16,6 +25,7 @@ const categoryNames: Record<StatusCategory, string> = {
 type ManageStatusFn = (raw: ManageProjectStatusInput) => Promise<{ ok: true } | { ok: false; error: string }>;
 
 type Props = {
+  projectId: Id;
   open: boolean;
   focusAdd?: boolean;
   statuses: Status[];
@@ -23,7 +33,7 @@ type Props = {
   onClose: () => void;
 };
 
-export function StatusManagerDialog({ open, focusAdd = false, statuses, manageStatus, onClose }: Props) {
+export function StatusManagerDialog({ projectId, open, focusAdd = false, statuses, manageStatus, onClose }: Props) {
   const router = useRouter();
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -83,14 +93,17 @@ export function StatusManagerDialog({ open, focusAdd = false, statuses, manageSt
       addInputRef.current?.focus();
       return;
     }
+    const form = event.currentTarget;
     runMutation(
       {
         kind: 'save',
         name: trimmed,
         category: newCategory,
         color: newColor,
+        applicableTypes: new FormData(form).getAll('applicableTypes').map((value) => itemTypeSchema.parse(value)),
       },
       () => {
+        form.reset();
         setNewName('');
         setNewColor(null);
       },
@@ -128,6 +141,7 @@ export function StatusManagerDialog({ open, focusAdd = false, statuses, manageSt
         )}
 
         <form className="board-status-add-strip" onSubmit={handleAddSubmit}>
+          <StatusTypeFields disabled={pending} />
           <div className="board-status-add-fields">
             <label className="board-status-field board-status-field-grow">
               <span className="board-status-label">新状态名称</span>
@@ -191,6 +205,9 @@ export function StatusManagerDialog({ open, focusAdd = false, statuses, manageSt
       </div>
 
       <div className="ws-dialog-actions">
+        <Link href={`/projects/${projectId}/settings#workflow-rules`} className="ws-btn">
+          前往项目设置配置流转规则与模板 →
+        </Link>
         <button type="button" className="ws-btn" disabled={pending} onClick={() => dialogRef.current?.close()}>
           完成
         </button>
@@ -233,7 +250,10 @@ function StatusManagerRow({
       onValidationError('状态名称不能为空。');
       return;
     }
-    onMutate({ kind: 'save', id: status.id, name: trimmed, color: draftColor });
+    const applicableTypes = new FormData(event.currentTarget)
+      .getAll('applicableTypes')
+      .map((value) => itemTypeSchema.parse(value));
+    onMutate({ kind: 'save', id: status.id, name: trimmed, color: draftColor, applicableTypes });
   }
 
   function pickColor(nextColor: StatusColor | null) {
@@ -249,7 +269,7 @@ function StatusManagerRow({
   return (
     <li className={status.enabled ? 'board-status-row' : 'board-status-row board-status-row-muted'}>
       <div className="board-status-row-top">
-        <form className="board-status-rename-form" onSubmit={saveRename}>
+        <form key={status.applicableTypes.join()} className="board-status-rename-form" onSubmit={saveRename}>
           <span className="ws-status-dot" data-status-color={effectiveColor} aria-hidden="true" />
           <input
             type="text"
@@ -260,7 +280,8 @@ function StatusManagerRow({
             disabled={pending}
             onChange={(event) => setDraftName(event.currentTarget.value)}
           />
-          <button type="submit" className="ws-btn board-btn-sm" disabled={pending || draftName.trim() === status.name}>
+          <StatusTypeFields types={status.applicableTypes} disabled={pending} />
+          <button type="submit" className="ws-btn board-btn-sm" disabled={pending}>
             保存
           </button>
         </form>
@@ -311,17 +332,20 @@ function StatusManagerRow({
           >
             {status.enabled ? '停用' : '启用'}
           </button>
-          {status.category === 'unstarted' && status.enabled && !status.isDefault && (
-            <button
-              type="button"
-              className="ws-btn board-btn-sm"
-              aria-label={`设为默认 ${status.name}`}
-              disabled={pending}
-              onClick={() => onMutate({ kind: 'default', id: status.id })}
-            >
-              设为默认
-            </button>
-          )}
+          {status.category === 'unstarted' &&
+            status.enabled &&
+            !status.isDefault &&
+            status.applicableTypes.includes('task') && (
+              <button
+                type="button"
+                className="ws-btn board-btn-sm"
+                aria-label={`设为默认 ${status.name}`}
+                disabled={pending}
+                onClick={() => onMutate({ kind: 'default', id: status.id })}
+              >
+                设为默认
+              </button>
+            )}
         </div>
       </div>
     </li>
