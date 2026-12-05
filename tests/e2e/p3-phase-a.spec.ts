@@ -406,13 +406,17 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await expect(drawer.getByRole('status')).toContainText('已保存工作项');
 
       // Optimistic lock conflict: mutate server-side while drawer holds previous version
+      // Reload the saved drawer so the first save's background refresh cannot pick up the external edit.
+      await page.reload();
       const latest = await getItem(adminActor, projectId, mineOverdueId);
+      await expect(drawer.locator('.item-drawer-header .app-chip')).toHaveText(`v${latest.version}`);
       await editItem(adminActor, projectId, mineOverdueId, latest.version, {
         title: '外部并发修改标题',
       });
       await drawer.getByLabel('标题', { exact: true }).fill('抽屉滞后版本提交');
       await drawer.getByRole('button', { name: '保存工作项' }).click();
       await expect(drawer.getByRole('alert')).toContainText('工作项已更改');
+      expect((await getItem(adminActor, projectId, mineOverdueId)).title).toBe('外部并发修改标题');
 
       // Escape closes drawer and preserves qf=mine
       await page.keyboard.press('Escape');

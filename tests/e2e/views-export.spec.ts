@@ -48,12 +48,18 @@ test('isolates personal views, restricts team edits, falls back after deletion, 
     await expect(page).toHaveURL(/view=/);
     await expect(adminViewsBtn).toHaveAttribute('aria-expanded', 'false');
     const privateUrl = page.url();
+    const privateViewId = new URL(privateUrl).searchParams.get('view');
     await page.getByRole('button', { name: '更多', exact: true }).click();
     const privateExportHref = (await page.getByRole('link', { name: '导出 CSV' }).getAttribute('href'))!;
     await adminViewsBtn.click();
     await page.getByLabel('视图名称', { exact: true }).fill('全组例会');
     await page.getByLabel('视图可见性').selectOption('team');
     await page.getByRole('button', { name: '保存新视图' }).click();
+    await page.waitForURL((url) => {
+      const viewId = url.searchParams.get('view');
+      return viewId !== null && viewId !== privateViewId;
+    });
+    const teamUrl = page.url();
     await expect(adminViewsBtn).toHaveAttribute('aria-expanded', 'false');
     await adminViewsBtn.click();
     await expect(page.getByLabel('已保存视图').locator('option:checked')).toHaveText('团队 · 全组例会');
@@ -72,15 +78,17 @@ test('isolates personal views, restricts team edits, falls back after deletion, 
     await adminViewsBtn.click();
     await page.getByLabel('已保存视图').selectOption({ label: '个人 · 管理员个人' });
     await page.getByRole('button', { name: '打开视图' }).click();
+    await page.waitForURL((url) => url.searchParams.get('view') === privateViewId);
     await expect(adminViewsBtn).toHaveAttribute('aria-expanded', 'false');
     await adminViewsBtn.click();
     await expect(page.getByLabel('已保存视图').locator('option:checked')).toHaveText('个人 · 管理员个人');
+    const teamViewId = new URL(teamUrl).searchParams.get('view');
     await page.getByLabel('已保存视图').selectOption({ label: '团队 · 全组例会更新' });
     await page.getByRole('button', { name: '打开视图' }).click();
+    await page.waitForURL((url) => url.searchParams.get('view') === teamViewId);
     await expect(adminViewsBtn).toHaveAttribute('aria-expanded', 'false');
     await adminViewsBtn.click();
     await expect(page.getByLabel('已保存视图').locator('option:checked')).toHaveText('团队 · 全组例会更新');
-    const teamUrl = page.url();
     const other = await browser.newContext();
     try {
       const temporary = await login('member', member.credential);
