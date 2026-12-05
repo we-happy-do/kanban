@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { idSchema, prioritySchema, type Actor, type Id, type Scope } from '../contracts';
 import { digestScope, makeCursor, parseCursor } from '../cursor';
 import { db } from '../db';
+import { loadItemFieldValues } from '../work-items/custom-fields';
+import { loadHierarchySummaries } from '../work-items/hierarchy';
 import { listStatuses } from '../work-items/settings';
 import { scopeId } from '../work-items/types';
 import { boardFilters, buildBoard, type BoardCard, type BoardResult } from '../../ui/board/model';
@@ -21,7 +23,7 @@ const sortKeys = [`-(${prioritySql})`, "coalesce(w.due_date,'infinity'::date)", 
 const cardSelect = `w.id,w.number,w.title,w.type,w.status_id as "statusId",w.assignee_id as "assigneeId",a.display_name as "assigneeName",
   case when a.id is not null then m.exited_at is null and a.disabled_at is null end as "assigneeActive",
   w.priority,w.due_date::text as "dueDate",w.created_at as "createdAt",w.version`;
-type BoardRow = Omit<BoardCard, 'createdAt'> & { createdAt: Date };
+type BoardRow = Omit<BoardCard, 'createdAt' | 'childProgress' | 'customFields'> & { createdAt: Date };
 
 export async function queryBoard(
   actor: Actor,
@@ -66,7 +68,18 @@ export async function queryBoard(
     where ${query.where.join(' and ')} order by ${sortKeys.join(',')} limit ${pageSize + 1}`,
     query.params,
   );
-  const items = rows.slice(0, pageSize).map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
+  const pageRows = rows.slice(0, pageSize);
+  const pageIds = pageRows.map((row) => row.id);
+  const [summaries, fieldValues] = await Promise.all([
+    loadHierarchySummaries(actor, projectId, pageIds),
+    loadItemFieldValues(actor, projectId, pageIds),
+  ]);
+  const items = pageRows.map((row) => ({
+    ...row,
+    createdAt: row.createdAt.toISOString(),
+    childProgress: summaries.get(row.id)?.childProgress ?? null,
+    customFields: fieldValues.get(row.id) ?? {},
+  }));
   const last = items.at(-1);
   const nextCursor =
     last && rows.length > pageSize
@@ -77,5 +90,5 @@ export async function queryBoard(
           id: last.id,
         })
       : null;
-  return { ...buildBoard(statuses, items, input.swimlanes), nextCursor };
+  return { ...buildBoard(statuses, items, input.swimlanes, query.filters.types), nextCursor };
 }

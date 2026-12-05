@@ -4,6 +4,7 @@ import '@/ui/workspace/workspace.css';
 import '@/ui/shell/app-shell.css';
 import '@/ui/management/management.css';
 import { canAdministerWorkspace, listWorkspaceAccounts, listWorkspaceProjects } from '@/server/accounts/admin';
+import { listWorkflowTemplates } from '@/server/work-items/templates';
 import { AppTopBar } from '@/ui/shell/app-topbar';
 import { requirePageActor } from '../login/session';
 import { signOut } from '../auth-actions';
@@ -12,7 +13,11 @@ import { AdminForm } from './form';
 export default async function AdminPage() {
   const actor = await requirePageActor();
   if (!(await canAdministerWorkspace(actor))) notFound();
-  const [accounts, projects] = await Promise.all([listWorkspaceAccounts(actor), listWorkspaceProjects(actor)]);
+  const [accounts, projects, templates] = await Promise.all([
+    listWorkspaceAccounts(actor),
+    listWorkspaceProjects(actor),
+    listWorkflowTemplates(actor),
+  ]);
   const people = accounts.filter((a) => a.active);
   const select = (label: string, readyOnly = false) => (
     <label className="app-field mgmt-field-grow">
@@ -38,6 +43,9 @@ export default async function AdminPage() {
         title="工作区管理"
         actions={
           <>
+            <Link href="/my-tasks" className="ws-btn">
+              我的工作台
+            </Link>
             <Link href="/projects" className="ws-btn">
               我的项目
             </Link>
@@ -137,6 +145,20 @@ export default async function AdminPage() {
                     <input className="app-input" name="name" maxLength={120} required />
                   </label>
                   {select('首位管理员', true)}
+                  <label className="app-field mgmt-field-grow">
+                    <span className="app-label">初始流程模板</span>
+                    <select
+                      className="app-select"
+                      name="templateId"
+                      defaultValue={templates.find((t) => t.isBuiltin && t.name === '精简三态（默认）')?.id}
+                    >
+                      {templates.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 </AdminForm>
               </div>
               <ul className="mgmt-list">

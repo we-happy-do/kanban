@@ -60,6 +60,7 @@ export default async function TokensPage({ params }: { params: Promise<{ project
               <thead>
                 <tr>
                   <th>名称</th>
+                  <th>权限</th>
                   <th>签发人</th>
                   <th>签发时间</th>
                   <th>到期时间</th>
@@ -69,7 +70,7 @@ export default async function TokensPage({ params }: { params: Promise<{ project
               <tbody>
                 {tokens.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="mgmt-empty-row">
+                    <td colSpan={6} className="mgmt-empty-row">
                       尚未签发任何只读令牌。
                     </td>
                   </tr>
@@ -77,6 +78,11 @@ export default async function TokensPage({ params }: { params: Promise<{ project
                   tokens.map((t) => (
                     <tr key={t.id}>
                       <th scope="row">{t.name}</th>
+                      <td>
+                        <span className={t.allowComments ? 'app-chip app-chip-primary' : 'app-chip app-chip-muted'}>
+                          {t.allowComments ? '含评论' : '仅元数据'}
+                        </span>
+                      </td>
                       <td>{t.issuedBy}</td>
                       <td>
                         <LocalTime value={t.createdAt.toISOString()} />

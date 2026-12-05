@@ -1,9 +1,22 @@
-import type { Actor, Id, Scope } from '../contracts';
+import { parse, type Actor, type Id, type Scope } from '../contracts';
 import { getProject } from '../projects/access';
-import { allMatchingRows, type ColumnKey, type TableRow, type ViewConfig } from './queries';
+import { listCustomFields } from '../work-items/custom-fields';
+import {
+  formatCustomFieldDisplay,
+  parseCustomFieldKey,
+  resolveEffectiveViewConfig,
+} from '../../ui/workspace/custom-field-view';
+import {
+  allMatchingRows,
+  viewConfigSchema,
+  type BuiltinColumnKey,
+  type ColumnKey,
+  type TableRow,
+  type ViewConfig,
+} from './queries';
 import type { QuickFilterKey } from './quick-filters';
 
-const heading: Record<ColumnKey, string> = {
+const heading: Record<BuiltinColumnKey, string> = {
   number: '编号',
   title: '标题',
   status: '状态',
@@ -23,15 +36,44 @@ export async function exportTableCsv(
   actor: Actor,
   projectId: Id,
   scope: Scope,
-  input: { config: ViewConfig; search?: string; archived?: boolean; quickFilters?: readonly QuickFilterKey[] },
+  input: {
+    config: ViewConfig;
+    search?: string;
+    archived?: boolean;
+    quickFilters?: readonly QuickFilterKey[];
+    isDefaultView?: boolean;
+  },
 ): Promise<Response> {
-  const project = await getProject(actor, projectId);
-  const rows = await allMatchingRows(actor, project.id, scope, input);
-  const columns = input.config.titlePinned
-    ? ['title' as const, ...input.config.columns.filter((c) => c !== 'title')]
-    : input.config.columns;
-  const value = (w: TableRow, c: ColumnKey): string =>
-    ({
+  const [project, defs] = await Promise.all([getProject(actor, projectId), listCustomFields(actor, projectId)]);
+  const effectiveConfig = resolveEffectiveViewConfig(
+    parse(viewConfigSchema, input.config),
+    defs,
+    input.isDefaultView ?? false,
+  );
+  const rows = await allMatchingRows(actor, project.id, scope, {
+    config: effectiveConfig,
+    search: input.search,
+    archived: input.archived,
+    quickFilters: input.quickFilters,
+    isDefaultView: false,
+    defs,
+  });
+  const columns = effectiveConfig.titlePinned
+    ? ['title' as const, ...effectiveConfig.columns.filter((c) => c !== 'title')]
+    : effectiveConfig.columns;
+  const defById = new Map(defs.map((def) => [def.id, def]));
+  const columnHeading = (c: ColumnKey): string => {
+    const fieldId = parseCustomFieldKey(c);
+    if (fieldId) return defById.get(fieldId)?.name ?? '';
+    return heading[c as BuiltinColumnKey];
+  };
+  const value = (w: TableRow, c: ColumnKey): string => {
+    const fieldId = parseCustomFieldKey(c);
+    if (fieldId) {
+      const def = defById.get(fieldId);
+      return def ? formatCustomFieldDisplay(def, w.customFields[fieldId]) : '';
+    }
+    return {
       number: `${project.code}-${w.number}`,
       title: w.title,
       status: w.statusName,
@@ -39,10 +81,11 @@ export async function exportTableCsv(
       type: { task: '任务', defect: '缺陷', requirement: '需求' }[w.type],
       priority: { low: '低', normal: '普通', high: '高', urgent: '紧急' }[w.priority],
       dueDate: w.dueDate ?? '',
-    })[c];
+    }[c as BuiltinColumnKey];
+  };
   const line = (xs: string[]) => xs.map(cell).join(',') + '\r\n';
   return new Response(
-    line(columns.map((c) => heading[c])) + rows.map((row) => line(columns.map((c) => value(row, c)))).join(''),
+    line(columns.map(columnHeading)) + rows.map((row) => line(columns.map((c) => value(row, c)))).join(''),
     {
       headers: {
         'content-type': 'text/csv; charset=utf-8',

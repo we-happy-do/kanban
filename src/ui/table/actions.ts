@@ -12,7 +12,7 @@ import {
   restoreItem,
   type BulkUpdateOperation,
 } from '@/server/work-items/commands';
-import { fieldsSchema, versionSchema } from '@/server/work-items/types';
+import { customFieldPatchSchema, fieldsSchema, versionSchema, type CustomFieldPatch } from '@/server/work-items/types';
 import { requirePageActor, requireSameOrigin } from '@/app/login/session';
 
 const errorText = {
@@ -24,13 +24,17 @@ const errorText = {
 };
 export type MutationResult = { ok: true; moved?: number; updated?: number } | { ok: false; error: string };
 
+const editPatchSchema = fieldsSchema.partial().extend({
+  customFields: customFieldPatchSchema.optional(),
+});
+
 export async function tableMutation(projectId: Id, raw: unknown): Promise<MutationResult> {
   const actor = await requirePageActor();
   try {
     await requireSameOrigin();
     const input = parse(
       z.discriminatedUnion('kind', [
-        z.object({ kind: z.literal('edit'), id: idSchema, version: versionSchema, patch: fieldsSchema.partial() }),
+        z.object({ kind: z.literal('edit'), id: idSchema, version: versionSchema, patch: editPatchSchema }),
         z.object({ kind: z.literal('archive'), id: idSchema, version: versionSchema }),
         z.object({ kind: z.literal('restore'), id: idSchema, version: versionSchema, statusId: idSchema.optional() }),
         z.object({
@@ -66,7 +70,10 @@ export async function tableMutation(projectId: Id, raw: unknown): Promise<Mutati
     return { ok: true };
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
-    return { ok: false, error: errorText[error.code] };
+    return {
+      ok: false,
+      error: error.code === 'invalid' && error.message !== error.code ? error.message : errorText[error.code],
+    };
   }
 }
 
@@ -76,7 +83,9 @@ export type TableMutation = (
         kind: 'edit';
         id: Id;
         version: number;
-        patch: z.input<typeof fieldsSchema> | Partial<z.input<typeof fieldsSchema>>;
+        patch: (z.input<typeof fieldsSchema> | Partial<z.input<typeof fieldsSchema>>) & {
+          customFields?: CustomFieldPatch;
+        };
       }
     | { kind: 'archive' | 'restore'; id: Id; version: number; statusId?: Id }
     | { kind: 'move'; ids: Id[]; source: Scope; target: Scope }

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   type Actor,
   type Id,
+  type ItemType,
   type Scope,
   DomainError,
   idSchema,
@@ -14,10 +15,12 @@ import {
 import { db, transaction } from '../db';
 import { lockProject, requireProject } from '../projects/access';
 import { appendEvents, type EventKind } from './events';
+import { applyCustomFieldPatchInTx } from './custom-fields';
+import { assertParentLinkAllowed } from './hierarchy';
 import { requireScope } from './settings';
 import {
   createItemSchema,
-  fieldsSchema,
+  editItemPatchSchema,
   sameScope,
   scopeId,
   toWorkItem,
@@ -25,6 +28,7 @@ import {
   workItemFrom,
   workItemSelect,
   type WorkItem,
+  type WorkItemEditPatch,
   type WorkItemFields,
   type WorkItemRow,
 } from './types';
@@ -72,29 +76,54 @@ async function requireAssignee(client: PoolClient, projectId: Id, id: Id) {
     throw new DomainError('invalid', '负责人必须是有效项目成员');
 }
 
-async function enabledStatus(client: PoolClient, projectId: Id, id?: Id): Promise<Id> {
+async function enabledStatus(client: PoolClient, projectId: Id, itemType: ItemType, id?: Id): Promise<Id> {
   const {
     rows: [row],
   } = await client.query<{ id: Id }>(
-    `select id from statuses where project_id=$1 and enabled and
-    ${id ? 'id=$2' : 'is_default'}`,
-    id ? [projectId, id] : [projectId],
+    `select id from statuses where project_id=$1 and enabled and $2=any(applicable_types)
+      and id=coalesce($3::uuid, (select status_id from project_type_defaults where project_id=$1 and item_type=$2),
+        (select id from statuses where project_id=$1 and is_default))`,
+    [projectId, itemType, id],
   );
-  if (!row) throw new DomainError('invalid', '请选择启用的状态');
+  if (!row) throw new DomainError('invalid', '请选择适用于该类型的启用状态');
   return row.id;
+}
+
+async function assertTransitions(client: PoolClient, projectId: Id, items: readonly WorkItem[], target: Id) {
+  const {
+    rows: [rejected],
+  } = await client.query<{ targets: string[] }>(
+    `with sources as (
+    select distinct item_type,from_id from unnest($2::text[],$3::uuid[]) src(item_type,from_id)
+    where from_id<>$4
+  )
+  select array_remove(array_agg(s.name order by s.position,s.id),null) as targets
+  from sources src join project_workflow_rules r on r.project_id=$1 and r.item_type=src.item_type and r.enforce_transitions
+  left join status_transitions e on e.project_id=r.project_id and e.item_type=r.item_type and e.from_status_id=src.from_id
+  left join statuses s on s.project_id=r.project_id and s.id=e.to_status_id and s.enabled and r.item_type=any(s.applicable_types)
+  group by src.item_type,src.from_id having count(*) filter (where s.id=$4)=0
+  order by src.item_type,src.from_id limit 1`,
+    [projectId, items.map((item) => item.type), items.map((item) => item.statusId), target],
+  );
+  if (rejected)
+    throw new DomainError(
+      'invalid',
+      '当前流转规则不允许流转至此状态，允许的目标状态：' + (rejected.targets.join('、') || '无'),
+    );
 }
 
 export async function createItem(
   actor: Actor,
   projectId: Id,
-  raw: Partial<WorkItemFields> & { title: string; scope: Scope },
+  raw: Partial<WorkItemFields> & { title: string; scope: Scope; parentId?: Id | null },
 ): Promise<WorkItem> {
   const input = parse(createItemSchema, raw);
   return transaction(async (client) => {
     await lockProject(client, actor, projectId, 'write');
     await requireScope(projectId, input.scope, { sql: client, writable: true });
-    const statusId = await enabledStatus(client, projectId, input.statusId);
+    const statusId = await enabledStatus(client, projectId, input.type ?? 'task', input.statusId);
     if (input.assigneeId) await requireAssignee(client, projectId, input.assigneeId);
+    if (input.parentId) await assertParentLinkAllowed(client, projectId, null, input.parentId);
     const {
       rows: [counter],
     } = await client.query<{ last_number: number }>(
@@ -104,8 +133,8 @@ export async function createItem(
     );
     const id = randomUUID();
     await client.query(
-      `insert into work_items(id,project_id,number,title,description,type,status_id,assignee_id,priority,due_date,iteration_id)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      `insert into work_items(id,project_id,number,title,description,type,status_id,assignee_id,priority,due_date,iteration_id,parent_id)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
       [
         id,
         projectId,
@@ -118,6 +147,7 @@ export async function createItem(
         input.priority ?? 'normal',
         input.dueDate ?? null,
         scopeId(input.scope),
+        input.parentId ?? null,
       ],
     );
     const after = await readItem(client, projectId, id);
@@ -139,24 +169,50 @@ export async function editItem(
   projectId: Id,
   id: Id,
   version: number,
-  rawPatch: Partial<WorkItemFields>,
+  rawPatch: WorkItemEditPatch,
 ): Promise<WorkItem> {
-  const patch = parse(fieldsSchema.partial(), rawPatch);
+  const patch = parse(editItemPatchSchema, rawPatch);
   return transaction(async (client) => {
     const before = await versioned(client, actor, projectId, id, version, false);
     const set = <K extends keyof WorkItemFields>(field: K): WorkItemFields[K] =>
       patch[field] === undefined ? before[field] : (patch[field] as WorkItemFields[K]);
-    if (Object.keys(patch).every((key) => set(key as keyof WorkItemFields) === before[key as keyof WorkItemFields]))
-      return before;
+    const parentId = patch.parentId === undefined ? before.parentId : patch.parentId;
+    const builtinChanged =
+      parentId !== before.parentId ||
+      Object.keys(patch).some(
+        (key) =>
+          key !== 'parentId' &&
+          key !== 'customFields' &&
+          set(key as keyof WorkItemFields) !== before[key as keyof WorkItemFields],
+      );
     const statusId = set('statusId'),
       assigneeId = set('assigneeId'),
       type = set('type');
-    if (statusId !== before.statusId) await enabledStatus(client, projectId, statusId);
+    if (statusId !== before.statusId || type !== before.type) await enabledStatus(client, projectId, type, statusId);
+    if (statusId !== before.statusId && type === before.type)
+      await assertTransitions(client, projectId, [before], statusId);
     if (assigneeId && assigneeId !== before.assigneeId) await requireAssignee(client, projectId, assigneeId);
+    if (parentId !== before.parentId && parentId !== null)
+      await assertParentLinkAllowed(client, projectId, id, parentId);
+    const customFieldsChanged = patch.customFields
+      ? await applyCustomFieldPatchInTx(client, projectId, id, patch.customFields)
+      : false;
+    if (!builtinChanged && !customFieldsChanged) return before;
     await client.query(
-      `update work_items set title=$3,description=$4,type=$5,status_id=$6,assignee_id=$7,priority=$8,due_date=$9,version=version+1
+      `update work_items set title=$3,description=$4,type=$5,status_id=$6,assignee_id=$7,priority=$8,due_date=$9,parent_id=$10,version=version+1
       where project_id=$1 and id=$2`,
-      [projectId, id, set('title'), set('description'), type, statusId, assigneeId, set('priority'), set('dueDate')],
+      [
+        projectId,
+        id,
+        set('title'),
+        set('description'),
+        type,
+        statusId,
+        assigneeId,
+        set('priority'),
+        set('dueDate'),
+        parentId,
+      ],
     );
     const after = await readItem(client, projectId, id);
     const kinds: EventKind[] = [];
@@ -193,6 +249,7 @@ export async function restoreItem(
     const statusId = await enabledStatus(
       client,
       projectId,
+      before.type,
       replacementStatusId ? parse(idSchema, replacementStatusId) : before.statusId,
     );
     await client.query(
@@ -215,6 +272,54 @@ const moveSchema = z
   .object({ ids: z.array(idSchema).min(1).max(1000), source: scopeSchema, target: scopeSchema })
   .refine((x) => !sameScope(x.source, x.target) && new Set(x.ids).size === x.ids.length);
 
+export async function moveItemsInTx(
+  client: PoolClient,
+  actor: Actor,
+  projectId: Id,
+  {
+    ids,
+    source,
+    target,
+    versions,
+    requireIncomplete = false,
+  }: {
+    ids: Id[];
+    source: Scope;
+    target: Scope;
+    versions?: ReadonlyMap<Id, number>;
+    requireIncomplete?: boolean;
+  },
+): Promise<{ moved: number }> {
+  if (sameScope(source, target)) throw new DomainError('invalid');
+  const { rows } = await client.query<WorkItemRow>(
+    `select ${workItemSelect} from ${workItemFrom} where w.project_id=$1
+    and w.id=any($2::uuid[]) order by w.id for update of w`,
+    [projectId, ids],
+  );
+  if (rows.length !== ids.length) throw new DomainError('not_found');
+  const items = rows.map(toWorkItem);
+  if (
+    items.some(
+      (w) =>
+        w.archivedAt ||
+        !sameScope(w.scope, source) ||
+        (versions && versions.get(w.id) !== w.version) ||
+        (requireIncomplete && w.statusCategory === 'completed'),
+    )
+  ) {
+    throw new DomainError('conflict');
+  }
+  await client.query(
+    'update work_items set iteration_id=$3,version=version+1 where project_id=$1 and id=any($2::uuid[])',
+    [projectId, ids, scopeId(target)],
+  );
+  const changeId = randomUUID(),
+    time = new Date();
+  for (const item of items)
+    await appendEvents(client, actor, item, { ...item, scope: target }, ['moved'], changeId, time);
+  return { moved: items.length };
+}
+
 export async function moveItems(
   actor: Actor,
   projectId: Id,
@@ -225,23 +330,7 @@ export async function moveItems(
     await lockProject(client, actor, projectId, 'write');
     await requireScope(projectId, source, { sql: client });
     await requireScope(projectId, target, { sql: client, writable: true });
-    const { rows } = await client.query<WorkItemRow>(
-      `select ${workItemSelect} from ${workItemFrom} where w.project_id=$1
-      and w.id=any($2::uuid[]) order by w.id for update of w`,
-      [projectId, ids],
-    );
-    if (rows.length !== ids.length) throw new DomainError('not_found');
-    const items = rows.map(toWorkItem);
-    if (items.some((w) => w.archivedAt || !sameScope(w.scope, source))) throw new DomainError('conflict');
-    await client.query(
-      'update work_items set iteration_id=$3,version=version+1 where project_id=$1 and id=any($2::uuid[])',
-      [projectId, ids, scopeId(target)],
-    );
-    const changeId = randomUUID(),
-      time = new Date();
-    for (const item of items)
-      await appendEvents(client, actor, item, { ...item, scope: target }, ['moved'], changeId, time);
-    return { moved: items.length };
+    return moveItemsInTx(client, actor, projectId, { ids, source, target });
   });
 }
 
@@ -276,7 +365,6 @@ export async function bulkUpdateItems(
   const { ids, versions, operation } = parse(bulkUpdateSchema, raw);
   return transaction(async (client) => {
     await lockProject(client, actor, projectId, 'write');
-    if (operation.kind === 'status') await enabledStatus(client, projectId, operation.statusId);
     if (operation.kind === 'assignee' && operation.assigneeId)
       await requireAssignee(client, projectId, operation.assigneeId);
 
@@ -290,6 +378,17 @@ export async function bulkUpdateItems(
     if (items.some((w) => w.archivedAt)) throw new DomainError('conflict');
     if (versions && items.some((w) => !Object.hasOwn(versions, w.id) || w.version !== versions[w.id])) {
       throw new DomainError('conflict', '所选工作项已被其他人修改，请刷新后重试');
+    }
+
+    if (operation.kind === 'status') {
+      const types = [...new Set(items.map((item) => item.type))];
+      const target = await client.query(
+        `select 1 from statuses where project_id=$1 and id=$2 and enabled
+        and applicable_types @> $3::text[]`,
+        [projectId, operation.statusId, types],
+      );
+      if (!target.rowCount) throw new DomainError('invalid', '请选择适用于全部所选工作项类型的启用状态');
+      await assertTransitions(client, projectId, items, operation.statusId);
     }
 
     const changed = items.filter((item) => {

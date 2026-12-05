@@ -69,3 +69,34 @@ test('csv_neutralizes_formulas_and_round_trips_delimiters', async () => {
   const decoded = [...encoded.matchAll(/"((?:[^\"]|"")*)"\r\n/g)].map((row) => row[1].replaceAll('""', '"'));
   expect(decoded).toEqual(['标题', "' \t=1+1", title]);
 });
+
+test('saved_view_preserves_custom_field_columns_and_filters', async () => {
+  const { saveCustomField } = await import('../../src/server/work-items/custom-fields');
+  const { editItem } = await import('../../src/server/work-items/commands');
+  const { id: p } = await project('VCF');
+  const field = await saveCustomField(actor, p, {
+    name: '模块',
+    fieldType: 'single_select',
+    options: [{ label: '核心' }, { label: '边缘' }],
+    showInTable: true,
+  });
+  const [optCore] = field.options;
+  const item = await createItem(actor, p, { title: '核心项', scope: backlog });
+  await editItem(actor, p, item.id, item.version, { customFields: { [field.id]: optCore.id } });
+  await createItem(actor, p, { title: '其他项', scope: backlog });
+
+  const saved = await views.saveView(actor, p, {
+    name: '核心模块',
+    kind: 'personal',
+    config: {
+      ...defaultView,
+      columns: ['title', `cf:${field.id}`],
+      filters: { customFields: { [field.id]: [optCore.id] } },
+    },
+  });
+  const res = await queryTable(actor, p, backlog, { config: saved.config });
+  expect(res).toMatchObject({
+    kind: 'flat',
+    items: [{ id: item.id, customFields: { [field.id]: optCore.id } }],
+  });
+});

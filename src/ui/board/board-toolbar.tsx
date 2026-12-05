@@ -6,6 +6,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import type { ProjectMember } from '@/server/projects/access';
 import type { Filters, ViewConfig } from '@/server/views/queries';
 import type { QuickFilterKey } from '@/server/views/quick-filters';
+import type { CustomFieldDef } from '@/server/work-items/types';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
 import { WorkspacePopover } from '@/ui/workspace/popover';
 import { QuickFilterBar } from '@/ui/workspace/quick-filter-bar';
@@ -17,6 +18,7 @@ export type BoardToolbarProps = {
   search: string;
   quickFilters: QuickFilterKey[];
   members: ProjectMember[];
+  customFields?: CustomFieldDef[];
   swimlanes: boolean;
   ignoredFilter: boolean;
   toggleHref: string;
@@ -35,12 +37,14 @@ type BoardFilterDraft = {
   priorities: NonNullable<Filters['priorities']>;
 };
 
-const cardFieldOptions: readonly { key: keyof CardFieldPrefs; label: string }[] = [
+type BuiltinCardFieldKey = Exclude<keyof CardFieldPrefs, 'customFields'>;
+const cardFieldOptions: readonly { key: BuiltinCardFieldKey; label: string }[] = [
   { key: 'number', label: '编号' },
   { key: 'type', label: '类型' },
   { key: 'priority', label: '优先级' },
   { key: 'assignee', label: '负责人' },
   { key: 'dueDate', label: '截止日期' },
+  { key: 'childProgress', label: '子任务进度' },
 ];
 
 function cloneBoardFilters(filters: Filters): BoardFilterDraft {
@@ -70,6 +74,7 @@ export function BoardToolbar({
   search,
   quickFilters,
   members,
+  customFields = [],
   swimlanes,
   ignoredFilter,
   toggleHref,
@@ -105,6 +110,9 @@ export function BoardToolbar({
     if (config.filters.statusIds && config.filters.statusIds.length > 0) {
       nextFilters.statusIds = config.filters.statusIds;
     }
+    if (config.filters.customFields && Object.keys(config.filters.customFields).length > 0) {
+      nextFilters.customFields = config.filters.customFields;
+    }
     if (draft.assignees.length > 0) nextFilters.assignees = draft.assignees;
     if (draft.types.length > 0) nextFilters.types = draft.types;
     if (draft.priorities.length > 0) nextFilters.priorities = draft.priorities;
@@ -114,6 +122,8 @@ export function BoardToolbar({
     url.searchParams.delete('cursor');
     router.push(url.pathname + url.search);
   }
+
+  const boardCustomFields = customFields.filter((f) => f.enabled && f.showInBoard);
 
   const activeFilterCount = countBoardFilters(config.filters);
   const assigneeOptions: [string, string][] = [
@@ -278,12 +288,30 @@ export function BoardToolbar({
                     {option.label}
                   </label>
                 ))}
+                {boardCustomFields.map((field) => (
+                  <label key={field.id} className="board-check-label">
+                    <input
+                      type="checkbox"
+                      checked={cardFields.customFields[field.id] ?? true}
+                      onChange={(event) =>
+                        onChangeCardFields({
+                          ...cardFields,
+                          customFields: {
+                            ...cardFields.customFields,
+                            [field.id]: event.target.checked,
+                          },
+                        })
+                      }
+                    />
+                    {field.name}
+                  </label>
+                ))}
               </div>
               <div className="board-popover-footer">
                 <button
                   type="button"
                   className="ws-btn board-btn-sm"
-                  onClick={() => onChangeCardFields({ ...defaultCardFields })}
+                  onClick={() => onChangeCardFields({ ...defaultCardFields, customFields: {} })}
                 >
                   恢复默认
                 </button>

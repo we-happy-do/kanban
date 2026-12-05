@@ -1,0 +1,127 @@
+import type { Id } from '@/server/contracts';
+import type { ColumnKey, Filters, GroupKey, ViewConfig } from '@/server/views/queries';
+import type { CustomFieldDef, CustomFieldValue } from '@/server/work-items/types';
+
+export type CustomFieldColumnKey = `cf:${Id}`;
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function customFieldColumnKey(fieldId: Id): CustomFieldColumnKey {
+  return `cf:${fieldId}`;
+}
+
+export function parseCustomFieldKey(key: string): Id | null {
+  if (!key.startsWith('cf:')) return null;
+  const id = key.slice(3);
+  return UUID_PATTERN.test(id) ? id.toLowerCase() : null;
+}
+
+export function resolveEffectiveViewConfig(
+  config: ViewConfig,
+  defs: readonly CustomFieldDef[],
+  isDefaultView: boolean,
+): ViewConfig {
+  const enabledById = new Map<Id, CustomFieldDef>();
+  for (const def of defs) {
+    if (def.enabled) {
+      enabledById.set(def.id.toLowerCase(), def);
+    }
+  }
+
+  const columns: ColumnKey[] = [];
+  const seenColumns = new Set<string>();
+  for (const col of config.columns) {
+    const fieldId = parseCustomFieldKey(col);
+    if (fieldId !== null) {
+      const def = enabledById.get(fieldId);
+      if (!def) continue;
+      const canonical = customFieldColumnKey(def.id);
+      if (seenColumns.has(canonical)) continue;
+      seenColumns.add(canonical);
+      columns.push(canonical);
+    } else {
+      if (seenColumns.has(col)) continue;
+      seenColumns.add(col);
+      columns.push(col);
+    }
+  }
+
+  if (isDefaultView) {
+    const tableFields = defs
+      .filter((def) => def.enabled && def.showInTable)
+      .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+    for (const def of tableFields) {
+      const key = customFieldColumnKey(def.id);
+      if (!seenColumns.has(key)) {
+        seenColumns.add(key);
+        columns.push(key);
+      }
+    }
+  }
+
+  if (!seenColumns.has('title')) {
+    columns.unshift('title');
+  }
+
+  const groupBy: GroupKey[] = [];
+  const seenGroups = new Set<string>();
+  for (const key of config.groupBy) {
+    const fieldId = parseCustomFieldKey(key);
+    if (fieldId !== null) {
+      const def = enabledById.get(fieldId);
+      if (!def || def.fieldType !== 'single_select') continue;
+      const canonical = customFieldColumnKey(def.id);
+      if (seenGroups.has(canonical)) continue;
+      seenGroups.add(canonical);
+      groupBy.push(canonical);
+    } else {
+      if (seenGroups.has(key)) continue;
+      seenGroups.add(key);
+      groupBy.push(key);
+    }
+  }
+
+  const filters: Filters = {};
+  if (config.filters.statusIds !== undefined) filters.statusIds = config.filters.statusIds;
+  if (config.filters.assignees !== undefined) filters.assignees = config.filters.assignees;
+  if (config.filters.types !== undefined) filters.types = config.filters.types;
+  if (config.filters.priorities !== undefined) filters.priorities = config.filters.priorities;
+
+  if (config.filters.customFields) {
+    const cleanedCustom: Record<Id, Id[]> = {};
+    for (const [rawFieldId, optionIds] of Object.entries(config.filters.customFields)) {
+      const def = enabledById.get(rawFieldId.toLowerCase());
+      if (!def || (def.fieldType !== 'single_select' && def.fieldType !== 'multi_select')) continue;
+      const uniqueIds = [...new Set(optionIds)];
+      if (uniqueIds.length > 0) {
+        cleanedCustom[def.id] = uniqueIds;
+      }
+    }
+    if (Object.keys(cleanedCustom).length > 0) {
+      filters.customFields = cleanedCustom;
+    }
+  }
+
+  return {
+    ...config,
+    filters,
+    columns,
+    groupBy,
+  };
+}
+
+export function formatCustomFieldDisplay(def: CustomFieldDef, value: CustomFieldValue | undefined): string {
+  if (value === undefined || value === null) return '';
+  if (def.fieldType === 'number') {
+    return typeof value === 'number' && Number.isFinite(value) ? String(value) : '';
+  }
+  if (def.fieldType === 'single_select') {
+    if (typeof value !== 'string') return '';
+    return def.options.find((opt) => opt.id === value)?.label ?? '';
+  }
+  if (!Array.isArray(value)) return '';
+  const labels = value
+    .map((optId) => def.options.find((opt) => opt.id === optId)?.label)
+    .filter((label): label is string => Boolean(label));
+  return labels.join('、');
+}

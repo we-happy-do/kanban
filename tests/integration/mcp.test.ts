@@ -3,7 +3,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { db } from '../../src/server/db';
-import { seedReadProjects, startTestWeb } from '../support/fixtures';
+import { issueToken } from '../../src/server/integrations/tokens';
+import { seedPagedComments, seedReadProjects, startTestWeb } from '../support/fixtures';
 import { withTestDatabase } from '../support/setup-db';
 
 let clean: () => Promise<void>;
@@ -34,6 +35,7 @@ const tools = [
   'list_projects',
   'list_iterations',
   'list_items',
+  'list_item_comments',
   'get_iteration_member_stats',
   'list_changes',
   'get_iteration_change_summary',
@@ -156,4 +158,100 @@ test('mcp_accepts_absent_origin_but_rejects_untrusted_origin', async () => {
     expect(rejected.headers.has('access-control-allow-origin')).toBe(false);
   }
   expect((await fetch(path, { headers: auth })).status).toBe(405);
+});
+
+test('mcp_list_item_comments_respects_token_scope_and_pagination', async () => {
+  const { actor, one, two } = fixture;
+  const args = { projectId: one.project.id, itemId: one.task.id };
+  const optIn = await issueToken(actor, args.projectId, {
+    name: '含评论',
+    expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+    allowComments: true,
+  });
+  await seedPagedComments(args.projectId, args.itemId, actor.userId);
+  const [metadataOnly, withComments] = await Promise.all([connect(one.token.secret), connect(optIn.secret)]);
+  try {
+    const call = (client: Client, cursor?: string) =>
+      client.callTool({ name: 'list_item_comments', arguments: { ...args, cursor } });
+    expect(await call(metadataOnly)).toMatchObject({
+      isError: true,
+      content: [{ type: 'text', text: 'forbidden' }],
+    });
+
+    const api = async (cursor?: string) => {
+      const url = new URL(`/api/v1/projects/${args.projectId}/items/${args.itemId}/comments`, web.url);
+      if (cursor) url.searchParams.set('cursor', cursor);
+      const response = await fetch(url, { headers: { Authorization: `Bearer ${optIn.secret}` } });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const first = await call(withComments);
+    expect(first.isError).not.toBe(true);
+    const page = await api();
+    expect(first.structuredContent).toEqual(page);
+    expect(first.structuredContent).toMatchObject({ ...args, nextCursor: expect.any(String) });
+    expect(page.items).toHaveLength(50);
+    const next = await call(withComments, page.nextCursor);
+    expect(next.isError).not.toBe(true);
+    expect(next.structuredContent).toEqual(await api(page.nextCursor));
+    expect(next.structuredContent).toMatchObject({ ...args, nextCursor: null, items: [{ body: '评论 52' }] });
+
+    for (const itemId of [two.task.id, randomUUID()]) {
+      const missing = await withComments.callTool({ name: 'list_item_comments', arguments: { ...args, itemId } });
+      expect(missing).toMatchObject({ isError: true, content: [{ type: 'text', text: 'not_found' }] });
+    }
+  } finally {
+    await Promise.all([metadataOnly.close(), withComments.close()]);
+  }
+});
+
+test('api_and_mcp_list_items_project_custom_fields_with_historical_labels', async () => {
+  const { saveCustomField } = await import('../../src/server/work-items/custom-fields');
+  const { createItem, editItem } = await import('../../src/server/work-items/commands');
+  const { actor, one } = fixture;
+  const projectId = one.project.id;
+  const scope = { kind: 'backlog' as const };
+
+  const multiField = await saveCustomField(actor, projectId, {
+    name: '影响模块',
+    fieldType: 'multi_select',
+    options: [{ label: '旧网关' }, { label: '新网关' }],
+  });
+  const [oldGw, newGw] = multiField.options;
+
+  const item = await createItem(actor, projectId, { title: 'MCP自定义字段测试', scope });
+  await editItem(actor, projectId, item.id, item.version, {
+    customFields: { [multiField.id]: [oldGw.id, newGw.id] },
+  });
+
+  // Soft-disable oldGw
+  await saveCustomField(actor, projectId, {
+    id: multiField.id,
+    name: '影响模块',
+    options: [{ id: newGw.id, label: newGw.label, enabled: true }],
+  });
+
+  const client = await connect(one.token.secret);
+  try {
+    const res = await client.callTool({
+      name: 'list_items',
+      arguments: { projectId, scope, itemId: item.id },
+    });
+    expect(res.isError).not.toBe(true);
+    const structured = res.structuredContent as { items: Array<Record<string, unknown>> };
+    expect(structured.items[0].customFields).toEqual([
+      {
+        fieldId: multiField.id,
+        name: '影响模块',
+        type: 'multi_select',
+        value: [oldGw.id, newGw.id],
+        displayValue: '旧网关、新网关',
+      },
+    ]);
+    expect(JSON.stringify(structured)).not.toMatch(
+      /PRIVATE DESCRIPTION|private-email|private-login-name|description|"secret"/,
+    );
+  } finally {
+    await client.close();
+  }
 });

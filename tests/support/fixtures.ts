@@ -45,6 +45,18 @@ export async function seedReadProjects() {
   return { one: await make('ONE'), two: await make('TWO'), actor };
 }
 
+export async function seedPagedComments(projectId: string, itemId: string, authorId: string) {
+  const { db } = await import('../../src/server/db');
+  await db.query(
+    `insert into work_item_comments
+      (id,project_id,item_id,author_id,body,mentioned_user_ids,created_at,updated_at,deleted_at)
+    select gen_random_uuid(),$1,$2,$3,'评论 ' || n,array[$3]::uuid[],t,t,case when n=2 then t end
+    from generate_series(1,52) n
+    cross join lateral (select timestamptz '2026-12-05T00:00:00Z' + n * interval '1 second' as t) stamp`,
+    [projectId, itemId, authorId],
+  );
+}
+
 async function reservePort() {
   const server = createServer();
   server.listen(0, '127.0.0.1');

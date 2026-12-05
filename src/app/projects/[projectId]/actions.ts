@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import {
   DomainError,
   idSchema,
+  itemTypeSchema,
   parse,
   statusCategorySchema,
   statusColorSchema,
@@ -17,17 +18,16 @@ import {
   type StatusColor,
 } from '@/server/contracts';
 import { addProjectMember, setProjectMembership } from '@/server/accounts/admin';
+import { requireProject } from '@/server/projects/access';
+import { loadItemDetailPayload, type ItemDetailPayload } from '@/server/work-items/detail';
+import { archiveItem, createItem, editItem, restoreItem } from '@/server/work-items/commands';
 import {
-  getProject,
-  listProjectMembers,
-  requireProject,
-  type ProjectMember,
-  type ProjectRef,
-} from '@/server/projects/access';
-import { archiveItem, createItem, editItem, getItem, restoreItem } from '@/server/work-items/commands';
+  listItemChildren,
+  listParentCandidates,
+  type ChildItemSummary,
+  type ParentCandidate,
+} from '@/server/work-items/hierarchy';
 import {
-  listIterations,
-  listStatuses,
   reorderStatus,
   saveIteration,
   saveStatus,
@@ -35,13 +35,7 @@ import {
   setIterationArchived,
   setStatusEnabled,
 } from '@/server/work-items/settings';
-import {
-  fieldsSchema,
-  type Iteration,
-  type Status,
-  type WorkItem,
-  type WorkItemFields,
-} from '@/server/work-items/types';
+import { fieldsSchema, type WorkItem, type WorkItemEditPatch } from '@/server/work-items/types';
 import { requirePageActor, requireSameOrigin } from '../../login/session';
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? '');
@@ -149,13 +143,7 @@ export async function changeArchive(projectId: Id, itemId: Id, version: number, 
   });
 }
 
-export type ItemDetailPayload = {
-  item: WorkItem;
-  project: ProjectRef;
-  statuses: Status[];
-  members: ProjectMember[];
-  iterations: Iteration[];
-};
+export type { ItemDetailPayload } from '@/server/work-items/detail';
 
 const itemSaveErrorText: Record<ErrorCode, string> = {
   conflict: '工作项已更改，请检查当前版本后重试。',
@@ -180,14 +168,7 @@ export async function getItemDetailAction(
   const actor = await requirePageActor();
   try {
     await requireSameOrigin();
-    const [item, project, statuses, members, iterations] = await Promise.all([
-      getItem(actor, projectId, itemId),
-      getProject(actor, projectId),
-      listStatuses(actor, projectId),
-      listProjectMembers(actor, projectId),
-      listIterations(actor, projectId),
-    ]);
-    return { ok: true, data: { item, project, statuses, members, iterations } };
+    return { ok: true, data: await loadItemDetailPayload(actor, projectId, itemId) };
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
     return { ok: false, code: error.code };
@@ -198,7 +179,7 @@ export async function saveItemInlineAction(
   projectId: Id,
   itemId: Id,
   version: number,
-  raw: Partial<WorkItemFields>,
+  raw: WorkItemEditPatch,
 ): Promise<{ ok: true; item: WorkItem } | { ok: false; error: string }> {
   const actor = await requirePageActor();
   try {
@@ -210,10 +191,60 @@ export async function saveItemInlineAction(
     return { ok: true, item };
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
-    if (error.code === 'invalid' && error.message !== error.code) {
+    if ((error.code === 'invalid' || error.code === 'conflict') && error.message !== error.code) {
       return { ok: false, error: error.message };
     }
     return { ok: false, error: itemSaveErrorText[error.code] };
+  }
+}
+
+export async function searchParentCandidatesAction(
+  projectId: Id,
+  excludeItemId?: Id,
+  search?: string,
+): Promise<{ ok: true; items: ParentCandidate[]; nextCursor: string | null } | { ok: false; error: string }> {
+  const actor = await requirePageActor();
+  try {
+    await requireSameOrigin();
+    const page = await listParentCandidates(actor, projectId, {
+      excludeItemId: excludeItemId || undefined,
+      search: search ?? '',
+    });
+    return { ok: true, items: page.items, nextCursor: page.nextCursor };
+  } catch (error) {
+    if (!(error instanceof DomainError)) throw error;
+    return { ok: false, error: error.code === 'not_found' ? '项目不可见。' : '无法加载父工作项候选列表。' };
+  }
+}
+
+export async function createChildItemAction(
+  projectId: Id,
+  parentId: Id,
+  scope: Scope,
+  title: string,
+): Promise<{ ok: true; item: WorkItem; children: ChildItemSummary[] } | { ok: false; error: string }> {
+  const actor = await requirePageActor();
+  try {
+    await requireSameOrigin();
+    if (typeof title !== 'string' || !title.trim()) {
+      return { ok: false, error: '子任务标题不能为空。' };
+    }
+    const item = await createItem(actor, projectId, {
+      title,
+      scope,
+      type: 'task',
+      parentId: parse(idSchema, parentId),
+    });
+    const children = await listItemChildren(actor, projectId, parentId);
+    revalidatePath(`/projects/${projectId}`);
+    revalidatePath(itemUrl(projectId, parentId));
+    return { ok: true, item, children };
+  } catch (error) {
+    if (!(error instanceof DomainError)) throw error;
+    if ((error.code === 'invalid' || error.code === 'conflict') && error.message !== error.code) {
+      return { ok: false, error: error.message };
+    }
+    return { ok: false, error: createItemErrorText[error.code] };
   }
 }
 
@@ -258,13 +289,24 @@ export async function updateBoardStatus(
     return {
       ok: false,
       error:
-        error.code === 'conflict' ? '工作项已变化，未修改状态。请刷新后再试。' : '无法修改状态。请检查状态和项目权限。',
+        error.code === 'conflict'
+          ? '工作项已变化，未修改状态。请刷新后再试。'
+          : error.code === 'invalid' && error.message !== error.code
+            ? error.message
+            : '无法修改状态。请检查状态和项目权限。',
     };
   }
 }
 
 export type ManageProjectStatusInput =
-  | { kind: 'save'; id?: Id; name: string; category?: StatusCategory; color?: StatusColor | null }
+  | {
+      kind: 'save';
+      id?: Id;
+      name: string;
+      category?: StatusCategory;
+      color?: StatusColor | null;
+      applicableTypes?: ItemType[];
+    }
   | { kind: 'reorder'; id: Id; direction: 'up' | 'down' }
   | { kind: 'toggle'; id: Id; enabled: boolean }
   | { kind: 'default'; id: Id };
@@ -288,6 +330,7 @@ export async function manageProjectStatus(
         await saveStatus(actor, projectId, {
           ...(id ? { id } : {}),
           name: raw.name,
+          applicableTypes: raw.applicableTypes,
           ...(id ? {} : { category: parse(statusCategorySchema, raw.category) }),
           ...(raw.color !== undefined
             ? { color: raw.color === null ? null : parse(statusColorSchema, raw.color) }
@@ -321,11 +364,11 @@ export async function manageProjectStatus(
     switch (error.code) {
       case 'forbidden':
         return { ok: false, error: '无项目管理员权限，无法管理状态。' };
-      case 'conflict':
-        return {
-          ok: false,
-          error: '无法停用：默认状态、该语义分类最后一个启用状态或仍有活跃工作项使用的状态不可停用。',
-        };
+      case 'conflict': {
+        const message = error.message === error.code ? '请检查分类型默认状态和活跃工作项。' : error.message;
+        const prefix = raw?.kind === 'toggle' && !raw.enabled ? '无法停用。' : '无法修改状态。';
+        return { ok: false, error: prefix + message };
+      }
       case 'not_found':
         return { ok: false, error: '项目或状态不存在或不可见。' };
       case 'unauthenticated':
@@ -337,15 +380,23 @@ export async function manageProjectStatus(
           error:
             raw?.kind === 'default'
               ? '仅已启用的“未开始”状态可设为默认状态。'
-              : '状态参数无效，请检查名称、语义分类或颜色。',
+              : '状态参数无效，请检查名称、语义分类、颜色和适用类型。',
         };
     }
   }
 }
 
-export async function changeSettings(projectId: Id, operation: string, id: Id | undefined, form: FormData) {
+export async function changeSettings(
+  projectId: Id,
+  operation: string,
+  id: Id | undefined,
+  statusType: ItemType | undefined,
+  form: FormData,
+) {
   const actor = await requirePageActor();
-  await mutate(`/projects/${projectId}/settings`, async () => {
+  const type = itemTypeSchema.safeParse(statusType).data;
+  const path = `/projects/${projectId}/settings${type ? `?statusType=${type}` : ''}`;
+  await mutate(path, async () => {
     await requireProject(actor, projectId, 'admin');
     const entity = () => parse(idSchema, id);
     switch (operation) {
@@ -368,6 +419,7 @@ export async function changeSettings(projectId: Id, operation: string, id: Id | 
         await saveStatus(actor, projectId, {
           id,
           name: text(form, 'name'),
+          applicableTypes: form.getAll('applicableTypes').map((value) => parse(itemTypeSchema, value)),
           category: id ? undefined : parse(statusCategorySchema, text(form, 'category')),
           color: form.has('color') ? (rawColor ? parse(statusColorSchema, rawColor) : null) : undefined,
         });

@@ -399,20 +399,24 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await expectNoPageOverflow(page);
 
       // Multi-field save
-      await drawer.getByLabel('标题').fill('管理员逾期高优任务（已更新）');
+      await drawer.getByLabel('标题', { exact: true }).fill('管理员逾期高优任务（已更新）');
       await drawer.getByLabel('详情描述').fill('Phase A 抽屉多字段编辑验证');
       await drawer.getByLabel('优先级').selectOption('high');
       await drawer.getByRole('button', { name: '保存工作项' }).click();
       await expect(drawer.getByRole('status')).toContainText('已保存工作项');
 
       // Optimistic lock conflict: mutate server-side while drawer holds previous version
+      // Reload the saved drawer so the first save's background refresh cannot pick up the external edit.
+      await page.reload();
       const latest = await getItem(adminActor, projectId, mineOverdueId);
+      await expect(drawer.locator('.item-drawer-header .app-chip')).toHaveText(`v${latest.version}`);
       await editItem(adminActor, projectId, mineOverdueId, latest.version, {
         title: '外部并发修改标题',
       });
-      await drawer.getByLabel('标题').fill('抽屉滞后版本提交');
+      await drawer.getByLabel('标题', { exact: true }).fill('抽屉滞后版本提交');
       await drawer.getByRole('button', { name: '保存工作项' }).click();
       await expect(drawer.getByRole('alert')).toContainText('工作项已更改');
+      expect((await getItem(adminActor, projectId, mineOverdueId)).title).toBe('外部并发修改标题');
 
       // Escape closes drawer and preserves qf=mine
       await page.keyboard.press('Escape');
@@ -440,7 +444,7 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await expect(drawer).toBeVisible();
       await expect(drawer.locator('.item-drawer-header .app-chip')).toHaveText(`v${versionBeforeInline + 1}`);
       await expect(drawer.getByLabel('优先级')).toHaveValue('low');
-      await expect(drawer.getByLabel('标题')).toHaveValue('外部并发修改标题');
+      await expect(drawer.getByLabel('标题', { exact: true })).toHaveValue('外部并发修改标题');
       await drawer.getByRole('button', { name: '关闭' }).click();
       await page.waitForURL((url) => !url.searchParams.has('item'));
       await expect(drawer).toBeHidden();

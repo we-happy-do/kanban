@@ -5,6 +5,7 @@ import type { Scope } from '@/server/contracts';
 import type { ProjectRef } from '@/server/projects/access';
 import type { Iteration } from '@/server/work-items/types';
 import { formatIterationRange, type WorkspaceTab } from './model';
+import { IterationRolloverButton } from './iteration-rollover-dialog';
 import { WorkspacePopover } from './popover';
 import './workspace.css';
 
@@ -38,12 +39,20 @@ export function ProjectHeader({
       <div className="ws-header-inner">
         <div className="ws-header-top">
           <div className="ws-header-left">
-            <Link href="/projects" className="ws-back-link">
-              我的项目
-            </Link>
-            <span className="ws-header-sep" aria-hidden="true">
-              /
-            </span>
+            <nav aria-label="面包屑导航" className="ws-breadcrumb">
+              <Link href="/my-tasks" className="ws-back-link">
+                我的工作台
+              </Link>
+              <span className="ws-header-sep" aria-hidden="true">
+                /
+              </span>
+              <Link href="/projects" className="ws-back-link">
+                我的项目
+              </Link>
+              <span className="ws-header-sep" aria-hidden="true">
+                /
+              </span>
+            </nav>
             <h1 className="ws-project-title">
               <span className="ws-project-name">{project.name}</span>
               <span className="ws-project-code">{project.code}</span>
@@ -109,6 +118,15 @@ export function ProjectHeader({
             {selected?.archivedAt && <span className="ws-badge ws-badge-archived">已归档</span>}
           </div>
           <div className="ws-header-right">
+            {admin && selected && !selected.archivedAt && (
+              <IterationRolloverButton
+                projectId={project.id}
+                projectCode={project.code}
+                iterationId={selected.id}
+                iterationName={selected.name}
+                navigateOnSuccess
+              />
+            )}
             {admin && (
               <Link href={`/projects/${project.id}/settings`} className="ws-settings-link">
                 项目设置

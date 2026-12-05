@@ -26,6 +26,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ proj
       search: q.get('q') ?? undefined,
       archived: q.get('archived') === '1',
       quickFilters,
+      isDefaultView: !view && !override,
     });
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;

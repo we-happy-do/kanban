@@ -1,6 +1,6 @@
 # P3 · 飞书项目高价值与易用性特性对齐设计
 
-日期：2026-12-04  
+日期：2026-12-04（2026-12-05 复核补全阶段 B / C 边界）  
 视觉蓝图：7 张 Stitch 桌面端设计稿（[`.stitch/metadata.json`](../../../.stitch/metadata.json) 与 `.stitch/designs/p3-*.png`），沿用 [`Team Kanban Light Workspace`](../../../.stitch/DESIGN.md) 设计系统。
 
 ---
@@ -129,8 +129,11 @@ P0–P2 已经建立了约 10 人研发团队的核心闭环（项目、迭代/�
   - 自研轻量化零依赖安全 Markdown 渲染器（输出 React 元素树而非 `dangerouslySetInnerHTML`），支持标题、粗体/斜体/删除线、行内代码与代码块、有序/无序列表、引用块、以及仅允许 `http://` / `https://` 协议的链接；详情内提供 `编辑 / 预览` 切换，底层继续以纯文本存入 `work_items.description`。
 - **验收清单（Checklist）**：
   - 支持新增、勾选/取消、行内改名、上下调序、删除；顶部展示 `已完成 / 总数` 计数与进度条。
-- **只读 API / MCP 扩展**：
-  - 新增 `GET /api/v1/projects/:projectId/items/:itemId/comments` 与 MCP 只读工具 `list_item_comments`，采用与 `list_items` / `list_changes` 一致的游标分页（每页 50 条，按 `created_at ASC, id ASC` 排序，返回 `{ items, nextCursor }`，设计决策：由实施方敲定），仅返回未删除评论（含 `id, author: { id, displayName }, body, mentionedUserIds, createdAt, updatedAt`，不暴露邮箱或令牌）。
+- **只读 API / MCP 扩展（已确认）**：
+  - `project_tokens` 新增列 `allow_comments boolean NOT NULL DEFAULT false`：在 `/settings/tokens` 签发令牌时可显式勾选「允许读取评论」（默认关闭，已有令牌不受影响，保持原有元数据只读边界）。
+  - 新增 `GET /api/v1/projects/:projectId/items/:itemId/comments` 与 MCP 只读工具 `list_item_comments`：仅对 `allow_comments = true` 的令牌开放（未授权时返回 `forbidden` / HTTP 403），采用与 `list_items` / `list_changes` 一致的游标分页（每页 50 条，按 `created_at ASC, id ASC` 排序，返回 `{ projectId, itemId, items, nextCursor }`），支持读取已归档工作项的评论，仅返回未删除评论（含 `id, author: { id, displayName }, body, mentionedUserIds, createdAt, updatedAt`，严格不暴露邮箱、登录名、任务描述或凭据）；同步更新 `docs/api/openapi.yaml` 与 `docs/ai-integration.md`。
+- **并发锁与审计隔离（设计决策：默认建议已确认）**：
+  - 评论与验收清单的增删改独立持久化，**不递增 `work_items.version`**（避免抽屉内勾选清单或发评论时与正在编辑的描述/属性互相触发乐观锁冲突），也**不写入 `work_item_events`**（保持 `/changes` 变更摘要口径纯净）。
 
 #### B2. 按工作项类型独立状态、轻量流转规则与状态模板（对齐 `p3-project-settings.png`）
 
@@ -143,19 +146,22 @@ P0–P2 已经建立了约 10 人研发团队的核心闭环（项目、迭代/�
   - 新增 `project_audit_events`：`id uuid PK`, `project_id uuid NOT NULL REFERENCES projects(id)`, `actor_id uuid NOT NULL REFERENCES accounts(id)`, `kind text NOT NULL CHECK (kind IN ('workflow_template_applied'))`, `payload jsonb NOT NULL`, `occurred_at timestamptz(3) NOT NULL DEFAULT clock_timestamp()`（索引 `(project_id, occurred_at DESC, id DESC)`），用于在不污染 `work_item_events` / `/changes` 工作项统计口径的前提下，为模板套用提供事务级审计留痕，并在 `/settings` 流程卡底部展示最近配置变更（设计决策：由实施方敲定）。
 - **核心业务不变量（全部在事务内强校验）**：
   1. 对每个 `type ∈ {task, requirement, defect}`，三类语义（`unstarted / started / completed`）下均至少存在 1 个启用且适用该 `type` 的状态。
-  2. 移除某个状态对类型 `t` 的适用性或停用该状态前，检查该项目下是否存在 `type = t` 且 `status_id = s.id` 的未归档工作项；存在则拒绝并报错 `conflict`。
-  3. 当 `enforce_transitions = true` 时，所有状态流转入口（`editItem`、`updateBoardStatus`、`bulkUpdateItems`、`/my-tasks` 行内改状态）均校验 `(project_id, type, before.statusId, after.statusId)` 存在于 `status_transitions`；非法流转返回明确错误（前端回滚卡片并提示允许的目标状态）。新建与归档恢复不受流转边限制，仅校验目标状态启用且适用该类型。
-  4. 修改工作项 `type` 时，若原状态不适用于新 `type`，必须同时提供适用于新 `type` 的启用状态 `statusId`（否则返回 `invalid`；UI 在切换类型时自动把状态下拉同步为新类型允许列表并在原状态不适用时切至新类型默认状态）。
+  2. `statuses.is_default`（受 `003_work_items.sql` 唯一索引约束）与 `task` 在 `project_type_defaults` 中的默认未开始状态保持同步；`project_type_defaults` 指向的状态必须处于启用态、`category = 'unstarted'` 且 `applicable_types` 包含该 `item_type`。任何被 `project_type_defaults` 引用的状态均不可停用或移除对应适用类型（设计决策：默认建议已确认）。
+  3. 移除某个状态对类型 `t` 的适用性或停用该状态前，检查该项目下是否存在 `type = t` 且 `status_id = s.id` 的未归档工作项；存在则拒绝并报错 `conflict`。
+  4. 当 `enforce_transitions = true` 时，所有同类型状态流转入口（`editItem`、`updateBoardStatus`、`bulkUpdateItems`、`/my-tasks` 行内改状态）均校验 `(project_id, type, before.statusId, after.statusId)` 存在于 `status_transitions`；非法流转返回明确错误（前端回滚卡片并提示允许的目标状态）。新建、归档恢复与跨类型转换（同次提交变更 `type`）不受流转边限制，仅校验目标状态启用且适用目标类型（设计决策：由我方敲定）。
+  5. 修改工作项 `type` 时，若原状态不适用于新 `type`，必须同时提供适用于新 `type` 的启用状态 `statusId`（否则返回 `invalid`）。详情表单在切换类型时自动把状态下拉同步为新类型允许列表，并在原状态不适用时默认预选新类型下**同语义分类**的首个启用状态（若无则选新类型默认状态）；表格行内切换 `类型` 时，若当前状态仍适用新类型则照旧一步直改，若不适用则弹出轻量目标状态确认浮层（同上预选规则），确认后一次提交 `{ type, statusId }`（已确认方案 A）。
 - **看板与表格适配**：
   - 表格状态下拉、新建弹窗状态下拉、详情状态下拉均按当前工作项 `type` 过滤出适用状态（启用流转限制时在状态选择中仅开放允许流转的目标状态并保留当前状态）。
-  - 看板未按单一类型筛选时展示所有启用状态列；按单一类型筛选时仅展示适用该类型的状态列；跨列拖拽到不适用当前卡片类型或违反流转规则的列时明确提示并回滚。
-- **状态模板与安全套用规则（设计决策：由实施方敲定）**：
+  - 表格状态分组尾与看板列底的「快速新建」自动选取适用于该状态的类型（优先 `task`，其次当前筛选的单一类型，否则取 `applicable_types[0]`），避免在需求/缺陷专属状态列快建报错（设计决策：默认建议已确认）。
+  - 看板未按单一类型筛选时展示所有启用状态列；按单一类型筛选时仅展示适用该类型的状态列；跨列拖拽到不适用当前卡片类型或违反流转规则的列时明确提示并回滚；看板内 `StatusManagerDialog` 同步支持编辑 `applicable_types`，并保留跳转 `/settings` 管理流转规则与模板的入口。
+- **状态模板与安全套用规则**：
   - 迁移预置 3 套内置模板（`project_id IS NULL, is_builtin = true`）：「精简三态（默认）」、「标准产研流（待评估 / 待开发 / 开发中 / 提测中 / 已完成）」、「产研分类型流（需求 5 态 + 缺陷 4 态 + 任务 3 态，带默认流转规则）」。
-  - **可见性与归属**：内置模板与工作区管理员创建的共享模板（`project_id IS NULL`）在 `/admin` 新建项目和所有项目的 `/settings` 中均可见（仅工作区管理员可编辑/删除非内置共享模板）；普通项目管理员保存的模板绑定当前 `project_id`（仅本项目管理员可见与管理，防止跨项目信息泄漏和重名冲突）。
-  - **套用匹配与防死锁策略**：
-    1. 按 `(name, category)` 精确匹配现有状态；若项目内已有同名但 `category` 不同的状态（因 `category` 不可变更以保统计口径），直接返回 `conflict` 提示先改名。
-    2. 不在模板中且**没有未归档工作项使用**的旧状态自动停用（`enabled = false`），保持看板整洁；正在被未归档工作项使用的旧状态保留启用状态与对应 `applicable_types`。
-    3. 若套用的模板开启了 `enforce_transitions = true`，事务内自动为每个被保留的旧状态补齐通往该类型下所有模板状态的单向迁出边（写入 `status_transitions`），确保历史活跃工作项可顺利迁入新流程而绝不会死锁；同时写入一条 `project_audit_events` 记录。
+  - **可见性与归属**：内置模板与工作区管理员创建的共享模板（`project_id IS NULL`）在 `/admin` 新建项目和所有项目的 `/settings` 中均可见；工作区管理员直接在项目 `/settings` 保存模板时可勾选「存为工作区共享模板」并编辑/删除非内置共享模板（不在 `/admin` 另造独立流程编辑器）；普通项目管理员保存的模板绑定当前 `project_id`（仅本项目管理员可见与管理，防止跨项目信息泄漏和重名冲突）。
+  - **套用前预览与安全匹配、防死锁策略**：
+    1. 在 `/settings` 点击「应用模板」先弹出轻量确认框，预览将新增的状态、保留活跃占用的旧状态或类型适用性、自动停用的未使用状态以及是否启用流转限制（含自动补充的迁出边），确认后再提交事务（设计决策：默认建议已确认）。
+    2. 按 `(name, category)` 精确匹配现有状态；若项目内已有同名但 `category` 不同的状态（因 `category` 不可变更以保统计口径），直接返回 `conflict` 提示先改名。
+    3. 按 `(status, type)` 维度安全收敛（设计决策：防死锁补全，由我方敲定）：不在模板中且**没有任何未归档工作项使用**的旧状态自动停用（`enabled = false`），保持看板整洁；对不在模板中的旧状态，以及**同名命中但模板收窄了 `applicable_types` 的现有状态**，凡仍有未归档工作项占用某类型 `t` 的，均自动保留该状态启用态并将 `t` 并入其最终 `applicable_types`（确保既有 P0–P2 活跃项目可直接一键套用「产研分类型流」）。
+    4. 若套用的模板开启了 `enforce_transitions = true`，事务内自动为每个因活跃工作项而额外保留的 `(status, type)` 补齐通往该 `type` 下所有模板状态的单向迁出边（写入 `status_transitions`），确保历史活跃工作项可顺利迁入新流程而绝不会死锁；同时写入一条 `project_audit_events` 记录。
 
 ---
 
@@ -171,7 +177,7 @@ P0–P2 已经建立了约 10 人研发团队的核心闭环（项目、迭代/�
 - **界面呈现与分页/分组规则（设计决策：由实施方敲定）**：
   - **表格平铺分页**：UI 表格平铺模式按**顶层行**（根工作项 + 命中筛选但其父项未命中筛选的孤立子项）执行每页 50 条游标分页，并单次批查询加载本页父项下所有命中当前范围与筛选的子项挂在父项下方，避免父子被分页截断；API/MCP 的 `list_items` 继续保持扁平 50 条分页不受影响。
   - **表格多级分组**：仅在**同一叶子分组内**将子项缩进嵌套到父项下方；若父项与子项分属不同分组（如父项「进行中」、子项「已完成」），子项留在自身真实分组中以保证组计数准确，并显示轻量父编号徽章 `↳ DEV-101`。
-  - **看板**：含活跃子项的卡片显示 `2/3` 子任务进度徽章。
+  - **看板与进度统计口径**：含活跃子项的卡片（及表格父行、详情主栏）显示 `2/3` 子任务进度徽章，统一按**该项目下该父项的全部未归档子项**（跨迭代，已完成语义数 / 活跃子项总数）统计，确保看板卡片与详情子工作项列表口径一致（设计决策：默认建议已确认）。
   - **详情抽屉 / 独立页**：主栏展示「子工作项」区（进度徽章、`+ 添加子任务` 行内快速创建，自动继承 `parentId` 与当前 `scope`）；若当前项本身是子项，在顶部或属性栏显示可点击的「父工作项 `DEV-101`」（若父项已归档则附注「已归档」）并支持解除关联。
 - **统计与归档边界**：
   - 成员完成率按 `type` 过滤查询不变，不重复计数。
@@ -186,7 +192,7 @@ P0–P2 已经建立了约 10 人研发团队的核心闭环（项目、迭代/�
     - 值格式：`single_select` 存选项 `id` 字符串；`multi_select` 存选项 `id` 字符串数组；`number` 存有限数值（清空时删除该行）。
 - **全链路接入与查询规则（设计决策：由实施方敲定）**：
   - **项目设置**：`自定义字段` 分区支持新建、编辑名称与选项、切换表格/看板展示开关、排序与停用（停用字段不再允许新填，历史值在详情中只读保留）。
-  - **表格 & 保存视图**：`viewConfigSchema` 兼容扩展列键/分组键 `cf:<fieldId>`（分组支持启用中的 `single_select` 字段）和筛选键 `customFields: Record<fieldId, string[]>`（`single_select` 与 `multi_select` 字段内多选均为 **OR** 语义、跨字段 **AND**，与 P0 一致；`number` 字段暂不做区间筛选，`config.sort` 保持仅限内置列以维持游标分页简单稳定）。
+  - **表格 & 保存视图（已确认方案 1）**：`viewConfigSchema` 兼容扩展列键/分组键 `cf:<fieldId>`（分组支持启用中的 `single_select` 字段）和筛选键 `customFields: Record<fieldId, string[]>`（`single_select` 与 `multi_select` 字段内多选均为 **OR** 语义、跨字段 **AND**，与 P0 一致；`number` 字段暂不做区间筛选，`config.sort` 保持仅限内置列以维持游标分页简单稳定）。表格单元格支持对启用中的**单选（`single_select`）与数字（`number`）**自定义字段直接行内编辑（走工作项乐观锁 `version` 校验，保存后即时更新所属分组与可见性）；**多选标签（`multi_select`）**在表格单元格只读展示芯片，统一在详情抽屉/独立页编辑；自定义字段值变更不写入 `work_item_events`。
   - **默认视图与停用回退**：启用且 `show_in_table = true` 的字段自动附加到 `defaultView` 列末（按 `position` 排序）；已保存视图显式维护自己的列清单；当某自定义字段被停用时，视图查询与表格/导出自动静默忽略该 `cf:<fieldId>` 列/分组/筛选而不报错，详情页对已有值保持只读展示。CSV 导出同步输出可见自定义字段列（沿用防公式注入转义）。
   - **看板**：`show_in_board = true` 的字段以紧凑标签/数字芯片展示在卡片上，并可经 `卡片字段 ▾` 浮层按需开关。
   - **详情抽屉 / 独立页**：右侧属性栏「自定义字段」区块统一编辑并随 `saveItem` 事务一并校验乐观锁写入。
@@ -195,7 +201,7 @@ P0–P2 已经建立了约 10 人研发团队的核心闭环（项目、迭代/�
 
 #### C3. 跨项目「我的工作台」（对齐 `p3-my-tasks.png`）
 
-- **路由与导航**：新增 `/my-tasks`；全局 `AppTopBar`（`/my-tasks`、`/projects`、`/admin`）增加 `我的工作台` 与 `我的项目` 导航链接；`ProjectHeader` 顶行面包屑更新为 `我的工作台 / 我的项目 / ...`。
+- **路由与导航**：新增 `/my-tasks`；登录后默认首页仍保持 `/projects`（设计决策：默认建议已确认），全局 `AppTopBar`（`/my-tasks`、`/projects`、`/admin`）增加 `我的工作台` 与 `我的项目` 导航链接；`ProjectHeader` 顶行面包屑更新为 `我的工作台 / 我的项目 / ...`。
 - **数据与交互（设计决策：由实施方敲定）**：
   - 后端新增 `listMyWorkItems(actor, filters)`：仅查询当前登录用户在有效项目成员身份下、归属自己（`w.assignee_id = actor.userId`）、未归档且**不在已归档迭代中**（`w.iteration_id IS NULL OR i.archived_at IS NULL`）的工作项，跨项目严格隔离权限，避免历史归档迭代的旧事项污染个人待办。
   - 顶部 3 张 KPI 概览卡（`待处理`：`unstarted`、`进行中`：`started`、`已逾期 / 近 3 天到期`：非 `completed` 且 `due_date <= CURRENT_DATE + 3`）按**当前项目筛选范围**（全部可见项目或指定单个项目）独立聚合统计，不随下方的状态分段/仅看逾期/搜索词变动而归零。

@@ -4,9 +4,7 @@ import '@/ui/workspace/workspace.css';
 import '@/ui/shell/app-shell.css';
 import '@/ui/item-detail/item-detail.css';
 import { DomainError } from '@/server/contracts';
-import { getProject, listProjectMembers } from '@/server/projects/access';
-import { getItem } from '@/server/work-items/commands';
-import { listIterations, listStatuses } from '@/server/work-items/settings';
+import { loadItemDetailPayload } from '@/server/work-items/detail';
 import { ItemDetailEditor } from '@/ui/item-detail/item-detail-editor';
 import { requirePageActor } from '../../../../login/session';
 import { changeArchiveInlineAction, saveItemInlineAction } from '../../actions';
@@ -21,17 +19,12 @@ export default async function ItemPage({
   const actor = await requirePageActor();
   const { projectId, itemId } = await params;
   const { error } = await searchParams;
-  const [item, project, statuses, members, iterations] = await Promise.all([
-    getItem(actor, projectId, itemId),
-    getProject(actor, projectId),
-    listStatuses(actor, projectId),
-    listProjectMembers(actor, projectId),
-    listIterations(actor, projectId),
-  ]).catch((problem) => {
+  const initialDetail = await loadItemDetailPayload(actor, projectId, itemId).catch((problem) => {
     if (problem instanceof DomainError && problem.code === 'not_found') notFound();
     throw problem;
   });
 
+  const { item, project, iterations } = initialDetail;
   const scopeValue = item.scope.kind === 'iteration' ? item.scope.iterationId : 'backlog';
   const currentIteration = scopeValue === 'backlog' ? undefined : iterations.find((i) => i.id === scopeValue);
   const scopeLabel = scopeValue === 'backlog' ? '待办池' : (currentIteration?.name ?? '迭代');
@@ -71,7 +64,7 @@ export default async function ItemPage({
         <ItemDetailEditor
           key={item.id}
           mode="page"
-          initialDetail={{ item, project, statuses, members, iterations }}
+          initialDetail={initialDetail}
           initialError={initialError}
           saveAction={saveItemInlineAction.bind(null, projectId)}
           archiveAction={changeArchiveInlineAction.bind(null, projectId)}

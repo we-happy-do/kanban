@@ -18,6 +18,9 @@ export default async function ProjectsPage() {
         title="团队项目管理"
         actions={
           <>
+            <Link href="/my-tasks" className="ws-btn">
+              我的工作台
+            </Link>
             {admin && (
               <Link href="/admin" className="ws-btn">
                 工作区管理
