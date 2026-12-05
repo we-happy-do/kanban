@@ -308,11 +308,11 @@ export async function manageProjectStatus(
     switch (error.code) {
       case 'forbidden':
         return { ok: false, error: '无项目管理员权限，无法管理状态。' };
-      case 'conflict':
-        return {
-          ok: false,
-          error: error.message === error.code ? '无法修改状态，请检查分类型默认状态和活跃工作项。' : error.message,
-        };
+      case 'conflict': {
+        const message = error.message === error.code ? '请检查分类型默认状态和活跃工作项。' : error.message;
+        const prefix = raw?.kind === 'toggle' && !raw.enabled ? '无法停用。' : '无法修改状态。';
+        return { ok: false, error: prefix + message };
+      }
       case 'not_found':
         return { ok: false, error: '项目或状态不存在或不可见。' };
       case 'unauthenticated':

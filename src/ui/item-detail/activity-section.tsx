@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, useState, useTransition } from 'react';
+import { useEffect, useId, useRef, useState, useTransition } from 'react';
 import type { Id, Page } from '@/server/contracts';
 import type { ProjectMember } from '@/server/projects/access';
 import type { RichItemEvent, WorkItemComment } from '@/server/work-items/comments';
@@ -286,6 +286,15 @@ function describeEvent(event: RichItemEvent) {
 }
 
 type Filter = 'all' | 'comments' | 'events';
+type LoadedCommentPages = Page<WorkItemComment> & { firstPage: WorkItemComment[]; count: number };
+
+function coversComment(page: Page<WorkItemComment>, comment: WorkItemComment) {
+  const last = page.items.at(-1);
+  return (
+    !page.nextCursor ||
+    (last && (comment.createdAt < last.createdAt || (comment.createdAt === last.createdAt && comment.id <= last.id)))
+  );
+}
 type TimelineEntry =
   { kind: 'comment'; date: string; comment: WorkItemComment } | { kind: 'event'; date: string; event: RichItemEvent };
 
@@ -314,7 +323,7 @@ export function ActivitySection({
 }: Props) {
   const headingId = useId();
   const [filter, setFilter] = useState<Filter>('all');
-  const [more, setMore] = useState<Page<WorkItemComment>>();
+  const [more, setMore] = useState<LoadedCommentPages>();
   const [changes, setChanges] = useState<Record<Id, WorkItemComment | null>>({});
   const [firstPage, setFirstPage] = useState({ comments, removedIds: new Set<Id>() });
   const [editing, setEditing] = useState<Id | null>(null);
@@ -322,18 +331,58 @@ export function ActivitySection({
   const [error, setError] = useState('');
   const [pending, startTransition] = useTransition();
 
+  const refreshing = Boolean(more && more.firstPage !== comments);
+  useEffect(() => {
+    if (!more || more.firstPage === comments) return;
+    let cancelled = false;
+    const previous = more;
+
+    async function refreshLoadedPages() {
+      let cursor = commentsNextCursor;
+      const items: WorkItemComment[] = [];
+      try {
+        for (let index = 0; cursor && index < previous.count; index++) {
+          const result = await loadMoreCommentsAction(projectId, itemId, cursor);
+          if (cancelled) return;
+          if (!result.ok) throw new Error(result.error);
+          items.push(...result.data.items);
+          cursor = result.data.nextCursor;
+        }
+        if (cancelled) return;
+        const refreshed = { items: [...comments, ...items], nextCursor: cursor };
+        const ids = new Set(refreshed.items.map(({ id }) => id));
+        setChanges((current) => {
+          const removed = previous.items.filter(
+            (comment) =>
+              Object.hasOwn(current, comment.id) && !ids.has(comment.id) && coversComment(refreshed, comment),
+          );
+          if (removed.length === 0) return current;
+          const next = { ...current };
+          for (const { id } of removed) delete next[id];
+          return next;
+        });
+        setMore({ items, nextCursor: cursor, firstPage: comments, count: previous.count });
+      } catch {
+        if (cancelled) return;
+        setMore({ ...previous, firstPage: comments });
+        setError('未能刷新已加载评论，请刷新页面后重试。');
+      }
+    }
+
+    void refreshLoadedPages();
+    return () => {
+      cancelled = true;
+    };
+  }, [comments, commentsNextCursor, itemId, more, projectId]);
+
   let removedIds = firstPage.removedIds;
   if (firstPage.comments !== comments) {
     removedIds = new Set(removedIds);
     const visibleIds = new Set(comments.map(({ id }) => id));
-    const last = comments.at(-1);
+    const page = { items: comments, nextCursor: commentsNextCursor };
     for (const comment of firstPage.comments) {
       // A missing row past the new cursor may have shifted to the next page.
-      const withinPage =
-        !commentsNextCursor ||
-        (last &&
-          (comment.createdAt < last.createdAt || (comment.createdAt === last.createdAt && comment.id <= last.id)));
-      if (withinPage && !visibleIds.has(comment.id)) removedIds.add(comment.id);
+      if (coversComment(page, comment) && !visibleIds.has(comment.id)) removedIds.add(comment.id);
     }
     for (const id of visibleIds) removedIds.delete(id);
     setFirstPage({ comments, removedIds });
@@ -384,7 +433,7 @@ export function ActivitySection({
 
   const filters: [Filter, string][] = [
     ['all', '全部'],
-    ['comments', `评论 (${byId.size})`],
+    ['comments', `评论 (${byId.size}${nextCursor ? '+' : ''})`],
     ['events', `操作记录 (${activities.length})`],
   ];
 
@@ -490,7 +539,7 @@ export function ActivitySection({
           <button
             type="button"
             className="ws-btn item-load-comments"
-            disabled={pending}
+            disabled={pending || refreshing}
             onClick={() =>
               run(
                 () => loadMoreCommentsAction(projectId, itemId, nextCursor),
@@ -498,6 +547,8 @@ export function ActivitySection({
                   setMore((current) => ({
                     items: [...(current?.items ?? []), ...page.items],
                     nextCursor: page.nextCursor,
+                    firstPage: comments,
+                    count: (current?.count ?? 0) + 1,
                   })),
               )
             }
