@@ -146,7 +146,10 @@ export default async function SettingsPage({
               <h2 className="app-card-title" id="project-statuses">
                 状态
               </h2>
-              <span className="app-card-meta">共 {visibleStatuses.length} 个状态 · 按看板列顺序展示</span>
+              <span className="app-card-meta">
+                共 {visibleStatuses.length} 个状态 · 按看板列顺序展示
+                {selectedType ? '（切换至「全部」可调整列顺序）' : ''}
+              </span>
             </div>
             <div className="app-card-body">
               <nav className="mgmt-workflow-types mgmt-status-filter" aria-label="按类型查看状态">
@@ -249,14 +252,16 @@ export default async function SettingsPage({
                       <button
                         className="ws-btn"
                         formAction={action('status-up', s.id)}
-                        disabled={s.id === statuses[0]?.id}
+                        disabled={Boolean(selectedType) || s.id === statuses[0]?.id}
+                        title={selectedType ? '切换至全部状态以调整列顺序' : undefined}
                       >
                         上移
                       </button>
                       <button
                         className="ws-btn"
                         formAction={action('status-down', s.id)}
-                        disabled={s.id === statuses.at(-1)?.id}
+                        disabled={Boolean(selectedType) || s.id === statuses.at(-1)?.id}
+                        title={selectedType ? '切换至全部状态以调整列顺序' : undefined}
                       >
                         下移
                       </button>

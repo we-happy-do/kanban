@@ -243,3 +243,18 @@ test('recomputes_duplicate_legacy_status_occupancy_and_escape_edges_after_previe
   expect(config.transitions.filter((e) => e.toStatusId === duplicate.id)).toEqual([]);
   expect((await getItem(actor, p, archived.id)).statusId).toBe(unused.id);
 });
+
+test('rejects_nul_in_template_metadata', async () => {
+  const { p } = await fixture('NUL');
+  await expect(saveWorkflowTemplate(actor, p, { name: '模板\0名' })).rejects.toMatchObject({ code: 'invalid' });
+  await expect(saveWorkflowTemplate(actor, p, { name: '正常模板', description: '说明\0字符' })).rejects.toMatchObject({
+    code: 'invalid',
+  });
+  const saved = await saveWorkflowTemplate(actor, p, { name: '正常模板', description: '说明' });
+  await expect(updateWorkflowTemplate(actor, saved.id, { name: '改名\0' }, p)).rejects.toMatchObject({
+    code: 'invalid',
+  });
+  await expect(
+    updateWorkflowTemplate(actor, saved.id, { name: '正常改名', description: '改\0说明' }, p),
+  ).rejects.toMatchObject({ code: 'invalid' });
+});

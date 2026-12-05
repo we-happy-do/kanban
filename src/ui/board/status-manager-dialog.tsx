@@ -8,11 +8,13 @@ import {
   itemTypeSchema,
   statusCategorySchema,
   type Id,
+  type ItemType,
   type StatusCategory,
   type StatusColor,
 } from '@/server/contracts';
 import type { Status } from '@/server/work-items/types';
 import { resolveStatusColor, statusColorOptions } from '@/ui/workspace/status-colors';
+import type { ProjectWorkflowConfig } from '@/ui/workspace/workflow-helpers';
 
 import { StatusTypeFields } from '../workspace/status-type-fields';
 
@@ -22,6 +24,12 @@ const categoryNames: Record<StatusCategory, string> = {
   completed: '已完成',
 };
 
+const typeLabels: Record<ItemType, string> = {
+  task: '任务',
+  requirement: '需求',
+  defect: '缺陷',
+};
+
 type ManageStatusFn = (raw: ManageProjectStatusInput) => Promise<{ ok: true } | { ok: false; error: string }>;
 
 type Props = {
@@ -29,11 +37,20 @@ type Props = {
   open: boolean;
   focusAdd?: boolean;
   statuses: Status[];
+  workflow?: ProjectWorkflowConfig;
   manageStatus: ManageStatusFn;
   onClose: () => void;
 };
 
-export function StatusManagerDialog({ projectId, open, focusAdd = false, statuses, manageStatus, onClose }: Props) {
+export function StatusManagerDialog({
+  projectId,
+  open,
+  focusAdd = false,
+  statuses,
+  workflow,
+  manageStatus,
+  onClose,
+}: Props) {
   const router = useRouter();
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -194,6 +211,13 @@ export function StatusManagerDialog({ projectId, open, focusAdd = false, statuse
             <StatusManagerRow
               key={status.id}
               status={status}
+              defaultTypes={
+                workflow
+                  ? itemTypeSchema.options.filter((type) => workflow.typeDefaults[type] === status.id)
+                  : status.isDefault
+                    ? ['task']
+                    : []
+              }
               isFirst={index === 0}
               isLast={index === statuses.length - 1}
               pending={pending}
@@ -218,6 +242,7 @@ export function StatusManagerDialog({ projectId, open, focusAdd = false, statuse
 
 function StatusManagerRow({
   status,
+  defaultTypes,
   isFirst,
   isLast,
   pending,
@@ -225,6 +250,7 @@ function StatusManagerRow({
   onMutate,
 }: {
   status: Status;
+  defaultTypes: ItemType[];
   isFirst: boolean;
   isLast: boolean;
   pending: boolean;
@@ -290,7 +316,11 @@ function StatusManagerRow({
           <span className="ws-status-pill" data-category={status.category} data-status-color={effectiveColor}>
             {categoryNames[status.category]}
           </span>
-          {status.isDefault && <span className="board-status-chip board-status-chip-primary">默认</span>}
+          {defaultTypes.map((type) => (
+            <span key={type} className="board-status-chip board-status-chip-primary">
+              {typeLabels[type]}默认
+            </span>
+          ))}
           {!status.enabled && <span className="board-status-chip board-status-chip-muted">已停用</span>}
         </div>
       </div>
@@ -327,7 +357,7 @@ function StatusManagerRow({
             type="button"
             className="ws-btn board-btn-sm"
             aria-label={`${status.enabled ? '停用' : '启用'} ${status.name}`}
-            disabled={pending}
+            disabled={pending || (status.enabled && defaultTypes.length > 0)}
             onClick={() => onMutate({ kind: 'toggle', id: status.id, enabled: !status.enabled })}
           >
             {status.enabled ? '停用' : '启用'}

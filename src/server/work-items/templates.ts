@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
-import { DomainError, parse, type Actor, type Id } from '../contracts';
+import { DomainError, parse, postgresText, type Actor, type Id } from '../contracts';
 import { db, transaction } from '../db';
 import { lockProject, lockWorkspace, requireProject, requireWorkspaceAdmin } from '../projects/access';
 import { assertWorkflowInvariants, readProjectWorkflowConfig } from './workflows';
@@ -19,8 +19,8 @@ import {
 } from './template-definition';
 export type { WorkflowTemplate, WorkflowTemplateDefinition, TemplateApplyPreview } from './template-definition';
 const metadata = z.object({
-  name: z.string().trim().min(1).max(120),
-  description: z.string().trim().max(2000).optional(),
+  name: postgresText.trim().min(1).max(120),
+  description: postgresText.trim().max(2000).optional(),
 });
 
 export async function listWorkflowTemplates(actor: Actor, projectId?: Id): Promise<WorkflowTemplate[]> {

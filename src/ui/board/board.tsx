@@ -394,6 +394,7 @@ export function Board({
           focusAdd={statusDialog.focusAdd}
           projectId={project.id}
           statuses={allStatuses}
+          workflow={workflow}
           manageStatus={manageStatus}
           onClose={() => setStatusDialog({ open: false, focusAdd: false })}
         />
