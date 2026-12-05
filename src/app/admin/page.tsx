@@ -43,6 +43,9 @@ export default async function AdminPage() {
         title="工作区管理"
         actions={
           <>
+            <Link href="/my-tasks" className="ws-btn">
+              我的工作台
+            </Link>
             <Link href="/projects" className="ws-btn">
               我的项目
             </Link>

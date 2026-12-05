@@ -421,3 +421,37 @@
 .mgmt-template-preview :is(p, ul) {
   margin-block: 0.25rem;
 }
+
+.mgmt-cf-form {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.mgmt-cf-options {
+  display: grid;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--ws-border);
+}
+
+.mgmt-cf-options-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.mgmt-cf-option-list {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.mgmt-cf-option-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+}

@@ -39,6 +39,7 @@ export function ItemDetailDrawer({
   const closeUrl = useMemo(() => {
     const next = new URLSearchParams(searchParams.toString());
     next.delete('item');
+    next.delete('drawerProject');
     const qs = next.toString();
     return qs ? `${pathname}?${qs}` : pathname;
   }, [pathname, searchParams]);
@@ -53,7 +54,7 @@ export function ItemDetailDrawer({
 
   return (
     <ItemDetailDrawerPanel
-      key={urlItemId}
+      key={`${projectId}:${urlItemId}`}
       projectId={projectId}
       itemId={urlItemId}
       initialItemId={initialItemId}

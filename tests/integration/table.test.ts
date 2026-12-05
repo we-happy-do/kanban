@@ -256,3 +256,31 @@ test('applies_quick_filters_intersected_with_view_filters_and_board_ignores_open
   ]);
   expect(boardWithAllQuick.lanes[0].columns.flatMap((c) => c.items.map((item) => item.id))).toEqual([i1.id]);
 });
+
+test('hydrates_and_filters_custom_fields_on_board', async () => {
+  const { queryBoard } = await import('../../src/server/views/board');
+  const { saveCustomField } = await import('../../src/server/work-items/custom-fields');
+  const { editItem } = await import('../../src/server/work-items/commands');
+
+  const p = await createProject(actor, { code: 'BCF', name: '看板自定义字段', adminUserId: actor.userId });
+  const field = await saveCustomField(actor, p.id, {
+    name: '端',
+    fieldType: 'single_select',
+    options: [{ label: 'Web' }, { label: 'iOS' }],
+    showInBoard: true,
+  });
+  const [optWeb, optIos] = field.options;
+  const a = await createItem(actor, p.id, { title: 'Web 卡片', scope: backlog });
+  await editItem(actor, p.id, a.id, a.version, { customFields: { [field.id]: optWeb.id } });
+  const b = await createItem(actor, p.id, { title: 'iOS 卡片', scope: backlog });
+  await editItem(actor, p.id, b.id, b.version, { customFields: { [field.id]: optIos.id } });
+
+  const board = await queryBoard(actor, p.id, backlog, {
+    filters: { customFields: { [field.id]: [optWeb.id] } },
+    swimlanes: false,
+  });
+  const cards = board.lanes.flatMap((l) => l.columns.flatMap((c) => c.items));
+  expect(cards).toHaveLength(1);
+  expect(cards[0].id).toBe(a.id);
+  expect(cards[0].customFields).toEqual({ [field.id]: optWeb.id });
+});

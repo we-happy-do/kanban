@@ -4,12 +4,19 @@ import { useRouter } from 'next/navigation';
 import { useId, useState, useTransition, type FormEvent } from 'react';
 import type { ItemDetailPayload } from '@/app/projects/[projectId]/actions';
 import { itemTypeSchema, prioritySchema, type Id, type ItemType, type Priority } from '@/server/contracts';
-import type { WorkItem, WorkItemFields } from '@/server/work-items/types';
+import type {
+  CustomFieldDef,
+  CustomFieldPatch,
+  CustomFieldValue,
+  WorkItem,
+  WorkItemEditPatch,
+} from '@/server/work-items/types';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
 import { allowedStatusOptions, pickRemappedStatus } from '@/ui/workspace/workflow-helpers';
 import { resolveStatusColor } from '@/ui/workspace/status-colors';
 import { ActivitySection } from './activity-section';
 import { ChecklistSection } from './checklist-section';
+import { HierarchySection } from './hierarchy-section';
 import { SafeMarkdown } from './safe-markdown';
 import '@/ui/workspace/workspace.css';
 import '@/ui/shell/app-shell.css';
@@ -18,7 +25,7 @@ import './item-detail.css';
 export type SaveItemAction = (
   itemId: Id,
   version: number,
-  raw: Partial<WorkItemFields>,
+  raw: WorkItemEditPatch,
 ) => Promise<{ ok: true; item: WorkItem } | { ok: false; error: string }>;
 
 export type ArchiveItemAction = (
@@ -37,6 +44,33 @@ type Props = {
   onItemChange?: (item: WorkItem) => void;
 };
 
+function formatCustomFieldReadonly(field: CustomFieldDef, value: CustomFieldValue | undefined): string {
+  if (value === undefined) return '未设置';
+  if (field.fieldType === 'number') return String(value);
+  if (field.fieldType === 'single_select') {
+    const opt = field.options.find((o) => o.id === value);
+    return opt ? `${opt.label}${opt.enabled ? '' : '（已停用）'}` : String(value);
+  }
+  if (Array.isArray(value) && value.length > 0) {
+    return value
+      .map((optId) => {
+        const opt = field.options.find((o) => o.id === optId);
+        return opt ? `${opt.label}${opt.enabled ? '' : '（已停用）'}` : optId;
+      })
+      .join('、');
+  }
+  return '未设置';
+}
+
+function sameCustomFieldValue(a: CustomFieldValue | null, b: CustomFieldValue | null): boolean {
+  if (a === null && b === null) return true;
+  if (a === null || b === null) return false;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((v, i) => v === b[i]);
+  }
+  return a === b;
+}
+
 /**
  * Shared active/archived work item detail editor used by both the standalone item page
  * and the slide-over workspace drawer.
@@ -52,6 +86,11 @@ export function ItemDetailEditor({
   const router = useRouter();
   const baseId = useId();
   const [overrideItem, setOverrideItem] = useState<WorkItem | null>(null);
+  const [overrideCustomValues, setOverrideCustomValues] = useState<{
+    version: number;
+    values: Record<Id, CustomFieldValue>;
+  } | null>(null);
+  const [customDrafts, setCustomDrafts] = useState<Record<Id, string | Id[]>>({});
   const [error, setError] = useState<string | null>(initialError);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -59,8 +98,15 @@ export function ItemDetailEditor({
   const [preview, setPreview] = useState(false);
 
   const [selection, setSelection] = useState<{ version: number; type: ItemType; statusId: Id }>();
-  const { project, statuses, members, iterations, workflow } = initialDetail;
+  const { project, statuses, members, iterations, workflow, customFields, customFieldValues } = initialDetail;
   const item = overrideItem && overrideItem.version >= initialDetail.item.version ? overrideItem : initialDetail.item;
+  const savedCustomValues =
+    overrideCustomValues && overrideCustomValues.version >= initialDetail.item.version
+      ? overrideCustomValues.values
+      : customFieldValues;
+  const visibleCustomFields = customFields.filter(
+    (field) => field.enabled || savedCustomValues[field.id] !== undefined,
+  );
 
   const description = draft ?? item.description;
   const stage = statuses.find((s) => s.id === item.statusId);
@@ -116,7 +162,40 @@ export function ItemDetailEditor({
       return;
     }
 
-    const patch: Partial<WorkItemFields> = {
+    const customPatch: CustomFieldPatch = {};
+    for (const field of customFields) {
+      if (!field.enabled || !Object.hasOwn(customDrafts, field.id)) continue;
+      const draftValue = customDrafts[field.id];
+      const beforeValue: CustomFieldValue | null = savedCustomValues[field.id] ?? null;
+      let parsedValue: CustomFieldValue | null;
+
+      if (field.fieldType === 'single_select') {
+        const str = typeof draftValue === 'string' ? draftValue : '';
+        parsedValue = str || null;
+      } else if (field.fieldType === 'multi_select') {
+        const arr = Array.isArray(draftValue) ? [...new Set(draftValue)] : [];
+        parsedValue = arr.length > 0 ? arr : null;
+      } else {
+        const str = typeof draftValue === 'string' ? draftValue.trim() : '';
+        if (str === '') {
+          parsedValue = null;
+        } else {
+          const num = Number(str);
+          if (!Number.isFinite(num)) {
+            setError(`字段「${field.name}」请输入有效数字。`);
+            setSavedNotice(null);
+            return;
+          }
+          parsedValue = num;
+        }
+      }
+
+      if (!sameCustomFieldValue(beforeValue, parsedValue)) {
+        customPatch[field.id] = parsedValue;
+      }
+    }
+
+    const patch: WorkItemEditPatch = {
       title,
       description,
       statusId: String(form.get('statusId') ?? ''),
@@ -124,6 +203,7 @@ export function ItemDetailEditor({
       type: String(form.get('type') ?? item.type) as ItemType,
       priority: String(form.get('priority') ?? item.priority) as Priority,
       dueDate: String(form.get('dueDate') ?? '') || null,
+      ...(Object.keys(customPatch).length > 0 ? { customFields: customPatch } : {}),
     };
 
     startTransition(async () => {
@@ -134,7 +214,14 @@ export function ItemDetailEditor({
           setSavedNotice(null);
           return;
         }
+        const nextValues: Record<Id, CustomFieldValue> = { ...savedCustomValues };
+        for (const [fieldId, val] of Object.entries(customPatch)) {
+          if (val === null) delete nextValues[fieldId];
+          else nextValues[fieldId] = val;
+        }
         setOverrideItem(res.item);
+        setOverrideCustomValues({ version: res.item.version, values: nextValues });
+        setCustomDrafts({});
         setDraft(null);
         setError(null);
         setSavedNotice(`已保存工作项（v${res.item.version}）`);
@@ -346,6 +433,22 @@ export function ItemDetailEditor({
                     )}
                   </div>
                 </div>
+                {visibleCustomFields.length > 0 && (
+                  <div className="item-cf-section">
+                    <h3 className="item-cf-heading">自定义字段</h3>
+                    {visibleCustomFields.map((field) => (
+                      <div key={field.id} className="app-field">
+                        <span className="app-label">
+                          {field.name}
+                          {field.enabled ? '' : '（已停用）'}
+                        </span>
+                        <div className="item-readonly-value">
+                          {formatCustomFieldReadonly(field, savedCustomValues[field.id])}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </aside>
           </div>
@@ -529,6 +632,136 @@ export function ItemDetailEditor({
                     )}
                   </div>
                 </div>
+                {visibleCustomFields.length > 0 && (
+                  <div className="item-cf-section">
+                    <h3 className="item-cf-heading">自定义字段</h3>
+                    {visibleCustomFields.map((field) => {
+                      const controlId = `${baseId}-cf-${field.id}`;
+                      if (!field.enabled) {
+                        return (
+                          <div key={field.id} className="app-field">
+                            <span className="app-label">{field.name}（已停用）</span>
+                            <div className="item-readonly-value">
+                              {formatCustomFieldReadonly(field, savedCustomValues[field.id])}
+                            </div>
+                          </div>
+                        );
+                      }
+                      if (field.fieldType === 'single_select') {
+                        const savedVal =
+                          typeof savedCustomValues[field.id] === 'string'
+                            ? (savedCustomValues[field.id] as string)
+                            : '';
+                        const currentVal = Object.hasOwn(customDrafts, field.id)
+                          ? String(customDrafts[field.id] ?? '')
+                          : savedVal;
+                        return (
+                          <div key={field.id} className="app-field">
+                            <label className="app-label" htmlFor={controlId}>
+                              {field.name}
+                            </label>
+                            <select
+                              id={controlId}
+                              className="app-select"
+                              value={currentVal}
+                              disabled={pending}
+                              onChange={(event) => {
+                                const value = event.currentTarget.value;
+                                setCustomDrafts((prev) => ({ ...prev, [field.id]: value }));
+                              }}
+                            >
+                              <option value="">未设置</option>
+                              {field.options
+                                .filter((opt) => opt.enabled || opt.id === savedVal)
+                                .map((opt) => (
+                                  <option key={opt.id} value={opt.id}>
+                                    {opt.label}
+                                    {opt.enabled ? '' : '（已停用）'}
+                                  </option>
+                                ))}
+                            </select>
+                          </div>
+                        );
+                      }
+                      if (field.fieldType === 'multi_select') {
+                        const savedArr = Array.isArray(savedCustomValues[field.id])
+                          ? (savedCustomValues[field.id] as Id[])
+                          : [];
+                        const currentArr = Object.hasOwn(customDrafts, field.id)
+                          ? ((customDrafts[field.id] as Id[]) ?? [])
+                          : savedArr;
+                        const selectableOptions = field.options.filter(
+                          (opt) => opt.enabled || savedArr.includes(opt.id),
+                        );
+                        return (
+                          <div key={field.id} className="app-field">
+                            <span className="app-label" id={`${controlId}-label`}>
+                              {field.name}
+                            </span>
+                            <div className="item-cf-multi" role="group" aria-labelledby={`${controlId}-label`}>
+                              {selectableOptions.length === 0 ? (
+                                <span className="item-readonly-meta">暂无可用选项</span>
+                              ) : (
+                                selectableOptions.map((opt) => {
+                                  const checked = currentArr.includes(opt.id);
+                                  return (
+                                    <label key={opt.id} className="item-cf-check">
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        disabled={pending}
+                                        onChange={(event) => {
+                                          const isChecked = event.currentTarget.checked;
+                                          setCustomDrafts((prev) => {
+                                            const base = Object.hasOwn(prev, field.id)
+                                              ? ((prev[field.id] as Id[]) ?? [])
+                                              : savedArr;
+                                            const next = isChecked
+                                              ? [...new Set([...base, opt.id])]
+                                              : base.filter((id) => id !== opt.id);
+                                            return { ...prev, [field.id]: next };
+                                          });
+                                        }}
+                                      />
+                                      <span>
+                                        {opt.label}
+                                        {opt.enabled ? '' : '（已停用）'}
+                                      </span>
+                                    </label>
+                                  );
+                                })
+                              )}
+                            </div>
+                          </div>
+                        );
+                      }
+                      const savedNum =
+                        typeof savedCustomValues[field.id] === 'number' ? String(savedCustomValues[field.id]) : '';
+                      const currentStr = Object.hasOwn(customDrafts, field.id)
+                        ? String(customDrafts[field.id] ?? '')
+                        : savedNum;
+                      return (
+                        <div key={field.id} className="app-field">
+                          <label className="app-label" htmlFor={controlId}>
+                            {field.name}
+                          </label>
+                          <input
+                            id={controlId}
+                            type="number"
+                            step="any"
+                            className="app-input"
+                            value={currentStr}
+                            disabled={pending}
+                            onChange={(event) => {
+                              const value = event.currentTarget.value;
+                              setCustomDrafts((prev) => ({ ...prev, [field.id]: value }));
+                            }}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </aside>
           </form>
@@ -545,6 +778,11 @@ export function ItemDetailEditor({
               <p className="item-archive-note">
                 归档后该工作项将移出当前默认列表与看板，历史记录仍会保留并可随时恢复。
               </p>
+              {initialDetail.childProgress && initialDetail.childProgress.total > 0 && (
+                <p className="item-archive-warning" role="note">
+                  该工作项下仍有 {initialDetail.childProgress.total} 个活跃子工作项，归档父项不会自动归档子项。
+                </p>
+              )}
               <button type="submit" className="ws-btn app-btn-danger item-archive-btn" disabled={pending}>
                 归档工作项
               </button>
@@ -554,6 +792,21 @@ export function ItemDetailEditor({
       )}
 
       <div className={`item-detail-collaboration${drawerLayout}`}>
+        <HierarchySection
+          mode={mode}
+          projectId={project.id}
+          projectCode={project.code}
+          item={item}
+          iterations={iterations}
+          parent={initialDetail.parent}
+          childrenItems={initialDetail.children}
+          childProgress={initialDetail.childProgress}
+          saveAction={saveAction}
+          onItemUpdated={(next) => {
+            setOverrideItem(next);
+            onItemChange?.(next);
+          }}
+        />
         <ChecklistSection
           projectId={project.id}
           itemId={item.id}

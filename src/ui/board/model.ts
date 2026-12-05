@@ -6,7 +6,12 @@ export type Cell = { statusId: Id; laneId: string };
 export const canDrop = (source: Cell, target: Cell) =>
   source.laneId === target.laneId && source.statusId !== target.statusId;
 export function boardFilters(filters: Filters): Filters {
-  return { assignees: filters.assignees, types: filters.types, priorities: filters.priorities };
+  return {
+    assignees: filters.assignees,
+    types: filters.types,
+    priorities: filters.priorities,
+    ...(filters.customFields ? { customFields: filters.customFields } : {}),
+  };
 }
 export type BoardCard = Pick<
   TableRow,
@@ -22,6 +27,8 @@ export type BoardCard = Pick<
   | 'dueDate'
   | 'createdAt'
   | 'version'
+  | 'childProgress'
+  | 'customFields'
 >;
 
 export type CardFieldPrefs = {
@@ -30,6 +37,8 @@ export type CardFieldPrefs = {
   priority: boolean;
   assignee: boolean;
   dueDate: boolean;
+  childProgress: boolean;
+  customFields: Record<Id, boolean>;
 };
 
 export const defaultCardFields: CardFieldPrefs = {
@@ -38,24 +47,34 @@ export const defaultCardFields: CardFieldPrefs = {
   priority: true,
   assignee: true,
   dueDate: true,
+  childProgress: true,
+  customFields: {},
 };
 
 export const boardFieldsStorageKey = (projectId: Id) => `kanban:board-fields:${projectId}`;
 
 export function parseCardFieldPrefs(raw: string | null): CardFieldPrefs {
-  if (!raw) return { ...defaultCardFields };
+  if (!raw) return { ...defaultCardFields, customFields: {} };
   try {
     const parsed = JSON.parse(raw) as Partial<Record<keyof CardFieldPrefs, unknown>> | null;
-    if (!parsed || typeof parsed !== 'object') return { ...defaultCardFields };
+    if (!parsed || typeof parsed !== 'object') return { ...defaultCardFields, customFields: {} };
+    const customFields: Record<Id, boolean> = {};
+    if (parsed.customFields && typeof parsed.customFields === 'object' && !Array.isArray(parsed.customFields)) {
+      for (const [key, val] of Object.entries(parsed.customFields as Record<string, unknown>)) {
+        if (typeof val === 'boolean') customFields[key] = val;
+      }
+    }
     return {
       number: typeof parsed.number === 'boolean' ? parsed.number : defaultCardFields.number,
       type: typeof parsed.type === 'boolean' ? parsed.type : defaultCardFields.type,
       priority: typeof parsed.priority === 'boolean' ? parsed.priority : defaultCardFields.priority,
       assignee: typeof parsed.assignee === 'boolean' ? parsed.assignee : defaultCardFields.assignee,
       dueDate: typeof parsed.dueDate === 'boolean' ? parsed.dueDate : defaultCardFields.dueDate,
+      childProgress: typeof parsed.childProgress === 'boolean' ? parsed.childProgress : defaultCardFields.childProgress,
+      customFields,
     };
   } catch {
-    return { ...defaultCardFields };
+    return { ...defaultCardFields, customFields: {} };
   }
 }
 

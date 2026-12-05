@@ -11,9 +11,18 @@ test('formatIterationRange formats start and end dates with tilde separator', as
 test('countActiveFilters counts non-empty filter dimensions', async () => {
   const { countActiveFilters } = await import('../../src/ui/workspace/model');
   expect(countActiveFilters({})).toBe(0);
-  expect(countActiveFilters({ statusIds: [], assignees: [], types: [], priorities: [] })).toBe(0);
+  expect(countActiveFilters({ statusIds: [], assignees: [], types: [], priorities: [], customFields: {} })).toBe(0);
   expect(countActiveFilters({ statusIds: ['a', 'b'], types: ['task'] })).toBe(2);
   expect(countActiveFilters({ assignees: ['unassigned'], priorities: ['high', 'urgent'], statusIds: [] })).toBe(2);
+  expect(
+    countActiveFilters({
+      types: ['task'],
+      customFields: {
+        '22222222-2222-4222-8222-222222222221': ['33333333-3333-4333-8333-333333333331'],
+        '22222222-2222-4222-8222-222222222222': [],
+      },
+    }),
+  ).toBe(2);
 });
 
 test('resolveScopeRedirect handles stats, changes, board, and table scope switches', async () => {

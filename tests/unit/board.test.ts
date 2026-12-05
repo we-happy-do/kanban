@@ -32,15 +32,28 @@ const row = (id: string, extra: Partial<TableRow> = {}): TableRow => ({
   number: 1,
   projectId: 'project',
   scope: { kind: 'backlog' },
+  parentId: null,
+  parentNumber: null,
+  parentArchived: false,
+  childProgress: null,
+  customFields: {},
+  depth: 0,
   createdAt: '2026-01-01T00:00:00Z',
   ...extra,
 });
 
 test('ignores_only_status_filter_and_preserves_empty_active_columns', async () => {
   const { boardFilters, buildBoard } = await import('../../src/ui/board/model');
+  const cfFilter = { '22222222-2222-4222-8222-222222222221': ['33333333-3333-4333-8333-333333333331'] };
   expect(
-    boardFilters({ statusIds: ['open'], priorities: ['urgent'], types: ['defect'], assignees: ['unassigned'] }),
-  ).toEqual({ priorities: ['urgent'], types: ['defect'], assignees: ['unassigned'] });
+    boardFilters({
+      statusIds: ['open'],
+      priorities: ['urgent'],
+      types: ['defect'],
+      assignees: ['unassigned'],
+      customFields: cfFilter,
+    }),
+  ).toEqual({ priorities: ['urgent'], types: ['defect'], assignees: ['unassigned'], customFields: cfFilter });
   const board = buildBoard([status('done', 4), status('disabled', 2, false), status('open', 1)], [row('card')], true);
   expect(board.lanes[0].columns.map((c) => [c.status.id, c.items.length])).toEqual([
     ['open', 1],
@@ -100,6 +113,8 @@ test('carries_card_type_status_color_and_card_field_prefs', async () => {
     priority: true,
     assignee: true,
     dueDate: true,
+    childProgress: true,
+    customFields: {},
   });
   expect(parseCardFieldPrefs('{"number":false,"dueDate":false}')).toEqual({
     number: false,
@@ -107,11 +122,39 @@ test('carries_card_type_status_color_and_card_field_prefs', async () => {
     priority: true,
     assignee: true,
     dueDate: false,
+    childProgress: true,
+    customFields: {},
   });
   expect(parseCardFieldPrefs('not-json')).toEqual(defaultCardFields);
   expect(isCardOverdue('2026-01-01', 'started', '2026-01-02')).toBe(true);
   expect(isCardOverdue('2026-01-01', 'completed', '2026-01-02')).toBe(false);
   expect(isCardOverdue('2026-01-02', 'started', '2026-01-02')).toBe(false);
+});
+
+test('parseCardFieldPrefs_defaults_childProgress_true_for_legacy_storage', async () => {
+  const { parseCardFieldPrefs } = await import('../../src/ui/board/model');
+  const legacy = JSON.stringify({
+    number: true,
+    type: false,
+    priority: true,
+    assignee: false,
+    dueDate: true,
+  });
+  expect(parseCardFieldPrefs(legacy)).toEqual({
+    number: true,
+    type: false,
+    priority: true,
+    assignee: false,
+    dueDate: true,
+    childProgress: true,
+    customFields: {},
+  });
+  expect(
+    parseCardFieldPrefs(JSON.stringify({ childProgress: false, customFields: { f1: false, bad: 'yes' } })),
+  ).toMatchObject({
+    childProgress: false,
+    customFields: { f1: false },
+  });
 });
 
 test('filters_board_columns_when_single_type_filter_is_active', async () => {

@@ -69,6 +69,25 @@ export async function listIterations(actor: Actor, projectId: Id): Promise<Itera
   ).rows.map(mapIteration);
 }
 
+export async function saveIterationInTx(
+  client: PoolClient,
+  projectId: Id,
+  raw: { id?: Id; name: string; startsOn: string; endsOn: string },
+): Promise<Iteration> {
+  const input = parse(iterationSchema, raw);
+  const values = [projectId, input.id ?? randomUUID(), input.name, input.startsOn, input.endsOn];
+  const {
+    rows: [row],
+  } = await client.query<IterationRow>(
+    input.id
+      ? `update iterations set name=$3,starts_on=$4,ends_on=$5 where project_id=$1 and id=$2 returning ${iterationColumns}`
+      : `insert into iterations(project_id,id,name,starts_on,ends_on) values ($1,$2,$3,$4,$5) returning ${iterationColumns}`,
+    values,
+  );
+  if (!row) throw new DomainError('not_found');
+  return mapIteration(row);
+}
+
 export async function saveIteration(
   actor: Actor,
   projectId: Id,
@@ -77,17 +96,7 @@ export async function saveIteration(
   const input = parse(iterationSchema, raw);
   return transaction(async (client) => {
     await lockProject(client, actor, projectId, 'admin');
-    const values = [projectId, input.id ?? randomUUID(), input.name, input.startsOn, input.endsOn];
-    const {
-      rows: [row],
-    } = await client.query<IterationRow>(
-      input.id
-        ? `update iterations set name=$3,starts_on=$4,ends_on=$5 where project_id=$1 and id=$2 returning ${iterationColumns}`
-        : `insert into iterations(project_id,id,name,starts_on,ends_on) values ($1,$2,$3,$4,$5) returning ${iterationColumns}`,
-      values,
-    );
-    if (!row) throw new DomainError('not_found');
-    return mapIteration(row);
+    return saveIterationInTx(client, projectId, input);
   });
 }
 

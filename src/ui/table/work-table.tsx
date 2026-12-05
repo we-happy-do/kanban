@@ -7,8 +7,9 @@ import type { CreateItemInlineInput, CreateItemInlineResult } from '@/app/projec
 import type { Id, ItemType, Priority, Scope, StatusColor } from '@/server/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { BulkUpdateOperation } from '@/server/work-items/commands';
-import type { Iteration, Status } from '@/server/work-items/types';
-import type { ColumnKey, RowGroup, TableResult, TableRow, ViewConfig } from '@/server/views/queries';
+import type { CustomFieldDef, Iteration, Status } from '@/server/work-items/types';
+import type { BuiltinColumnKey, ColumnKey, RowGroup, TableResult, TableRow, ViewConfig } from '@/server/views/queries';
+import { formatCustomFieldDisplay, parseCustomFieldKey } from '../workspace/custom-field-view';
 import {
   allowedStatusOptions,
   pickQuickCreateType,
@@ -27,6 +28,7 @@ type Props = {
   statuses: Status[];
   workflow?: ProjectWorkflowConfig;
   members: ProjectMember[];
+  customFields?: CustomFieldDef[];
   iterations: Iteration[];
   config: ViewConfig;
   result: TableResult;
@@ -53,6 +55,7 @@ export function WorkTable({
   statuses,
   workflow,
   members,
+  customFields = [],
   iterations,
   config,
   result,
@@ -64,8 +67,18 @@ export function WorkTable({
 }: Props) {
   const router = useRouter();
   const [selected, select] = useState<Id[]>([]);
+  const [collapsedParents, setCollapsedParents] = useState<Set<Id>>(() => new Set());
   const [target, setTarget] = useState('');
   const [editingId, setEditingId] = useState<Id | null>(null);
+
+  function toggleParent(parentId: Id) {
+    setCollapsedParents((prev) => {
+      const next = new Set(prev);
+      if (next.has(parentId)) next.delete(parentId);
+      else next.add(parentId);
+      return next;
+    });
+  }
   const [notice, setNotice] = useState<{ text: string; error?: boolean; id?: Id }>();
   const [pending, start] = useTransition();
   const remapDialog = useRef<HTMLDialogElement>(null);
@@ -146,6 +159,12 @@ export function WorkTable({
   const activeMembers = useMemo(() => members.filter((member) => member.active), [members]);
   const allowQuickCreate = !archived && canCreate && !!createItem;
   const enabledStatuses = new Map(statuses.filter((s) => s.enabled).map((s) => [s.id, s]));
+  const customFieldById = new Map(customFields.map((field) => [field.id, field]));
+  const getColumnLabel = (c: ColumnKey): string => {
+    const fieldId = parseCustomFieldKey(c);
+    if (fieldId) return customFieldById.get(fieldId)?.name ?? c;
+    return columnLabels[c as BuiltinColumnKey];
+  };
 
   function submitQuickCreate(title: string, status: Status | undefined, clear: () => void) {
     if (!createItem) return;
@@ -177,8 +196,139 @@ export function WorkTable({
   const statusLabel = (row: TableRow) =>
     row.statusName + (statuses.find((s) => s.id === row.statusId)?.enabled ? '' : '（已停用）');
 
-  function value(row: TableRow, column: ColumnKey): ReactNode {
+  function value(row: TableRow, column: ColumnKey, hasNestedChildren = false): ReactNode {
     const short = `${project.code}-${row.number}`;
+    const customFieldId = parseCustomFieldKey(column);
+    if (customFieldId) {
+      const def = customFieldById.get(customFieldId);
+      if (!def) return null;
+      const rawValue = row.customFields?.[customFieldId];
+      if (archived || !def.enabled) {
+        const display = formatCustomFieldDisplay(def, rawValue);
+        return <span className="work-cf-readonly">{display || '—'}</span>;
+      }
+      if (def.fieldType === 'single_select') {
+        const currentValue = typeof rawValue === 'string' ? rawValue : '';
+        const visibleOptions = def.options.filter((opt) => opt.enabled || opt.id === currentValue);
+        return (
+          <select
+            className="work-cell-select"
+            aria-label={`${def.name} ${short}`}
+            defaultValue={currentValue}
+            disabled={pending}
+            onChange={(event) => {
+              const element = event.currentTarget;
+              const nextValue = element.value || null;
+              run(
+                {
+                  kind: 'edit',
+                  id: row.id,
+                  version: row.version,
+                  patch: { customFields: { [def.id]: nextValue } },
+                },
+                row,
+                {
+                  reset: () => {
+                    element.value = currentValue;
+                  },
+                },
+              );
+            }}
+          >
+            <option value="">—</option>
+            {visibleOptions.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.label}
+                {!opt.enabled ? '（已停用）' : ''}
+              </option>
+            ))}
+          </select>
+        );
+      }
+      if (def.fieldType === 'number') {
+        const currentText = typeof rawValue === 'number' ? String(rawValue) : '';
+        const commitNumber = (element: HTMLInputElement) => {
+          if (element.validity.badInput) {
+            element.value = currentText;
+            return;
+          }
+          const trimmed = element.value.trim();
+          if (trimmed === '') {
+            if (rawValue === undefined) return;
+            run(
+              {
+                kind: 'edit',
+                id: row.id,
+                version: row.version,
+                patch: { customFields: { [def.id]: null } },
+              },
+              row,
+              {
+                reset: () => {
+                  element.value = currentText;
+                },
+              },
+            );
+            return;
+          }
+          const parsed = Number(trimmed);
+          if (!Number.isFinite(parsed)) {
+            element.value = currentText;
+            return;
+          }
+          if (parsed === rawValue) return;
+          run(
+            {
+              kind: 'edit',
+              id: row.id,
+              version: row.version,
+              patch: { customFields: { [def.id]: parsed } },
+            },
+            row,
+            {
+              reset: () => {
+                element.value = currentText;
+              },
+            },
+          );
+        };
+        return (
+          <input
+            type="number"
+            step="any"
+            className="work-cell-number-input"
+            aria-label={`${def.name} ${short}`}
+            defaultValue={currentText}
+            disabled={pending}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                event.currentTarget.blur();
+              } else if (event.key === 'Escape') {
+                event.preventDefault();
+                event.currentTarget.value = currentText;
+                event.currentTarget.blur();
+              }
+            }}
+            onBlur={(event) => commitNumber(event.currentTarget)}
+          />
+        );
+      }
+      const selectedIds = Array.isArray(rawValue) ? rawValue : [];
+      const chips = selectedIds
+        .map((id) => def.options.find((opt) => opt.id === id))
+        .filter((opt): opt is NonNullable<typeof opt> => Boolean(opt));
+      if (chips.length === 0) return <span className="work-cf-readonly">—</span>;
+      return (
+        <div className="work-cf-chips">
+          {chips.map((opt) => (
+            <span key={opt.id} className="work-cf-chip">
+              {opt.label}
+            </span>
+          ))}
+        </div>
+      );
+    }
     const choice = (
       label: string,
       key: 'statusId' | 'type' | 'priority',
@@ -272,11 +422,46 @@ export function WorkTable({
             </form>
           );
         }
+        const isCollapsed = collapsedParents.has(row.id);
         return (
-          <div className="work-title-view">
-            <Link href={detail(row.id)} scroll={false} className="work-title-link">
-              {row.title}
-            </Link>
+          <div className={row.depth === 1 ? 'work-title-view work-title-child' : 'work-title-view'}>
+            <div className="work-title-main">
+              {row.depth === 1 ? (
+                <span className="work-tree-branch" aria-hidden="true">
+                  ↳
+                </span>
+              ) : hasNestedChildren ? (
+                <button
+                  type="button"
+                  className="work-tree-toggle"
+                  aria-expanded={!isCollapsed}
+                  aria-label={isCollapsed ? `展开 ${short} 的子工作项` : `折叠 ${short} 的子工作项`}
+                  onClick={() => toggleParent(row.id)}
+                >
+                  {isCollapsed ? '▸' : '▾'}
+                </button>
+              ) : null}
+              {row.depth === 0 && row.parentNumber !== null && (
+                <span
+                  className="work-parent-chip"
+                  title={`父工作项 ${project.code}-${row.parentNumber}${row.parentArchived ? '（已归档）' : ''}`}
+                >
+                  ↳ {project.code}-{row.parentNumber}
+                </span>
+              )}
+              <Link href={detail(row.id)} scroll={false} className="work-title-link">
+                {row.title}
+              </Link>
+              {row.childProgress && (
+                <span
+                  className="work-child-progress"
+                  aria-label={`子工作项进度 ${row.childProgress.completed}/${row.childProgress.total}`}
+                  title={`子工作项已完成 ${row.childProgress.completed}/${row.childProgress.total}`}
+                >
+                  {row.childProgress.completed}/{row.childProgress.total}
+                </span>
+              )}
+            </div>
             {!archived && (
               <button
                 type="button"
@@ -362,6 +547,11 @@ export function WorkTable({
   }
 
   function rows(items: TableRow[]) {
+    const parentsWithChildren = new Set<Id>();
+    for (const item of items) {
+      if (item.depth === 1 && item.parentId) parentsWithChildren.add(item.parentId);
+    }
+    const displayed = items.filter((w) => !(w.depth === 1 && w.parentId && collapsedParents.has(w.parentId)));
     return (
       <div className="work-table-scroll">
         <table className="work-table">
@@ -374,7 +564,7 @@ export function WorkTable({
               )}
               {columns.map((c) => (
                 <th scope="col" key={c} className={pinned(c)}>
-                  {columnLabels[c]}
+                  {getColumnLabel(c)}
                 </th>
               ))}
               <th scope="col" className="work-col-action">
@@ -383,47 +573,54 @@ export function WorkTable({
             </tr>
           </thead>
           <tbody>
-            {items.map((w) => (
-              <tr key={`${w.id}:${w.version}`}>
-                {!archived && (
-                  <td className="work-col-check">
-                    <input
-                      type="checkbox"
-                      aria-label={`选中 ${project.code}-${w.number}`}
-                      checked={selectedIds.has(w.id)}
-                      onChange={(e) =>
-                        select((list) => (e.target.checked ? [...list, w.id] : list.filter((id) => id !== w.id)))
-                      }
-                    />
-                  </td>
-                )}
-                {columns.map((c) => (
-                  <td key={c} className={pinned(c)}>
-                    {value(w, c)}
-                  </td>
-                ))}
-                <td className="work-col-action">
-                  {archived && !enabledStatuses.get(w.statusId)?.applicableTypes.includes(w.type) ? (
-                    <Link href={detail(w.id)} scroll={false} className="work-row-link">
-                      选择恢复状态
-                    </Link>
-                  ) : (
-                    <button
-                      type="button"
-                      className="work-row-action"
-                      disabled={pending}
-                      onClick={() =>
-                        run({ kind: archived ? 'restore' : 'archive', id: w.id, version: w.version }, w, {
-                          onSuccess: () => setEditingId((cur) => (cur === w.id ? null : cur)),
-                        })
-                      }
-                    >
-                      {archived ? '恢复' : '归档'}
-                    </button>
+            {displayed.map((w) => {
+              const hasNestedChildren = parentsWithChildren.has(w.id);
+              return (
+                <tr
+                  key={`${w.id}:${w.version}`}
+                  className={w.depth === 1 ? 'work-row-child' : undefined}
+                  data-depth={w.depth}
+                >
+                  {!archived && (
+                    <td className="work-col-check">
+                      <input
+                        type="checkbox"
+                        aria-label={`选中 ${project.code}-${w.number}`}
+                        checked={selectedIds.has(w.id)}
+                        onChange={(e) =>
+                          select((list) => (e.target.checked ? [...list, w.id] : list.filter((id) => id !== w.id)))
+                        }
+                      />
+                    </td>
                   )}
-                </td>
-              </tr>
-            ))}
+                  {columns.map((c) => (
+                    <td key={c} className={pinned(c)}>
+                      {value(w, c, hasNestedChildren)}
+                    </td>
+                  ))}
+                  <td className="work-col-action">
+                    {archived && !enabledStatuses.get(w.statusId)?.applicableTypes.includes(w.type) ? (
+                      <Link href={detail(w.id)} scroll={false} className="work-row-link">
+                        选择恢复状态
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        className="work-row-action"
+                        disabled={pending}
+                        onClick={() =>
+                          run({ kind: archived ? 'restore' : 'archive', id: w.id, version: w.version }, w, {
+                            onSuccess: () => setEditingId((cur) => (cur === w.id ? null : cur)),
+                          })
+                        }
+                      >
+                        {archived ? '恢复' : '归档'}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

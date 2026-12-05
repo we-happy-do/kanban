@@ -16,10 +16,19 @@ import { getIterationMemberStats } from '../reporting/members';
 import { changeCategorySchema, categories } from '../reporting/types';
 import { defaultView, queryTable } from '../views/queries';
 import { getItem } from '../work-items/commands';
-import { listItemComments } from '../work-items/comments';
+import { listItemComments, loadChecklistProgress } from '../work-items/comments';
+import { listCustomFields, loadItemFieldValues } from '../work-items/custom-fields';
 import type { ItemSnapshot } from '../work-items/events';
+import { loadHierarchySummaries, type ItemProgress } from '../work-items/hierarchy';
 import { listIterations, requireScope } from '../work-items/settings';
-import { sameScope, type WorkItem } from '../work-items/types';
+import {
+  sameScope,
+  type CustomFieldDef,
+  type CustomFieldType,
+  type CustomFieldValue,
+  type WorkItem,
+} from '../work-items/types';
+import { formatCustomFieldDisplay } from '../../ui/workspace/custom-field-view';
 
 const project = z.object({ projectId: idSchema });
 const iteration = project.extend({ iterationId: idSchema, type: typeFilterSchema.optional() });
@@ -53,7 +62,44 @@ const scopeLink = (p: Id) => link(`/projects/${p}`);
 function assignee(id: Id | null, displayName: string | null) {
   return id === null ? null : { id, displayName };
 }
-function workItem(p: ProjectRef, w: WorkItem, displayName: string | null) {
+const emptyProgress: ItemProgress = { completed: 0, total: 0 };
+
+type ProjectedCustomField = {
+  fieldId: Id;
+  name: string;
+  type: CustomFieldType;
+  value: CustomFieldValue;
+  displayValue: string;
+};
+
+function projectCustomFields(
+  defs: readonly CustomFieldDef[],
+  values: Record<Id, CustomFieldValue> | undefined,
+): ProjectedCustomField[] {
+  if (!values) return [];
+  const result: ProjectedCustomField[] = [];
+  for (const def of defs) {
+    const value = values[def.id];
+    if (value === undefined) continue;
+    result.push({
+      fieldId: def.id,
+      name: def.name,
+      type: def.fieldType,
+      value,
+      displayValue: formatCustomFieldDisplay(def, value),
+    });
+  }
+  return result;
+}
+
+function workItem(
+  p: ProjectRef,
+  w: WorkItem,
+  displayName: string | null,
+  childProgress: ItemProgress | null,
+  checklistProgress: ItemProgress,
+  customFields: ProjectedCustomField[],
+) {
   return {
     id: w.id,
     projectId: p.id,
@@ -67,6 +113,10 @@ function workItem(p: ProjectRef, w: WorkItem, displayName: string | null) {
     priority: w.priority,
     dueDate: w.dueDate,
     scope: w.scope,
+    parentId: w.parentId,
+    childProgress,
+    checklistProgress,
+    customFields,
     archivedAt: w.archivedAt,
     createdAt: w.createdAt,
     url: itemLink(p.id, w.id),
@@ -120,11 +170,26 @@ export async function read(operation: ReadOperation, actor: Actor, raw: unknown)
         await requireScope(p.id, scope);
         const w = await getItem(actor, p.id, itemId);
         if (!sameScope(scope, w.scope)) throw new DomainError('not_found');
-        const members = w.assigneeId ? await listProjectMembers(actor, p.id) : [];
+        const [members, hierarchies, checklists, customFieldDefs, customFieldValues] = await Promise.all([
+          w.assigneeId ? listProjectMembers(actor, p.id) : Promise.resolve([]),
+          loadHierarchySummaries(actor, p.id, [w.id]),
+          loadChecklistProgress(actor, p.id, [w.id]),
+          listCustomFields(actor, p.id),
+          loadItemFieldValues(actor, p.id, [w.id]),
+        ]);
         return {
           projectId: p.id,
           scope,
-          items: [workItem(p, w, members.find((m) => m.id === w.assigneeId)?.displayName ?? null)],
+          items: [
+            workItem(
+              p,
+              w,
+              members.find((m) => m.id === w.assigneeId)?.displayName ?? null,
+              hierarchies.get(w.id)?.childProgress ?? null,
+              checklists.get(w.id) ?? emptyProgress,
+              projectCustomFields(customFieldDefs, customFieldValues.get(w.id)),
+            ),
+          ],
           nextCursor: null,
         };
       }
@@ -135,10 +200,24 @@ export async function read(operation: ReadOperation, actor: Actor, raw: unknown)
         cursor,
       });
       if (page.kind !== 'flat') throw new Error('Expected flat work-item page');
+      const itemIds = page.items.map((row) => row.id);
+      const [checklists, customFieldDefs] = await Promise.all([
+        loadChecklistProgress(actor, p.id, itemIds),
+        listCustomFields(actor, p.id),
+      ]);
       return {
         projectId: p.id,
         scope,
-        items: page.items.map((row) => workItem(p, row, row.assigneeName)),
+        items: page.items.map((row) =>
+          workItem(
+            p,
+            row,
+            row.assigneeName,
+            row.childProgress,
+            checklists.get(row.id) ?? emptyProgress,
+            projectCustomFields(customFieldDefs, row.customFields),
+          ),
+        ),
         nextCursor: page.nextCursor,
       };
     }

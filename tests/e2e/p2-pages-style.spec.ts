@@ -284,7 +284,7 @@ test.describe.serial('P2 app pages style unification (Task 2: work item detail)'
       expect(mainBox!.x).toBeLessThan(propsBox!.x);
       expect(propsBox!.y).toBeLessThan(archiveBox!.y);
 
-      await page.getByLabel('标题').fill('已更新工作项标题');
+      await page.getByLabel('标题', { exact: true }).fill('已更新工作项标题');
       await page.getByLabel('详情描述').fill('第一行详情\n第二行验收标准');
       await page.getByRole('combobox', { name: '状态', exact: true }).selectOption(extraStartedId);
       await page.getByRole('combobox', { name: '优先级', exact: true }).selectOption('urgent');
@@ -295,7 +295,7 @@ test.describe.serial('P2 app pages style unification (Task 2: work item detail)'
       await page.reload();
 
       await expect(page.getByRole('heading', { level: 1 })).toContainText('DET-1 · 已更新工作项标题');
-      await expect(page.getByLabel('标题')).toHaveValue('已更新工作项标题');
+      await expect(page.getByLabel('标题', { exact: true })).toHaveValue('已更新工作项标题');
       await expect(page.getByLabel('详情描述')).toHaveValue('第一行详情\n第二行验收标准');
       await expect(page.getByRole('combobox', { name: '状态', exact: true })).toHaveValue(extraStartedId);
       await expect(page.getByRole('combobox', { name: '优先级', exact: true })).toHaveValue('urgent');
@@ -323,7 +323,7 @@ test.describe.serial('P2 app pages style unification (Task 2: work item detail)'
       await expect(page.getByRole('heading', { level: 1 })).toContainText('DET-2 · 并发冲突工作项');
       await editItem(adminActor, projectId, conflictItemId, 1, { title: '服务端并发更新标题' });
 
-      await page.getByLabel('标题').fill('本地过时版本提交');
+      await page.getByLabel('标题', { exact: true }).fill('本地过时版本提交');
       await page.getByRole('button', { name: '保存工作项', exact: true }).click();
 
       const alert = page.locator('main').getByRole('alert');
@@ -641,7 +641,7 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       ).toBeVisible();
 
       const cards = page.locator('.app-card');
-      await expect(cards).toHaveCount(5);
+      await expect(cards).toHaveCount(6);
       await expect(cards.nth(0).getByRole('heading', { name: '迭代', exact: true })).toBeVisible();
       await expect(cards.nth(1).getByRole('heading', { name: '状态', exact: true })).toBeVisible();
       await expect(cards.nth(2).getByRole('heading', { name: '成员', exact: true })).toBeVisible();

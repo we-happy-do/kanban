@@ -1,0 +1,335 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useId, useState, useTransition, type FormEvent } from 'react';
+import { createChildItemAction, searchParentCandidatesAction } from '@/app/projects/[projectId]/actions';
+import type { Id, Scope } from '@/server/contracts';
+import type { ChildItemSummary, ItemProgress, ParentCandidate } from '@/server/work-items/hierarchy';
+import type { Iteration, WorkItem } from '@/server/work-items/types';
+import { resolveStatusColor } from '@/ui/workspace/status-colors';
+import type { SaveItemAction } from './item-detail-editor';
+
+type ParentInfo = (ParentCandidate & { archived: boolean }) | null;
+
+type Props = {
+  mode: 'page' | 'drawer';
+  projectId: Id;
+  projectCode: string;
+  item: WorkItem;
+  iterations: Iteration[];
+  parent: ParentInfo;
+  childrenItems: ChildItemSummary[];
+  childProgress: ItemProgress | null;
+  saveAction: SaveItemAction;
+  onItemUpdated: (item: WorkItem) => void;
+};
+
+function computeProgress(items: readonly ChildItemSummary[]): ItemProgress | null {
+  const active = items.filter((child) => !child.archivedAt);
+  if (active.length === 0) return null;
+  return {
+    completed: active.filter((child) => child.statusCategory === 'completed').length,
+    total: active.length,
+  };
+}
+
+export function HierarchySection({
+  mode,
+  projectId,
+  projectCode,
+  item,
+  iterations,
+  parent,
+  childrenItems,
+  childProgress,
+  saveAction,
+  onItemUpdated,
+}: Props) {
+  const headingId = useId();
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const [pending, startTransition] = useTransition();
+
+  const [updatedChildren, setUpdatedChildren] = useState<{
+    previous: ChildItemSummary[];
+    items: ChildItemSummary[];
+  }>();
+  const [parentOverride, setParentOverride] = useState<{ itemId: Id; parentId: Id | null; info: ParentInfo }>();
+  const [childTitle, setChildTitle] = useState('');
+  const [error, setError] = useState('');
+
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [candidates, setCandidates] = useState<ParentCandidate[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  const readOnly = Boolean(item.archivedAt);
+  const children = updatedChildren?.previous === childrenItems ? updatedChildren.items : childrenItems;
+  const progress = updatedChildren?.previous === childrenItems ? computeProgress(children) : childProgress;
+
+  const currentParent: ParentInfo =
+    parentOverride && parentOverride.itemId === item.id && parentOverride.parentId === item.parentId
+      ? parentOverride.info
+      : item.parentId
+        ? parent
+        : null;
+
+  const iterationById = new Map(iterations.map((iter) => [iter.id, iter]));
+  const scopeLabel = (scope: Scope) =>
+    scope.kind === 'backlog' ? '待办池' : (iterationById.get(scope.iterationId)?.name ?? '迭代');
+
+  const currentIterationArchived =
+    item.scope.kind === 'iteration' && Boolean(iterationById.get(item.scope.iterationId)?.archivedAt);
+  const writableScope: Scope = currentIterationArchived ? { kind: 'backlog' } : item.scope;
+
+  function itemHref(targetId: Id) {
+    if (mode === 'drawer') {
+      const next = new URLSearchParams(searchParams.toString());
+      next.set('item', targetId);
+      const qs = next.toString();
+      return qs ? `${pathname}?${qs}` : pathname;
+    }
+    return `/projects/${projectId}/items/${targetId}`;
+  }
+
+  async function loadCandidates(query: string) {
+    setSearching(true);
+    setError('');
+    try {
+      const res = await searchParentCandidatesAction(projectId, item.id, query);
+      if (!res.ok) {
+        setError(res.error);
+        setCandidates([]);
+        return;
+      }
+      setCandidates(res.items);
+    } catch {
+      setError('加载父工作项候选列表失败，请重试。');
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  function handleOpenPicker() {
+    setPickerOpen(true);
+    setSearch('');
+    void loadCandidates('');
+  }
+
+  function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void loadCandidates(search);
+  }
+
+  function handleLinkParent(candidate: ParentCandidate) {
+    setError('');
+    startTransition(async () => {
+      try {
+        const res = await saveAction(item.id, item.version, { parentId: candidate.id });
+        if (!res.ok) {
+          setError(res.error);
+          return;
+        }
+        setParentOverride({
+          itemId: item.id,
+          parentId: res.item.parentId,
+          info: { ...candidate, archived: false },
+        });
+        setPickerOpen(false);
+        onItemUpdated(res.item);
+        router.refresh();
+      } catch {
+        setError('关联父工作项失败，请重试。');
+      }
+    });
+  }
+
+  function handleUnlinkParent() {
+    setError('');
+    startTransition(async () => {
+      try {
+        const res = await saveAction(item.id, item.version, { parentId: null });
+        if (!res.ok) {
+          setError(res.error);
+          return;
+        }
+        setParentOverride({ itemId: item.id, parentId: null, info: null });
+        onItemUpdated(res.item);
+        router.refresh();
+      } catch {
+        setError('解除父工作项关联失败，请重试。');
+      }
+    });
+  }
+
+  function handleCreateChild(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!childTitle.trim()) return;
+    setError('');
+    startTransition(async () => {
+      try {
+        const res = await createChildItemAction(projectId, item.id, writableScope, childTitle);
+        if (!res.ok) {
+          setError(res.error);
+          return;
+        }
+        setUpdatedChildren({ previous: childrenItems, items: res.children });
+        setChildTitle('');
+        router.refresh();
+      } catch {
+        setError('创建子任务失败，请重试。');
+      }
+    });
+  }
+
+  return (
+    <section className="app-card item-collaboration-card" aria-labelledby={headingId}>
+      <div className="app-card-header">
+        <div className="item-hierarchy-header">
+          <h2 id={headingId} className="app-card-title">
+            子工作项
+          </h2>
+          {progress && (
+            <span className="app-chip item-hierarchy-progress" aria-label="子工作项完成进度">
+              {progress.completed}/{progress.total}
+            </span>
+          )}
+        </div>
+        {!item.parentId && children.length === 0 && !readOnly && !pickerOpen && (
+          <button type="button" className="ws-btn" disabled={pending} onClick={handleOpenPicker}>
+            关联父工作项
+          </button>
+        )}
+      </div>
+
+      <div className="app-card-body item-collaboration-body">
+        {error && (
+          <p role="alert" className="ws-alert">
+            {error}
+          </p>
+        )}
+
+        {currentParent && (
+          <div className="item-hierarchy-parent">
+            <div className="item-hierarchy-parent-info">
+              <span className="item-hierarchy-parent-label">父工作项</span>
+              <Link href={itemHref(currentParent.id)} scroll={mode !== 'drawer'} className="item-hierarchy-link">
+                {projectCode}-{currentParent.number} · {currentParent.title}
+              </Link>
+              {currentParent.archived && <span className="ws-badge ws-badge-archived">已归档</span>}
+            </div>
+            {!readOnly && (
+              <button type="button" className="ws-btn" disabled={pending} onClick={handleUnlinkParent}>
+                解除关联
+              </button>
+            )}
+          </div>
+        )}
+
+        {pickerOpen && !item.parentId && children.length === 0 && !readOnly && (
+          <div className="item-hierarchy-picker">
+            <form className="item-collaboration-controls" onSubmit={handleSearchSubmit}>
+              <input
+                className="app-input"
+                aria-label="搜索父工作项"
+                placeholder={`搜索父工作项标题或编号（如 ${projectCode}-1）`}
+                value={search}
+                disabled={pending}
+                onChange={(event) => setSearch(event.currentTarget.value)}
+              />
+              <button type="submit" className="ws-btn" disabled={pending || searching}>
+                搜索
+              </button>
+              <button type="button" className="ws-btn" disabled={pending} onClick={() => setPickerOpen(false)}>
+                取消
+              </button>
+            </form>
+            {searching ? (
+              <p className="item-collaboration-empty">正在搜索候选父工作项...</p>
+            ) : candidates.length === 0 ? (
+              <p className="item-collaboration-empty">暂无可关联的未归档根工作项</p>
+            ) : (
+              <ul className="item-hierarchy-candidates">
+                {candidates.map((candidate) => (
+                  <li key={candidate.id} className="item-hierarchy-candidate-row">
+                    <button
+                      type="button"
+                      className="item-hierarchy-candidate-btn"
+                      disabled={pending}
+                      onClick={() => handleLinkParent(candidate)}
+                    >
+                      <span className="item-hierarchy-key">
+                        {projectCode}-{candidate.number}
+                      </span>
+                      <span className="item-hierarchy-title">{candidate.title}</span>
+                      <span className="app-chip">{scopeLabel(candidate.scope)}</span>
+                      <span className="item-hierarchy-status-meta">{candidate.statusName}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {children.length > 0 ? (
+          <ul className="item-hierarchy-list">
+            {children.map((child) => {
+              const color = resolveStatusColor(child.statusColor, child.statusCategory);
+              return (
+                <li key={child.id} className="item-hierarchy-row" data-archived={Boolean(child.archivedAt)}>
+                  <Link href={itemHref(child.id)} scroll={mode !== 'drawer'} className="item-hierarchy-row-link">
+                    <span className="item-hierarchy-key">
+                      {projectCode}-{child.number}
+                    </span>
+                    <span className="item-hierarchy-title">{child.title}</span>
+                  </Link>
+                  <div className="item-hierarchy-row-meta">
+                    <span className="app-chip">{scopeLabel(child.scope)}</span>
+                    <span className="ws-status-pill" data-category={child.statusCategory} data-status-color={color}>
+                      <span className="ws-status-dot" data-status-color={color} aria-hidden="true" />
+                      {child.statusName}
+                    </span>
+                    {child.assigneeName && <span className="item-hierarchy-assignee">{child.assigneeName}</span>}
+                    {child.archivedAt && <span className="ws-badge ws-badge-archived">已归档</span>}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          !item.parentId && <p className="item-collaboration-empty">暂无子工作项</p>
+        )}
+
+        {readOnly ? (
+          <p className="item-collaboration-empty">已归档工作项不可添加子任务。</p>
+        ) : item.parentId ? (
+          <p className="item-collaboration-empty">当前工作项已是子工作项，仅支持两层层级，不可再添加子任务。</p>
+        ) : (
+          <div className="item-hierarchy-add">
+            <form className="item-collaboration-controls" onSubmit={handleCreateChild}>
+              <input
+                className="app-input"
+                aria-label="新子任务标题"
+                placeholder="输入子任务标题"
+                required
+                maxLength={240}
+                value={childTitle}
+                disabled={pending}
+                onChange={(event) => setChildTitle(event.currentTarget.value)}
+              />
+              <button type="submit" className="ws-btn" disabled={pending || !childTitle.trim()}>
+                + 添加子任务
+              </button>
+            </form>
+            {currentIterationArchived && (
+              <p className="item-collaboration-empty">当前迭代已归档，新子任务将创建在待办池。</p>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

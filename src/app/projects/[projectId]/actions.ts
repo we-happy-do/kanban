@@ -22,6 +22,12 @@ import { requireProject } from '@/server/projects/access';
 import { loadItemDetailPayload, type ItemDetailPayload } from '@/server/work-items/detail';
 import { archiveItem, createItem, editItem, restoreItem } from '@/server/work-items/commands';
 import {
+  listItemChildren,
+  listParentCandidates,
+  type ChildItemSummary,
+  type ParentCandidate,
+} from '@/server/work-items/hierarchy';
+import {
   reorderStatus,
   saveIteration,
   saveStatus,
@@ -29,7 +35,7 @@ import {
   setIterationArchived,
   setStatusEnabled,
 } from '@/server/work-items/settings';
-import { fieldsSchema, type WorkItem, type WorkItemFields } from '@/server/work-items/types';
+import { fieldsSchema, type WorkItem, type WorkItemEditPatch } from '@/server/work-items/types';
 import { requirePageActor, requireSameOrigin } from '../../login/session';
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? '');
@@ -173,7 +179,7 @@ export async function saveItemInlineAction(
   projectId: Id,
   itemId: Id,
   version: number,
-  raw: Partial<WorkItemFields>,
+  raw: WorkItemEditPatch,
 ): Promise<{ ok: true; item: WorkItem } | { ok: false; error: string }> {
   const actor = await requirePageActor();
   try {
@@ -185,10 +191,60 @@ export async function saveItemInlineAction(
     return { ok: true, item };
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
-    if (error.code === 'invalid' && error.message !== error.code) {
+    if ((error.code === 'invalid' || error.code === 'conflict') && error.message !== error.code) {
       return { ok: false, error: error.message };
     }
     return { ok: false, error: itemSaveErrorText[error.code] };
+  }
+}
+
+export async function searchParentCandidatesAction(
+  projectId: Id,
+  excludeItemId?: Id,
+  search?: string,
+): Promise<{ ok: true; items: ParentCandidate[]; nextCursor: string | null } | { ok: false; error: string }> {
+  const actor = await requirePageActor();
+  try {
+    await requireSameOrigin();
+    const page = await listParentCandidates(actor, projectId, {
+      excludeItemId: excludeItemId || undefined,
+      search: search ?? '',
+    });
+    return { ok: true, items: page.items, nextCursor: page.nextCursor };
+  } catch (error) {
+    if (!(error instanceof DomainError)) throw error;
+    return { ok: false, error: error.code === 'not_found' ? '项目不可见。' : '无法加载父工作项候选列表。' };
+  }
+}
+
+export async function createChildItemAction(
+  projectId: Id,
+  parentId: Id,
+  scope: Scope,
+  title: string,
+): Promise<{ ok: true; item: WorkItem; children: ChildItemSummary[] } | { ok: false; error: string }> {
+  const actor = await requirePageActor();
+  try {
+    await requireSameOrigin();
+    if (typeof title !== 'string' || !title.trim()) {
+      return { ok: false, error: '子任务标题不能为空。' };
+    }
+    const item = await createItem(actor, projectId, {
+      title,
+      scope,
+      type: 'task',
+      parentId: parse(idSchema, parentId),
+    });
+    const children = await listItemChildren(actor, projectId, parentId);
+    revalidatePath(`/projects/${projectId}`);
+    revalidatePath(itemUrl(projectId, parentId));
+    return { ok: true, item, children };
+  } catch (error) {
+    if (!(error instanceof DomainError)) throw error;
+    if ((error.code === 'invalid' || error.code === 'conflict') && error.message !== error.code) {
+      return { ok: false, error: error.message };
+    }
+    return { ok: false, error: createItemErrorText[error.code] };
   }
 }
 

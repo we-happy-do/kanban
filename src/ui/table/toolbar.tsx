@@ -4,13 +4,23 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type CSSProperties, type FormEvent } from 'react';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/app/projects/[projectId]/actions';
+import type { Id } from '@/server/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { SavedView } from '@/server/views/preferences';
-import type { ColumnKey, Filters, GroupKey, SortKey, ViewConfig } from '@/server/views/queries';
+import type {
+  BuiltinColumnKey,
+  BuiltinGroupKey,
+  ColumnKey,
+  Filters,
+  GroupKey,
+  SortKey,
+  ViewConfig,
+} from '@/server/views/queries';
 import type { QuickFilterKey } from '@/server/views/quick-filters';
-import type { Status } from '@/server/work-items/types';
+import type { CustomFieldDef, Status } from '@/server/work-items/types';
 import type { ProjectWorkflowConfig } from '../workspace/workflow-helpers';
 import { CreateItemDialog } from '@/ui/workspace/create-item-dialog';
+import { customFieldColumnKey, parseCustomFieldKey } from '@/ui/workspace/custom-field-view';
 import { countActiveFilters } from '@/ui/workspace/model';
 import { WorkspacePopover } from '@/ui/workspace/popover';
 import { QuickFilterBar } from '@/ui/workspace/quick-filter-bar';
@@ -34,6 +44,7 @@ export type TableToolbarProps = {
   statuses: Status[];
   workflow?: ProjectWorkflowConfig;
   members: ProjectMember[];
+  customFields?: CustomFieldDef[];
   createView: (form: FormData) => Promise<void>;
   updateView: (form: FormData) => Promise<void>;
   removeView: (form: FormData) => Promise<void>;
@@ -45,6 +56,7 @@ type FilterDraft = {
   assignees: string[];
   types: NonNullable<Filters['types']>;
   priorities: NonNullable<Filters['priorities']>;
+  customFields: Record<Id, Id[]>;
 };
 
 type ColumnsDraft = {
@@ -52,15 +64,22 @@ type ColumnsDraft = {
   titlePinned: boolean;
 };
 
-const allColumns = Object.keys(columnLabels) as ColumnKey[];
-const groupOptions: readonly GroupKey[] = ['status', 'assignee', 'type', 'priority'];
+const builtinColumns = Object.keys(columnLabels) as BuiltinColumnKey[];
+const builtinGroupOptions: readonly BuiltinGroupKey[] = ['status', 'assignee', 'type', 'priority'];
 
 function cloneFilters(filters: Filters): FilterDraft {
+  const customFields: Record<Id, Id[]> = {};
+  if (filters.customFields) {
+    for (const [fieldId, optionIds] of Object.entries(filters.customFields)) {
+      if (optionIds.length > 0) customFields[fieldId] = [...optionIds];
+    }
+  }
   return {
     statusIds: [...(filters.statusIds ?? [])],
     assignees: [...(filters.assignees ?? [])],
     types: [...(filters.types ?? [])],
     priorities: [...(filters.priorities ?? [])],
+    customFields,
   };
 }
 
@@ -70,6 +89,11 @@ function packFilters(draft: FilterDraft): Filters {
   if (draft.assignees.length > 0) next.assignees = draft.assignees;
   if (draft.types.length > 0) next.types = draft.types;
   if (draft.priorities.length > 0) next.priorities = draft.priorities;
+  const customFields: Record<Id, Id[]> = {};
+  for (const [fieldId, optionIds] of Object.entries(draft.customFields)) {
+    if (optionIds.length > 0) customFields[fieldId] = optionIds;
+  }
+  if (Object.keys(customFields).length > 0) next.customFields = customFields;
   return next;
 }
 
@@ -271,12 +295,33 @@ export function TableToolbar({
   statuses,
   workflow,
   members,
+  customFields = [],
   createView,
   updateView,
   removeView,
   createItem,
 }: TableToolbarProps) {
   const router = useRouter();
+  const enabledCustomFields = customFields.filter((field) => field.enabled);
+  const customFieldById = new Map(customFields.map((field) => [field.id, field]));
+  const filterableCustomFields = enabledCustomFields.filter(
+    (field) => field.fieldType === 'single_select' || field.fieldType === 'multi_select',
+  );
+  const groupOptions: GroupKey[] = [
+    ...builtinGroupOptions,
+    ...enabledCustomFields
+      .filter((field) => field.fieldType === 'single_select')
+      .map((field) => customFieldColumnKey(field.id)),
+  ];
+  const allColumns: ColumnKey[] = [
+    ...builtinColumns,
+    ...enabledCustomFields.map((field) => customFieldColumnKey(field.id)),
+  ];
+  const getColumnLabel = (key: ColumnKey): string => {
+    const fieldId = parseCustomFieldKey(key);
+    if (fieldId) return customFieldById.get(fieldId)?.name ?? key;
+    return columnLabels[key as BuiltinColumnKey];
+  };
   const [prevConfig, setPrevConfig] = useState(config);
   const [filterDraft, setFilterDraft] = useState<FilterDraft>(() => cloneFilters(config.filters));
   const [groupDraft, setGroupDraft] = useState<GroupKey[]>(() => [...config.groupBy]);
@@ -460,6 +505,39 @@ export function TableToolbar({
                       )}
                     </div>
                   </fieldset>
+
+                  {filterableCustomFields.map((field) => {
+                    const selectedIds = filterDraft.customFields[field.id] ?? [];
+                    const visibleOptions = field.options.filter((opt) => opt.enabled || selectedIds.includes(opt.id));
+                    if (visibleOptions.length === 0) return null;
+                    return (
+                      <fieldset key={field.id} style={fieldsetStyle}>
+                        <legend style={legendStyle}>{field.name}</legend>
+                        <div style={checkListStyle}>
+                          {visibleOptions.map((opt) => (
+                            <label key={opt.id} style={checkLabelStyle}>
+                              <input
+                                type="checkbox"
+                                checked={selectedIds.includes(opt.id)}
+                                onChange={(event) =>
+                                  setFilterDraft((draft) => {
+                                    const current = draft.customFields[field.id] ?? [];
+                                    const updated = toggleValue(current, opt.id, event.target.checked);
+                                    const nextCustom = { ...draft.customFields };
+                                    if (updated.length > 0) nextCustom[field.id] = updated;
+                                    else delete nextCustom[field.id];
+                                    return { ...draft, customFields: nextCustom };
+                                  })
+                                }
+                              />
+                              {opt.label}
+                              {!opt.enabled ? '（已停用）' : ''}
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+                    );
+                  })}
                 </div>
 
                 <div style={panelFooterStyle}>
@@ -467,7 +545,9 @@ export function TableToolbar({
                     type="button"
                     className="ws-btn"
                     style={smallBtnStyle}
-                    onClick={() => setFilterDraft({ statusIds: [], assignees: [], types: [], priorities: [] })}
+                    onClick={() =>
+                      setFilterDraft({ statusIds: [], assignees: [], types: [], priorities: [], customFields: {} })
+                    }
                   >
                     清空
                   </button>
@@ -530,7 +610,7 @@ export function TableToolbar({
                             value={key}
                             disabled={groupDraft.includes(key) && groupDraft[index] !== key}
                           >
-                            {columnLabels[key]}
+                            {getColumnLabel(key)}
                           </option>
                         ))}
                       </select>
@@ -654,12 +734,12 @@ export function TableToolbar({
                     style={selectStyle}
                     value=""
                     onChange={(event) => {
-                      const key = event.target.value as ColumnKey;
+                      const key = event.target.value as BuiltinColumnKey;
                       if (key) setSortDraft((prev) => [...prev, { key, direction: 'asc' }]);
                     }}
                   >
                     <option value="">请选择</option>
-                    {allColumns
+                    {builtinColumns
                       .filter((key) => !sortDraft.some((s) => s.key === key))
                       .map((key) => (
                         <option key={key} value={key}>
@@ -719,13 +799,13 @@ export function TableToolbar({
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                       {columnsDraft.columns.map((key, index) => (
                         <div key={key} style={rowItemStyle}>
-                          <span>{columnLabels[key]}</span>
+                          <span>{getColumnLabel(key)}</span>
                           <span style={{ display: 'inline-flex', gap: '4px' }}>
                             <button
                               type="button"
                               className="ws-btn"
                               style={smallBtnStyle}
-                              aria-label={`向左移动${columnLabels[key]}列`}
+                              aria-label={`向左移动${getColumnLabel(key)}列`}
                               disabled={index === 0}
                               onClick={() =>
                                 setColumnsDraft((prev) => ({
@@ -740,7 +820,7 @@ export function TableToolbar({
                               type="button"
                               className="ws-btn"
                               style={smallBtnStyle}
-                              aria-label={`向右移动${columnLabels[key]}列`}
+                              aria-label={`向右移动${getColumnLabel(key)}列`}
                               disabled={index >= columnsDraft.columns.length - 1}
                               onClick={() =>
                                 setColumnsDraft((prev) => ({
@@ -782,7 +862,7 @@ export function TableToolbar({
                               style={smallBtnStyle}
                               onClick={() => setColumnsDraft((prev) => ({ ...prev, columns: [...prev.columns, k] }))}
                             >
-                              显示{columnLabels[k]}
+                              显示{getColumnLabel(k)}
                             </button>
                           ))}
                       </div>

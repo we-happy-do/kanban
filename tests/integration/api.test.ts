@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { authenticateToken, issueToken } from '../../src/server/integrations/tokens';
-import { listItemComments } from '../../src/server/work-items/comments';
-import { archiveItem, getItem } from '../../src/server/work-items/commands';
+import { addChecklistItem, listItemComments, updateChecklistItem } from '../../src/server/work-items/comments';
+import { archiveItem, createItem, getItem } from '../../src/server/work-items/commands';
+import { listStatuses } from '../../src/server/work-items/settings';
 import { seedPagedComments, seedReadProjects, startTestWeb } from '../support/fixtures';
 import { withTestDatabase } from '../support/setup-db';
 
@@ -116,4 +117,150 @@ test('enforces_allow_comments_on_item_comments_endpoint', async () => {
     expect(missing.status).toBe(404);
     expect(await missing.json()).toEqual({ error: 'not_found' });
   }
+});
+
+test('list_items_returns_hierarchy_and_checklist_progress_with_flat_cursor_compat', async () => {
+  const { actor, one } = fixture;
+  const projectId = one.project.id;
+  const scope = { kind: 'backlog' as const };
+  const [openStatus, , doneStatus] = await listStatuses(actor, projectId);
+
+  const parent = await createItem(actor, projectId, {
+    title: 'API Parent',
+    type: 'requirement',
+    statusId: openStatus.id,
+    scope,
+  });
+  const childDone = await createItem(actor, projectId, {
+    title: 'API Child Done',
+    type: 'task',
+    statusId: doneStatus.id,
+    scope,
+    parentId: parent.id,
+  });
+  const childOpen = await createItem(actor, projectId, {
+    title: 'API Child Open',
+    type: 'task',
+    statusId: openStatus.id,
+    scope,
+    parentId: parent.id,
+  });
+
+  const c1 = await addChecklistItem(actor, projectId, parent.id, { title: 'Step 1' });
+  await addChecklistItem(actor, projectId, parent.id, { title: 'Step 2' });
+  await updateChecklistItem(actor, projectId, parent.id, c1.id, { completed: true });
+
+  // Single-item lookup via itemId
+  const parentSingleRes = await get(`/projects/${projectId}/items?scope=backlog&itemId=${parent.id}`);
+  expect(parentSingleRes.status).toBe(200);
+  const parentSingle = await parentSingleRes.json();
+  expect(parentSingle.items).toHaveLength(1);
+  expect(parentSingle.items[0]).toMatchObject({
+    id: parent.id,
+    parentId: null,
+    childProgress: { completed: 1, total: 2 },
+    checklistProgress: { completed: 1, total: 2 },
+  });
+
+  const childSingleRes = await get(`/projects/${projectId}/items?scope=backlog&itemId=${childDone.id}`);
+  expect(childSingleRes.status).toBe(200);
+  const childSingle = await childSingleRes.json();
+  expect(childSingle.items).toHaveLength(1);
+  expect(childSingle.items[0]).toMatchObject({
+    id: childDone.id,
+    parentId: parent.id,
+    childProgress: null,
+    checklistProgress: { completed: 0, total: 0 },
+  });
+
+  // Paginated list lookup (default 50/page flat cursor)
+  const listRes = await get(`/projects/${projectId}/items?scope=backlog`);
+  expect(listRes.status).toBe(200);
+  const listBody = await listRes.json();
+  const byId = new Map<string, Record<string, unknown>>(
+    listBody.items.map((item: Record<string, unknown>) => [String(item.id), item]),
+  );
+  expect(byId.get(parent.id)).toMatchObject({
+    parentId: null,
+    childProgress: { completed: 1, total: 2 },
+    checklistProgress: { completed: 1, total: 2 },
+  });
+  expect(byId.get(childDone.id)).toMatchObject({
+    parentId: parent.id,
+    childProgress: null,
+    checklistProgress: { completed: 0, total: 0 },
+  });
+  expect(byId.get(childOpen.id)).toMatchObject({
+    parentId: parent.id,
+    childProgress: null,
+    checklistProgress: { completed: 0, total: 0 },
+  });
+  expect(JSON.stringify(listBody)).not.toMatch(/email|login|description|PRIVATE DESCRIPTION/);
+});
+
+test('api_and_mcp_list_items_project_custom_fields_with_historical_labels', async () => {
+  const { saveCustomField } = await import('../../src/server/work-items/custom-fields');
+  const { editItem } = await import('../../src/server/work-items/commands');
+  const { actor, one } = fixture;
+  const projectId = one.project.id;
+  const scope = { kind: 'backlog' as const };
+
+  const singleField = await saveCustomField(actor, projectId, {
+    name: '客户来源',
+    fieldType: 'single_select',
+    options: [{ label: '历史渠道' }, { label: '官网' }],
+  });
+  const [oldOpt, webOpt] = singleField.options;
+
+  const numField = await saveCustomField(actor, projectId, {
+    name: '预估工时',
+    fieldType: 'number',
+  });
+
+  const item = await createItem(actor, projectId, { title: '带自定义字段项', scope });
+  await editItem(actor, projectId, item.id, item.version, {
+    customFields: {
+      [singleField.id]: oldOpt.id,
+      [numField.id]: 5.5,
+    },
+  });
+
+  // Soft-disable oldOpt (still referenced by item)
+  await saveCustomField(actor, projectId, {
+    id: singleField.id,
+    name: '客户来源',
+    options: [{ id: webOpt.id, label: webOpt.label, enabled: true }],
+  });
+
+  const expectedCustomFields = [
+    {
+      fieldId: singleField.id,
+      name: '客户来源',
+      type: 'single_select',
+      value: oldOpt.id,
+      displayValue: '历史渠道',
+    },
+    {
+      fieldId: numField.id,
+      name: '预估工时',
+      type: 'number',
+      value: 5.5,
+      displayValue: '5.5',
+    },
+  ];
+
+  // Single-item mode
+  const singleRes = await get(`/projects/${projectId}/items?scope=backlog&itemId=${item.id}`);
+  expect(singleRes.status).toBe(200);
+  const singleBody = await singleRes.json();
+  expect(singleBody.items[0].customFields).toEqual(expectedCustomFields);
+  expect(JSON.stringify(singleBody)).not.toMatch(/email|login|description|PRIVATE DESCRIPTION/);
+
+  // List mode
+  const listRes = await get(`/projects/${projectId}/items?scope=backlog`);
+  expect(listRes.status).toBe(200);
+  const listBody = await listRes.json();
+  const found = listBody.items.find((x: Record<string, unknown>) => x.id === item.id);
+  expect(found?.customFields).toEqual(expectedCustomFields);
+  expect(JSON.stringify(listBody)).not.toMatch(/email|login|description|PRIVATE DESCRIPTION/);
 });

@@ -204,3 +204,54 @@ test('mcp_list_item_comments_respects_token_scope_and_pagination', async () => {
     await Promise.all([metadataOnly.close(), withComments.close()]);
   }
 });
+
+test('api_and_mcp_list_items_project_custom_fields_with_historical_labels', async () => {
+  const { saveCustomField } = await import('../../src/server/work-items/custom-fields');
+  const { createItem, editItem } = await import('../../src/server/work-items/commands');
+  const { actor, one } = fixture;
+  const projectId = one.project.id;
+  const scope = { kind: 'backlog' as const };
+
+  const multiField = await saveCustomField(actor, projectId, {
+    name: '影响模块',
+    fieldType: 'multi_select',
+    options: [{ label: '旧网关' }, { label: '新网关' }],
+  });
+  const [oldGw, newGw] = multiField.options;
+
+  const item = await createItem(actor, projectId, { title: 'MCP自定义字段测试', scope });
+  await editItem(actor, projectId, item.id, item.version, {
+    customFields: { [multiField.id]: [oldGw.id, newGw.id] },
+  });
+
+  // Soft-disable oldGw
+  await saveCustomField(actor, projectId, {
+    id: multiField.id,
+    name: '影响模块',
+    options: [{ id: newGw.id, label: newGw.label, enabled: true }],
+  });
+
+  const client = await connect(one.token.secret);
+  try {
+    const res = await client.callTool({
+      name: 'list_items',
+      arguments: { projectId, scope, itemId: item.id },
+    });
+    expect(res.isError).not.toBe(true);
+    const structured = res.structuredContent as { items: Array<Record<string, unknown>> };
+    expect(structured.items[0].customFields).toEqual([
+      {
+        fieldId: multiField.id,
+        name: '影响模块',
+        type: 'multi_select',
+        value: [oldGw.id, newGw.id],
+        displayValue: '旧网关、新网关',
+      },
+    ]);
+    expect(JSON.stringify(structured)).not.toMatch(
+      /PRIVATE DESCRIPTION|private-email|private-login-name|description|"secret"/,
+    );
+  } finally {
+    await client.close();
+  }
+});

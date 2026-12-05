@@ -6,6 +6,7 @@ import { digestScope, makeCursor, parseCursor } from '../cursor';
 import { db, transaction } from '../db';
 import { listProjectMembers, lockProject, requireProject } from '../projects/access';
 import { listItemEvents, type ItemEvent, type ItemSnapshot } from './events';
+import type { ItemProgress } from './hierarchy';
 import { listIterations, listStatuses } from './settings';
 
 export type WorkItemComment = {
@@ -208,6 +209,33 @@ export async function listItemChecklists(actor: Actor, projectId: Id, itemId: Id
     [projectId, itemId],
   );
   return rows.map(toChecklist);
+}
+
+export async function loadChecklistProgress(
+  actor: Actor,
+  projectId: Id,
+  itemIds: readonly Id[],
+): Promise<Map<Id, ItemProgress>> {
+  await requireProject(actor, projectId, 'read');
+  const uniqueIds = [...new Set(itemIds)];
+  if (uniqueIds.length === 0) return new Map();
+  const validIds = parse(z.array(idSchema), uniqueIds);
+
+  const { rows } = await db.query<{ itemId: Id; completed: number; total: number }>(
+    `select item_id as "itemId",
+            count(*) filter (where completed)::int as completed,
+            count(*)::int as total
+     from work_item_checklists
+     where project_id=$1 and item_id=any($2::uuid[])
+     group by item_id`,
+    [projectId, validIds],
+  );
+
+  const map = new Map<Id, ItemProgress>();
+  for (const row of rows) {
+    map.set(row.itemId, { completed: row.completed, total: row.total });
+  }
+  return map;
 }
 
 export async function addChecklistItem(

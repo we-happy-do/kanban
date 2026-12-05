@@ -25,6 +25,11 @@ export function countActiveFilters(filters: Filters): number {
   if (filters.assignees && filters.assignees.length > 0) count += 1;
   if (filters.types && filters.types.length > 0) count += 1;
   if (filters.priorities && filters.priorities.length > 0) count += 1;
+  if (filters.customFields) {
+    for (const optionIds of Object.values(filters.customFields)) {
+      if (optionIds.length > 0) count += 1;
+    }
+  }
   return count;
 }
 

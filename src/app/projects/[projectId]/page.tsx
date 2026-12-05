@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
 import { DomainError } from '@/server/contracts';
 import { getProject, listProjectMembers, requireProject } from '@/server/projects/access';
+import { listCustomFields } from '@/server/work-items/custom-fields';
 import { getProjectWorkflowConfig } from '@/server/work-items/workflows';
 import { loadItemDetailPayload } from '@/server/work-items/detail';
 import { listIterations, listStatuses } from '@/server/work-items/settings';
@@ -15,6 +16,7 @@ import { TableToolbar } from '@/ui/table/toolbar';
 import { WorkTable } from '@/ui/table/work-table';
 import { tableMutation } from '@/ui/table/actions';
 import { CreateItemDialog } from '@/ui/workspace/create-item-dialog';
+import { resolveEffectiveViewConfig } from '@/ui/workspace/custom-field-view';
 import { ProjectHeader } from '@/ui/workspace/project-header';
 import { requirePageActor } from '../../login/session';
 import {
@@ -73,17 +75,19 @@ export default async function ProjectPage({ params, searchParams }: Props) {
     listViews(actor, projectId),
   ]).catch(notVisible);
   const { selected: selectedView, unavailable, custom, config } = viewSelection(views, view, rawConfig);
-  const tableInput = { config, search, archived, quickFilters };
+  const isDefaultView = !selectedView && (!custom || unavailable);
+  const tableInput = { config, search, archived, quickFilters, layout: 'hierarchy' as const, isDefaultView };
   const boardInput = { filters: config.filters, search, quickFilters, swimlanes };
   const loadView = async (anchor?: string) =>
     boardTab
       ? queryBoard(actor, projectId, scope, { ...boardInput, cursor: anchor })
       : queryTable(actor, projectId, scope, { ...tableInput, cursor: anchor });
-  const [project, iterations, statuses, members, result, admin, workflow] = await Promise.all([
+  const [project, iterations, statuses, members, customFields, result, admin, workflow] = await Promise.all([
     getProject(actor, projectId),
     listIterations(actor, projectId),
     listStatuses(actor, projectId),
     listProjectMembers(actor, projectId),
+    listCustomFields(actor, projectId),
     loadView(cursor).catch((problem) => {
       if (cursor && problem instanceof DomainError && problem.code === 'invalid') return loadView();
       throw problem;
@@ -97,6 +101,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
     ),
     getProjectWorkflowConfig(actor, projectId),
   ]).catch(notVisible);
+  const effectiveConfig = resolveEffectiveViewConfig(config, customFields, isDefaultView);
   const selected = scope.kind === 'iteration' ? iterations.find((i) => i.id === scope.iterationId) : undefined;
   const path = `/projects/${projectId}`;
   const scopeValue = scope.kind === 'iteration' ? scope.iterationId : 'backlog';
@@ -132,7 +137,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
     tab: boardTab ? ('board' as const) : ('table' as const),
     swimlanes,
   };
-  const change = changeSavedView.bind(null, projectId, at, config, selectedView);
+  const change = changeSavedView.bind(null, projectId, at, effectiveConfig, selectedView);
   const tabHrefs = {
     table: tabHref(false),
     board: tabHref(true),
@@ -178,10 +183,11 @@ export default async function ProjectPage({ params, searchParams }: Props) {
             statuses={statuses}
             workflow={workflow}
             members={members}
+            customFields={customFields}
             admin={admin}
             swimlanes={swimlanes}
-            ignoredFilter={!!config.filters.statusIds?.length}
-            config={config}
+            ignoredFilter={!!effectiveConfig.filters.statusIds?.length}
+            config={effectiveConfig}
             search={search}
             quickFilters={quickFilters}
             href={tabHref(true, swimlanes, cursor)}
@@ -211,7 +217,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
               project={project}
               path={path}
               scopeValue={scopeValue}
-              config={config}
+              config={effectiveConfig}
               search={search}
               quickFilters={quickFilters}
               href={href}
@@ -224,6 +230,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
               statuses={statuses}
               workflow={workflow}
               members={members}
+              customFields={customFields}
               createView={change.bind(null, 'create')}
               updateView={change.bind(null, 'update')}
               removeView={change.bind(null, 'delete')}
@@ -237,12 +244,13 @@ export default async function ProjectPage({ params, searchParams }: Props) {
                 statuses,
                 members,
                 iterations,
-                config,
+                config: effectiveConfig,
                 result,
                 archived,
                 canCreate,
                 href,
                 workflow,
+                customFields,
               }}
               mutate={tableMutation.bind(null, projectId)}
               createItem={createItemAction}

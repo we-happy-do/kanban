@@ -452,6 +452,17 @@
   font-weight: 600;
 }
 
+.board-chip-progress {
+  font-variant-numeric: tabular-nums;
+}
+
+.board-chip-custom {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .board-card-assignee {
   margin: 0;
   font-size: 12px;

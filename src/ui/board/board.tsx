@@ -33,8 +33,9 @@ import type { Id } from '@/server/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { ViewConfig } from '@/server/views/queries';
 import type { QuickFilterKey } from '@/server/views/quick-filters';
-import type { Status } from '@/server/work-items/types';
+import type { CustomFieldDef, Status } from '@/server/work-items/types';
 import { priorityLabels, typeLabels } from '../table/config';
+import { formatCustomFieldDisplay } from '../workspace/custom-field-view';
 import { allowedStatusOptions, pickQuickCreateType, type ProjectWorkflowConfig } from '../workspace/workflow-helpers';
 import { resolveStatusColor } from '../workspace/status-colors';
 import { BoardToolbar } from './board-toolbar';
@@ -93,6 +94,7 @@ type Props = {
   statuses?: Status[];
   workflow?: ProjectWorkflowConfig;
   members?: ProjectMember[];
+  customFields?: CustomFieldDef[];
   admin?: boolean;
   swimlanes: boolean;
   ignoredFilter: boolean;
@@ -117,6 +119,7 @@ export function Board({
   statuses = [],
   workflow,
   members = [],
+  customFields = [],
   admin = false,
   swimlanes,
   ignoredFilter,
@@ -272,6 +275,7 @@ export function Board({
         search={search}
         quickFilters={quickFilters}
         members={members}
+        customFields={customFields}
         swimlanes={swimlanes}
         ignoredFilter={ignoredFilter}
         toggleHref={toggleHref}
@@ -366,6 +370,7 @@ export function Board({
                           statusCategory={column.status.category}
                           todayIso={todayIso}
                           cardFields={cardFields}
+                          customFields={customFields}
                           source={{ statusId: column.status.id, laneId: lane.id }}
                           options={allowedStatusOptions(options, workflow, item.type, item.statusId)}
                           busy={pending}
@@ -621,6 +626,7 @@ function Card({
   statusCategory,
   todayIso,
   cardFields,
+  customFields,
   source,
   options,
   busy,
@@ -632,6 +638,7 @@ function Card({
   statusCategory: Status['category'];
   todayIso: string;
   cardFields: CardFieldPrefs;
+  customFields: CustomFieldDef[];
   source: Cell;
   options: BoardColumn['status'][];
   busy: boolean;
@@ -644,7 +651,19 @@ function Card({
   });
   const short = `${project.code}-${item.number}`;
   const overdue = isCardOverdue(item.dueDate, statusCategory, todayIso);
-  const showBadges = cardFields.type || cardFields.priority || (cardFields.dueDate && Boolean(item.dueDate));
+  const customChips = customFields
+    .filter((def) => def.enabled && def.showInBoard && (cardFields.customFields[def.id] ?? true))
+    .map((def) => ({
+      def,
+      display: formatCustomFieldDisplay(def, item.customFields?.[def.id]),
+    }))
+    .filter((entry) => entry.display.length > 0);
+  const showBadges =
+    cardFields.type ||
+    cardFields.priority ||
+    (cardFields.dueDate && Boolean(item.dueDate)) ||
+    (cardFields.childProgress && Boolean(item.childProgress)) ||
+    customChips.length > 0;
 
   return (
     <article
@@ -694,6 +713,20 @@ function Card({
               {overdue ? `已逾期 · ${item.dueDate}` : item.dueDate}
             </span>
           )}
+          {cardFields.childProgress && item.childProgress && (
+            <span
+              className="board-chip board-chip-progress"
+              aria-label={`子任务进度 ${item.childProgress.completed}/${item.childProgress.total}`}
+              title={`子工作项已完成 ${item.childProgress.completed}/${item.childProgress.total}`}
+            >
+              {item.childProgress.completed}/{item.childProgress.total}
+            </span>
+          )}
+          {customChips.map(({ def, display }) => (
+            <span key={def.id} className="board-chip board-chip-custom" title={`${def.name}：${display}`}>
+              {def.name}: {display}
+            </span>
+          ))}
         </div>
       )}
 

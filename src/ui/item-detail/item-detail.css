@@ -143,6 +143,17 @@
   color: var(--ws-text-secondary);
 }
 
+.item-archive-warning {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #fcd34d;
+  border-radius: var(--ws-radius-sm);
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .item-archive-btn {
   width: 100%;
   height: 36px;
@@ -686,6 +697,198 @@
 
 .item-load-comments {
   justify-self: start;
+}
+
+/* Hierarchy Section */
+.item-hierarchy-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.item-hierarchy-progress {
+  font-variant-numeric: tabular-nums;
+}
+
+.item-hierarchy-parent {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-sm);
+  background: var(--ws-surface-subtle);
+}
+
+.item-hierarchy-parent-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.item-hierarchy-parent-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ws-text-muted);
+}
+
+.item-hierarchy-link {
+  color: var(--ws-primary);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.item-hierarchy-link:hover {
+  text-decoration: underline;
+}
+
+.item-hierarchy-picker {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-sm);
+  background: var(--ws-surface-subtle);
+}
+
+.item-hierarchy-candidates,
+.item-hierarchy-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-sm);
+  background: var(--ws-surface);
+}
+
+.item-hierarchy-candidate-row + .item-hierarchy-candidate-row,
+.item-hierarchy-row + .item-hierarchy-row {
+  border-top: 1px solid var(--ws-border);
+}
+
+.item-hierarchy-candidate-btn {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--ws-text);
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.item-hierarchy-candidate-btn:hover {
+  background: var(--ws-surface-hover);
+}
+
+.item-hierarchy-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 8px 10px;
+}
+
+.item-hierarchy-row[data-archived='true'] {
+  opacity: 0.72;
+}
+
+.item-hierarchy-row-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 200px;
+  color: var(--ws-text);
+  text-decoration: none;
+  font-size: 13px;
+}
+
+.item-hierarchy-row-link:hover .item-hierarchy-title {
+  color: var(--ws-primary);
+  text-decoration: underline;
+}
+
+.item-hierarchy-key {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ws-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.item-hierarchy-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.item-hierarchy-row-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.item-hierarchy-assignee,
+.item-hierarchy-status-meta {
+  font-size: 12px;
+  color: var(--ws-text-muted);
+}
+
+.item-hierarchy-add {
+  display: grid;
+  gap: 6px;
+}
+
+.item-cf-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ws-border);
+}
+
+.item-cf-heading {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ws-text-secondary);
+}
+
+.item-cf-multi {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-sm);
+  background: var(--ws-surface);
+}
+
+.item-cf-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--ws-text);
+  cursor: pointer;
+}
+
+.item-cf-check input {
+  accent-color: var(--ws-primary);
 }
 
 @media (max-width: 900px) {

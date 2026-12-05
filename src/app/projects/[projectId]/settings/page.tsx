@@ -7,8 +7,11 @@ import { DomainError, itemTypeSchema, statusCategorySchema } from '@/server/cont
 import { canAdministerWorkspace } from '@/server/accounts/admin';
 import { listProjectAuditEvents, listWorkflowTemplates } from '@/server/work-items/templates';
 import { getProjectWorkflowConfig } from '@/server/work-items/workflows';
+import { listCustomFields } from '@/server/work-items/custom-fields';
+import { CustomFieldsPanel } from '@/ui/settings/custom-fields-panel';
 import { WorkflowSettingsPanel } from '@/ui/settings/workflow-settings-panel';
 import { StatusTypeFields } from '@/ui/workspace/status-type-fields';
+import { IterationRolloverButton } from '@/ui/workspace/iteration-rollover-dialog';
 import { typeLabels } from '@/ui/table/config';
 import { getProject, listProjectMembers, requireProject } from '@/server/projects/access';
 import { listIterations, listStatuses } from '@/server/work-items/settings';
@@ -34,18 +37,29 @@ export default async function SettingsPage({
     if (error instanceof DomainError) notFound();
     throw error;
   }
-  const [project, iterations, statuses, members, { error, statusType }, workflow, templates, audits, workspaceAdmin] =
-    await Promise.all([
-      getProject(actor, projectId),
-      listIterations(actor, projectId),
-      listStatuses(actor, projectId),
-      listProjectMembers(actor, projectId),
-      searchParams,
-      getProjectWorkflowConfig(actor, projectId),
-      listWorkflowTemplates(actor, projectId),
-      listProjectAuditEvents(actor, projectId),
-      canAdministerWorkspace(actor),
-    ]);
+  const [
+    project,
+    iterations,
+    statuses,
+    members,
+    { error, statusType },
+    workflow,
+    templates,
+    audits,
+    workspaceAdmin,
+    customFields,
+  ] = await Promise.all([
+    getProject(actor, projectId),
+    listIterations(actor, projectId),
+    listStatuses(actor, projectId),
+    listProjectMembers(actor, projectId),
+    searchParams,
+    getProjectWorkflowConfig(actor, projectId),
+    listWorkflowTemplates(actor, projectId),
+    listProjectAuditEvents(actor, projectId),
+    canAdministerWorkspace(actor),
+    listCustomFields(actor, projectId),
+  ]);
   const selectedType = itemTypeSchema.safeParse(statusType).data;
   const action = (operation: string, id?: string) => changeSettings.bind(null, projectId, operation, id, selectedType);
   const visibleStatuses = selectedType
@@ -128,6 +142,14 @@ export default async function SettingsPage({
                       </form>
                       <div className="mgmt-actions">
                         {i.archivedAt && <span className="app-chip app-chip-warn">已归档</span>}
+                        {!i.archivedAt && (
+                          <IterationRolloverButton
+                            projectId={projectId}
+                            projectCode={project.code}
+                            iterationId={i.id}
+                            iterationName={i.name}
+                          />
+                        )}
                         <form action={action(i.archivedAt ? 'unarchive-iteration' : 'archive-iteration', i.id)}>
                           <button type="submit" className="ws-btn">
                             {i.archivedAt ? '取消归档迭代' : '归档迭代'}
@@ -344,6 +366,7 @@ export default async function SettingsPage({
             </div>
           </section>
           <WorkflowSettingsPanel {...{ projectId, statuses, workflow, templates, audits, workspaceAdmin }} />
+          <CustomFieldsPanel projectId={projectId} fields={customFields} />
         </div>
       </main>
     </div>

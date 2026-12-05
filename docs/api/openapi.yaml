@@ -287,11 +287,47 @@ components:
         statusCategory: { type: string, enum: [unstarted, started, completed] }
         assignee: { anyOf: [{ $ref: '#/components/schemas/Person' }, { type: 'null' }] }
         archivedAt: { type: [string, 'null'], format: date-time }
+    ItemProgress:
+      type: object
+      additionalProperties: false
+      required: [completed, total]
+      properties:
+        completed: { type: integer, minimum: 0 }
+        total: { type: integer, minimum: 0 }
+    CustomFieldEntry:
+      type: object
+      additionalProperties: false
+      required: [fieldId, name, type, value, displayValue]
+      properties:
+        fieldId: { type: string, format: uuid }
+        name: { type: string }
+        type: { type: string, enum: [single_select, multi_select, number] }
+        value:
+          oneOf:
+            - { type: string, format: uuid }
+            - { type: array, items: { type: string, format: uuid } }
+            - { type: number }
+        displayValue: { type: string }
     WorkItem:
       allOf:
         - { $ref: '#/components/schemas/Snapshot' }
         - type: object
-          required: [id, projectId, number, shortNumber, title, priority, dueDate, createdAt, url]
+          required:
+            [
+              id,
+              projectId,
+              number,
+              shortNumber,
+              title,
+              priority,
+              dueDate,
+              parentId,
+              childProgress,
+              checklistProgress,
+              customFields,
+              createdAt,
+              url,
+            ]
           properties:
             id: { type: string, format: uuid }
             projectId: { type: string, format: uuid }
@@ -300,6 +336,13 @@ components:
             title: { type: string }
             priority: { type: string, enum: [low, normal, high, urgent] }
             dueDate: { type: [string, 'null'], format: date }
+            parentId: { type: [string, 'null'], format: uuid }
+            childProgress: { anyOf: [{ $ref: '#/components/schemas/ItemProgress' }, { type: 'null' }] }
+            checklistProgress: { $ref: '#/components/schemas/ItemProgress' }
+            customFields:
+              type: array
+              description: 已填写的自定义字段值列表（含已软停用选项的历史名称）
+              items: { $ref: '#/components/schemas/CustomFieldEntry' }
             createdAt: { type: string, format: date-time }
             url: { type: string, format: uri }
     Change:

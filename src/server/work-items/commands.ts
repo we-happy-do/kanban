@@ -15,10 +15,12 @@ import {
 import { db, transaction } from '../db';
 import { lockProject, requireProject } from '../projects/access';
 import { appendEvents, type EventKind } from './events';
+import { applyCustomFieldPatchInTx } from './custom-fields';
+import { assertParentLinkAllowed } from './hierarchy';
 import { requireScope } from './settings';
 import {
   createItemSchema,
-  fieldsSchema,
+  editItemPatchSchema,
   sameScope,
   scopeId,
   toWorkItem,
@@ -26,6 +28,7 @@ import {
   workItemFrom,
   workItemSelect,
   type WorkItem,
+  type WorkItemEditPatch,
   type WorkItemFields,
   type WorkItemRow,
 } from './types';
@@ -112,7 +115,7 @@ async function assertTransitions(client: PoolClient, projectId: Id, items: reado
 export async function createItem(
   actor: Actor,
   projectId: Id,
-  raw: Partial<WorkItemFields> & { title: string; scope: Scope },
+  raw: Partial<WorkItemFields> & { title: string; scope: Scope; parentId?: Id | null },
 ): Promise<WorkItem> {
   const input = parse(createItemSchema, raw);
   return transaction(async (client) => {
@@ -120,6 +123,7 @@ export async function createItem(
     await requireScope(projectId, input.scope, { sql: client, writable: true });
     const statusId = await enabledStatus(client, projectId, input.type ?? 'task', input.statusId);
     if (input.assigneeId) await requireAssignee(client, projectId, input.assigneeId);
+    if (input.parentId) await assertParentLinkAllowed(client, projectId, null, input.parentId);
     const {
       rows: [counter],
     } = await client.query<{ last_number: number }>(
@@ -129,8 +133,8 @@ export async function createItem(
     );
     const id = randomUUID();
     await client.query(
-      `insert into work_items(id,project_id,number,title,description,type,status_id,assignee_id,priority,due_date,iteration_id)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      `insert into work_items(id,project_id,number,title,description,type,status_id,assignee_id,priority,due_date,iteration_id,parent_id)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
       [
         id,
         projectId,
@@ -143,6 +147,7 @@ export async function createItem(
         input.priority ?? 'normal',
         input.dueDate ?? null,
         scopeId(input.scope),
+        input.parentId ?? null,
       ],
     );
     const after = await readItem(client, projectId, id);
@@ -164,15 +169,22 @@ export async function editItem(
   projectId: Id,
   id: Id,
   version: number,
-  rawPatch: Partial<WorkItemFields>,
+  rawPatch: WorkItemEditPatch,
 ): Promise<WorkItem> {
-  const patch = parse(fieldsSchema.partial(), rawPatch);
+  const patch = parse(editItemPatchSchema, rawPatch);
   return transaction(async (client) => {
     const before = await versioned(client, actor, projectId, id, version, false);
     const set = <K extends keyof WorkItemFields>(field: K): WorkItemFields[K] =>
       patch[field] === undefined ? before[field] : (patch[field] as WorkItemFields[K]);
-    if (Object.keys(patch).every((key) => set(key as keyof WorkItemFields) === before[key as keyof WorkItemFields]))
-      return before;
+    const parentId = patch.parentId === undefined ? before.parentId : patch.parentId;
+    const builtinChanged =
+      parentId !== before.parentId ||
+      Object.keys(patch).some(
+        (key) =>
+          key !== 'parentId' &&
+          key !== 'customFields' &&
+          set(key as keyof WorkItemFields) !== before[key as keyof WorkItemFields],
+      );
     const statusId = set('statusId'),
       assigneeId = set('assigneeId'),
       type = set('type');
@@ -180,10 +192,27 @@ export async function editItem(
     if (statusId !== before.statusId && type === before.type)
       await assertTransitions(client, projectId, [before], statusId);
     if (assigneeId && assigneeId !== before.assigneeId) await requireAssignee(client, projectId, assigneeId);
+    if (parentId !== before.parentId && parentId !== null)
+      await assertParentLinkAllowed(client, projectId, id, parentId);
+    const customFieldsChanged = patch.customFields
+      ? await applyCustomFieldPatchInTx(client, projectId, id, patch.customFields)
+      : false;
+    if (!builtinChanged && !customFieldsChanged) return before;
     await client.query(
-      `update work_items set title=$3,description=$4,type=$5,status_id=$6,assignee_id=$7,priority=$8,due_date=$9,version=version+1
+      `update work_items set title=$3,description=$4,type=$5,status_id=$6,assignee_id=$7,priority=$8,due_date=$9,parent_id=$10,version=version+1
       where project_id=$1 and id=$2`,
-      [projectId, id, set('title'), set('description'), type, statusId, assigneeId, set('priority'), set('dueDate')],
+      [
+        projectId,
+        id,
+        set('title'),
+        set('description'),
+        type,
+        statusId,
+        assigneeId,
+        set('priority'),
+        set('dueDate'),
+        parentId,
+      ],
     );
     const after = await readItem(client, projectId, id);
     const kinds: EventKind[] = [];
@@ -243,6 +272,54 @@ const moveSchema = z
   .object({ ids: z.array(idSchema).min(1).max(1000), source: scopeSchema, target: scopeSchema })
   .refine((x) => !sameScope(x.source, x.target) && new Set(x.ids).size === x.ids.length);
 
+export async function moveItemsInTx(
+  client: PoolClient,
+  actor: Actor,
+  projectId: Id,
+  {
+    ids,
+    source,
+    target,
+    versions,
+    requireIncomplete = false,
+  }: {
+    ids: Id[];
+    source: Scope;
+    target: Scope;
+    versions?: ReadonlyMap<Id, number>;
+    requireIncomplete?: boolean;
+  },
+): Promise<{ moved: number }> {
+  if (sameScope(source, target)) throw new DomainError('invalid');
+  const { rows } = await client.query<WorkItemRow>(
+    `select ${workItemSelect} from ${workItemFrom} where w.project_id=$1
+    and w.id=any($2::uuid[]) order by w.id for update of w`,
+    [projectId, ids],
+  );
+  if (rows.length !== ids.length) throw new DomainError('not_found');
+  const items = rows.map(toWorkItem);
+  if (
+    items.some(
+      (w) =>
+        w.archivedAt ||
+        !sameScope(w.scope, source) ||
+        (versions && versions.get(w.id) !== w.version) ||
+        (requireIncomplete && w.statusCategory === 'completed'),
+    )
+  ) {
+    throw new DomainError('conflict');
+  }
+  await client.query(
+    'update work_items set iteration_id=$3,version=version+1 where project_id=$1 and id=any($2::uuid[])',
+    [projectId, ids, scopeId(target)],
+  );
+  const changeId = randomUUID(),
+    time = new Date();
+  for (const item of items)
+    await appendEvents(client, actor, item, { ...item, scope: target }, ['moved'], changeId, time);
+  return { moved: items.length };
+}
+
 export async function moveItems(
   actor: Actor,
   projectId: Id,
@@ -253,23 +330,7 @@ export async function moveItems(
     await lockProject(client, actor, projectId, 'write');
     await requireScope(projectId, source, { sql: client });
     await requireScope(projectId, target, { sql: client, writable: true });
-    const { rows } = await client.query<WorkItemRow>(
-      `select ${workItemSelect} from ${workItemFrom} where w.project_id=$1
-      and w.id=any($2::uuid[]) order by w.id for update of w`,
-      [projectId, ids],
-    );
-    if (rows.length !== ids.length) throw new DomainError('not_found');
-    const items = rows.map(toWorkItem);
-    if (items.some((w) => w.archivedAt || !sameScope(w.scope, source))) throw new DomainError('conflict');
-    await client.query(
-      'update work_items set iteration_id=$3,version=version+1 where project_id=$1 and id=any($2::uuid[])',
-      [projectId, ids, scopeId(target)],
-    );
-    const changeId = randomUUID(),
-      time = new Date();
-    for (const item of items)
-      await appendEvents(client, actor, item, { ...item, scope: target }, ['moved'], changeId, time);
-    return { moved: items.length };
+    return moveItemsInTx(client, actor, projectId, { ids, source, target });
   });
 }
 
