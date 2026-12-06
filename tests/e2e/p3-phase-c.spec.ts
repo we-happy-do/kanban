@@ -192,7 +192,7 @@ test('C2 自定义字段：配置、表格与抽屉编辑、筛选分组保存�
   await cfSection.locator('form').first().getByRole('button', { name: '添加选项' }).click();
   await cfSection.getByLabel('新选项 2 名称').fill('核心引擎');
   await cfSection.getByRole('button', { name: '添加字段' }).click();
-  await expect(cfSection.getByRole('status')).toContainText('已创建自定义字段');
+  await expect(page.getByRole('status')).toContainText('已创建自定义字段');
 
   // multi_select: 影响端 with Web, 移动端
   await cfSection.locator('form').first().getByLabel('字段名称').fill('影响端');
@@ -286,13 +286,13 @@ test('C2 自定义字段：配置、表格与抽屉编辑、筛选分组保存�
   await moduleRow.locator('summary', { hasText: '编辑字段' }).click();
   await moduleRow.locator('.mgmt-cf-option-row').first().getByLabel('启用').uncheck();
   await moduleRow.getByRole('button', { name: '保存字段' }).click();
-  await expect(cfSection.getByRole('status')).toContainText('已保存自定义字段「所属模块」');
+  await expect(page.getByRole('status')).toContainText('已保存自定义字段「所属模块」');
 
   const pointsRow = cfSection
     .locator('li.mgmt-row')
     .filter({ has: page.locator('.mgmt-row-title', { hasText: '故事点' }) });
   await pointsRow.getByRole('button', { name: '停用字段' }).click();
-  await expect(cfSection.getByRole('status')).toContainText('已停用字段「故事点」');
+  await expect(page.getByRole('status')).toContainText('已停用字段「故事点」');
 
   // Saved view loads cleanly with zero error; historical values are read-only
   const savedResponse = await page.goto(savedViewUrl);
