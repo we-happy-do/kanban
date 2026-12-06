@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   DndContext,
+  DragOverlay,
+  KeyboardSensor,
   PointerSensor,
   pointerWithin,
   useDraggable,
@@ -12,6 +14,7 @@ import {
   useSensor,
   useSensors,
   type DragEndEvent,
+  type DragStartEvent,
 } from '@dnd-kit/core';
 import {
   useEffect,
@@ -59,6 +62,11 @@ import { StatusManagerDialog } from './status-manager-dialog';
 type ChangeStatus = (itemId: Id, version: number, statusId: Id) => Promise<{ ok: true } | { ok: false; error: string }>;
 type ManageStatus = (raw: ManageProjectStatusInput) => Promise<{ ok: true } | { ok: false; error: string }>;
 type CreateItemAction = (raw: CreateItemInlineInput) => Promise<CreateItemInlineResult>;
+type DragCardData = {
+  item: BoardCard;
+  source: Cell;
+  statusCategory: Status['category'];
+};
 
 const emptyConfig: ViewConfig = {
   columns: [],
@@ -140,12 +148,16 @@ export function Board({
 }: Props) {
   const router = useRouter();
   const id = useId();
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor),
+  );
   const [shown, optimistic] = useOptimistic(board, (base, { item, target }: { item: BoardCard; target: Cell }) =>
     optimisticMove(base, item, target),
   );
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [activeDrag, setActiveDrag] = useState<{ item: BoardCard; statusCategory: Status['category'] } | null>(null);
   const [statusDialog, setStatusDialog] = useState<{ open: boolean; focusAdd: boolean }>({
     open: false,
     focusAdd: false,
@@ -204,8 +216,20 @@ export function Board({
     });
   }
 
+  function handleDragStart({ active }: DragStartEvent) {
+    const card = active.data.current as DragCardData | undefined;
+    if (card) {
+      setActiveDrag({ item: card.item, statusCategory: card.statusCategory });
+    }
+  }
+
+  function handleDragCancel() {
+    setActiveDrag(null);
+  }
+
   function drop({ active, over }: DragEndEvent) {
-    const card = active.data.current as { item: BoardCard; source: Cell } | undefined;
+    setActiveDrag(null);
+    const card = active.data.current as DragCardData | undefined;
     const target = over?.data.current as Cell | undefined;
     if (card && target) move(card.item, card.source, target);
   }
@@ -297,7 +321,14 @@ export function Board({
         </p>
       )}
 
-      <DndContext id={id} sensors={sensors} collisionDetection={pointerWithin} onDragEnd={drop}>
+      <DndContext
+        id={id}
+        sensors={sensors}
+        collisionDetection={pointerWithin}
+        onDragStart={handleDragStart}
+        onDragEnd={drop}
+        onDragCancel={handleDragCancel}
+      >
         {shown.lanes.map((lane, laneIndex) => {
           const options = lane.columns.map((column) => column.status);
           return (
@@ -392,6 +423,18 @@ export function Board({
             </section>
           );
         })}
+        <DragOverlay dropAnimation={{ duration: 160, easing: 'cubic-bezier(0.2, 0, 0, 1)' }}>
+          {activeDrag ? (
+            <BoardCardOverlay
+              item={activeDrag.item}
+              project={project}
+              statusCategory={activeDrag.statusCategory}
+              todayIso={todayIso}
+              cardFields={cardFields}
+              customFields={customFields}
+            />
+          ) : null}
+        </DragOverlay>
       </DndContext>
 
       {admin && manageStatus && (
@@ -647,9 +690,9 @@ function Card({
   busy: boolean;
   move: (item: BoardCard, source: Cell, target: Cell) => void;
 }) {
-  const { attributes, listeners, setNodeRef, transform } = useDraggable({
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: item.id,
-    data: { item, source },
+    data: { item, source, statusCategory },
     disabled: busy,
   });
   const short = `${project.code}-${item.number}`;
@@ -672,13 +715,9 @@ function Card({
 
   return (
     <article
-      className="board-card"
+      className={isDragging ? 'board-card board-card-dragging' : 'board-card'}
+      data-dragging={isDragging ? 'true' : undefined}
       ref={setNodeRef}
-      style={
-        transform
-          ? { transform: `translate3d(${transform.x}px,${transform.y}px,0)`, position: 'relative', zIndex: 3 }
-          : undefined
-      }
     >
       <div className="board-card-top">
         <button
@@ -771,5 +810,101 @@ function Card({
         </select>
       </label>
     </article>
+  );
+}
+
+function BoardCardOverlay({
+  item,
+  project,
+  statusCategory,
+  todayIso,
+  cardFields,
+  customFields,
+}: {
+  item: BoardCard;
+  project: ProjectRef;
+  statusCategory: Status['category'];
+  todayIso: string;
+  cardFields: CardFieldPrefs;
+  customFields: CustomFieldDef[];
+}) {
+  const short = `${project.code}-${item.number}`;
+  const overdue = isCardOverdue(item.dueDate, statusCategory, todayIso);
+  const customChips = customFields
+    .filter((def) => def.enabled && def.showInBoard && (cardFields.customFields[def.id] ?? true))
+    .map((def) => ({
+      def,
+      display: formatCustomFieldDisplay(def, item.customFields?.[def.id]),
+    }))
+    .filter((entry) => entry.display.length > 0);
+  const showBadges =
+    cardFields.type ||
+    cardFields.priority ||
+    (cardFields.estimateDays && item.estimateDays !== null) ||
+    (cardFields.startDate && Boolean(item.startDate)) ||
+    (cardFields.dueDate && Boolean(item.dueDate)) ||
+    (cardFields.childProgress && Boolean(item.childProgress)) ||
+    customChips.length > 0;
+
+  return (
+    <div className="board-card board-card-overlay" data-testid="board-drag-overlay">
+      <div className="board-card-top">
+        <span className="board-drag board-drag-overlay-handle" aria-hidden="true">
+          <GripVertical size={14} strokeWidth={1.75} aria-hidden="true" />
+        </span>
+        <span className="board-card-link">
+          {cardFields.number && <span className="board-card-number">{short} · </span>}
+          {item.title}
+        </span>
+      </div>
+
+      {showBadges && (
+        <div className="board-card-badges">
+          {cardFields.type && (
+            <span className="board-chip board-chip-type" data-item-type={item.type}>
+              {typeLabels[item.type]}
+            </span>
+          )}
+          {cardFields.priority && (
+            <span className="board-chip board-chip-priority" data-priority={item.priority}>
+              {priorityLabels[item.priority]}
+            </span>
+          )}
+          {cardFields.estimateDays && item.estimateDays !== null && (
+            <span className="board-chip board-chip-estimate">{formatDays(item.estimateDays)}天</span>
+          )}
+          {cardFields.startDate && item.startDate && (
+            <span className="board-chip board-chip-schedule">
+              {item.dueDate ? `${item.startDate} ~ ${item.dueDate}` : `始 ${item.startDate}`}
+            </span>
+          )}
+          {cardFields.dueDate && item.dueDate && (
+            <span
+              className={overdue ? 'board-card-due board-card-due-overdue' : 'board-card-due'}
+              data-overdue={overdue ? 'true' : undefined}
+            >
+              {overdue ? `已逾期 · ${item.dueDate}` : item.dueDate}
+            </span>
+          )}
+          {cardFields.childProgress && item.childProgress && (
+            <span className="board-chip board-chip-progress">
+              {item.childProgress.completed}/{item.childProgress.total}
+            </span>
+          )}
+          {customChips.map(({ def, display }) => (
+            <span key={def.id} className="board-chip board-chip-custom">
+              {def.name}: {display}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {cardFields.assignee && (
+        <p className="board-card-assignee">
+          {item.assigneeName ?? '未分配'}
+          {item.assigneeActive === false ? '（已退出）' : ''}
+        </p>
+      )}
+    </div>
   );
 }

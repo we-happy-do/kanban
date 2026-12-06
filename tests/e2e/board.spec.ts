@@ -208,3 +208,77 @@ test('pages a filtered board and returns to the first page', async ({ page, cont
     }
   }
 });
+
+test('renders_floating_drag_overlay_and_moves_card_between_columns', async ({ page, context }) => {
+  const clean = await withTestDatabase();
+  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
+  try {
+    const password = 'Board overlay browser password 2026!';
+    const actor = {
+      kind: 'user' as const,
+      ...(await bootstrapAdmin({ login: 'root', displayName: '看板拖拽负责人', password })),
+    };
+    const project = await createProject(actor, { code: 'DRAG', name: '看板悬浮拖拽', adminUserId: actor.userId });
+    const iteration = await saveIteration(actor, project.id, {
+      name: '当前迭代',
+      startsOn: '2026-10-01',
+      endsOn: '2026-10-10',
+    });
+    const scope = { kind: 'iteration' as const, iterationId: iteration.id };
+    const [, inProgress] = await listStatuses(actor, project.id);
+    const task = await createItem(actor, project.id, {
+      title: '悬浮拖拽卡片',
+      scope,
+      assigneeId: actor.userId,
+    });
+
+    web = await startTestWeb();
+    await context.addCookies([{ name: SESSION_COOKIE, value: (await login('root', password)).secret, url: web.url }]);
+    await page.goto(`${web.url}/projects/${project.id}?scope=${iteration.id}&tab=board`);
+
+    const handle = page.getByTestId(`drag-${task.id}`);
+    const sourceCard = page.locator('article.board-card').filter({ has: handle });
+    const targetColumn = page.getByRole('region', { name: inProgress.name, exact: true });
+    await expect(targetColumn).toBeVisible();
+    await handle.scrollIntoViewIfNeeded();
+
+    const a = await handle.boundingBox();
+    const b = await targetColumn.boundingBox();
+    if (!a || !b) throw new Error('board drag nodes are missing');
+
+    const startX = a.x + a.width / 2;
+    const startY = a.y + a.height / 2;
+    const midX = (startX + b.x + b.width / 2) / 2;
+    const midY = (startY + b.y + b.height / 2) / 2;
+
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(startX + 10, startY, { steps: 2 });
+    await page.mouse.move(midX, midY, { steps: 8 });
+
+    const overlay = page.getByTestId('board-drag-overlay');
+    await expect(overlay).toBeVisible();
+    await expect(overlay).toContainText('悬浮拖拽卡片');
+    await expect(sourceCard).toHaveAttribute('data-dragging', 'true');
+
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 10 });
+    await page.mouse.up();
+
+    await expect(overlay).toHaveCount(0);
+    await expect(targetColumn.getByRole('link', { name: /DRAG-1.*悬浮拖拽卡片/ })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: '状态已更新' })).toBeVisible();
+
+    await page.reload();
+    await expect(
+      page
+        .getByRole('region', { name: inProgress.name, exact: true })
+        .getByRole('link', { name: /DRAG-1.*悬浮拖拽卡片/ }),
+    ).toBeVisible();
+  } finally {
+    try {
+      await web?.close();
+    } finally {
+      await clean();
+    }
+  }
+});
