@@ -9,10 +9,12 @@ import {
   KeyboardSensor,
   PointerSensor,
   pointerWithin,
+  rectIntersection,
   useDraggable,
   useDroppable,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
@@ -77,6 +79,9 @@ const emptyConfig: ViewConfig = {
 };
 
 const boardFieldsChangeEvent = 'kanban-board-fields';
+
+const boardCollisionDetection: CollisionDetection = (args) =>
+  args.pointerCoordinates ? pointerWithin(args) : rectIntersection(args);
 
 function subscribeBoardFields(onStoreChange: () => void) {
   window.addEventListener('storage', onStoreChange);
@@ -324,7 +329,7 @@ export function Board({
       <DndContext
         id={id}
         sensors={sensors}
-        collisionDetection={pointerWithin}
+        collisionDetection={boardCollisionDetection}
         onDragStart={handleDragStart}
         onDragEnd={drop}
         onDragCancel={handleDragCancel}
