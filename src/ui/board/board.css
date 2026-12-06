@@ -339,6 +339,36 @@
   box-shadow: var(--ws-shadow-sm);
 }
 
+.board-card[data-dragging='true'],
+.board-card-dragging {
+  opacity: 0.4;
+  border-style: dashed;
+  border-color: var(--ws-border-strong);
+  background: var(--ws-surface-subtle);
+  box-shadow: none;
+}
+
+.board-card-overlay {
+  margin-block: 0;
+  cursor: grabbing;
+  background: var(--ws-surface);
+  border: 1px solid var(--ws-primary);
+  box-shadow: var(--ws-shadow-md);
+  transform: rotate(1deg);
+  pointer-events: none;
+}
+
+.board-drag-overlay-handle {
+  color: var(--ws-primary);
+  cursor: grabbing;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-card-overlay {
+    transform: none;
+  }
+}
+
 .board-card-top {
   display: flex;
   align-items: flex-start;
