@@ -64,10 +64,18 @@ test('isolates personal views, restricts team edits, falls back after deletion, 
     await adminViewsBtn.click();
     await expect(page.getByLabel('已保存视图').locator('option:checked')).toHaveText('团队 · 全组例会');
     await page.getByLabel('当前视图名称').fill('全组例会更新');
+    const updateResp = page.waitForResponse((res) => res.request().method() === 'POST');
     await page.getByRole('button', { name: '更新当前视图' }).click();
+    await (await updateResp).finished();
     await expect(adminViewsBtn).toHaveAttribute('aria-expanded', 'false');
-    await adminViewsBtn.click();
-    await expect(page.getByLabel('已保存视图').locator('option:checked')).toHaveText('团队 · 全组例会更新');
+    await expect
+      .poll(async () => {
+        if ((await adminViewsBtn.getAttribute('aria-expanded')) !== 'true') {
+          await adminViewsBtn.click();
+        }
+        return page.getByLabel('已保存视图').locator('option:checked').textContent();
+      })
+      .toBe('团队 · 全组例会更新');
     // Updating current view without renaming still closes the popover
     await page.getByRole('button', { name: '更新当前视图' }).click();
     await expect(adminViewsBtn).toHaveAttribute('aria-expanded', 'false');

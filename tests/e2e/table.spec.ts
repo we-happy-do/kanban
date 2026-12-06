@@ -151,6 +151,7 @@ test('three groups, reorder, pin, inline title edit, conflict, archive/restore a
     await page.getByRole('button', { name: '迁移选中项' }).click();
     await expect(page.getByRole('status')).toContainText('已迁移 1 项');
     expect((await getItem(actor, p.id, first.id)).scope).toEqual({ kind: 'iteration', iterationId: sprint.id });
+    await expect(page.getByLabel('选中 BOARD-1')).toHaveCount(0);
 
     // Concurrency conflict: backend increments version before inline title submit
     const latestSecond = await getItem(actor, p.id, second.id);

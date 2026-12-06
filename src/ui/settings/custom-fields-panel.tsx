@@ -3,12 +3,13 @@
 import { useRouter } from 'next/navigation';
 import { useState, useTransition, type FormEvent } from 'react';
 import {
-  reorderCustomFieldAction,
+  reorderCustomFieldsAction,
   saveCustomFieldAction,
   type CustomFieldActionResult,
 } from '@/app/projects/[projectId]/settings/custom-field-actions';
 import type { Id, StatusColor } from '@/server/contracts';
 import type { CustomFieldDef, CustomFieldType } from '@/server/work-items/types';
+import { SortableHandle, SortableList, SortableRow } from '@/ui/workspace/sortable-list';
 import { statusColorOptions } from '@/ui/workspace/status-colors';
 import { notifySuccess } from '@/ui/workspace/toast';
 
@@ -248,25 +249,39 @@ export function CustomFieldsPanel({ projectId, fields }: Props) {
           )}
         </form>
 
-        <ol className="mgmt-list">
-          {fields.length === 0 ? (
+        {fields.length === 0 ? (
+          <ol className="mgmt-list">
             <li className="mgmt-empty-row">暂无自定义字段，可在上方创建第一个自定义字段。</li>
-          ) : (
-            fields.map((field, index) => (
-              <CustomFieldRow
-                key={`${field.id}:${field.name}:${field.enabled}:${field.showInTable}:${field.showInBoard}:${field.options.map((o) => `${o.id}:${o.label}:${o.color ?? ''}:${o.enabled}`).join('|')}`}
-                projectId={projectId}
-                field={field}
-                isFirst={index === 0}
-                isLast={index === fields.length - 1}
-                canEnable={enabledCount < MAX_ENABLED_FIELDS}
-                pending={pending}
-                onRun={run}
-                onError={setError}
-              />
-            ))
-          )}
-        </ol>
+          </ol>
+        ) : (
+          <SortableList
+            as="ol"
+            className="mgmt-list"
+            items={fields}
+            getId={(field) => field.id}
+            disabled={pending}
+            onReorder={(orderedIds) =>
+              run(
+                () => reorderCustomFieldsAction(projectId, orderedIds),
+                () => notifySuccess('已更新自定义字段顺序。'),
+              )
+            }
+          >
+            {(orderedFields) =>
+              orderedFields.map((field) => (
+                <CustomFieldRow
+                  key={`${field.id}:${field.name}:${field.enabled}:${field.showInTable}:${field.showInBoard}:${field.options.map((o) => `${o.id}:${o.label}:${o.color ?? ''}:${o.enabled}`).join('|')}`}
+                  projectId={projectId}
+                  field={field}
+                  canEnable={enabledCount < MAX_ENABLED_FIELDS}
+                  pending={pending}
+                  onRun={run}
+                  onError={setError}
+                />
+              ))
+            }
+          </SortableList>
+        )}
       </div>
     </section>
   );
@@ -275,15 +290,13 @@ export function CustomFieldsPanel({ projectId, fields }: Props) {
 type RowProps = {
   projectId: Id;
   field: CustomFieldDef;
-  isFirst: boolean;
-  isLast: boolean;
   canEnable: boolean;
   pending: boolean;
   onRun: <T>(action: () => Promise<CustomFieldActionResult<T>>, onSuccess: (data: T) => void) => void;
   onError: (message: string) => void;
 };
 
-function CustomFieldRow({ projectId, field, isFirst, isLast, canEnable, pending, onRun, onError }: RowProps) {
+function CustomFieldRow({ projectId, field, canEnable, pending, onRun, onError }: RowProps) {
   const [name, setName] = useState(field.name);
   const [showInTable, setShowInTable] = useState(field.showInTable);
   const [showInBoard, setShowInBoard] = useState(field.showInBoard);
@@ -331,8 +344,14 @@ function CustomFieldRow({ projectId, field, isFirst, isLast, canEnable, pending,
   }
 
   return (
-    <li className={field.enabled ? 'mgmt-row mgmt-template-row' : 'mgmt-row mgmt-row-muted mgmt-template-row'}>
+    <SortableRow
+      id={field.id}
+      handleLabel={`拖动排序 ${field.name}`}
+      customHandle
+      className={field.enabled ? 'mgmt-row mgmt-template-row' : 'mgmt-row mgmt-row-muted mgmt-template-row'}
+    >
       <div className="mgmt-row-main">
+        <SortableHandle />
         <span className="mgmt-row-title">{field.name}</span>
         <span className="app-chip">{fieldTypeLabels[field.fieldType]}</span>
         {field.showInTable && <span className="app-chip app-chip-primary">表格显示</span>}
@@ -349,32 +368,6 @@ function CustomFieldRow({ projectId, field, isFirst, isLast, canEnable, pending,
       </div>
 
       <div className="mgmt-actions">
-        <button
-          type="button"
-          className="ws-btn"
-          disabled={pending || isFirst}
-          onClick={() =>
-            onRun(
-              () => reorderCustomFieldAction(projectId, field.id, 'up'),
-              () => notifySuccess(`已上移字段「${field.name}」。`),
-            )
-          }
-        >
-          上移
-        </button>
-        <button
-          type="button"
-          className="ws-btn"
-          disabled={pending || isLast}
-          onClick={() =>
-            onRun(
-              () => reorderCustomFieldAction(projectId, field.id, 'down'),
-              () => notifySuccess(`已下移字段「${field.name}」。`),
-            )
-          }
-        >
-          下移
-        </button>
         <button
           type="button"
           className="ws-btn"
@@ -510,6 +503,6 @@ function CustomFieldRow({ projectId, field, isFirst, isLast, canEnable, pending,
           )}
         </form>
       </details>
-    </li>
+    </SortableRow>
   );
 }

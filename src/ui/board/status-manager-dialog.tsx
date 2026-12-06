@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowDown, ArrowRight, ArrowUp, Plus, X } from 'lucide-react';
+import { ArrowRight, Plus, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, useTransition, type FormEvent } from 'react';
@@ -15,6 +15,7 @@ import {
   type StatusColor,
 } from '@/server/contracts';
 import type { Status } from '@/server/work-items/types';
+import { SortableHandle, SortableList, SortableRow } from '@/ui/workspace/sortable-list';
 import { resolveStatusColor, statusColorOptions } from '@/ui/workspace/status-colors';
 import type { ProjectWorkflowConfig } from '@/ui/workspace/workflow-helpers';
 
@@ -191,26 +192,33 @@ export function StatusManagerDialog({
             </div>
           </form>
 
-          <ol className="board-status-list">
-            {statuses.map((status, index) => (
-              <StatusManagerRow
-                key={status.id}
-                status={status}
-                defaultTypes={
-                  workflow
-                    ? itemTypeSchema.options.filter((type) => workflow.typeDefaults[type] === status.id)
-                    : status.isDefault
-                      ? ['task']
-                      : []
-                }
-                isFirst={index === 0}
-                isLast={index === statuses.length - 1}
-                pending={pending}
-                onValidationError={(msg) => setError(msg)}
-                onMutate={runMutation}
-              />
-            ))}
-          </ol>
+          <SortableList
+            as="ol"
+            className="board-status-list"
+            items={statuses}
+            getId={(status) => status.id}
+            disabled={pending}
+            onReorder={(orderedIds) => runMutation({ kind: 'reorder-all', orderedIds })}
+          >
+            {(orderedStatuses) =>
+              orderedStatuses.map((status) => (
+                <StatusManagerRow
+                  key={status.id}
+                  status={status}
+                  defaultTypes={
+                    workflow
+                      ? itemTypeSchema.options.filter((type) => workflow.typeDefaults[type] === status.id)
+                      : status.isDefault
+                        ? ['task']
+                        : []
+                  }
+                  pending={pending}
+                  onValidationError={(msg) => setError(msg)}
+                  onMutate={runMutation}
+                />
+              ))
+            }
+          </SortableList>
         </div>
 
         <DialogFooter className="flex-wrap">
@@ -230,16 +238,12 @@ export function StatusManagerDialog({
 function StatusManagerRow({
   status,
   defaultTypes,
-  isFirst,
-  isLast,
   pending,
   onValidationError,
   onMutate,
 }: {
   status: Status;
   defaultTypes: ItemType[];
-  isFirst: boolean;
-  isLast: boolean;
   pending: boolean;
   onValidationError: (message: string) => void;
   onMutate: (input: ManageProjectStatusInput) => void;
@@ -280,8 +284,14 @@ function StatusManagerRow({
   }
 
   return (
-    <li className={status.enabled ? 'board-status-row' : 'board-status-row board-status-row-muted'}>
+    <SortableRow
+      id={status.id}
+      handleLabel={`拖动排序 ${status.name}`}
+      customHandle
+      className={status.enabled ? 'board-status-row' : 'board-status-row board-status-row-muted'}
+    >
       <div className="board-status-row-top">
+        <SortableHandle />
         <form key={status.applicableTypes.join()} className="board-status-rename-form" onSubmit={saveRename}>
           <span className="ws-status-dot" data-status-color={effectiveColor} aria-hidden="true" />
           <input
@@ -325,26 +335,6 @@ function StatusManagerRow({
           <button
             type="button"
             className="ws-btn board-btn-sm"
-            aria-label={`上移 ${status.name}`}
-            disabled={pending || isFirst}
-            onClick={() => onMutate({ kind: 'reorder', id: status.id, direction: 'up' })}
-          >
-            <ArrowUp size={14} strokeWidth={1.75} aria-hidden="true" />
-            上移
-          </button>
-          <button
-            type="button"
-            className="ws-btn board-btn-sm"
-            aria-label={`下移 ${status.name}`}
-            disabled={pending || isLast}
-            onClick={() => onMutate({ kind: 'reorder', id: status.id, direction: 'down' })}
-          >
-            <ArrowDown size={14} strokeWidth={1.75} aria-hidden="true" />
-            下移
-          </button>
-          <button
-            type="button"
-            className="ws-btn board-btn-sm"
             aria-label={`${status.enabled ? '停用' : '启用'} ${status.name}`}
             disabled={pending || (status.enabled && defaultTypes.length > 0)}
             onClick={() => onMutate({ kind: 'toggle', id: status.id, enabled: !status.enabled })}
@@ -367,7 +357,7 @@ function StatusManagerRow({
             )}
         </div>
       </div>
-    </li>
+    </SortableRow>
   );
 }
 

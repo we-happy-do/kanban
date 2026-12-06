@@ -2,8 +2,6 @@
 
 import {
   ArrowDown,
-  ArrowLeft,
-  ArrowRight,
   ArrowUp,
   ArrowUpDown,
   Columns3,
@@ -37,6 +35,7 @@ import { customFieldColumnKey, parseCustomFieldKey } from '@/ui/workspace/custom
 import { countActiveFilters } from '@/ui/workspace/model';
 import { WorkspacePopover } from '@/ui/workspace/popover';
 import { QuickFilterBar } from '@/ui/workspace/quick-filter-bar';
+import { SortableList, SortableRow } from '@/ui/workspace/sortable-list';
 import { columnLabels, priorityLabels, typeLabels } from './config';
 import { SavedViews } from './saved-views';
 
@@ -654,39 +653,27 @@ export function TableToolbar({
                       />
                       冻结标题列
                     </label>
-                    <div className="flex flex-col gap-1">
-                      {columnsDraft.columns.map((key, index) => (
-                        <div key={key} className="flex items-center justify-between gap-1.5 text-[13px]">
-                          <span>{getColumnLabel(key)}</span>
-                          <span className="inline-flex gap-1">
-                            <button
-                              type="button"
-                              className={smallBtnClass}
-                              aria-label={`向左移动${getColumnLabel(key)}列`}
-                              disabled={index === 0}
-                              onClick={() =>
-                                setColumnsDraft((prev) => ({
-                                  ...prev,
-                                  columns: swap(prev.columns, index, index - 1),
-                                }))
-                              }
-                            >
-                              <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              className={smallBtnClass}
-                              aria-label={`向右移动${getColumnLabel(key)}列`}
-                              disabled={index >= columnsDraft.columns.length - 1}
-                              onClick={() =>
-                                setColumnsDraft((prev) => ({
-                                  ...prev,
-                                  columns: swap(prev.columns, index, index + 1),
-                                }))
-                              }
-                            >
-                              <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
-                            </button>
+                    <SortableList
+                      as="ul"
+                      className="m-0 flex list-none flex-col gap-1 p-0"
+                      items={columnsDraft.columns}
+                      getId={(key) => key}
+                      onReorder={(orderedIds) =>
+                        setColumnsDraft((prev) => ({
+                          ...prev,
+                          columns: orderedIds as ColumnKey[],
+                        }))
+                      }
+                    >
+                      {(orderedColumns) =>
+                        orderedColumns.map((key) => (
+                          <SortableRow
+                            key={key}
+                            id={key}
+                            handleLabel={`拖动排序 ${getColumnLabel(key)}列`}
+                            className="flex items-center justify-between gap-1.5 rounded-sm py-0.5 text-[13px]"
+                          >
+                            <span className="flex-1 truncate">{getColumnLabel(key)}</span>
                             {key !== 'title' && (
                               <button
                                 type="button"
@@ -701,10 +688,10 @@ export function TableToolbar({
                                 隐藏
                               </button>
                             )}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
+                          </SortableRow>
+                        ))
+                      }
+                    </SortableList>
                     {allColumns.some((k) => !columnsDraft.columns.includes(k)) && (
                       <div className="flex flex-wrap gap-1">
                         {allColumns

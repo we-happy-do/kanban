@@ -310,3 +310,51 @@ test('comment_waiting_on_project_lock_rechecks_archival_before_insert', async ()
   await expect(pending).resolves.toMatchObject({ code: 'conflict' });
   expect((await collaboration.listItemComments(admin, projectId, id)).items).toEqual([]);
 });
+
+test('reorders_checklists_atomically_and_rejects_invalid_permutation', async () => {
+  const projectId = await project();
+  const item = await task(projectId);
+  const otherItem = await task(projectId);
+  const c1 = await collaboration.addChecklistItem(admin, projectId, item.id, { title: '检查项一' });
+  const c2 = await collaboration.addChecklistItem(admin, projectId, item.id, { title: '检查项二' });
+  const c3 = await collaboration.addChecklistItem(admin, projectId, item.id, { title: '检查项三' });
+  const foreignCheck = await collaboration.addChecklistItem(admin, projectId, otherItem.id, {
+    title: '其他工作项检查项',
+  });
+
+  const reordered = await collaboration.reorderChecklists(admin, projectId, item.id, [c3.id, c1.id, c2.id]);
+  expect(reordered.map((row) => ({ id: row.id, position: row.position }))).toEqual([
+    { id: c3.id, position: 1 },
+    { id: c1.id, position: 2 },
+    { id: c2.id, position: 3 },
+  ]);
+  expect((await collaboration.listItemChecklists(admin, projectId, item.id)).map((row) => row.id)).toEqual([
+    c3.id,
+    c1.id,
+    c2.id,
+  ]);
+
+  // Rejects duplicates, missing IDs, and foreign item checklist IDs
+  await expect(collaboration.reorderChecklists(admin, projectId, item.id, [c3.id, c3.id, c1.id])).rejects.toMatchObject(
+    { code: 'invalid' },
+  );
+  await expect(collaboration.reorderChecklists(admin, projectId, item.id, [c3.id, c1.id])).rejects.toMatchObject({
+    code: 'invalid',
+  });
+  await expect(
+    collaboration.reorderChecklists(admin, projectId, item.id, [c3.id, c1.id, foreignCheck.id]),
+  ).rejects.toMatchObject({ code: 'invalid' });
+
+  // Order remains intact after rejected attempts
+  expect((await collaboration.listItemChecklists(admin, projectId, item.id)).map((row) => row.id)).toEqual([
+    c3.id,
+    c1.id,
+    c2.id,
+  ]);
+
+  // Rejects archived item
+  await archiveItem(admin, projectId, item.id, item.version);
+  await expect(collaboration.reorderChecklists(admin, projectId, item.id, [c1.id, c2.id, c3.id])).rejects.toMatchObject(
+    { code: 'conflict' },
+  );
+});

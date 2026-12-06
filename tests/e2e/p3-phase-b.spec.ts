@@ -93,11 +93,29 @@ test('详情支持安全预览、清单、评论提及与归档只读', async ({
   await expect(drawer.getByRole('progressbar')).toBeVisible();
   await addCheck('清单乙');
   const checklistRow = (title: string) => drawer.locator('.item-checklist-row').filter({ hasText: title });
-  await checklistRow('清单乙').getByRole('button', { name: '清单乙' }).click();
+  await checklistRow('清单乙').getByRole('button', { name: '清单乙', exact: true }).click();
   await drawer.getByLabel('检查项名称').fill('修改后的清单乙');
   await drawer.getByLabel('检查项名称').press('Enter');
-  await checklistRow('修改后的清单乙').getByRole('button', { name: '上移' }).click();
+  const reorderHandle = checklistRow('修改后的清单乙').getByRole('button', { name: '拖动排序 修改后的清单乙' });
+  await expect(reorderHandle).toBeEnabled();
+  await reorderHandle.focus();
+  await page.keyboard.press('Space');
+  await expect(reorderHandle).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0))));
+  await page.keyboard.press('ArrowUp');
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0))));
+  await page.keyboard.press('Space');
   await expect(drawer.locator('.item-checklist-row').first()).toContainText('修改后的清单乙');
+
+  // Verify reordered checklist persists on a freshly loaded page
+  const reloadPage = await page.context().newPage();
+  try {
+    await reloadPage.goto(`${web!.url}/projects/${project.id}?item=${item.id}`);
+    await expect(reloadPage.getByRole('dialog').locator('.item-checklist-row').first()).toContainText('修改后的清单乙');
+  } finally {
+    await reloadPage.close();
+  }
+
   await checklistRow('修改后的清单乙').getByRole('button', { name: '删除' }).click();
   await expect(drawer.locator('.item-checklist-row')).toHaveCount(1);
   await expect(drawer.getByRole('heading', { name: '验收标题' })).toBeVisible();

@@ -200,8 +200,25 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await dialog.getByRole('button', { name: '添加状态', exact: true }).click();
       await expect(dialog.getByLabel('状态名称 部署中')).toBeVisible();
 
-      // Reorder up
-      await dialog.getByRole('button', { name: '上移 部署中' }).click();
+      // Reorder up via KeyboardSensor
+      const deployHandle = dialog.getByRole('button', { name: '拖动排序 部署中' });
+      await expect(deployHandle).toBeEnabled();
+      await deployHandle.scrollIntoViewIfNeeded();
+      await deployHandle.focus();
+      await page.keyboard.press('Space');
+      await expect(deployHandle).toHaveAttribute('aria-pressed', 'true');
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0))));
+      await page.keyboard.press('ArrowUp');
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0))));
+      await page.keyboard.press('Space');
+      await expect
+        .poll(async () => {
+          const names = await dialog
+            .locator('.board-status-name-input')
+            .evaluateAll((els) => els.map((el) => (el as HTMLInputElement).value));
+          return names.indexOf('部署中') < names.indexOf('待验收');
+        })
+        .toBe(true);
 
       // Disable conflict error (cannot disable status with active items: 进行中)
       // Intercept action to verify Escape is ignored while pending
@@ -237,6 +254,17 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await page.keyboard.press('Escape');
       await expect(dialog).toBeHidden();
       await expect(page.locator('section.board-column[aria-label="部署中"]')).toBeVisible();
+
+      // Verify reordered status columns persist after page reload
+      await page.reload();
+      await expect
+        .poll(async () => {
+          const labels = await page
+            .locator('section.board-column')
+            .evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') ?? ''));
+          return labels.indexOf('部署中') >= 0 && labels.indexOf('部署中') < labels.indexOf('待验收');
+        })
+        .toBe(true);
 
       // Ordinary member does NOT see 管理状态 or + 添加状态列
       await memberCtx.addCookies([{ name: SESSION_COOKIE, value: memberSecret, url: web!.url }]);
@@ -367,6 +395,7 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await createDialog.getByLabel('截止日期').fill('2026-12-01');
       await createDialog.getByRole('button', { name: '创建', exact: true }).click();
       await expect(createDialog.getByRole('alert')).toBeVisible();
+      await expect(createDialog.getByRole('button', { name: '创建', exact: true })).toBeEnabled();
       await page.keyboard.press('Escape');
       await expect(createDialog).toBeHidden();
 
