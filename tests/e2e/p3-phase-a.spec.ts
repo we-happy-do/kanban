@@ -559,6 +559,37 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
           .toBe(true);
       }
 
+      // Invalid date entry in ItemDetailEditor rolls back on Enter & blur without submitting invalid value
+      // Including clearing to empty first, then typing an invalid date (must restore originalDue, not empty!)
+      const drawerDueInput = drawer.getByLabel('截止日期', { exact: true });
+      const originalDue = await drawerDueInput.inputValue();
+      expect(originalDue).not.toBe('');
+      await drawerDueInput.fill('');
+      await drawerDueInput.fill('2026-02-30');
+      await drawerDueInput.blur();
+      await expect(drawerDueInput).toHaveValue(originalDue);
+      await expect(drawer.getByRole('alert')).toHaveCount(0);
+      await drawerDueInput.fill('2026-02-30');
+      await drawerDueInput.press('Enter');
+      await expect(drawerDueInput).toHaveValue(originalDue);
+      await expect(drawer.getByRole('alert')).toHaveCount(0);
+      await drawerDueInput.fill('abc');
+      await drawerDueInput.blur();
+      await expect(drawerDueInput).toHaveValue(originalDue);
+      await expect(drawer.getByRole('alert')).toHaveCount(0);
+
+      // Calendar popover opened inside ItemDetailDrawer must layer above the Sheet (z-[70] > z-[60]) and be clickable
+      const drawerDueCalendarTrigger = drawerDueInput.locator('..').getByRole('button', { name: '打开日历' });
+      await drawerDueCalendarTrigger.click();
+      const drawerCalendarPopover = page.locator('[data-slot="popover-content"]').last();
+      await expect(drawerCalendarPopover).toBeVisible();
+      await drawerCalendarPopover.getByRole('button', { name: '今天', exact: true }).click();
+      await expect(drawerCalendarPopover).toBeHidden();
+      // Restore original due date before saving
+      await drawerDueInput.fill(originalDue);
+      await drawerDueInput.blur();
+      await expect(drawerDueInput).toHaveValue(originalDue);
+
       // Multi-field save
       await drawer.getByLabel('标题', { exact: true }).fill('管理员逾期高优任务（已更新）');
       await drawer.getByLabel('详情描述').fill('Phase A 抽屉多字段编辑验证');
@@ -593,9 +624,20 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await page.waitForURL((url) => !url.searchParams.has('item'));
       await expect(drawer).toBeHidden();
 
+      // Inline invalid date entry in WorkTable rolls back on Enter & blur without saving or alerting
+      const targetRow = page.getByRole('row', { name: /外部并发修改标题/ });
+      const inlineDueInput = targetRow.getByLabel('截止日期', { exact: true });
+      const inlineOriginalDue = await inlineDueInput.inputValue();
+      await inlineDueInput.fill('2026-02-30');
+      await inlineDueInput.press('Enter');
+      await expect(inlineDueInput).toHaveValue(inlineOriginalDue);
+      await inlineDueInput.fill('abc');
+      await inlineDueInput.blur();
+      await expect(inlineDueInput).toHaveValue(inlineOriginalDue);
+      await expect(page.locator('main').getByRole('alert')).toHaveCount(0);
+
       // Inline edit in table while drawer is closed, then reopen drawer to verify fresh state (no stale cache)
       const versionBeforeInline = (await getItem(adminActor, projectId, mineOverdueId)).version;
-      const targetRow = page.getByRole('row', { name: /外部并发修改标题/ });
       await pickOption(targetRow, '优先级', '低', true);
       await expect(page.getByRole('status')).toContainText('已更新');
       await expect(targetRow.getByRole('combobox', { name: '优先级', exact: true })).toContainText('低');
@@ -678,10 +720,38 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       // Verify events render for this range
       await expect(page.locator('.report-events-table')).toBeVisible();
 
-      // Narrow 390x844 zero-overflow check on Changes page
+      // Narrow 390x844 zero-overflow check + single-month DateRangePicker popover selection on Changes page
       await page.setViewportSize({ width: 390, height: 844 });
       await expectNoPageOverflow(page);
+
+      const urlBeforeCalendar = page.url();
+      await page.getByRole('button', { name: '打开日期范围日历' }).click();
+      const calendarDialog = page.getByRole('dialog', { name: '选择日期范围' });
+      await expect(calendarDialog).toBeVisible();
+      await expect(calendarDialog).toHaveAttribute('data-months', '1');
+      await expect(calendarDialog.locator('table')).toHaveCount(1);
+      await expectNoPageOverflow(page);
+
+      const monthDays = calendarDialog.locator('tbody td:not([data-outside="true"]) button');
+      await monthDays.nth(3).click();
+      await monthDays.nth(7).click();
+      await calendarDialog.getByRole('button', { name: '应用', exact: true }).click();
+      await expect(calendarDialog).toBeHidden();
+      await page.waitForURL(
+        (url) => url.href !== urlBeforeCalendar && url.searchParams.has('from') && url.searchParams.has('to'),
+      );
+      const calendarUrl = new URL(page.url());
+      expect(calendarUrl.searchParams.get('from')).toMatch(/^\d{4}-\d{2}-\d{2}T00:00:00[+-]\d{2}:\d{2}$/);
+      expect(calendarUrl.searchParams.get('to')).toMatch(/^\d{4}-\d{2}-\d{2}T00:00:00[+-]\d{2}:\d{2}$/);
+
+      // Desktop 1280x800 opens dual-month calendar popover, and end-date icon button cleanly closes it
       await page.setViewportSize({ width: 1280, height: 800 });
+      await page.getByRole('button', { name: '打开日期范围日历' }).click();
+      await expect(calendarDialog).toBeVisible();
+      await expect(calendarDialog).toHaveAttribute('data-months', '2');
+      await expect(calendarDialog.locator('table')).toHaveCount(2);
+      await page.getByRole('button', { name: '展开日期范围日历' }).click();
+      await expect(calendarDialog).toBeHidden();
 
       // Invalid date range via date picker inputs shows role="alert"
       await page.getByLabel('开始日期').fill('2026-12-10');

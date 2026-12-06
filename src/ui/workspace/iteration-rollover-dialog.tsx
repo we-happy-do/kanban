@@ -2,11 +2,13 @@
 
 import { Plus, RefreshCw, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useState, useTransition, type FormEvent } from 'react';
+import { useId, useState, useTransition, type FormEvent } from 'react';
 import { executeRolloverAction, loadRolloverPreviewAction } from '@/app/projects/[projectId]/rollover-actions';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { Id } from '@/server/contracts';
 import type { RolloverPreview, RolloverTarget } from '@/server/work-items/rollover';
+import { DatePicker } from '@/ui/date/date-picker';
+import { stepIsoDate } from '@/ui/date/date-utils';
 import { typeLabels } from '@/ui/table/config';
 import { formatIterationRange } from './model';
 
@@ -21,13 +23,6 @@ type Props = {
   className?: string;
 };
 
-function addDays(isoDate: string, days: number): string {
-  const parts = isoDate.split('-').map(Number);
-  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return '';
-  const date = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + days));
-  return date.toISOString().slice(0, 10);
-}
-
 export function IterationRolloverButton({
   projectId,
   projectCode,
@@ -37,6 +32,7 @@ export function IterationRolloverButton({
   className = 'ws-btn',
 }: Props) {
   const router = useRouter();
+  const baseId = useId();
   const [open, setOpen] = useState(false);
 
   const [loading, setLoading] = useState(false);
@@ -62,8 +58,8 @@ export function IterationRolloverButton({
       setTargetIterationId(data.targetIterations[0]?.id ?? '');
     }
     setNewName('');
-    setNewStartsOn(addDays(data.iteration.endsOn, 1));
-    setNewEndsOn(addDays(data.iteration.endsOn, 14));
+    setNewStartsOn(stepIsoDate(data.iteration.endsOn, 1));
+    setNewEndsOn(stepIsoDate(data.iteration.endsOn, 14));
     setArchiveSource(true);
   }
 
@@ -405,26 +401,26 @@ export function IterationRolloverButton({
                                   onChange={(e) => setNewName(e.currentTarget.value)}
                                 />
                               </label>
-                              <label className="ws-rollover-field">
-                                <span>开始日期</span>
-                                <input
-                                  type="date"
-                                  className="ws-rollover-control"
+                              <div className="ws-rollover-field">
+                                <label htmlFor={`${baseId}-starts-on`}>开始日期</label>
+                                <DatePicker
+                                  id={`${baseId}-starts-on`}
                                   value={newStartsOn}
-                                  required
-                                  onChange={(e) => setNewStartsOn(e.currentTarget.value)}
+                                  onChange={setNewStartsOn}
+                                  ariaLabel="开始日期"
+                                  disabled={pending}
                                 />
-                              </label>
-                              <label className="ws-rollover-field">
-                                <span>结束日期</span>
-                                <input
-                                  type="date"
-                                  className="ws-rollover-control"
+                              </div>
+                              <div className="ws-rollover-field">
+                                <label htmlFor={`${baseId}-ends-on`}>结束日期</label>
+                                <DatePicker
+                                  id={`${baseId}-ends-on`}
                                   value={newEndsOn}
-                                  required
-                                  onChange={(e) => setNewEndsOn(e.currentTarget.value)}
+                                  onChange={setNewEndsOn}
+                                  ariaLabel="结束日期"
+                                  disabled={pending}
                                 />
-                              </label>
+                              </div>
                             </div>
                           )}
                         </fieldset>

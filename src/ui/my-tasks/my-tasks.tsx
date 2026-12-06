@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useMemo, useState, type FormEvent } from 'react';
+import { useRouter } from 'next/navigation';
+import { useQueryStates } from 'nuqs';
+import { useCallback, useMemo, useState, useTransition, type FormEvent } from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import type { ErrorCode, Id } from '@/server/contracts';
 import type { ItemDetailPayload } from '@/server/work-items/detail';
@@ -10,6 +11,7 @@ import type { MyTaskItem, MyTasksCategory, MyTasksOrder, MyTasksResult } from '@
 import type { Status, WorkItem, WorkItemEditPatch } from '@/server/work-items/types';
 import { ItemDetailDrawer } from '@/ui/item-detail/item-detail-drawer';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
+import { DRAWER_QUERY_OPTIONS, myTasksQueryParsers, SERVER_QUERY_OPTIONS } from '@/ui/workspace/query-parsers';
 import { StatusSelect } from '@/ui/workspace/status-select';
 import { allowedStatusOptions } from '@/ui/workspace/workflow-helpers';
 
@@ -61,17 +63,6 @@ const categoryOptions: readonly { value: MyTasksCategory; label: string }[] = [
   { value: 'completed', label: '已完成' },
 ];
 
-function buildFilterUrl(filters: MyTasksFilters): string {
-  const params = new URLSearchParams();
-  if (filters.projectId) params.set('project', filters.projectId);
-  if (filters.category !== 'open') params.set('category', filters.category);
-  if (filters.overdueOnly) params.set('overdue', '1');
-  if (filters.search.trim()) params.set('q', filters.search.trim());
-  if (filters.order !== 'project') params.set('order', filters.order);
-  const qs = params.toString();
-  return qs ? `/my-tasks?${qs}` : '/my-tasks';
-}
-
 export function MyTasksWorkbench({
   result,
   filters,
@@ -86,35 +77,54 @@ export function MyTasksWorkbench({
   archiveDetailAction,
 }: Props) {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const [isQueryPending, startQueryTransition] = useTransition();
+  const [myTasksQuery, setMyTasksQuery] = useQueryStates(myTasksQueryParsers, {
+    ...SERVER_QUERY_OPTIONS,
+    startTransition: startQueryTransition,
+  });
   const [searchDraft, setSearchDraft] = useState(filters.search);
   const [pendingIds, setPendingIds] = useState<Record<Id, boolean>>({});
   const [error, setError] = useState<string | null>(null);
 
   const navigateWith = useCallback(
     (patch: Partial<MyTasksFilters>) => {
-      const next: MyTasksFilters = { ...filters, ...patch };
-      router.push(buildFilterUrl(next));
+      const updates: Partial<{
+        project: string | null;
+        category: MyTasksCategory;
+        overdue: boolean;
+        q: string | null;
+        order: MyTasksOrder;
+        item: string | null;
+        drawerProject: string | null;
+      }> = {
+        item: null,
+        drawerProject: null,
+      };
+      if (patch.projectId !== undefined) updates.project = patch.projectId || null;
+      if (patch.category !== undefined) updates.category = patch.category;
+      if (patch.overdueOnly !== undefined) updates.overdue = patch.overdueOnly;
+      if (patch.search !== undefined) updates.q = patch.search.trim() || null;
+      if (patch.order !== undefined) updates.order = patch.order;
+      void setMyTasksQuery(updates, SERVER_QUERY_OPTIONS);
     },
-    [filters, router],
+    [setMyTasksQuery],
   );
 
   const handleSearchSubmit = useCallback(
     (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
-      navigateWith({ search: searchDraft });
+      const raw = new FormData(event.currentTarget).get('q');
+      const value = typeof raw === 'string' ? raw : searchDraft;
+      navigateWith({ search: value });
     },
     [navigateWith, searchDraft],
   );
 
   const openDrawer = useCallback(
     (row: MyTaskItem) => {
-      const next = new URLSearchParams(searchParams.toString());
-      next.set('drawerProject', row.projectId);
-      next.set('item', row.id);
-      router.push(`/my-tasks?${next.toString()}`, { scroll: false });
+      void setMyTasksQuery({ drawerProject: row.projectId, item: row.id }, DRAWER_QUERY_OPTIONS);
     },
-    [router, searchParams],
+    [setMyTasksQuery],
   );
 
   const handleStatusChange = useCallback(
@@ -160,7 +170,7 @@ export function MyTasksWorkbench({
     return [...map.values()];
   }, [result.items]);
 
-  const activeDrawerProject = searchParams.get('drawerProject')?.trim() || null;
+  const activeDrawerProject = myTasksQuery.drawerProject?.trim() || null;
 
   const boundLoadDetail = useCallback(
     (itemId: Id) => {
@@ -332,14 +342,16 @@ export function MyTasksWorkbench({
         <form className="mt-search-form" onSubmit={handleSearchSubmit}>
           <input
             type="search"
+            name="q"
             className="mt-search-input"
             aria-label="搜索标题或编号"
             placeholder="搜索标题或编号（如 DEV-1）"
             value={searchDraft}
             maxLength={240}
+            disabled={isQueryPending}
             onChange={(event) => setSearchDraft(event.target.value)}
           />
-          <button type="submit" className="ws-btn">
+          <button type="submit" className="ws-btn" disabled={isQueryPending}>
             搜索
           </button>
         </form>
@@ -384,7 +396,18 @@ export function MyTasksWorkbench({
               className="ws-btn"
               onClick={() => {
                 setSearchDraft('');
-                router.push('/my-tasks');
+                void setMyTasksQuery(
+                  {
+                    project: null,
+                    category: 'open',
+                    overdue: false,
+                    q: null,
+                    order: 'project',
+                    item: null,
+                    drawerProject: null,
+                  },
+                  SERVER_QUERY_OPTIONS,
+                );
               }}
             >
               重置筛选

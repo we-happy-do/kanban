@@ -1,3 +1,5 @@
+import { formatIsoDate, stepIsoDate } from '@/ui/date/date-utils';
+
 export type RangePreset = 'today' | '7d' | 'week' | 'iteration' | 'custom';
 
 export type IterationBounds = {
@@ -15,16 +17,7 @@ function formatOffset(offsetMinutes: number): string {
 }
 
 export function formatLocalDate(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-function shiftIsoDate(dateStr: string, deltaDays: number): string {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const shifted = new Date(Date.UTC(y, m - 1, d + deltaDays));
-  return shifted.toISOString().slice(0, 10);
+  return formatIsoDate(date);
 }
 
 export function localDatesToIsoRange(
@@ -33,7 +26,7 @@ export function localDatesToIsoRange(
   offsetMinutes: number,
 ): { from: string; to: string } {
   const offset = formatOffset(offsetMinutes);
-  const nextDay = shiftIsoDate(endDate, 1);
+  const nextDay = stepIsoDate(endDate, 1);
   return {
     from: `${startDate}T00:00:00${offset}`,
     to: `${nextDay}T00:00:00${offset}`,
@@ -50,16 +43,16 @@ export function presetToLocalDates(
     return { startDate: today, endDate: today };
   }
   if (preset === '7d') {
-    return { startDate: shiftIsoDate(today, -6), endDate: today };
+    return { startDate: stepIsoDate(today, -6), endDate: today };
   }
   if (preset === 'week') {
     const daysSinceMonday = (now.getDay() + 6) % 7;
-    return { startDate: shiftIsoDate(today, -daysSinceMonday), endDate: today };
+    return { startDate: stepIsoDate(today, -daysSinceMonday), endDate: today };
   }
   if (iteration) {
     return { startDate: iteration.startsOn, endDate: iteration.endsOn };
   }
-  return { startDate: shiftIsoDate(today, -6), endDate: today };
+  return { startDate: stepIsoDate(today, -6), endDate: today };
 }
 
 export function isoToLocalDate(iso: string, offsetMinutes: number, exclusiveEnd = false): string | null {

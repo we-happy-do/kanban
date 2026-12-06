@@ -10,10 +10,11 @@ import {
   MoreHorizontal,
   Search,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useQueryStates } from 'nuqs';
+import { useState, useTransition } from 'react';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/app/projects/[projectId]/actions';
 import type { Id } from '@/server/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
@@ -32,8 +33,10 @@ import type { CustomFieldDef, Status } from '@/server/work-items/types';
 import type { ProjectWorkflowConfig } from '../workspace/workflow-helpers';
 import { CreateItemDialog } from '@/ui/workspace/create-item-dialog';
 import { customFieldColumnKey, parseCustomFieldKey } from '@/ui/workspace/custom-field-view';
+import { syncHrefSearchQuery, useWorkspaceSearchSync } from '@/ui/workspace/use-workspace-search-sync';
 import { countActiveFilters } from '@/ui/workspace/model';
 import { WorkspacePopover } from '@/ui/workspace/popover';
+import { SERVER_QUERY_OPTIONS, workspaceQueryParsers } from '@/ui/workspace/query-parsers';
 import { QuickFilterBar } from '@/ui/workspace/quick-filter-bar';
 import { SortableList, SortableRow } from '@/ui/workspace/sortable-list';
 import { columnLabels, priorityLabels, typeLabels } from './config';
@@ -161,7 +164,11 @@ export function TableToolbar({
   removeView,
   createItem,
 }: TableToolbarProps) {
-  const router = useRouter();
+  const [isQueryPending, startQueryTransition] = useTransition();
+  const [workspaceQuery, setWorkspaceQuery] = useQueryStates(workspaceQueryParsers, {
+    ...SERVER_QUERY_OPTIONS,
+    startTransition: startQueryTransition,
+  });
   const enabledCustomFields = customFields.filter((field) => field.enabled);
   const customFieldById = new Map(customFields.map((field) => [field.id, field]));
   const filterableCustomFields = enabledCustomFields.filter(
@@ -202,26 +209,21 @@ export function TableToolbar({
     });
   }
 
-  function applyConfig(nextConfig: ViewConfig) {
-    const url = new URL(href, window.location.origin);
-    url.searchParams.set('config', JSON.stringify(nextConfig));
-    url.searchParams.delete('cursor');
-    router.push(url.pathname + url.search);
-  }
+  const { searchInput, handleSearchChange, handleCompositionStart, handleCompositionEnd, submitSearch, clearSearch } =
+    useWorkspaceSearchSync({
+      search,
+      clientQuery: workspaceQuery.q,
+      setWorkspaceQuery,
+    });
 
-  function submitSearch(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const url = new URL(href, window.location.origin);
-    const trimmed = String(new FormData(event.currentTarget).get('q') ?? '').trim();
-    if (trimmed) url.searchParams.set('q', trimmed);
-    else url.searchParams.delete('q');
-    url.searchParams.delete('cursor');
-    router.push(url.pathname + url.search);
+  function applyConfig(nextConfig: ViewConfig) {
+    void setWorkspaceQuery({ config: nextConfig, cursor: null }, SERVER_QUERY_OPTIONS);
   }
 
   const activeFilterCount = countActiveFilters(config.filters);
-  const activeHref = withQuery(href, { archived: null, cursor: null });
-  const archivedHref = withQuery(href, { archived: '1', cursor: null });
+  const effectiveHref = syncHrefSearchQuery(href, workspaceQuery.q);
+  const activeHref = withQuery(effectiveHref, { archived: null, cursor: null });
+  const archivedHref = withQuery(effectiveHref, { archived: '1', cursor: null });
 
   const assigneeOptions: [string, string][] = [
     ['unassigned', '未分配'],
@@ -240,6 +242,7 @@ export function TableToolbar({
             key={`${href}:${selectedView ? `${selectedView.id}:${selectedView.name}` : 'default-view'}`}
             label="视图"
             icon={<Columns3 size={14} strokeWidth={1.75} aria-hidden="true" />}
+            disabled={isQueryPending}
           >
             {(close) => (
               <SavedViews
@@ -266,22 +269,34 @@ export function TableToolbar({
                 className="pointer-events-none absolute left-[9px] text-muted-foreground"
               />
               <input
-                key={search}
                 aria-label="搜索标题或编号"
                 name="q"
                 type="search"
                 placeholder="搜索标题或编号"
-                defaultValue={search}
+                value={searchInput}
                 maxLength={240}
-                className="h-8 w-52 max-w-full rounded-sm border border-border bg-secondary pr-2.5 pl-7 text-[13px] text-foreground placeholder:text-muted-foreground"
+                onChange={handleSearchChange}
+                onCompositionStart={handleCompositionStart}
+                onCompositionEnd={handleCompositionEnd}
+                className="h-8 w-52 max-w-full rounded-sm border border-border bg-secondary pr-7 pl-7 text-[13px] text-foreground placeholder:text-muted-foreground"
               />
+              {searchInput.length > 0 && (
+                <button
+                  type="button"
+                  aria-label="清空搜索"
+                  onClick={clearSearch}
+                  className="absolute right-1.5 inline-flex h-5 w-5 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <X size={13} strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              )}
             </span>
             <button type="submit" className="ws-btn">
               搜索
             </button>
           </form>
 
-          <QuickFilterBar active={quickFilters} href={href} includeOpen={true} />
+          <QuickFilterBar active={quickFilters} href={effectiveHref} includeOpen={true} />
 
           <WorkspacePopover
             label="筛选"

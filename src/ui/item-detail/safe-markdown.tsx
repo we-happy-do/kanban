@@ -1,13 +1,30 @@
-import React, { type ReactElement, type ReactNode } from 'react';
+'use client';
 
-const inlinePattern =
-  /(?<linkPrefix>!?\[(?<label>[^\[\]\n]+)\]\()|`(?<code>[^`\n]+)`|\*\*(?<bold>[^*\n]+)\*\*|\*(?<italic>[^*\n]+)\*|~~(?<strike>[^~\n]+)~~/y;
-const tagStartPattern = /<\/?[a-zA-Z][a-zA-Z0-9_:-]*(?=[\s/>])/y;
-const headingPattern = /^ {0,3}(#{1,3})[ \t]+(?=.)/;
-const listPattern = /^ {0,3}(?:([-+*])|(\d{1,9})\.)[ \t]+(?=.)/;
-const quotePattern = /^ {0,3}>[ \t]?/;
-const fencePattern = /^ {0,3}(`{3,})[^`]*$/;
-const closingFencePattern = /^ {0,3}(`{3,})[ \t]*$/;
+import { Check, Copy } from 'lucide-react';
+import { isValidElement, useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import ReactMarkdown, { type Components } from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+
+const tagStartPattern = /<\/?[a-zA-Z][a-zA-Z0-9_.:-]*(?=[\s/>])/y;
+const fenceOpenPattern = /^((?:[ \t]*>[ \t]?)*) {0,3}(`{3,}|~{3,})/;
+
+function stripBlockquotePrefix(line: string, depth: number): string | null {
+  let rest = line;
+  for (let i = 0; i < depth; i++) {
+    const match = rest.match(/^[ \t]*>[ \t]?/);
+    if (!match) return null;
+    rest = rest.slice(match[0].length);
+  }
+  return rest;
+}
+
+interface MdastNode {
+  type: string;
+  value?: string;
+  url?: string;
+  alt?: string;
+  children?: MdastNode[];
+}
 
 export function isSafeMarkdownHref(raw: string): boolean {
   if (!/^https?:\/\/[^/\\\s]/i.test(raw) || /[\s\\]/.test(raw)) return false;
@@ -17,11 +34,6 @@ export function isSafeMarkdownHref(raw: string): boolean {
   } catch {
     return false;
   }
-}
-
-function lineEnd(source: string, start: number): number {
-  const newline = source.indexOf('\n', start);
-  return newline === -1 ? source.length : newline;
 }
 
 function rawHtmlEnd(source: string, start: number): number | undefined {
@@ -48,191 +60,325 @@ function rawHtmlEnd(source: string, start: number): number | undefined {
   }
 }
 
-function containsRawHtml(source: string, start: number, token: string): boolean {
-  for (let offset = token.indexOf('<'); offset !== -1; offset = token.indexOf('<', offset + 1)) {
-    if (rawHtmlEnd(source, start + offset) !== undefined) return true;
-  }
-  return false;
+function chooseSentinel(source: string): string {
+  let token = '\uE000RAWHTML';
+  while (source.includes(token)) token += 'X';
+  return token;
 }
 
-// 配对整行的括号，避免逐个扫描多个未闭合链接的剩余文本。
-function closingParentheses(source: string, start: number, end: number): Map<number, number> {
-  const pairs = new Map<number, number>();
-  const openings: number[] = [];
-  for (let index = start; index < end; index++) {
-    if (source[index] === '(') openings.push(index);
-    if (source[index] === ')' && openings.length) pairs.set(openings.pop()!, index);
-  }
-  return pairs;
-}
-
-function renderInline(source: string, start: number, end: number): { nodes: ReactNode[]; nextLine: number } {
-  const nodes: ReactNode[] = [];
-  let textStart = start;
-  let parentheses: Map<number, number> | undefined;
-
-  for (let index = start; index < end;) {
-    const htmlEnd = source[index] === '<' ? rawHtmlEnd(source, index) : undefined;
-    if (htmlEnd !== undefined) {
-      index = htmlEnd;
-      if (index > end) {
-        end = lineEnd(source, index);
-        parentheses = undefined;
+function findInlineCodeClose(source: string, start: number, tickLength: number): number {
+  let pos = start;
+  while (pos < source.length) {
+    if (source[pos] === '\n') {
+      let probe = pos + 1;
+      while (probe < source.length && (source[probe] === ' ' || source[probe] === '\t')) probe++;
+      if (probe < source.length && source[probe] === '\n') {
+        return -1;
       }
+      pos += 1;
       continue;
     }
 
-    inlinePattern.lastIndex = index;
-    const match = inlinePattern.exec(source);
-    if (!match) {
-      index++;
+    if (source[pos] === '`') {
+      let runEnd = pos;
+      while (runEnd < source.length && source[runEnd] === '`') runEnd++;
+      if (runEnd - pos === tickLength) {
+        return runEnd;
+      }
+      pos = runEnd;
       continue;
     }
 
-    const tokenEnd = inlinePattern.lastIndex;
-    const { linkPrefix, label, code, bold, italic, strike } = match.groups!;
-    if (!code && containsRawHtml(source, index, match[0])) {
-      index++;
-      continue;
-    }
+    pos += 1;
+  }
+  return -1;
+}
 
-    let node: ReactNode;
-    let nextIndex = tokenEnd;
+/**
+ * Replaces raw HTML tags (including underscore tag names like `<data_tag>`) and
+ * single/multiline HTML comments outside code fences and inline code spans with
+ * opaque placeholders so CommonMark and remark-gfm never parse emphasis or
+ * autolinks inside them. Placeholders are restored as literal text nodes in the
+ * remark AST.
+ */
+function maskRawHtmlOutsideCode(source: string): { masked: string; placeholders: Map<string, string> } {
+  const normalized = source.replace(/\r\n?/g, '\n');
+  const placeholders = new Map<string, string>();
+  const sentinel = chooseSentinel(normalized);
+  let result = '';
+  let index = 0;
+  let inFence: { char: string; length: number; quoteDepth: number } | null = null;
+  let lineStart = true;
 
-    if (linkPrefix) {
-      parentheses ??= closingParentheses(source, tokenEnd - 1, end);
-      const close = parentheses.get(tokenEnd - 1);
-      if (close !== undefined) {
-        nextIndex = close + 1;
-        const href = source.slice(tokenEnd, close);
-        if (!linkPrefix.startsWith('!') && isSafeMarkdownHref(href)) {
-          node = (
-            <a key={index} href={href} target="_blank" rel="noopener noreferrer">
-              {label}
-            </a>
-          );
+  while (index < normalized.length) {
+    if (lineStart) {
+      const nl = normalized.indexOf('\n', index);
+      const lineEnd = nl === -1 ? normalized.length : nl;
+      const line = normalized.slice(index, lineEnd);
+
+      if (inFence) {
+        const innerLine = inFence.quoteDepth > 0 ? stripBlockquotePrefix(line, inFence.quoteDepth) : line;
+        if (innerLine === null) {
+          inFence = null;
+        } else {
+          const closeMatch = innerLine.match(new RegExp(`^ {0,3}${inFence.char}{${inFence.length},}[ \\t]*$`));
+          result += line;
+          index = lineEnd;
+          if (index < normalized.length) {
+            result += '\n';
+            index += 1;
+          }
+          if (closeMatch) inFence = null;
+          lineStart = true;
+          continue;
         }
       }
-    } else if (code) {
-      node = <code key={index}>{code}</code>;
-    } else if (bold) {
-      node = <strong key={index}>{bold}</strong>;
-    } else if (italic) {
-      node = <em key={index}>{italic}</em>;
-    } else {
-      node = <del key={index}>{strike}</del>;
+
+      const openMatch = line.match(fenceOpenPattern);
+      if (openMatch) {
+        const quotePrefix = openMatch[1];
+        const fence = openMatch[2];
+        const rest = line.slice(openMatch[0].length);
+        // Backtick info strings cannot contain backticks in CommonMark.
+        if (fence[0] !== '`' || !rest.includes('`')) {
+          const quoteDepth = (quotePrefix.match(/>/g) ?? []).length;
+          inFence = { char: fence[0], length: fence.length, quoteDepth };
+          result += line;
+          index = lineEnd;
+          if (index < normalized.length) {
+            result += '\n';
+            index += 1;
+          }
+          lineStart = true;
+          continue;
+        }
+      }
+      lineStart = false;
     }
 
-    if (node !== undefined) {
-      if (index > textStart) nodes.push(source.slice(textStart, index));
-      nodes.push(node);
-      textStart = nextIndex;
+    const ch = normalized[index];
+
+    if (ch === '\n') {
+      result += ch;
+      index += 1;
+      lineStart = true;
+      continue;
     }
-    index = nextIndex;
+
+    // Skip backslash-escaped backslashes and backticks outside code spans so \` does not open a code span.
+    if (
+      ch === '\\' &&
+      index + 1 < normalized.length &&
+      (normalized[index + 1] === '\\' || normalized[index + 1] === '`')
+    ) {
+      result += normalized.slice(index, index + 2);
+      index += 2;
+      continue;
+    }
+
+    // Preserve inline code spans verbatim (e.g. `<!--`), stopping at blank lines and requiring an exact closing run.
+    if (ch === '`') {
+      let tickEnd = index;
+      while (tickEnd < normalized.length && normalized[tickEnd] === '`') tickEnd++;
+      const tickLength = tickEnd - index;
+      const spanEnd = findInlineCodeClose(normalized, tickEnd, tickLength);
+      if (spanEnd !== -1) {
+        const segment = normalized.slice(index, spanEnd);
+        result += segment;
+        index = spanEnd;
+        lineStart = segment.endsWith('\n');
+        continue;
+      }
+      result += normalized.slice(index, tickEnd);
+      index = tickEnd;
+      continue;
+    }
+
+    if (ch === '<') {
+      const htmlEnd = rawHtmlEnd(normalized, index);
+      if (htmlEnd !== undefined) {
+        const key = `${sentinel}_${placeholders.size}\uE001`;
+        placeholders.set(key, normalized.slice(index, htmlEnd));
+        result += key;
+        index = htmlEnd;
+        continue;
+      }
+    }
+
+    result += ch;
+    index += 1;
   }
 
-  if (textStart < end) nodes.push(source.slice(textStart, end));
-  return { nodes, nextLine: end + 1 };
+  return { masked: result, placeholders };
 }
 
-export function SafeMarkdown({ source, className }: { source: string; className?: string }): ReactElement {
-  const blocks: ReactNode[] = [];
-  const text = source.replace(/\r\n?/g, '\n');
+function extractMdastText(node: MdastNode): string {
+  if (typeof node.value === 'string') return node.value;
+  if (Array.isArray(node.children)) return node.children.map(extractMdastText).join('');
+  return '';
+}
 
-  for (let start = 0; start < text.length;) {
-    const key = start;
-    const end = lineEnd(text, start);
-    const line = text.slice(start, end);
+function restorePlaceholders(value: string, placeholders: Map<string, string>): string {
+  if (placeholders.size === 0) return value;
+  let out = value;
+  for (const [key, raw] of placeholders) {
+    if (out.includes(key)) out = out.split(key).join(raw);
+  }
+  return out;
+}
 
-    if (!line.trim()) {
-      start = end + 1;
-      continue;
+function createRemarkSafeHtmlAndLinks(placeholders: Map<string, string>) {
+  return function remarkSafeHtmlAndLinks() {
+    return function transform(tree: MdastNode): void {
+      const visit = (node: MdastNode): void => {
+        if (!Array.isArray(node.children)) return;
+        const nextChildren: MdastNode[] = [];
+
+        for (const child of node.children) {
+          if (child.type === 'html') {
+            nextChildren.push({
+              type: 'text',
+              value: restorePlaceholders(child.value ?? '', placeholders),
+            });
+            continue;
+          }
+
+          if (child.type === 'link') {
+            const url = restorePlaceholders(child.url ?? '', placeholders);
+            if (!isSafeMarkdownHref(url)) {
+              nextChildren.push({
+                type: 'text',
+                value: restorePlaceholders(extractMdastText(child), placeholders),
+              });
+              continue;
+            }
+            child.url = url;
+            visit(child);
+            nextChildren.push(child);
+            continue;
+          }
+
+          if (child.type === 'image' || child.type === 'imageReference') {
+            nextChildren.push({
+              type: 'text',
+              value: restorePlaceholders(child.alt ?? '', placeholders),
+            });
+            continue;
+          }
+
+          if (
+            (child.type === 'text' || child.type === 'code' || child.type === 'inlineCode') &&
+            typeof child.value === 'string'
+          ) {
+            child.value = restorePlaceholders(child.value, placeholders);
+            nextChildren.push(child);
+            continue;
+          }
+
+          visit(child);
+          nextChildren.push(child);
+        }
+
+        node.children = nextChildren;
+      };
+
+      visit(tree);
+    };
+  };
+}
+
+function extractReactText(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(extractReactText).join('');
+  if (isValidElement<{ children?: ReactNode }>(node)) return extractReactText(node.props.children);
+  return '';
+}
+
+function CopyCodeButton({ text }: { text: string }): ReactElement {
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1800);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      // Clipboard API may be unavailable in restricted contexts.
     }
-
-    const fence = line.match(fencePattern);
-    if (fence) {
-      const contentStart = end + 1;
-      let nextStart = contentStart;
-      let nextEnd = lineEnd(text, nextStart);
-      while (
-        nextStart < text.length &&
-        (text.slice(nextStart, nextEnd).match(closingFencePattern)?.[1].length ?? 0) < fence[1].length
-      ) {
-        nextStart = nextEnd + 1;
-        nextEnd = lineEnd(text, nextStart);
-      }
-      if (nextStart >= text.length) {
-        blocks.push(<p key={key}>{text.slice(start)}</p>);
-        break;
-      }
-      blocks.push(
-        <pre key={key}>
-          <code>{text.slice(contentStart, Math.max(contentStart, nextStart - 1))}</code>
-        </pre>,
-      );
-      start = nextEnd + 1;
-      continue;
-    }
-
-    const heading = line.match(headingPattern);
-    if (heading) {
-      const { nodes, nextLine } = renderInline(text, start + heading[0].length, end);
-      blocks.push(React.createElement('h' + heading[1].length, { key }, nodes));
-      start = nextLine;
-      continue;
-    }
-
-    const list = line.match(listPattern);
-    if (list) {
-      const ordered = list[2] !== undefined;
-      const entries: ReactElement[] = [];
-      let prefix = list;
-      let currentEnd = end;
-      for (;;) {
-        const { nodes, nextLine } = renderInline(text, start + prefix[0].length, currentEnd);
-        entries.push(<li key={start}>{nodes}</li>);
-        start = nextLine;
-        currentEnd = lineEnd(text, start);
-        const entry = text.slice(start, currentEnd).match(listPattern);
-        if (!entry || (entry[2] !== undefined) !== ordered) break;
-        prefix = entry;
-      }
-      const firstNumber = Number(list[2]);
-      blocks.push(
-        ordered ? (
-          <ol key={key} start={firstNumber === 1 ? undefined : firstNumber}>
-            {entries}
-          </ol>
-        ) : (
-          <ul key={key}>{entries}</ul>
-        ),
-      );
-      continue;
-    }
-
-    const quote = line.match(quotePattern);
-    if (quote) {
-      const content: ReactNode[] = [];
-      let prefix = quote;
-      let currentEnd = end;
-      for (;;) {
-        const { nodes, nextLine } = renderInline(text, start + prefix[0].length, currentEnd);
-        content.push(...nodes);
-        start = nextLine;
-        currentEnd = lineEnd(text, start);
-        const next = text.slice(start, currentEnd).match(quotePattern);
-        if (!next) break;
-        content.push('\n');
-        prefix = next;
-      }
-      blocks.push(<blockquote key={key}>{content}</blockquote>);
-      continue;
-    }
-
-    const { nodes, nextLine } = renderInline(text, start, end);
-    blocks.push(<p key={key}>{nodes}</p>);
-    start = nextLine;
   }
 
-  return <div className={className}>{blocks}</div>;
+  return (
+    <button
+      type="button"
+      className="item-md-code-copy"
+      aria-label={copied ? '已复制代码' : '复制代码'}
+      onClick={handleCopy}
+    >
+      {copied ? <Check className="size-3.5" aria-hidden="true" /> : <Copy className="size-3.5" aria-hidden="true" />}
+      <span>{copied ? '已复制' : '复制'}</span>
+    </button>
+  );
+}
+
+const markdownComponents: Components = {
+  a({ href, children }) {
+    if (!href || !isSafeMarkdownHref(href)) {
+      return <span>{children}</span>;
+    }
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer">
+        {children}
+      </a>
+    );
+  },
+  img({ alt }) {
+    return <span>{alt ?? ''}</span>;
+  },
+  pre({ children }) {
+    const codeProps = isValidElement<{ className?: string; children?: ReactNode }>(children)
+      ? children.props
+      : undefined;
+    const langMatch = codeProps?.className?.match(/language-([^\s]+)/);
+    const language = langMatch ? langMatch[1] : '';
+    const codeText = extractReactText(codeProps?.children ?? children).replace(/\n$/, '');
+
+    return (
+      <div className="item-md-code-wrap">
+        <div className="item-md-code-bar">
+          <span className="item-md-code-lang">{language || '代码'}</span>
+          <CopyCodeButton text={codeText} />
+        </div>
+        <pre>{children}</pre>
+      </div>
+    );
+  },
+  table({ children }) {
+    return (
+      <div className="item-md-table-scroll">
+        <table>{children}</table>
+      </div>
+    );
+  },
+};
+
+export function SafeMarkdown({ source, className }: { source: string; className?: string }): ReactElement {
+  const { masked, placeholders } = maskRawHtmlOutsideCode(source);
+  const remarkSafe = createRemarkSafeHtmlAndLinks(placeholders);
+
+  return (
+    <div className={className}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkSafe]}
+        urlTransform={(url) => (isSafeMarkdownHref(url) ? url : '')}
+        components={markdownComponents}
+      >
+        {masked}
+      </ReactMarkdown>
+    </div>
+  );
 }

@@ -11,6 +11,7 @@ export type WorkspacePopoverProps = {
   badge?: number;
   align?: 'left' | 'right';
   panelClassName?: string;
+  disabled?: boolean;
   onDismiss?: () => void;
   children: (close: () => void) => ReactNode;
 };
@@ -22,6 +23,7 @@ export function WorkspacePopover({
   badge,
   align = 'left',
   panelClassName,
+  disabled = false,
   onDismiss,
   children,
 }: WorkspacePopoverProps) {
@@ -46,7 +48,7 @@ export function WorkspacePopover({
   return (
     <div className="ws-popover">
       <Popover open={open} onOpenChange={handleOpenChange}>
-        <PopoverTrigger type="button" className="ws-popover-trigger" aria-label={ariaLabel}>
+        <PopoverTrigger type="button" className="ws-popover-trigger" aria-label={ariaLabel} disabled={disabled}>
           {icon}
           <span className="ws-popover-trigger-label">{label}</span>
           {typeof badge === 'number' && badge > 0 && <span className="ws-popover-badge">{badge}</span>}
