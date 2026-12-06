@@ -282,7 +282,7 @@ test.describe.serial('P4 Phase 2: /workload cross-project capacity & W1-W5 spike
       await expect(page.locator('.wl-stepper-label')).toContainText(`${currentMonth}（标准 21 天）`);
 
       await page.getByRole('button', { name: '容量设置', exact: true }).click();
-      const modal = page.locator('dialog.wl-modal[open]');
+      const modal = page.getByRole('dialog', { name: '容量与工作日设置' });
       await expect(modal).toBeVisible();
 
       await modal.getByLabel(`${currentMonth} 特定月份工作日`, { exact: true }).fill('18');
@@ -312,7 +312,7 @@ test.describe.serial('P4 Phase 2: /workload cross-project capacity & W1-W5 spike
       await expect(page.getByRole('button', { name: '容量设置', exact: true })).toBeVisible();
       await page.getByRole('button', { name: '容量设置', exact: true }).click();
 
-      const modal = page.locator('dialog.wl-modal[open]');
+      const modal = page.getByRole('dialog', { name: '容量与工作日设置' });
       await expect(modal).toBeVisible();
       await expect(modal.locator('.wl-modal-permission-note')).toBeVisible();
 
@@ -355,7 +355,7 @@ test.describe.serial('P4 Phase 2: /workload cross-project capacity & W1-W5 spike
 
       // Open Capacity Modal on desktop and verify zero overflow
       await page.getByRole('button', { name: '容量设置', exact: true }).click();
-      const modal = page.locator('dialog.wl-modal[open]');
+      const modal = page.getByRole('dialog', { name: '容量与工作日设置' });
       await expect(modal).toBeVisible();
       await expectNoPageOverflow(page);
       await modal.getByRole('button', { name: '取消', exact: true }).click();

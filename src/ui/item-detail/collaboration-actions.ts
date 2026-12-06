@@ -11,6 +11,7 @@ import {
   listItemChecklists,
   listItemComments,
   reorderChecklistItem,
+  reorderChecklists,
   updateChecklistItem,
   updateComment,
 } from '@/server/work-items/comments';
@@ -95,6 +96,10 @@ export async function reorderChecklistAction(projectId: Id, itemId: Id, checklis
   return mutateChecklist(projectId, itemId, (actor) =>
     reorderChecklistItem(actor, projectId, itemId, checklistId, direction),
   );
+}
+
+export async function reorderChecklistsAction(projectId: Id, itemId: Id, orderedIds: Id[]) {
+  return mutate(projectId, itemId, (actor) => reorderChecklists(actor, projectId, itemId, orderedIds));
 }
 
 export async function deleteChecklistAction(projectId: Id, itemId: Id, checklistId: Id) {

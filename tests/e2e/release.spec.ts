@@ -15,6 +15,7 @@ import { createItem, editItem, moveItems } from '../../src/server/work-items/com
 import { listStatuses, saveIteration, setIterationArchived } from '../../src/server/work-items/settings';
 import { startTestWeb } from '../support/fixtures';
 import { withTestDatabase } from '../support/setup-db';
+import { pickOption } from '../support/ui-helpers';
 
 const password = 'Release browser password 2026!';
 const backlog = { kind: 'backlog' } as const;
@@ -76,7 +77,7 @@ test('release: scheduling, filtering, board, member stats and attributable read-
       await expect(checkbox).toBeVisible();
       await checkbox.check();
     }
-    await page.getByRole('combobox', { name: '迁移到', exact: true }).selectOption(i.id);
+    await pickOption(page, '迁移到', i.name, true);
     await page.getByRole('button', { name: '迁移选中项' }).click();
     await expect(page.getByRole('status').filter({ hasText: '已迁移 2 项' })).toBeVisible();
     await page.getByRole('button', { name: '切换范围', exact: true }).click();
@@ -125,7 +126,7 @@ test('release: scheduling, filtering, board, member stats and attributable read-
     const drawer = page.getByRole('dialog', { name: /REL-1/ });
     await expect(drawer).toBeVisible();
     await expect(drawer.getByLabel('标题', { exact: true })).toHaveValue('首批拖动验收（已编辑）');
-    await expect(drawer.getByRole('combobox', { name: '状态', exact: true })).toHaveValue(done.id);
+    await expect(drawer.getByRole('combobox', { name: '状态', exact: true })).toContainText(done.name);
     await page.goBack();
     await page.getByRole('link', { name: '表格', exact: true }).click();
     await expect(page.getByRole('region', { name: '工作项表格' })).toBeVisible();

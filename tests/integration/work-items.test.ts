@@ -4,6 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { Actor, Id, Scope } from '../../src/server/contracts';
 import { withTestDatabase } from '../support/setup-db';
 import { bootstrapAdmin, createAccount, disableAccount, setProjectMembership } from '../../src/server/accounts/admin';
+import { changePassword, login } from '../../src/server/accounts/auth';
 import { createProject } from '../../src/server/projects/access';
 import { db } from '../../src/server/db';
 
@@ -528,4 +529,42 @@ test('getItem_rejects_cross_project_and_malformed_ids_with_not_found', async () 
 
   await expect(commands.getItem(actor, projectA, itemInProjectB.id)).rejects.toMatchObject({ code: 'not_found' });
   await expect(commands.getItem(actor, projectA, 'not-a-uuid')).rejects.toMatchObject({ code: 'not_found' });
+});
+
+test('reorders_statuses_atomically_and_rejects_non_admin_or_partial_list', async () => {
+  const p = await project();
+  const foreignProject = await project();
+  const memberLogin = `status-member-${++sequence}`;
+  const createdMember = await createAccount(actor, { login: memberLogin, displayName: '普通成员' });
+  await setProjectMembership(actor, p, createdMember.userId, 'member');
+  await changePassword((await login(memberLogin, createdMember.credential)).secret, 'Work items tests 2026!');
+  const memberActor: Actor = { kind: 'user', userId: createdMember.userId };
+
+  const initial = await settings.listStatuses(actor, p);
+  expect(initial).toHaveLength(3);
+  const [s1, s2, s3] = initial;
+  const foreignStatus = (await settings.listStatuses(actor, foreignProject))[0];
+
+  const reordered = await settings.reorderStatuses(actor, p, [s3.id, s1.id, s2.id]);
+  expect(reordered.map((row) => ({ id: row.id, position: row.position }))).toEqual([
+    { id: s3.id, position: 1 },
+    { id: s1.id, position: 2 },
+    { id: s2.id, position: 3 },
+  ]);
+  expect((await settings.listStatuses(actor, p)).map((row) => row.id)).toEqual([s3.id, s1.id, s2.id]);
+
+  // Rejects non-admin member
+  await expect(settings.reorderStatuses(memberActor, p, [s1.id, s2.id, s3.id])).rejects.toMatchObject({
+    code: 'forbidden',
+  });
+
+  // Rejects partial list, duplicates, and foreign project status ID
+  await expect(settings.reorderStatuses(actor, p, [s3.id, s1.id])).rejects.toMatchObject({ code: 'invalid' });
+  await expect(settings.reorderStatuses(actor, p, [s3.id, s3.id, s1.id])).rejects.toMatchObject({ code: 'invalid' });
+  await expect(settings.reorderStatuses(actor, p, [s3.id, s1.id, foreignStatus.id])).rejects.toMatchObject({
+    code: 'invalid',
+  });
+
+  // Order remains intact after rejected attempts
+  expect((await settings.listStatuses(actor, p)).map((row) => row.id)).toEqual([s3.id, s1.id, s2.id]);
 });

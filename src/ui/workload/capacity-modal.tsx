@@ -1,8 +1,16 @@
 'use client';
 
 import { X } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import type { SaveCapacityConfigInput } from '@/app/workload/actions';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import type { Id } from '@/server/contracts';
 import type { MonthCapacitySnapshot } from '@/server/reporting/capacity';
 
@@ -39,8 +47,6 @@ function hasAtMostTwoDecimals(n: number): boolean {
 }
 
 export function CapacityModal({ open, month, snapshot, activeMembers, saveAction, onClose, onSaved }: Props) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const titleId = useId();
   const editableSet = useMemo(() => new Set(snapshot.editableMemberIds), [snapshot.editableMemberIds]);
 
   const [defaultMonthly, setDefaultMonthly] = useState(String(snapshot.defaults.defaultMonthlyCapacity));
@@ -62,19 +68,17 @@ export function CapacityModal({ open, month, snapshot, activeMembers, saveAction
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open) {
-      if (!dialog.open) {
-        dialog.showModal();
-      }
-    } else if (dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
+  function handleRequestClose() {
+    if (submitting) return;
+    setError(null);
+    onClose();
+  }
 
-  if (!open) return null;
+  function handleOpenChange(nextOpen: boolean) {
+    if (!nextOpen) {
+      handleRequestClose();
+    }
+  }
 
   const parsedMonthly = parseDecimal(defaultMonthly);
   const parsedMonthOverride = parseDecimal(monthOverrideText);
@@ -215,218 +219,205 @@ export function CapacityModal({ open, month, snapshot, activeMembers, saveAction
   };
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="wl-modal"
-      aria-labelledby={titleId}
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!submitting) onClose();
-      }}
-      onClick={(e) => {
-        if (e.target === dialogRef.current && !submitting) {
-          onClose();
-        }
-      }}
-    >
-      <form className="wl-modal-form" noValidate onSubmit={handleSubmit}>
-        <header className="wl-modal-header">
-          <div>
-            <h2 id={titleId} className="wl-modal-title">
-              容量与工作日设置
-            </h2>
-            <p className="wl-modal-subtitle">
-              配置默认工作日基准、法定节假日月份与成员请假微调，立即生效于所有人力统计与超标预警
-            </p>
-          </div>
-          <button
-            type="button"
-            className="wl-modal-close"
-            aria-label="关闭弹窗"
-            disabled={submitting}
-            onClick={onClose}
-          >
-            <X size={16} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-        </header>
-
-        <div className="wl-modal-body">
-          {error && (
-            <div className="wl-modal-error" role="alert">
-              {error}
+    <Dialog open={open} preventClose={submitting} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-h-[calc(100vh-3rem)] w-[calc(100vw-2rem)] max-w-[640px]">
+        <form className="wl-modal-form" noValidate onSubmit={handleSubmit}>
+          <DialogHeader className="wl-modal-header items-start px-6 pt-5 pb-4">
+            <div>
+              <DialogTitle className="wl-modal-title text-lg font-bold">容量与工作日设置</DialogTitle>
+              <DialogDescription className="wl-modal-subtitle mt-1 text-xs">
+                配置默认工作日基准、法定节假日月份与成员请假微调，立即生效于所有人力统计与超标预警
+              </DialogDescription>
             </div>
-          )}
+            <button
+              type="button"
+              className="wl-modal-close"
+              aria-label="关闭弹窗"
+              disabled={submitting}
+              onClick={handleRequestClose}
+            >
+              <X size={16} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          </DialogHeader>
 
-          {!snapshot.canEditWorkspace && (
-            <div className="wl-modal-permission-note">
-              仅工作区管理员可修改公司默认标准与特定月份标准；您作为项目管理员可调整所管理项目成员的个人上限。
-            </div>
-          )}
+          <div className="wl-modal-body">
+            {error && (
+              <div className="wl-modal-error" role="alert">
+                {error}
+              </div>
+            )}
 
-          {/* Section 1: Company Defaults */}
-          <section className="wl-modal-section">
-            <h3 className="wl-modal-section-title">公司默认标准</h3>
-            <div className="wl-modal-box wl-modal-defaults-grid">
-              <label className="wl-modal-field">
-                <span className="wl-modal-label">默认每月可用工作日（人天）</span>
-                <div className="wl-input-suffix-wrap">
+            {!snapshot.canEditWorkspace && (
+              <div className="wl-modal-permission-note">
+                仅工作区管理员可修改公司默认标准与特定月份标准；您作为项目管理员可调整所管理项目成员的个人上限。
+              </div>
+            )}
+
+            {/* Section 1: Company Defaults */}
+            <section className="wl-modal-section">
+              <h3 className="wl-modal-section-title">公司默认标准</h3>
+              <div className="wl-modal-box wl-modal-defaults-grid">
+                <label className="wl-modal-field">
+                  <span className="wl-modal-label">默认每月可用工作日（人天）</span>
+                  <div className="wl-input-suffix-wrap">
+                    <input
+                      type="number"
+                      className="app-input wl-modal-num-input"
+                      min="0.01"
+                      max="31"
+                      step="0.01"
+                      value={defaultMonthly}
+                      disabled={!snapshot.canEditWorkspace || submitting}
+                      onChange={(e) => setDefaultMonthly(e.target.value)}
+                    />
+                    <span className="wl-input-suffix">天/月</span>
+                  </div>
+                </label>
+                <label className="wl-modal-field">
+                  <span className="wl-modal-label">默认每周可用工作日（人天）</span>
+                  <div className="wl-input-suffix-wrap">
+                    <input
+                      type="number"
+                      className="app-input wl-modal-num-input"
+                      min="0.01"
+                      max="7"
+                      step="0.01"
+                      value={defaultWeekly}
+                      disabled={!snapshot.canEditWorkspace || submitting}
+                      onChange={(e) => setDefaultWeekly(e.target.value)}
+                    />
+                    <span className="wl-input-suffix">天/周</span>
+                  </div>
+                </label>
+              </div>
+            </section>
+
+            {/* Section 2: Specific Month Override */}
+            <section className="wl-modal-section">
+              <h3 className="wl-modal-section-title">{month} 特定月份标准</h3>
+              <div className="wl-modal-box wl-modal-month-row">
+                <span className="wl-month-pill">{month}</span>
+                <div className="wl-input-suffix-wrap wl-month-input-wrap">
                   <input
                     type="number"
                     className="app-input wl-modal-num-input"
+                    aria-label={`${month} 特定月份工作日`}
                     min="0.01"
                     max="31"
                     step="0.01"
-                    value={defaultMonthly}
+                    placeholder={defaultMonthly || '21'}
+                    value={monthOverrideText}
                     disabled={!snapshot.canEditWorkspace || submitting}
-                    onChange={(e) => setDefaultMonthly(e.target.value)}
+                    onChange={(e) => setMonthOverrideText(e.target.value)}
                   />
-                  <span className="wl-input-suffix">天/月</span>
+                  <span className="wl-input-suffix">天</span>
                 </div>
-              </label>
-              <label className="wl-modal-field">
-                <span className="wl-modal-label">默认每周可用工作日（人天）</span>
-                <div className="wl-input-suffix-wrap">
-                  <input
-                    type="number"
-                    className="app-input wl-modal-num-input"
-                    min="0.01"
-                    max="7"
-                    step="0.01"
-                    value={defaultWeekly}
-                    disabled={!snapshot.canEditWorkspace || submitting}
-                    onChange={(e) => setDefaultWeekly(e.target.value)}
-                  />
-                  <span className="wl-input-suffix">天/周</span>
-                </div>
-              </label>
-            </div>
-          </section>
-
-          {/* Section 2: Specific Month Override */}
-          <section className="wl-modal-section">
-            <h3 className="wl-modal-section-title">{month} 特定月份标准</h3>
-            <div className="wl-modal-box wl-modal-month-row">
-              <span className="wl-month-pill">{month}</span>
-              <div className="wl-input-suffix-wrap wl-month-input-wrap">
-                <input
-                  type="number"
-                  className="app-input wl-modal-num-input"
-                  aria-label={`${month} 特定月份工作日`}
-                  min="0.01"
-                  max="31"
-                  step="0.01"
-                  placeholder={defaultMonthly || '21'}
-                  value={monthOverrideText}
-                  disabled={!snapshot.canEditWorkspace || submitting}
-                  onChange={(e) => setMonthOverrideText(e.target.value)}
-                />
-                <span className="wl-input-suffix">天</span>
+                <span className="wl-modal-helper">如遇春节、国庆等法定长假月份，可在此覆盖为 17–19 天</span>
+                <button
+                  type="button"
+                  className="wl-link-btn"
+                  disabled={!snapshot.canEditWorkspace || submitting || monthOverrideText === ''}
+                  onClick={() => setMonthOverrideText('')}
+                >
+                  恢复默认
+                </button>
               </div>
-              <span className="wl-modal-helper">如遇春节、国庆等法定长假月份，可在此覆盖为 17–19 天</span>
-              <button
-                type="button"
-                className="wl-link-btn"
-                disabled={!snapshot.canEditWorkspace || submitting || monthOverrideText === ''}
-                onClick={() => setMonthOverrideText('')}
-              >
-                恢复默认
+            </section>
+
+            {/* Section 3: Member Personal Overrides */}
+            <section className="wl-modal-section">
+              <h3 className="wl-modal-section-title">{month} 成员个人上限</h3>
+              <p className="wl-modal-section-desc">
+                默认继承当月公司标准（{effectiveCompanyPreview} 天）；若成员请假、培训或非全职投入，可单独覆盖并填写备注
+              </p>
+              {activeMembers.length === 0 ? (
+                <div className="wl-modal-box wl-modal-empty">当前项目范围内暂无有效成员。</div>
+              ) : (
+                <div className="ws-scroll-x wl-modal-table-wrap">
+                  <table className="wl-modal-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">成员</th>
+                        <th scope="col">本月可用（天）</th>
+                        <th scope="col">调整备注</th>
+                        <th scope="col" className="wl-modal-op-col">
+                          操作
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {activeMembers.map((member) => {
+                        const canEditRow = editableSet.has(member.userId);
+                        const draft = memberDrafts[member.userId] ?? { daysText: '', note: '' };
+                        const hasOverride = draft.daysText.trim() !== '';
+                        return (
+                          <tr key={member.userId}>
+                            <td className="wl-modal-member-name">{member.displayName}</td>
+                            <td>
+                              <input
+                                type="number"
+                                className={`app-input wl-modal-member-days${hasOverride ? ' wl-input-overridden' : ''}`}
+                                aria-label={`${member.displayName} ${month} 可用人天`}
+                                min="0"
+                                max="31"
+                                step="0.01"
+                                placeholder={effectiveCompanyPreview}
+                                value={draft.daysText}
+                                disabled={!canEditRow || submitting}
+                                onChange={(e) => updateMemberDraft(member.userId, { daysText: e.target.value })}
+                              />
+                            </td>
+                            <td>
+                              <input
+                                type="text"
+                                className="app-input wl-modal-member-note"
+                                aria-label={`${member.displayName} 调整备注`}
+                                maxLength={120}
+                                placeholder="如：年假 3 天"
+                                value={draft.note}
+                                disabled={!canEditRow || submitting}
+                                onChange={(e) => updateMemberDraft(member.userId, { note: e.target.value })}
+                              />
+                            </td>
+                            <td className="wl-modal-op-col">
+                              {!canEditRow ? (
+                                <span className="wl-modal-muted">仅查看</span>
+                              ) : hasOverride ? (
+                                <button
+                                  type="button"
+                                  className="wl-link-btn"
+                                  disabled={submitting}
+                                  onClick={() => updateMemberDraft(member.userId, { daysText: '', note: '' })}
+                                >
+                                  重置
+                                </button>
+                              ) : (
+                                <span className="wl-modal-muted">继承默认</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </div>
+
+          <DialogFooter className="wl-modal-footer flex-wrap justify-between gap-2.5 px-6 py-3.5">
+            <span className="wl-modal-footer-hint">工作区管理员可修改公司基准；项目管理员可微调同项目成员个人上限</span>
+            <div className="wl-modal-footer-actions">
+              <button type="button" className="ws-btn" disabled={submitting} onClick={handleRequestClose}>
+                取消
+              </button>
+              <button type="submit" className="ws-btn ws-btn-primary" disabled={submitting}>
+                {submitting ? '保存中…' : '保存配置'}
               </button>
             </div>
-          </section>
-
-          {/* Section 3: Member Personal Overrides */}
-          <section className="wl-modal-section">
-            <h3 className="wl-modal-section-title">{month} 成员个人上限</h3>
-            <p className="wl-modal-section-desc">
-              默认继承当月公司标准（{effectiveCompanyPreview} 天）；若成员请假、培训或非全职投入，可单独覆盖并填写备注
-            </p>
-            {activeMembers.length === 0 ? (
-              <div className="wl-modal-box wl-modal-empty">当前项目范围内暂无有效成员。</div>
-            ) : (
-              <div className="ws-scroll-x wl-modal-table-wrap">
-                <table className="wl-modal-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">成员</th>
-                      <th scope="col">本月可用（天）</th>
-                      <th scope="col">调整备注</th>
-                      <th scope="col" className="wl-modal-op-col">
-                        操作
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {activeMembers.map((member) => {
-                      const canEditRow = editableSet.has(member.userId);
-                      const draft = memberDrafts[member.userId] ?? { daysText: '', note: '' };
-                      const hasOverride = draft.daysText.trim() !== '';
-                      return (
-                        <tr key={member.userId}>
-                          <td className="wl-modal-member-name">{member.displayName}</td>
-                          <td>
-                            <input
-                              type="number"
-                              className={`app-input wl-modal-member-days${hasOverride ? ' wl-input-overridden' : ''}`}
-                              aria-label={`${member.displayName} ${month} 可用人天`}
-                              min="0"
-                              max="31"
-                              step="0.01"
-                              placeholder={effectiveCompanyPreview}
-                              value={draft.daysText}
-                              disabled={!canEditRow || submitting}
-                              onChange={(e) => updateMemberDraft(member.userId, { daysText: e.target.value })}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              type="text"
-                              className="app-input wl-modal-member-note"
-                              aria-label={`${member.displayName} 调整备注`}
-                              maxLength={120}
-                              placeholder="如：年假 3 天"
-                              value={draft.note}
-                              disabled={!canEditRow || submitting}
-                              onChange={(e) => updateMemberDraft(member.userId, { note: e.target.value })}
-                            />
-                          </td>
-                          <td className="wl-modal-op-col">
-                            {!canEditRow ? (
-                              <span className="wl-modal-muted">仅查看</span>
-                            ) : hasOverride ? (
-                              <button
-                                type="button"
-                                className="wl-link-btn"
-                                disabled={submitting}
-                                onClick={() => updateMemberDraft(member.userId, { daysText: '', note: '' })}
-                              >
-                                重置
-                              </button>
-                            ) : (
-                              <span className="wl-modal-muted">继承默认</span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        </div>
-
-        <footer className="wl-modal-footer">
-          <span className="wl-modal-footer-hint">工作区管理员可修改公司基准；项目管理员可微调同项目成员个人上限</span>
-          <div className="wl-modal-footer-actions">
-            <button type="button" className="ws-btn" disabled={submitting} onClick={onClose}>
-              取消
-            </button>
-            <button type="submit" className="ws-btn ws-btn-primary" disabled={submitting}>
-              {submitting ? '保存中…' : '保存配置'}
-            </button>
-          </div>
-        </footer>
-      </form>
-    </dialog>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

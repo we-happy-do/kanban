@@ -534,3 +534,41 @@ test('exports_visible_custom_field_columns_to_csv_with_formula_protection', asyn
   const savedCsv = await savedRes.text();
   expect(savedCsv).toBe(`"标题","故事点"\r\n"安全测试","8"\r\n`);
 });
+
+test('reorders_custom_fields_atomically_and_rejects_invalid_permutation', async () => {
+  const p = await project();
+  const foreignProject = await project();
+
+  const f1 = await customFields.saveCustomField(actor, p, { name: '字段一', fieldType: 'number' });
+  const f2 = await customFields.saveCustomField(actor, p, { name: '字段二', fieldType: 'number' });
+  const f3 = await customFields.saveCustomField(actor, p, { name: '字段三', fieldType: 'number' });
+  const foreignField = await customFields.saveCustomField(actor, foreignProject, {
+    name: '跨项目字段',
+    fieldType: 'number',
+  });
+
+  const reordered = await customFields.reorderCustomFields(actor, p, [f3.id, f1.id, f2.id]);
+  expect(reordered.map((row) => ({ id: row.id, position: row.position }))).toEqual([
+    { id: f3.id, position: 1 },
+    { id: f1.id, position: 2 },
+    { id: f2.id, position: 3 },
+  ]);
+  expect((await customFields.listCustomFields(actor, p)).map((row) => row.id)).toEqual([f3.id, f1.id, f2.id]);
+
+  // Rejects non-admin member
+  await expect(customFields.reorderCustomFields(memberActor, p, [f1.id, f2.id, f3.id])).rejects.toMatchObject({
+    code: 'forbidden',
+  });
+
+  // Rejects duplicates, missing IDs, and foreign project field IDs
+  await expect(customFields.reorderCustomFields(actor, p, [f3.id, f3.id, f1.id])).rejects.toMatchObject({
+    code: 'invalid',
+  });
+  await expect(customFields.reorderCustomFields(actor, p, [f3.id, f1.id])).rejects.toMatchObject({ code: 'invalid' });
+  await expect(customFields.reorderCustomFields(actor, p, [f3.id, f1.id, foreignField.id])).rejects.toMatchObject({
+    code: 'invalid',
+  });
+
+  // Order remains intact after rejected attempts
+  expect((await customFields.listCustomFields(actor, p)).map((row) => row.id)).toEqual([f3.id, f1.id, f2.id]);
+});

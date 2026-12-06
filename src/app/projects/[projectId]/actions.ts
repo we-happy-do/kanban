@@ -29,6 +29,7 @@ import {
 } from '@/server/work-items/hierarchy';
 import {
   reorderStatus,
+  reorderStatuses,
   saveIteration,
   saveStatus,
   setDefaultStatus,
@@ -334,6 +335,7 @@ export type ManageProjectStatusInput =
       applicableTypes?: ItemType[];
     }
   | { kind: 'reorder'; id: Id; direction: 'up' | 'down' }
+  | { kind: 'reorder-all'; orderedIds: Id[] }
   | { kind: 'toggle'; id: Id; enabled: boolean }
   | { kind: 'default'; id: Id };
 
@@ -367,6 +369,11 @@ export async function manageProjectStatus(
       case 'reorder': {
         if (raw.direction !== 'up' && raw.direction !== 'down') throw new DomainError('invalid');
         await reorderStatus(actor, projectId, parse(idSchema, raw.id), raw.direction);
+        break;
+      }
+      case 'reorder-all': {
+        if (!Array.isArray(raw.orderedIds)) throw new DomainError('invalid');
+        await reorderStatuses(actor, projectId, raw.orderedIds);
         break;
       }
       case 'toggle': {

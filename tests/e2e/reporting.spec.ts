@@ -73,12 +73,13 @@ test('member count drills into the same items; backlog has changes but no member
 
     // 2. Scope popover: historic iterations collapsed in <details>, keyboard browsing does not navigate, expanding & Enter switches and shows 已归档
     await header.getByRole('button', { name: '切换范围' }).click();
-    const details = header.locator('details');
+    const scopeDialog = page.getByRole('dialog');
+    const details = scopeDialog.locator('details');
     await expect(details).toBeVisible();
     await expect(details).not.toHaveAttribute('open', '');
     await expect(details.locator('summary')).toContainText('历史迭代');
     const urlBeforeBrowse = page.url();
-    await header.getByRole('button', { name: '待办池', exact: true }).focus();
+    await scopeDialog.getByRole('button', { name: '待办池', exact: true }).focus();
     await page.keyboard.press('Tab');
     expect(page.url()).toBe(urlBeforeBrowse);
     await details.locator('summary').click();
@@ -94,7 +95,7 @@ test('member count drills into the same items; backlog has changes but no member
     // 3. From stats header, switch scope to backlog -> redirects to backlog table; direct /stats?scope=backlog still shows notice
     await page.goto(`${web.url}/projects/${p.id}/stats?scope=${i.id}`);
     await header.getByRole('button', { name: '切换范围' }).click();
-    await header.getByRole('button', { name: '待办池', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '待办池', exact: true }).click();
     await page.waitForURL(`${web.url}/projects/${p.id}?scope=backlog`);
     await expect(viewNav.getByRole('link', { name: '成员统计' })).toHaveCount(0);
     await viewNav.getByRole('link', { name: '变更记录' }).click();

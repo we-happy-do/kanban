@@ -64,6 +64,22 @@ test('finishes_card_from_table_filtered_to_open_statuses', async ({ page, contex
     await expect(page.getByRole('button', { name: '新建工作项' })).toBeVisible();
     await expect(page.getByRole('link', { name: '表格', exact: true })).not.toHaveAttribute('href', /archived=/);
     await expect(page.getByRole('link', { name: /不匹配类型/ })).toHaveCount(0);
+
+    // ColumnHeaderMenu keyboard navigation (Review Focus #2)
+    const colMenuTrigger = page.getByRole('button', { name: '列操作 进行中' });
+    await expect(colMenuTrigger).toBeVisible();
+    await colMenuTrigger.click();
+    const colMenu = page.getByRole('menu');
+    await expect(colMenu).toBeVisible();
+    await page.keyboard.press('ArrowDown');
+    const focusedMenuItem = await colMenu.evaluate((menu) => ({
+      role: document.activeElement?.getAttribute('role') ?? null,
+      insideMenu: Boolean(document.activeElement && menu.contains(document.activeElement)),
+    }));
+    expect(focusedMenuItem).toEqual({ role: 'menuitem', insideMenu: true });
+    await page.keyboard.press('Escape');
+    await expect(colMenu).toBeHidden();
+    await expect(colMenuTrigger).toBeFocused();
     const handle = page.getByTestId(`drag-${task.id}`);
     const column = page.getByRole('region', { name: '已完成', exact: true });
     await expect(column).toBeVisible();
@@ -79,8 +95,8 @@ test('finishes_card_from_table_filtered_to_open_statuses', async ({ page, contex
     await expect(column.getByRole('link', { name: /FLOW-1.*拖入完成列/ })).toBeVisible();
     await expect(page.getByRole('status').filter({ hasText: '状态已更新' })).toBeVisible();
     await column.getByRole('link', { name: /FLOW-1/ }).click();
-    await expect(page.getByRole('combobox', { name: '状态', exact: true })).toHaveValue(done.id);
-    await expect(page.getByRole('combobox', { name: '负责人', exact: true })).toHaveValue(actor.userId);
+    await expect(page.getByRole('combobox', { name: '状态', exact: true })).toContainText(done.name);
+    await expect(page.getByRole('combobox', { name: '负责人', exact: true })).toContainText('看板负责人');
     await page.goBack();
     await page.getByRole('link', { name: '表格', exact: true }).click();
     await expect(page.getByRole('region', { name: '工作项表格' })).toBeVisible();

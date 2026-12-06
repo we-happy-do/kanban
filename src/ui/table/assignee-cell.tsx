@@ -1,9 +1,8 @@
 'use client';
 
-import { ChevronDown } from 'lucide-react';
-import { useId, useRef, useState } from 'react';
 import type { ProjectMember } from '@/server/projects/access';
 import type { TableRow } from '@/server/views/queries';
+import { MemberCombobox } from '@/ui/workspace/member-combobox';
 
 type Assignee = Pick<TableRow, 'assigneeId' | 'assigneeName' | 'assigneeActive'>;
 
@@ -22,59 +21,24 @@ export function AssigneeCell({
   pending: boolean;
   change: (assigneeId: string | null) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const popupId = useId();
-  const popup = useRef<HTMLDivElement>(null);
-  const label = assigneeLabel(assignee);
-  const currentId = assignee.assigneeId ?? '';
-
-  function option(id: string, name: string) {
-    return (
-      <button
-        key={id}
-        type="button"
-        aria-current={id === currentId || undefined}
-        disabled={pending}
-        onClick={() => {
-          popup.current?.hidePopover();
-          if (id !== currentId) change(id || null);
-        }}
-      >
-        {name}
-      </button>
-    );
-  }
+  const currentFormer =
+    assignee.assigneeId && assignee.assigneeActive === false
+      ? { id: assignee.assigneeId, displayName: assignee.assigneeName ?? '已退出成员' }
+      : null;
 
   return (
-    <>
-      <button
-        type="button"
-        className="work-cell-select work-assignee-trigger"
-        disabled={pending}
-        aria-label={`负责人：${label}`}
-        aria-haspopup="dialog"
-        popoverTarget={popupId}
-      >
-        <span>{label}</span>
-        <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
-      </button>
-      <div
-        ref={popup}
-        id={popupId}
-        popover="auto"
-        role="dialog"
-        aria-label="负责人"
-        className="work-assignee-options"
-        onToggle={(event) => setOpen(event.newState === 'open')}
-      >
-        {open && (
-          <>
-            {option('', '未分配')}
-            {assignee.assigneeId && assignee.assigneeActive === false && option(assignee.assigneeId, label)}
-            {activeMembers.map((member) => option(member.id, member.displayName))}
-          </>
-        )}
-      </div>
-    </>
+    <MemberCombobox
+      compact
+      members={activeMembers}
+      value={assignee.assigneeId ?? null}
+      currentFormer={currentFormer}
+      ariaLabel="负责人"
+      disabled={pending}
+      onValueChange={(next) => {
+        if (next !== (assignee.assigneeId ?? null)) {
+          change(next);
+        }
+      }}
+    />
   );
 }
