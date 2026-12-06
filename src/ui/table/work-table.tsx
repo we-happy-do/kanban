@@ -3,8 +3,9 @@
 import { ChevronDown, ChevronRight, Pencil } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useId, useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from 'react';
+import { useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from 'react';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/app/projects/[projectId]/actions';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { Id, ItemType, Priority, Scope, StatusColor } from '@/server/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { BulkUpdateOperation } from '@/server/work-items/commands';
@@ -82,14 +83,9 @@ export function WorkTable({
   }
   const [error, setError] = useState<{ text: string; id?: Id } | null>(null);
   const [pending, start] = useTransition();
-  const remapDialog = useRef<HTMLDialogElement>(null);
-  const remapTitleId = useId();
   const [remap, setRemap] = useState<{ row: TableRow; type: ItemType; statusId: Id }>();
-  useEffect(() => {
-    if (remap && !remapDialog.current?.open) remapDialog.current?.showModal();
-  }, [remap]);
   function closeRemap() {
-    remapDialog.current?.close();
+    if (pending) return;
     setRemap(undefined);
   }
 
@@ -746,58 +742,57 @@ export function WorkTable({
 
   return (
     <section aria-label="工作项表格" className="work-table-section">
-      <dialog
-        ref={remapDialog}
-        aria-labelledby={remapTitleId}
-        className="ws-dialog work-remap-dialog"
-        onClose={() => setRemap(undefined)}
-        onCancel={(event) => {
-          if (pending) event.preventDefault();
+      <Dialog
+        open={Boolean(remap)}
+        preventClose={pending}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) closeRemap();
         }}
       >
-        {remap && (
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              const { row, type, statusId } = remap;
-              closeRemap();
-              run({ kind: 'edit', id: row.id, version: row.version, patch: { type, statusId } }, row);
-            }}
-          >
-            <header className="ws-dialog-header">
-              <h2 id={remapTitleId} className="ws-dialog-title">
-                切换工作项类型
-              </h2>
-            </header>
-            <div className="ws-dialog-body">
-              <label className="app-field">
-                <span className="app-label">{typeLabels[remap.type]}的目标状态</span>
-                <select
-                  className="app-select"
-                  value={remap.statusId}
-                  onChange={(event) => {
-                    setRemap({ ...remap, statusId: event.currentTarget.value });
-                  }}
-                >
-                  {allowedStatusOptions(statuses, undefined, remap.type).map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div className="ws-dialog-actions">
-              <button type="button" className="ws-btn" onClick={closeRemap}>
-                取消
-              </button>
-              <button type="submit" className="ws-btn ws-btn-primary">
-                确认切换
-              </button>
-            </div>
-          </form>
-        )}
-      </dialog>
+        <DialogContent className="work-remap-dialog w-[min(25rem,calc(100vw-2rem))]">
+          {remap && (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                const { row, type, statusId } = remap;
+                setRemap(undefined);
+                run({ kind: 'edit', id: row.id, version: row.version, patch: { type, statusId } }, row);
+              }}
+            >
+              <DialogHeader>
+                <DialogTitle>切换工作项类型</DialogTitle>
+              </DialogHeader>
+              <div className="ws-dialog-body">
+                <label className="app-field">
+                  <span className="app-label">{typeLabels[remap.type]}的目标状态</span>
+                  <select
+                    className="app-select"
+                    value={remap.statusId}
+                    disabled={pending}
+                    onChange={(event) => {
+                      setRemap({ ...remap, statusId: event.currentTarget.value });
+                    }}
+                  >
+                    {allowedStatusOptions(statuses, undefined, remap.type).map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <DialogFooter>
+                <button type="button" className="ws-btn" disabled={pending} onClick={closeRemap}>
+                  取消
+                </button>
+                <button type="submit" className="ws-btn ws-btn-primary" disabled={pending}>
+                  确认切换
+                </button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
       {!archived && picked.length > 0 && (
         <div role="region" aria-label="批量操作" className="ws-bulk-bar">
           <span className="ws-bulk-count">已选 {picked.length} 项</span>

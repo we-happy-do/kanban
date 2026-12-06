@@ -173,6 +173,24 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
 
       const dialog = page.getByRole('dialog', { name: '管理看板状态' });
       await expect(dialog).toBeVisible();
+      const statusLabelledBy = await dialog.getAttribute('aria-labelledby');
+      expect(statusLabelledBy).toBeTruthy();
+      await expect(page.locator(`#${statusLabelledBy}`)).toHaveText('管理看板状态');
+      await expect(dialog.getByLabel('新状态名称')).toBeFocused();
+
+      // Focus trap: Tab and Shift+Tab remain inside StatusManagerDialog
+      for (let step = 0; step < 12; step += 1) {
+        await page.keyboard.press('Tab');
+        await expect
+          .poll(() => dialog.evaluate((el) => Boolean(document.activeElement && el.contains(document.activeElement))), {
+            message: `StatusManagerDialog Tab step ${step + 1} escaped dialog`,
+          })
+          .toBe(true);
+      }
+      await page.keyboard.press('Shift+Tab');
+      await expect
+        .poll(() => dialog.evaluate((el) => Boolean(document.activeElement && el.contains(document.activeElement))))
+        .toBe(true);
 
       // In-place create with color swatch
       await dialog.getByLabel('新状态名称').fill('部署中');
@@ -185,10 +203,37 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await dialog.getByRole('button', { name: '上移 部署中' }).click();
 
       // Disable conflict error (cannot disable status with active items: 进行中)
+      // Intercept action to verify Escape is ignored while pending
+      let releaseStatusPending!: () => void;
+      const statusPendingGate = new Promise<void>((resolve) => {
+        releaseStatusPending = resolve;
+      });
+      let statusIntercepted = false;
+      const statusRouteMatcher = (url: URL) => url.pathname === `/projects/${projectId}`;
+      await page.route(statusRouteMatcher, async (route) => {
+        const req = route.request();
+        if (!statusIntercepted && req.method() === 'POST' && req.headers()['next-action']) {
+          statusIntercepted = true;
+          await statusPendingGate;
+        }
+        await route.continue();
+      });
       await dialog.getByRole('button', { name: '停用 进行中' }).click();
+      await expect.poll(() => statusIntercepted).toBe(true);
+      await expect(dialog.getByRole('button', { name: '完成', exact: true })).toBeDisabled();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeVisible();
+      releaseStatusPending();
       await expect(dialog.getByRole('alert')).toContainText('无法停用');
+      await page.unroute(statusRouteMatcher);
 
+      // Closing and reopening StatusManagerDialog clears stale validation error banner
       await dialog.getByRole('button', { name: '完成', exact: true }).click();
+      await expect(dialog).toBeHidden();
+      await page.getByRole('button', { name: '管理状态' }).click();
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole('alert')).toHaveCount(0);
+      await page.keyboard.press('Escape');
       await expect(dialog).toBeHidden();
       await expect(page.locator('section.board-column[aria-label="部署中"]')).toBeVisible();
 
@@ -300,12 +345,61 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await page.getByRole('button', { name: '新建工作项' }).click();
       const createDialog = page.getByRole('dialog', { name: '新建工作项' });
       await expect(createDialog).toBeVisible();
+      const createLabelledBy = await createDialog.getAttribute('aria-labelledby');
+      expect(createLabelledBy).toBeTruthy();
+      await expect(page.locator(`#${createLabelledBy}`)).toHaveText('新建工作项');
+
+      // Focus trap: Tab remains inside CreateItemDialog
+      for (let step = 0; step < 12; step += 1) {
+        await page.keyboard.press('Tab');
+        await expect
+          .poll(
+            () => createDialog.evaluate((el) => Boolean(document.activeElement && el.contains(document.activeElement))),
+            { message: `CreateItemDialog Tab step ${step + 1} escaped dialog` },
+          )
+          .toBe(true);
+      }
+
+      // Trigger validation error banner, close, and reopen to verify stale error resets
+      await createDialog.getByLabel('新建标题').fill('日期倒挂校验');
+      await createDialog.getByLabel('计划开始日期').fill('2026-12-20');
+      await createDialog.getByLabel('截止日期').fill('2026-12-01');
+      await createDialog.getByRole('button', { name: '创建', exact: true }).click();
+      await expect(createDialog.getByRole('alert')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(createDialog).toBeHidden();
+
+      await page.getByRole('button', { name: '新建工作项' }).click();
+      await expect(createDialog).toBeVisible();
+      await expect(createDialog.getByRole('alert')).toHaveCount(0);
+
       await createDialog.getByLabel('新建标题').fill('弹窗新建需求');
       await createDialog.getByLabel('类型').selectOption('requirement');
       await createDialog.getByLabel('优先级').selectOption('high');
-      await createDialog.getByRole('button', { name: '创建', exact: true }).click();
 
+      // Intercept submit action to verify Escape is ignored while pending
+      let releaseCreatePending!: () => void;
+      const createPendingGate = new Promise<void>((resolve) => {
+        releaseCreatePending = resolve;
+      });
+      let createIntercepted = false;
+      const createRouteMatcher = (url: URL) => url.pathname === `/projects/${projectId}`;
+      await page.route(createRouteMatcher, async (route) => {
+        const req = route.request();
+        if (!createIntercepted && req.method() === 'POST' && req.headers()['next-action']) {
+          createIntercepted = true;
+          await createPendingGate;
+        }
+        await route.continue();
+      });
+      await createDialog.getByRole('button', { name: '创建', exact: true }).click();
+      await expect.poll(() => createIntercepted).toBe(true);
+      await expect(createDialog.getByRole('button', { name: '创建中...' })).toBeDisabled();
+      await page.keyboard.press('Escape');
+      await expect(createDialog).toBeVisible();
+      releaseCreatePending();
       await expect(createDialog).toBeHidden();
+      await page.unroute(createRouteMatcher);
       expect(page.url()).toContain(`/projects/${projectId}?scope=${iterId}`);
       expect(page.url()).not.toContain('/items/');
       const toast = page.getByRole('status').filter({ hasText: '弹窗新建需求' });

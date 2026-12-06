@@ -3,8 +3,9 @@
 import { ArrowDown, ArrowRight, ArrowUp, Plus, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useId, useRef, useState, useTransition, type FormEvent, type MouseEvent } from 'react';
+import { useRef, useState, useTransition, type FormEvent } from 'react';
 import type { ManageProjectStatusInput } from '@/app/projects/[projectId]/actions';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   itemTypeSchema,
   statusCategorySchema,
@@ -53,8 +54,6 @@ export function StatusManagerDialog({
   onClose,
 }: Props) {
   const router = useRouter();
-  const titleId = useId();
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const addInputRef = useRef<HTMLInputElement>(null);
   const [newName, setNewName] = useState('');
   const [newCategory, setNewCategory] = useState<StatusCategory>('started');
@@ -62,27 +61,15 @@ export function StatusManagerDialog({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open) {
-      if (!dialog.open) dialog.showModal();
-      if (focusAdd) {
-        queueMicrotask(() => addInputRef.current?.focus());
-      }
-    } else if (dialog.open) {
-      dialog.close();
-    }
-  }, [open, focusAdd]);
-
-  function handleDialogClose() {
+  function handleRequestClose() {
+    if (pending) return;
     setError(null);
     onClose();
   }
 
-  function handleBackdropClick(event: MouseEvent<HTMLDialogElement>) {
-    if (event.target === dialogRef.current && !pending) {
-      dialogRef.current?.close();
+  function handleOpenChange(nextOpen: boolean) {
+    if (!nextOpen) {
+      handleRequestClose();
     }
   }
 
@@ -129,117 +116,114 @@ export function StatusManagerDialog({
   }
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="ws-dialog board-status-dialog"
-      aria-labelledby={titleId}
-      onClose={handleDialogClose}
-      onClick={handleBackdropClick}
-    >
-      <div className="ws-dialog-header">
-        <h2 id={titleId} className="ws-dialog-title">
-          管理看板状态
-        </h2>
-        <button
-          type="button"
-          className="ws-btn board-btn-icon"
-          aria-label="关闭"
-          disabled={pending}
-          onClick={() => dialogRef.current?.close()}
-        >
-          <X size={15} strokeWidth={1.75} aria-hidden="true" />
-        </button>
-      </div>
+    <Dialog open={open} preventClose={pending} onOpenChange={handleOpenChange}>
+      <DialogContent
+        className="board-status-dialog w-[min(44rem,calc(100vw-1.5rem))]"
+        initialFocus={focusAdd ? addInputRef : undefined}
+      >
+        <DialogHeader>
+          <DialogTitle>管理看板状态</DialogTitle>
+          <button
+            type="button"
+            className="ws-btn board-btn-icon"
+            aria-label="关闭"
+            disabled={pending}
+            onClick={handleRequestClose}
+          >
+            <X size={15} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        </DialogHeader>
 
-      <div className="ws-dialog-body board-status-dialog-body">
-        {error && (
-          <p role="alert" className="ws-alert" style={{ margin: 0 }}>
-            {error}
-          </p>
-        )}
+        <div className="ws-dialog-body board-status-dialog-body">
+          {error && (
+            <p role="alert" className="ws-alert m-0">
+              {error}
+            </p>
+          )}
 
-        <form className="board-status-add-strip" onSubmit={handleAddSubmit}>
-          <StatusTypeFields disabled={pending} />
-          <div className="board-status-add-fields">
-            <label className="board-status-field board-status-field-grow">
-              <span className="board-status-label">新状态名称</span>
-              <input
-                ref={addInputRef}
-                type="text"
-                className="board-status-input"
-                aria-label="新状态名称"
-                placeholder="例如：代码评审中"
-                maxLength={120}
-                value={newName}
+          <form className="board-status-add-strip" onSubmit={handleAddSubmit}>
+            <StatusTypeFields disabled={pending} />
+            <div className="board-status-add-fields">
+              <label className="board-status-field board-status-field-grow">
+                <span className="board-status-label">新状态名称</span>
+                <input
+                  ref={addInputRef}
+                  type="text"
+                  className="board-status-input"
+                  aria-label="新状态名称"
+                  placeholder="例如：代码评审中"
+                  maxLength={120}
+                  value={newName}
+                  disabled={pending}
+                  onChange={(event) => setNewName(event.currentTarget.value)}
+                />
+              </label>
+              <label className="board-status-field">
+                <span className="board-status-label">语义分类</span>
+                <select
+                  className="board-status-select"
+                  aria-label="新状态语义"
+                  value={newCategory}
+                  disabled={pending}
+                  onChange={(event) => setNewCategory(event.currentTarget.value as StatusCategory)}
+                >
+                  {statusCategorySchema.options.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {categoryNames[cat]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button type="submit" className="ws-btn ws-btn-primary" disabled={pending}>
+                <Plus size={15} strokeWidth={1.75} aria-hidden="true" />
+                添加状态
+              </button>
+            </div>
+            <div className="board-status-add-colors">
+              <span className="board-status-label">颜色</span>
+              <ColorSwatchPicker
+                value={newColor}
+                category={newCategory}
                 disabled={pending}
-                onChange={(event) => setNewName(event.currentTarget.value)}
+                labelPrefix="新状态颜色"
+                onChange={setNewColor}
               />
-            </label>
-            <label className="board-status-field">
-              <span className="board-status-label">语义分类</span>
-              <select
-                className="board-status-select"
-                aria-label="新状态语义"
-                value={newCategory}
-                disabled={pending}
-                onChange={(event) => setNewCategory(event.currentTarget.value as StatusCategory)}
-              >
-                {statusCategorySchema.options.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {categoryNames[cat]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button type="submit" className="ws-btn ws-btn-primary" disabled={pending}>
-              <Plus size={15} strokeWidth={1.75} aria-hidden="true" />
-              添加状态
-            </button>
-          </div>
-          <div className="board-status-add-colors">
-            <span className="board-status-label">颜色</span>
-            <ColorSwatchPicker
-              value={newColor}
-              category={newCategory}
-              disabled={pending}
-              labelPrefix="新状态颜色"
-              onChange={setNewColor}
-            />
-          </div>
-        </form>
+            </div>
+          </form>
 
-        <ol className="board-status-list">
-          {statuses.map((status, index) => (
-            <StatusManagerRow
-              key={status.id}
-              status={status}
-              defaultTypes={
-                workflow
-                  ? itemTypeSchema.options.filter((type) => workflow.typeDefaults[type] === status.id)
-                  : status.isDefault
-                    ? ['task']
-                    : []
-              }
-              isFirst={index === 0}
-              isLast={index === statuses.length - 1}
-              pending={pending}
-              onValidationError={(msg) => setError(msg)}
-              onMutate={runMutation}
-            />
-          ))}
-        </ol>
-      </div>
+          <ol className="board-status-list">
+            {statuses.map((status, index) => (
+              <StatusManagerRow
+                key={status.id}
+                status={status}
+                defaultTypes={
+                  workflow
+                    ? itemTypeSchema.options.filter((type) => workflow.typeDefaults[type] === status.id)
+                    : status.isDefault
+                      ? ['task']
+                      : []
+                }
+                isFirst={index === 0}
+                isLast={index === statuses.length - 1}
+                pending={pending}
+                onValidationError={(msg) => setError(msg)}
+                onMutate={runMutation}
+              />
+            ))}
+          </ol>
+        </div>
 
-      <div className="ws-dialog-actions">
-        <Link href={`/projects/${projectId}/settings#workflow-rules`} className="ws-btn">
-          前往项目设置配置流转规则与模板
-          <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
-        </Link>
-        <button type="button" className="ws-btn" disabled={pending} onClick={() => dialogRef.current?.close()}>
-          完成
-        </button>
-      </div>
-    </dialog>
+        <DialogFooter className="flex-wrap">
+          <Link href={`/projects/${projectId}/settings#workflow-rules`} className="ws-btn">
+            前往项目设置配置流转规则与模板
+            <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
+          </Link>
+          <button type="button" className="ws-btn" disabled={pending} onClick={handleRequestClose}>
+            完成
+          </button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

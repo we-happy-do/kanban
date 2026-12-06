@@ -188,7 +188,7 @@ test.describe.serial('P4 Phase 1: schedule estimates & /stats analytics dashboar
 
       // 1. Create item with startDate, dueDate & estimateDays via CreateItemDialog
       await page.getByRole('button', { name: '新建工作项', exact: true }).click();
-      const dialog = page.locator('dialog.ws-dialog[open]');
+      const dialog = page.getByRole('dialog', { name: '新建工作项' });
       await expect(dialog).toBeVisible();
 
       await dialog.getByLabel('新建标题').fill('排期与工时验收任务');
