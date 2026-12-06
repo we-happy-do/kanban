@@ -18,17 +18,22 @@ test('renders_headings_lists_code_blockquote_and_inline_emphasis', () => {
     '1. 第一步',
     '2. 第二步',
     '> 引用',
+    '',
     '[示例](https://example.com)',
   ].join('\n');
   const html = renderToStaticMarkup(createElement(SafeMarkdown, { source, className: 'preview' }));
 
   expect(html).toContain('<div class="preview">');
-  expect(html).toContain('<h1>一级</h1><h2>二级</h2><h3>三级</h3>');
+  expect(html).toContain('<h1>一级</h1>');
+  expect(html).toContain('<h2>二级</h2>');
+  expect(html).toContain('<h3>三级</h3>');
   expect(html).toContain('<strong>粗体</strong>、<em>斜体</em>、<del>删除线</del>、<code>&lt;tag&gt;</code>');
-  expect(html).toContain('<pre><code>const value = &quot;&lt;tag&gt;&quot;;</code></pre>');
-  expect(html).toContain('<ul><li>第一项</li><li>第二项</li></ul>');
-  expect(html).toContain('<ol><li>第一步</li><li>第二步</li></ol>');
-  expect(html).toContain('<blockquote>引用</blockquote>');
+  expect(html).toMatch(
+    /<pre><code[^>]*class="language-ts"[^>]*>const value = &quot;&lt;tag&gt;&quot;;\n?<\/code><\/pre>/,
+  );
+  expect(html).toMatch(/<ul>\s*<li>第一项<\/li>\s*<li>第二项<\/li>\s*<\/ul>/);
+  expect(html).toMatch(/<ol>\s*<li>第一步<\/li>\s*<li>第二步<\/li>\s*<\/ol>/);
+  expect(html).toMatch(/<blockquote>\s*<p>引用<\/p>\s*<\/blockquote>/);
   expect(html).toMatch(
     /<a\b(?=[^>]*href="https:\/\/example\.com")(?=[^>]*target="_blank")(?=[^>]*rel="noopener noreferrer")[^>]*>示例<\/a>/,
   );
@@ -50,24 +55,24 @@ test('neutralizes_raw_html_and_dangerous_link_protocols', () => {
   expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
   expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
   expect(html).toContain('&lt;span title=&quot;**保留标记**&quot;&gt;原文&lt;/span&gt;');
-  expect(html).toContain('[click](javascript:alert(1))');
-  expect(html).toContain('[x](data:text/html,&lt;script&gt;)');
-  expect(html).toContain('```\n**保持原文**\n&lt;img src=x onerror=alert(2)&gt;');
-  expect(html).not.toMatch(/<(?:script|img|a|pre|strong)\b/i);
+  expect(html).toContain('&lt;img src=x onerror=alert(2)&gt;');
+  expect(html).not.toMatch(/<(?:script|img|a|strong)\b/i);
   expect(html).not.toMatch(/<[^>]*\s(?:onerror\s*=|href\s*=\s*["'](?:javascript|data):)/i);
 });
 
 test.each([
-  ['<!-- [注释](https://example.com) -->', '&lt;!-- [注释](https://example.com) --&gt;'],
-  ['<!-- 说明\n# [注释](https://example.com)\n-->', '&lt;!-- 说明\n# [注释](https://example.com)\n--&gt;'],
+  ['<!-- [注释](https://example.com) -->', /&lt;!-- \[注释\]\(https:\/\/example\.com\) --&gt;/],
+  ['<!-- 说明\n# [注释](https://example.com)\n-->', /&lt;!-- 说明\n# \[注释\]\(https:\/\/example\.com\)\n--&gt;/],
   [
     '<span\n title="[属性](https://example.com)"\n>原文</span>',
-    '&lt;span\n title=&quot;[属性](https://example.com)&quot;\n&gt;原文&lt;/span&gt;',
+    /&lt;span\n ?title=&quot;\[属性\]\(https:\/\/example\.com\)&quot;\n&gt;原文&lt;\/span&gt;/,
   ],
 ])('renders HTML comments and multiline tags literally (%s)', (source, escaped) => {
   const html = renderToStaticMarkup(createElement(SafeMarkdown, { source: source + ' **后续**' }));
 
-  expect(html).toBe('<div><p>' + escaped + ' <strong>后续</strong></p></div>');
+  expect(html).toMatch(escaped);
+  expect(html).toContain('<strong>后续</strong>');
+  expect(html).not.toMatch(/<a\b/i);
 });
 
 test('does not close Markdown emphasis on a delimiter inside an HTML comment', () => {
@@ -77,15 +82,15 @@ test('does not close Markdown emphasis on a delimiter inside an HTML comment', (
   expect(html).toContain('**前缀 &lt;!-- ** [注释](https://example.com) --&gt; <a href="https://example.com/docs"');
   expect(html).toContain('>正文</a>');
   expect(html).not.toContain('<strong>');
+  expect(html.match(/<a\b/g)).toHaveLength(1);
 });
 
 test('renders raw tags with underscores in their names literally', () => {
   const source = '<data_tag title="[属性](https://example.com)">原文</data_tag>';
   const html = renderToStaticMarkup(createElement(SafeMarkdown, { source }));
 
-  expect(html).toBe(
-    '<div><p>&lt;data_tag title=&quot;[属性](https://example.com)&quot;&gt;原文&lt;/data_tag&gt;</p></div>',
-  );
+  expect(html).toContain('&lt;data_tag title=&quot;[属性](https://example.com)&quot;&gt;原文&lt;/data_tag&gt;');
+  expect(html).not.toMatch(/<(?:a|data_tag)\b/i);
 });
 
 test('preserves inline code precedence over raw HTML comments', () => {
@@ -96,11 +101,13 @@ test('preserves inline code precedence over raw HTML comments', () => {
   expect(html).toContain('>正文</a>');
 });
 
-test('renders rejected links with nested parentheses literally', () => {
+test('renders rejected links with nested parentheses as non-clickable text', () => {
   const source = '[**标签**](javascript:void(encodeURIComponent(alert(1))))';
   const html = renderToStaticMarkup(createElement(SafeMarkdown, { source }));
 
-  expect(html).toBe('<div><p>' + source + '</p></div>');
+  expect(html).toContain('标签');
+  expect(html).not.toMatch(/<a\b/i);
+  expect(html).not.toMatch(/href\s*=\s*["']javascript:/i);
 });
 
 test('renders safe URLs with balanced parentheses and leaves nearby Markdown active', () => {
@@ -109,6 +116,66 @@ test('renders safe URLs with balanced parentheses and leaves nearby Markdown act
 
   expect(html).toContain('a &lt; b <a href="https://example.com/doc(a(b))"');
   expect(html).toContain('>示例</a> <strong>后续</strong>');
+});
+
+test('renders_gfm_tables_task_lists_and_nested_lists', () => {
+  const source = [
+    '| 字段名 | 类型 | 说明 |',
+    '| --- | --- | --- |',
+    '| `out_trade_no` | string | 商户订单号 |',
+    '',
+    '- [x] 已完成任务',
+    '- [ ] 待处理任务',
+    '',
+    '- 父级列表',
+    '  - 嵌套子项',
+    '',
+    '访问 https://example.com/auto 获取文档',
+  ].join('\n');
+  const html = renderToStaticMarkup(createElement(SafeMarkdown, { source }));
+
+  expect(html).toContain('<div class="item-md-table-scroll"><table>');
+  expect(html).toContain('<th>字段名</th>');
+  expect(html).toContain('<td><code>out_trade_no</code></td>');
+  expect(html).toMatch(/<input\b[^>]*type="checkbox"[^>]*checked=""[^>]*\/>/);
+  expect(html).toMatch(/<input\b[^>]*type="checkbox"[^>]*disabled=""[^>]*\/>/);
+  expect(html).toMatch(
+    /<li>\s*(?:<p>)?父级列表(?:<\/p>)?[\s\S]*<ul>[\s\S]*<li>嵌套子项<\/li>[\s\S]*<\/ul>[\s\S]*<\/li>/,
+  );
+  expect(html).toMatch(
+    /<a\b(?=[^>]*href="https:\/\/example\.com\/auto")(?=[^>]*target="_blank")(?=[^>]*rel="noopener noreferrer")[^>]*>https:\/\/example\.com\/auto<\/a>/,
+  );
+});
+
+test('blocks_mailto_autolinks_and_urls_inside_escaped_html', () => {
+  const source = [
+    '联系 user@example.com 获取支持',
+    '<span title="https://evil.com">内联标签</span>',
+    '<!-- https://evil.com/comment -->',
+    '<data_tag href="https://evil.com/data">自定义标签</data_tag>',
+  ].join('\n\n');
+  const html = renderToStaticMarkup(createElement(SafeMarkdown, { source }));
+
+  expect(html).toContain('user@example.com');
+  expect(html).toContain('&lt;span title=&quot;https://evil.com&quot;&gt;内联标签&lt;/span&gt;');
+  expect(html).toContain('&lt;!-- https://evil.com/comment --&gt;');
+  expect(html).toContain('&lt;data_tag href=&quot;https://evil.com/data&quot;&gt;自定义标签&lt;/data_tag&gt;');
+  expect(html).not.toMatch(/<a\b/i);
+  expect(html).not.toContain('mailto:');
+});
+
+test('renders_code_block_copy_button_outside_pre_element', () => {
+  const source = ['```ts', 'const answer = 42;', '```'].join('\n');
+  const html = renderToStaticMarkup(createElement(SafeMarkdown, { source }));
+
+  expect(html).toContain('<div class="item-md-code-wrap">');
+  expect(html).toContain('<div class="item-md-code-bar">');
+  expect(html).toContain('>ts<');
+  expect(html).toMatch(/<button\b[^>]*type="button"[^>]*>[\s\S]*复制[\s\S]*<\/button>/);
+  const preMatch = html.match(/<pre>([\s\S]*?)<\/pre>/);
+  expect(preMatch).not.toBeNull();
+  expect(preMatch![1]).not.toContain('<button');
+  expect(preMatch![1]).toContain('const answer = 42;');
 });
 
 test.each(['http://example.com', 'https://example.com/docs', 'HTTPS://example.com'])('allows %s as a link', (href) => {
@@ -128,6 +195,7 @@ test.each([
   'https://example.com\n',
   'ftp://example.com',
   'bad url',
+  'mailto:user@example.com',
 ])('rejects %s as a link', (href) => {
   expect(isSafeMarkdownHref(href)).toBe(false);
 });
