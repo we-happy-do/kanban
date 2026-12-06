@@ -1,20 +1,86 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { Suspense } from 'react';
 import '@/ui/workspace/workspace.css';
 import '@/ui/shell/app-shell.css';
 import '@/ui/reporting/reporting.css';
-import { DomainError, typeFilterSchema } from '@/server/contracts';
+import { DomainError, idSchema, typeFilterSchema } from '@/server/contracts';
 import { getProject, requireProject } from '@/server/projects/access';
-import { getIterationMemberStats, listMemberItems } from '@/server/reporting/members';
+import {
+  getIterationAnalytics,
+  listAnalyticsDrilldownItems,
+  type AnalyticsPeriod,
+  type AnalyticsUnit,
+  type DrilldownFilter,
+} from '@/server/reporting/analytics';
+import { loadItemDetailPayload } from '@/server/work-items/detail';
 import { listIterations, listStatuses } from '@/server/work-items/settings';
 import { resolveScope, urlScope } from '@/server/views/preferences';
-import { typeLabels } from '@/ui/reporting/labels';
-import { formatCompletionRate, summarizeMemberStats } from '@/ui/reporting/summary';
+import { ItemDetailDrawer } from '@/ui/item-detail/item-detail-drawer';
+import { ProjectStatsDashboard } from '@/ui/reporting/project-stats-dashboard';
 import { ProjectHeader } from '@/ui/workspace/project-header';
 import { requirePageActor } from '../../../login/session';
+import { changeArchiveInlineAction, getItemDetailAction, saveItemInlineAction } from '../actions';
 import { setScopeAction } from '../view-actions';
 
-type Search = { scope?: string; type?: string; a?: string; completed?: string; cursor?: string };
+type Search = {
+  scope?: string;
+  type?: string;
+  period?: string;
+  month?: string;
+  week?: string;
+  unit?: string;
+  a?: string;
+  filter?: string;
+  completed?: string;
+  cursor?: string;
+  item?: string;
+};
+
+const VALID_PERIODS = new Set<AnalyticsPeriod>(['iteration', 'month', 'week']);
+const VALID_FILTERS = new Set<DrilldownFilter>(['all', 'completed', 'open', 'overdue', 'unscheduled', 'unestimated']);
+const ISO_MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
+const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function parsePeriod(raw?: string): AnalyticsPeriod {
+  return raw && VALID_PERIODS.has(raw as AnalyticsPeriod) ? (raw as AnalyticsPeriod) : 'iteration';
+}
+
+function parseUnit(raw?: string): AnalyticsUnit | undefined {
+  if (raw === 'days' || raw === 'count') return raw;
+  return undefined;
+}
+
+function parseMonth(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  return ISO_MONTH_RE.test(trimmed) ? trimmed : undefined;
+}
+
+function parseIsoDate(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  const match = ISO_DATE_RE.exec(trimmed);
+  if (!match) return undefined;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const d = new Date(Date.UTC(year, month - 1, day));
+  if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) {
+    return undefined;
+  }
+  return trimmed;
+}
+
+function parseDrilldownFilter(rawFilter?: string, rawCompleted?: string): DrilldownFilter | undefined {
+  if (rawFilter && VALID_FILTERS.has(rawFilter as DrilldownFilter)) {
+    return rawFilter as DrilldownFilter;
+  }
+  if (rawCompleted === '1') {
+    return 'completed';
+  }
+  return undefined;
+}
 
 export default async function StatsPage({
   params,
@@ -51,9 +117,22 @@ export default async function StatsPage({
 
   const { iterationId } = scope;
   const type = typeFilterSchema.safeParse(query.type).data ?? 'task';
-  const [project, report, iterations, statuses, admin] = await Promise.all([
+  const period = parsePeriod(query.period);
+  const validMonth = period === 'month' ? parseMonth(query.month) : undefined;
+  const validWeek = period === 'week' ? parseIsoDate(query.week) : undefined;
+  const explicitUnit = parseUnit(query.unit);
+  const parsedFilter = parseDrilldownFilter(query.filter, query.completed);
+  const requestedItemId = idSchema.safeParse(query.item).data ?? null;
+
+  const [project, analytics, iterations, statuses, admin, drawerDetail] = await Promise.all([
     getProject(actor, projectId),
-    getIterationMemberStats(actor, projectId, iterationId, type),
+    getIterationAnalytics(actor, projectId, iterationId, {
+      period,
+      month: validMonth,
+      week: validWeek,
+      type,
+      unit: explicitUnit,
+    }),
     listIterations(actor, projectId),
     listStatuses(actor, projectId),
     requireProject(actor, projectId, 'admin').then(
@@ -63,24 +142,44 @@ export default async function StatsPage({
         throw problem;
       },
     ),
+    requestedItemId
+      ? loadItemDetailPayload(actor, projectId, requestedItemId).catch((problem) => {
+          if (problem instanceof DomainError && problem.code === 'not_found') return null;
+          throw problem;
+        })
+      : Promise.resolve(null),
   ]).catch(missing);
 
-  const statusById = new Map(statuses.map((s) => [s.id, s]));
-  const summary = summarizeMemberStats(report.members);
-  const selected = query.a === 'unassigned' ? null : query.a;
-  const member = selected === undefined ? undefined : report.members.find((m) => m.assigneeId === selected);
-  const completedOnly = query.completed === '1';
-  const details = member
-    ? await listMemberItems(actor, projectId, iterationId, {
+  const selectedAssignee = query.a === 'unassigned' ? null : query.a;
+  const selectedMember =
+    selectedAssignee === undefined ? null : (analytics.members.find((m) => m.assigneeId === selectedAssignee) ?? null);
+  const activeFilter: DrilldownFilter = parsedFilter ?? 'all';
+  const drilldownActive = selectedMember !== null || (parsedFilter !== undefined && parsedFilter !== 'all');
+
+  const details = drilldownActive
+    ? await listAnalyticsDrilldownItems(actor, projectId, iterationId, {
+        period,
+        month: validMonth,
+        week: validWeek,
         type,
-        assigneeId: member.assigneeId,
-        completedOnly,
+        assigneeId: selectedMember ? selectedMember.assigneeId : undefined,
+        filter: activeFilter,
         cursor: query.cursor,
-      }).catch(missing)
+      }).catch((error) => {
+        if (error instanceof DomainError && error.code === 'invalid') {
+          return listAnalyticsDrilldownItems(actor, projectId, iterationId, {
+            period,
+            month: validMonth,
+            week: validWeek,
+            type,
+            assigneeId: selectedMember ? selectedMember.assigneeId : undefined,
+            filter: activeFilter,
+          });
+        }
+        return missing(error);
+      })
     : null;
 
-  const reportPath = `${path}/stats?scope=${iterationId}&type=${type}`;
-  const a = (id: string | null) => id ?? 'unassigned';
   const tabHrefs = {
     table: `${path}?scope=${iterationId}`,
     board: `${path}?scope=${iterationId}&tab=board`,
@@ -97,209 +196,46 @@ export default async function StatsPage({
         activeTab="stats"
         admin={admin}
         tabHrefs={tabHrefs}
-        switchScope={setScopeAction.bind(null, projectId, { scope: iterationId, tab: 'stats', type })}
+        switchScope={setScopeAction.bind(null, projectId, {
+          scope: iterationId,
+          tab: 'stats',
+          type,
+          period,
+          unit: explicitUnit,
+        })}
       />
       <main className="ws-main report-main">
-        <section className="app-card report-filter-bar">
-          <div className="report-filter-row">
-            <form action={`${path}/stats`} className="report-stats-form">
-              <input type="hidden" name="scope" value={iterationId} />
-              <div className="app-field report-stats-type-field">
-                <label htmlFor="stats-type" className="app-label">
-                  统计类型
-                </label>
-                <select id="stats-type" name="type" defaultValue={type} className="app-select">
-                  {Object.entries(typeLabels).map(([key, label]) => (
-                    <option key={key} value={key}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <button className="ws-btn ws-btn-primary">应用</button>
-            </form>
-            <p className="report-filter-note">
-              计入类型：{typeLabels[type]}。完成率为当前完成事项 ÷ 总数，不代表绩效。
-            </p>
-          </div>
-        </section>
-
-        <section className="report-kpi-grid" aria-label="统计汇总">
-          <div className="app-card report-kpi-card">
-            <span className="report-kpi-label">统计事项总数</span>
-            <div className="report-kpi-value-row">
-              <span className="report-kpi-value">{summary.total}</span>
-              <span className="app-chip">{typeLabels[type]}</span>
-            </div>
-          </div>
-          <div className="app-card report-kpi-card">
-            <span className="report-kpi-label">已完成事项</span>
-            <div className="report-kpi-value-row">
-              <span className="report-kpi-value">{summary.completed}</span>
-              <span className="report-kpi-sub">已处于完成状态</span>
-            </div>
-          </div>
-          <div className="app-card report-kpi-card">
-            <span className="report-kpi-label">整体完成率</span>
-            <div className="report-kpi-value-row">
-              <span className="report-kpi-value report-kpi-value-primary">{formatCompletionRate(summary.rate)}</span>
-              <span className="report-kpi-sub">
-                {summary.completed} / {summary.total}
-              </span>
-            </div>
-            <div className="report-progress" aria-hidden="true">
-              <div className="report-progress-fill" style={{ width: `${summary.ratePercent}%` }} />
-            </div>
-          </div>
-        </section>
-
-        <div className="report-split">
-          <section className="app-card">
-            <div className="app-card-header">
-              <h2 className="app-card-title">成员完成情况</h2>
-              <span className="app-card-meta">共 {report.members.length} 项统计对象</span>
-            </div>
-            <div className="ws-scroll-x">
-              <table className="app-table report-members-table">
-                <thead>
-                  <tr>
-                    <th>负责人</th>
-                    <th className="report-num-col">已完成</th>
-                    <th className="report-num-col">总数</th>
-                    <th>完成率</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {report.members.length ? (
-                    report.members.map((m) => {
-                      const key = a(m.assigneeId);
-                      const isSelected = member !== undefined && member.assigneeId === m.assigneeId;
-                      const ratePercent = m.rate === null ? 0 : Math.min(100, Math.max(0, m.rate * 100));
-                      const initial = m.assigneeId === null ? '—' : (Array.from(m.displayName.trim())[0] ?? '—');
-                      return (
-                        <tr key={key} data-selected={isSelected ? 'true' : undefined}>
-                          <th scope="row">
-                            <div className="report-member-cell">
-                              <span
-                                className="report-avatar"
-                                aria-hidden="true"
-                                data-unassigned={m.assigneeId === null ? 'true' : undefined}
-                                data-inactive={!m.active ? 'true' : undefined}
-                              >
-                                {initial}
-                              </span>
-                              <span className="report-member-name">
-                                {m.displayName}
-                                {!m.active && '（已退出）'}
-                              </span>
-                            </div>
-                          </th>
-                          <td className="report-num-col">
-                            <Link href={`${reportPath}&a=${key}&completed=1`} className="report-count-link">
-                              {m.completed}
-                            </Link>
-                          </td>
-                          <td className="report-num-col">
-                            <Link href={`${reportPath}&a=${key}`} className="report-count-link">
-                              {m.total}
-                            </Link>
-                          </td>
-                          <td>
-                            <div className="report-rate-cell">
-                              <div className="report-progress" aria-hidden="true">
-                                <div className="report-progress-fill" style={{ width: `${ratePercent}%` }} />
-                              </div>
-                              <span className="report-rate-text">{formatCompletionRate(m.rate)}</span>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  ) : (
-                    <tr>
-                      <td colSpan={4} className="report-empty-cell">
-                        当前迭代暂无符合条件的成员统计。
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section className="app-card report-detail-card">
-            {member && details ? (
-              <>
-                <div className="app-card-header">
-                  <h2 className="app-card-title">
-                    {member.displayName} · {completedOnly ? '已完成' : '全部'}明细
-                  </h2>
-                  <div className="report-segment">
-                    <Link
-                      href={`${reportPath}&a=${a(member.assigneeId)}`}
-                      className="report-segment-link"
-                      aria-current={!completedOnly ? 'page' : undefined}
-                    >
-                      全部
-                    </Link>
-                    <Link
-                      href={`${reportPath}&a=${a(member.assigneeId)}&completed=1`}
-                      className="report-segment-link"
-                      aria-current={completedOnly ? 'page' : undefined}
-                    >
-                      已完成
-                    </Link>
-                  </div>
-                </div>
-                <div className="app-card-body">
-                  {details.items.length ? (
-                    <ul className="report-detail-list">
-                      {details.items.map((item) => {
-                        const stage = statusById.get(item.statusId);
-                        return (
-                          <li key={item.id} className="report-detail-item">
-                            <Link href={`${path}/items/${item.id}`} className="report-detail-link">
-                              {project.code}-{item.number} · {item.title}
-                            </Link>
-                            {stage && (
-                              <span className="ws-status-pill" data-category={stage.category}>
-                                {stage.name}
-                              </span>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  ) : (
-                    <p className="report-empty-text">没有匹配的工作项。</p>
-                  )}
-                </div>
-                {details.nextCursor && (
-                  <div className="app-card-footer report-card-footer-end">
-                    <Link
-                      href={`${reportPath}&a=${a(member.assigneeId)}&completed=${completedOnly ? '1' : '0'}&cursor=${details.nextCursor}`}
-                      className="report-next-link"
-                    >
-                      下一页明细
-                    </Link>
-                  </div>
-                )}
-              </>
-            ) : (
-              <>
-                <div className="app-card-header">
-                  <h2 className="app-card-title">成员明细</h2>
-                </div>
-                <div className="app-card-body">
-                  <p className="report-empty-text">
-                    点击左侧表格中的「已完成」或「总数」数字，查看对应成员的工作项明细。
-                  </p>
-                </div>
-              </>
-            )}
-          </section>
-        </div>
+        <ProjectStatsDashboard
+          project={{ id: project.id, code: project.code, name: project.name }}
+          analytics={analytics}
+          statuses={statuses}
+          queryState={{
+            scope: iterationId,
+            type,
+            period,
+            month: validMonth ?? analytics.range.month ?? undefined,
+            week: validWeek ?? analytics.range.weekStart ?? undefined,
+            explicitUnit,
+            assigneeParam: selectedMember ? (selectedMember.assigneeId ?? 'unassigned') : undefined,
+            filter: parsedFilter,
+            cursor: query.cursor,
+          }}
+          selectedMember={selectedMember}
+          activeFilter={activeFilter}
+          drilldownActive={drilldownActive}
+          details={details}
+        />
       </main>
+      <Suspense fallback={null}>
+        <ItemDetailDrawer
+          projectId={project.id}
+          initialItemId={requestedItemId}
+          initialDetail={drawerDetail}
+          loadDetailAction={getItemDetailAction.bind(null, project.id)}
+          saveAction={saveItemInlineAction.bind(null, project.id)}
+          archiveAction={changeArchiveInlineAction.bind(null, project.id)}
+        />
+      </Suspense>
     </div>
   );
 }

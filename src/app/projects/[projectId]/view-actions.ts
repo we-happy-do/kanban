@@ -17,6 +17,8 @@ type Location = {
   tab?: WorkspaceTab;
   swimlanes?: boolean;
   type?: string;
+  period?: string;
+  unit?: string;
   from?: string;
   to?: string;
 };

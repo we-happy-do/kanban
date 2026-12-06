@@ -320,7 +320,9 @@ components:
               shortNumber,
               title,
               priority,
+              startDate,
               dueDate,
+              estimateDays,
               parentId,
               childProgress,
               checklistProgress,
@@ -335,7 +337,9 @@ components:
             shortNumber: { type: string }
             title: { type: string }
             priority: { type: string, enum: [low, normal, high, urgent] }
+            startDate: { type: [string, 'null'], format: date }
             dueDate: { type: [string, 'null'], format: date }
+            estimateDays: { type: [number, 'null'], minimum: 0, maximum: 999 }
             parentId: { type: [string, 'null'], format: uuid }
             childProgress: { anyOf: [{ $ref: '#/components/schemas/ItemProgress' }, { type: 'null' }] }
             checklistProgress: { $ref: '#/components/schemas/ItemProgress' }
@@ -385,11 +389,20 @@ components:
           type: array
           items:
             type: object
-            required: [assigneeId, displayName, active, total, completed, rate]
+            required: [assigneeId, displayName, active, total, completed, open, rate, estimateDays]
             properties:
               assigneeId: { type: [string, 'null'], format: uuid }
               displayName: { type: string }
               active: { type: boolean }
               total: { type: integer, minimum: 0 }
               completed: { type: integer, minimum: 0 }
+              open: { type: integer, minimum: 0 }
               rate: { type: [number, 'null'], minimum: 0, maximum: 1 }
+              estimateDays:
+                type: object
+                additionalProperties: false
+                required: [total, completed, open]
+                properties:
+                  total: { type: number, minimum: 0 }
+                  completed: { type: number, minimum: 0 }
+                  open: { type: number, minimum: 0 }

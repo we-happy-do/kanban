@@ -43,7 +43,9 @@ const cardFieldOptions: readonly { key: BuiltinCardFieldKey; label: string }[] =
   { key: 'type', label: '类型' },
   { key: 'priority', label: '优先级' },
   { key: 'assignee', label: '负责人' },
+  { key: 'startDate', label: '计划开始' },
   { key: 'dueDate', label: '截止日期' },
+  { key: 'estimateDays', label: '预估人天' },
   { key: 'childProgress', label: '子任务进度' },
 ];
 

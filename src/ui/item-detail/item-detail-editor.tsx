@@ -146,7 +146,9 @@ export function ItemDetailEditor({
   const assigneeId = `${baseId}-assignee`;
   const typeId = `${baseId}-type`;
   const priorityId = `${baseId}-priority`;
+  const startDateId = `${baseId}-start-date`;
   const dueDateId = `${baseId}-due-date`;
+  const estimateDaysId = `${baseId}-estimate-days`;
   const restoreStatusId = `${baseId}-restore-status`;
 
   const drawerLayout = mode === 'drawer' ? ' item-detail-grid-drawer' : '';
@@ -195,6 +197,18 @@ export function ItemDetailEditor({
       }
     }
 
+    const rawEstimate = String(form.get('estimateDays') ?? '').trim();
+    let estimateDays: number | null = null;
+    if (rawEstimate !== '') {
+      const parsed = Number(rawEstimate);
+      if (!Number.isFinite(parsed)) {
+        setError('预估人天请输入有效数字。');
+        setSavedNotice(null);
+        return;
+      }
+      estimateDays = parsed;
+    }
+
     const patch: WorkItemEditPatch = {
       title,
       description,
@@ -202,7 +216,9 @@ export function ItemDetailEditor({
       assigneeId: String(form.get('assigneeId') ?? '') || null,
       type: String(form.get('type') ?? item.type) as ItemType,
       priority: String(form.get('priority') ?? item.priority) as Priority,
+      startDate: String(form.get('startDate') ?? '') || null,
       dueDate: String(form.get('dueDate') ?? '') || null,
+      estimateDays,
       ...(Object.keys(customPatch).length > 0 ? { customFields: customPatch } : {}),
     };
 
@@ -419,8 +435,18 @@ export function ItemDetailEditor({
                   <div className="item-readonly-value">{priorityLabels[item.priority]}</div>
                 </div>
                 <div className="app-field">
+                  <span className="app-label">计划开始日期</span>
+                  <div className="item-readonly-value">{item.startDate ?? '未设置'}</div>
+                </div>
+                <div className="app-field">
                   <span className="app-label">截止日期</span>
                   <div className="item-readonly-value">{item.dueDate ?? '未设置'}</div>
+                </div>
+                <div className="app-field">
+                  <span className="app-label">预估人天</span>
+                  <div className="item-readonly-value">
+                    {item.estimateDays !== null ? `${item.estimateDays} 人天` : '未设置'}
+                  </div>
                 </div>
                 <div className="app-field">
                   <span className="app-label">所属范围</span>
@@ -609,6 +635,19 @@ export function ItemDetailEditor({
                   </select>
                 </div>
                 <div className="app-field">
+                  <label className="app-label" htmlFor={startDateId}>
+                    计划开始日期
+                  </label>
+                  <input
+                    id={startDateId}
+                    className="app-input"
+                    type="date"
+                    name="startDate"
+                    defaultValue={item.startDate ?? ''}
+                    disabled={pending}
+                  />
+                </div>
+                <div className="app-field">
                   <label className="app-label" htmlFor={dueDateId}>
                     截止日期
                   </label>
@@ -618,6 +657,23 @@ export function ItemDetailEditor({
                     type="date"
                     name="dueDate"
                     defaultValue={item.dueDate ?? ''}
+                    disabled={pending}
+                  />
+                </div>
+                <div className="app-field">
+                  <label className="app-label" htmlFor={estimateDaysId}>
+                    预估人天
+                  </label>
+                  <input
+                    id={estimateDaysId}
+                    className="app-input"
+                    type="number"
+                    name="estimateDays"
+                    min="0"
+                    max="999"
+                    step="0.01"
+                    placeholder="如 1.5"
+                    defaultValue={item.estimateDays === null ? '' : String(item.estimateDays)}
                     disabled={pending}
                   />
                 </div>

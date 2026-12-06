@@ -68,6 +68,11 @@ export function HierarchySection({
   const readOnly = Boolean(item.archivedAt);
   const children = updatedChildren?.previous === childrenItems ? updatedChildren.items : childrenItems;
   const progress = updatedChildren?.previous === childrenItems ? computeProgress(children) : childProgress;
+  const activeChildren = children.filter((child) => !child.archivedAt);
+  const activeEstimateSum =
+    activeChildren.length > 0 && activeChildren.some((child) => child.estimateDays !== null)
+      ? Math.round(activeChildren.reduce((sum, child) => sum + (child.estimateDays ?? 0), 0) * 100) / 100
+      : null;
 
   const currentParent: ParentInfo =
     parentOverride && parentOverride.itemId === item.id && parentOverride.parentId === item.parentId
@@ -196,6 +201,11 @@ export function HierarchySection({
               {progress.completed}/{progress.total}
             </span>
           )}
+          {activeEstimateSum !== null && (
+            <span className="app-chip" aria-label="子任务预估人天合计">
+              子任务合计 {activeEstimateSum} 人天
+            </span>
+          )}
         </div>
         {!item.parentId && children.length === 0 && !readOnly && !pickerOpen && (
           <button type="button" className="ws-btn" disabled={pending} onClick={handleOpenPicker}>
@@ -288,6 +298,7 @@ export function HierarchySection({
                   </Link>
                   <div className="item-hierarchy-row-meta">
                     <span className="app-chip">{scopeLabel(child.scope)}</span>
+                    {child.estimateDays !== null && <span className="app-chip">{child.estimateDays} 天</span>}
                     <span className="ws-status-pill" data-category={child.statusCategory} data-status-color={color}>
                       <span className="ws-status-dot" data-status-color={color} aria-hidden="true" />
                       {child.statusName}

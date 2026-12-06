@@ -157,12 +157,32 @@ export function CreateItemDialog({ project, statuses, workflow, members = [], cr
     const type = (String(form.get('type') ?? 'task') || 'task') as ItemType;
     const assigneeId = String(form.get('assigneeId') ?? '').trim() || null;
     const priority = (String(form.get('priority') ?? 'normal') || 'normal') as Priority;
+    const startDate = String(form.get('startDate') ?? '').trim() || null;
     const dueDate = String(form.get('dueDate') ?? '').trim() || null;
+    const rawEstimate = String(form.get('estimateDays') ?? '').trim();
+    let estimateDays: number | null = null;
+    if (rawEstimate !== '') {
+      const parsed = Number(rawEstimate);
+      if (!Number.isFinite(parsed)) {
+        setSubmitError('预估人天请输入有效数字。');
+        return;
+      }
+      estimateDays = parsed;
+    }
 
     setSubmitError(null);
     startTransition(async () => {
       try {
-        const res = await createAction({ title, statusId, type, assigneeId, priority, dueDate });
+        const res = await createAction({
+          title,
+          statusId,
+          type,
+          assigneeId,
+          priority,
+          startDate,
+          dueDate,
+          estimateDays,
+        });
         if (!res.ok) {
           setSubmitError(res.error);
           return;
@@ -285,8 +305,25 @@ export function CreateItemDialog({ project, statuses, workflow, members = [], cr
                 </select>
               </label>
               <label style={fieldStyle}>
+                计划开始日期
+                <input name="startDate" type="date" disabled={pending} style={controlStyle} />
+              </label>
+              <label style={fieldStyle}>
                 截止日期
                 <input name="dueDate" type="date" disabled={pending} style={controlStyle} />
+              </label>
+              <label style={fieldStyle}>
+                预估人天
+                <input
+                  name="estimateDays"
+                  type="number"
+                  min="0"
+                  max="999"
+                  step="0.01"
+                  placeholder="如 1.5"
+                  disabled={pending}
+                  style={controlStyle}
+                />
               </label>
             </div>
           </div>

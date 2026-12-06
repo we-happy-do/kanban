@@ -112,6 +112,12 @@ async function assertTransitions(client: PoolClient, projectId: Id, items: reado
     );
 }
 
+function assertDateOrder(startDate: string | null, dueDate: string | null) {
+  if (startDate !== null && dueDate !== null && startDate > dueDate) {
+    throw new DomainError('invalid', '计划开始日期不能晚于截止日期');
+  }
+}
+
 export async function createItem(
   actor: Actor,
   projectId: Id,
@@ -121,6 +127,7 @@ export async function createItem(
   return transaction(async (client) => {
     await lockProject(client, actor, projectId, 'write');
     await requireScope(projectId, input.scope, { sql: client, writable: true });
+    assertDateOrder(input.startDate ?? null, input.dueDate ?? null);
     const statusId = await enabledStatus(client, projectId, input.type ?? 'task', input.statusId);
     if (input.assigneeId) await requireAssignee(client, projectId, input.assigneeId);
     if (input.parentId) await assertParentLinkAllowed(client, projectId, null, input.parentId);
@@ -133,8 +140,8 @@ export async function createItem(
     );
     const id = randomUUID();
     await client.query(
-      `insert into work_items(id,project_id,number,title,description,type,status_id,assignee_id,priority,due_date,iteration_id,parent_id)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      `insert into work_items(id,project_id,number,title,description,type,status_id,assignee_id,priority,start_date,due_date,estimate_days,iteration_id,parent_id)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
       [
         id,
         projectId,
@@ -145,7 +152,9 @@ export async function createItem(
         statusId,
         input.assigneeId ?? null,
         input.priority ?? 'normal',
+        input.startDate ?? null,
         input.dueDate ?? null,
+        input.estimateDays ?? null,
         scopeId(input.scope),
         input.parentId ?? null,
       ],
@@ -187,7 +196,11 @@ export async function editItem(
       );
     const statusId = set('statusId'),
       assigneeId = set('assigneeId'),
-      type = set('type');
+      type = set('type'),
+      startDate = set('startDate'),
+      dueDate = set('dueDate'),
+      estimateDays = set('estimateDays');
+    assertDateOrder(startDate, dueDate);
     if (statusId !== before.statusId || type !== before.type) await enabledStatus(client, projectId, type, statusId);
     if (statusId !== before.statusId && type === before.type)
       await assertTransitions(client, projectId, [before], statusId);
@@ -199,7 +212,7 @@ export async function editItem(
       : false;
     if (!builtinChanged && !customFieldsChanged) return before;
     await client.query(
-      `update work_items set title=$3,description=$4,type=$5,status_id=$6,assignee_id=$7,priority=$8,due_date=$9,parent_id=$10,version=version+1
+      `update work_items set title=$3,description=$4,type=$5,status_id=$6,assignee_id=$7,priority=$8,start_date=$9,due_date=$10,estimate_days=$11,parent_id=$12,version=version+1
       where project_id=$1 and id=$2`,
       [
         projectId,
@@ -210,7 +223,9 @@ export async function editItem(
         statusId,
         assigneeId,
         set('priority'),
-        set('dueDate'),
+        startDate,
+        dueDate,
+        estimateDays,
         parentId,
       ],
     );

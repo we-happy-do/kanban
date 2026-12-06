@@ -22,7 +22,9 @@ const row = (id: string, extra: Partial<TableRow> = {}): TableRow => ({
   assigneeName: null,
   assigneeActive: null,
   priority: 'normal',
+  startDate: null,
   dueDate: null,
+  estimateDays: null,
   type: 'task',
   title: id,
   description: '',
@@ -112,7 +114,9 @@ test('carries_card_type_status_color_and_card_field_prefs', async () => {
     type: true,
     priority: true,
     assignee: true,
+    startDate: false,
     dueDate: true,
+    estimateDays: true,
     childProgress: true,
     customFields: {},
   });
@@ -121,7 +125,9 @@ test('carries_card_type_status_color_and_card_field_prefs', async () => {
     type: true,
     priority: true,
     assignee: true,
+    startDate: false,
     dueDate: false,
+    estimateDays: true,
     childProgress: true,
     customFields: {},
   });
@@ -145,15 +151,50 @@ test('parseCardFieldPrefs_defaults_childProgress_true_for_legacy_storage', async
     type: false,
     priority: true,
     assignee: false,
+    startDate: false,
     dueDate: true,
+    estimateDays: true,
     childProgress: true,
     customFields: {},
   });
   expect(
-    parseCardFieldPrefs(JSON.stringify({ childProgress: false, customFields: { f1: false, bad: 'yes' } })),
+    parseCardFieldPrefs(
+      JSON.stringify({
+        childProgress: false,
+        estimateDays: false,
+        startDate: true,
+        customFields: { f1: false, bad: 'yes' },
+      }),
+    ),
   ).toMatchObject({
     childProgress: false,
+    estimateDays: false,
+    startDate: true,
     customFields: { f1: false },
+  });
+});
+
+test('parseCardFieldPrefs_defaults_estimateDays_true_and_startDate_false_for_legacy_storage', async () => {
+  const { parseCardFieldPrefs } = await import('../../src/ui/board/model');
+  const legacyWithoutSchedule = JSON.stringify({
+    number: true,
+    type: true,
+    priority: false,
+    assignee: true,
+    dueDate: false,
+    childProgress: false,
+    customFields: {},
+  });
+  expect(parseCardFieldPrefs(legacyWithoutSchedule)).toEqual({
+    number: true,
+    type: true,
+    priority: false,
+    assignee: true,
+    startDate: false,
+    dueDate: false,
+    estimateDays: true,
+    childProgress: false,
+    customFields: {},
   });
 });
 

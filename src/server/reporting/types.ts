@@ -5,13 +5,20 @@ import type { ItemEvent } from '../work-items/events';
 export const categories = ['completed', 'reopened', 'moved_in', 'moved_out', 'created', 'created_completed'] as const;
 export const changeCategorySchema = z.enum(categories);
 export type ChangeCategory = (typeof categories)[number];
+export type MemberEstimateDays = {
+  total: number;
+  completed: number;
+  open: number;
+};
 export type MemberRow = {
   assigneeId: Id | null;
   displayName: string;
   active: boolean;
   total: number;
   completed: number;
+  open: number;
   rate: number | null;
+  estimateDays: MemberEstimateDays;
 };
 export type MemberStats = {
   projectId: Id;

@@ -72,19 +72,29 @@ export type CreateItemInlineInput = {
   type?: ItemType;
   assigneeId?: Id | null;
   priority?: Priority;
+  startDate?: string | null;
   dueDate?: string | null;
+  estimateDays?: number | null;
 };
 
 export type CreateItemInlineResult =
   { ok: true; item: { id: Id; number: number; title: string } } | { ok: false; error: string };
 
 const createItemErrorText: Record<ErrorCode, string> = {
-  invalid: '输入无效，请检查标题、状态、负责人或截止日期。',
+  invalid: '输入无效，请检查标题、状态、负责人、排期或预估人天。',
   not_found: '项目或迭代不可见。',
   conflict: '当前迭代已归档，无法新建工作项。',
   forbidden: '无权在此项目中新建工作项。',
   unauthenticated: '请先登录。',
 };
+
+function parseFormEstimateDays(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (trimmed === '') return null;
+  const num = Number(trimmed);
+  if (!Number.isFinite(num)) throw new DomainError('invalid', '预估人天请输入有效数字');
+  return num;
+}
 
 export async function createItemInline(
   projectId: Id,
@@ -97,6 +107,18 @@ export async function createItemInline(
     if (!raw || typeof raw !== 'object' || typeof raw.title !== 'string' || !raw.title.trim()) {
       return { ok: false, error: '标题不能为空。' };
     }
+    let estimateDays: number | null | undefined = undefined;
+    if (raw.estimateDays !== undefined) {
+      if (raw.estimateDays === null || (raw.estimateDays as unknown) === '') {
+        estimateDays = null;
+      } else if (typeof raw.estimateDays === 'number') {
+        estimateDays = raw.estimateDays;
+      } else if (typeof raw.estimateDays === 'string') {
+        estimateDays = parseFormEstimateDays(raw.estimateDays);
+      } else {
+        throw new DomainError('invalid', '预估人天请输入有效数字');
+      }
+    }
     const item = await createItem(actor, projectId, {
       title: raw.title,
       scope,
@@ -104,7 +126,9 @@ export async function createItemInline(
       ...(raw.type !== undefined ? { type: raw.type } : {}),
       ...(raw.assigneeId !== undefined ? { assigneeId: raw.assigneeId || null } : {}),
       ...(raw.priority !== undefined ? { priority: raw.priority } : {}),
+      ...(raw.startDate !== undefined ? { startDate: raw.startDate || null } : {}),
       ...(raw.dueDate !== undefined ? { dueDate: raw.dueDate || null } : {}),
+      ...(estimateDays !== undefined ? { estimateDays } : {}),
     });
     revalidatePath(`/projects/${projectId}`);
     return { ok: true, item: { id: item.id, number: item.number, title: item.title } };
@@ -127,7 +151,9 @@ export async function saveItem(projectId: Id, itemId: Id, version: number, form:
       statusId: text(form, 'statusId'),
       assigneeId: text(form, 'assigneeId') || null,
       priority: text(form, 'priority'),
+      startDate: text(form, 'startDate') || null,
       dueDate: text(form, 'dueDate') || null,
+      estimateDays: parseFormEstimateDays(text(form, 'estimateDays')),
     });
     await editItem(actor, projectId, itemId, version, fields);
     revalidatePath(`/projects/${projectId}`);

@@ -45,6 +45,7 @@ export type ChildItemSummary = {
   statusCategory: StatusCategory;
   statusColor: StatusColor | null;
   assigneeName: string | null;
+  estimateDays: number | null;
   scope: Scope;
   archivedAt: string | null;
 };
@@ -234,6 +235,7 @@ export async function listItemChildren(actor: Actor, projectId: Id, itemId: Id):
     statusCategory: StatusCategory;
     statusColor: StatusColor | null;
     assigneeName: string | null;
+    estimateDays: string | number | null;
     iterationId: Id | null;
     archivedAt: Date | null;
   }>(
@@ -246,6 +248,7 @@ export async function listItemChildren(actor: Actor, projectId: Id, itemId: Id):
             s.category as "statusCategory",
             s.color as "statusColor",
             a.display_name as "assigneeName",
+            w.estimate_days as "estimateDays",
             w.iteration_id as "iterationId",
             w.archived_at as "archivedAt"
      from work_items w
@@ -256,8 +259,9 @@ export async function listItemChildren(actor: Actor, projectId: Id, itemId: Id):
     [projectId, validId],
   );
 
-  return rows.map(({ iterationId, archivedAt, ...row }) => ({
+  return rows.map(({ iterationId, archivedAt, estimateDays, ...row }) => ({
     ...row,
+    estimateDays: estimateDays === null ? null : Number(estimateDays),
     scope: toScope(iterationId),
     archivedAt: archivedAt?.toISOString() ?? null,
   }));

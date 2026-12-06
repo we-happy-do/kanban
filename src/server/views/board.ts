@@ -22,8 +22,11 @@ const anchorSchema = z.object({
 const sortKeys = [`-(${prioritySql})`, "coalesce(w.due_date,'infinity'::date)", 'w.created_at', 'w.id'];
 const cardSelect = `w.id,w.number,w.title,w.type,w.status_id as "statusId",w.assignee_id as "assigneeId",a.display_name as "assigneeName",
   case when a.id is not null then m.exited_at is null and a.disabled_at is null end as "assigneeActive",
-  w.priority,w.due_date::text as "dueDate",w.created_at as "createdAt",w.version`;
-type BoardRow = Omit<BoardCard, 'createdAt' | 'childProgress' | 'customFields'> & { createdAt: Date };
+  w.priority,w.start_date::text as "startDate",w.due_date::text as "dueDate",w.estimate_days as "estimateDays",w.created_at as "createdAt",w.version`;
+type BoardRow = Omit<BoardCard, 'createdAt' | 'childProgress' | 'customFields' | 'estimateDays'> & {
+  estimateDays: string | number | null;
+  createdAt: Date;
+};
 
 export async function queryBoard(
   actor: Actor,
@@ -76,6 +79,7 @@ export async function queryBoard(
   ]);
   const items = pageRows.map((row) => ({
     ...row,
+    estimateDays: row.estimateDays === null ? null : Number(row.estimateDays),
     createdAt: row.createdAt.toISOString(),
     childProgress: summaries.get(row.id)?.childProgress ?? null,
     customFields: fieldValues.get(row.id) ?? {},

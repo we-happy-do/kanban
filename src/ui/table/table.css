@@ -481,6 +481,16 @@
   background: var(--ws-surface);
 }
 
+.work-cell-estimate-input {
+  width: 5.5rem;
+}
+
+.work-cell-estimate-text {
+  color: var(--ws-text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .work-cf-readonly {
   color: var(--ws-text-secondary);
   font-size: 13px;
