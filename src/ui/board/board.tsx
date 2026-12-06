@@ -39,6 +39,7 @@ import { priorityLabels, typeLabels } from '../table/config';
 import { formatCustomFieldDisplay } from '../workspace/custom-field-view';
 import { allowedStatusOptions, pickQuickCreateType, type ProjectWorkflowConfig } from '../workspace/workflow-helpers';
 import { resolveStatusColor } from '../workspace/status-colors';
+import { notifySuccess } from '../workspace/toast';
 import { BoardToolbar } from './board-toolbar';
 import {
   boardFieldsStorageKey,
@@ -57,7 +58,6 @@ import { StatusManagerDialog } from './status-manager-dialog';
 
 type ChangeStatus = (itemId: Id, version: number, statusId: Id) => Promise<{ ok: true } | { ok: false; error: string }>;
 type ManageStatus = (raw: ManageProjectStatusInput) => Promise<{ ok: true } | { ok: false; error: string }>;
-type BoardNotice = { text: string; ok: boolean; id?: Id };
 type CreateItemAction = (raw: CreateItemInlineInput) => Promise<CreateItemInlineResult>;
 
 const emptyConfig: ViewConfig = {
@@ -145,7 +145,7 @@ export function Board({
     optimisticMove(base, item, target),
   );
   const [pending, start] = useTransition();
-  const [notice, setNotice] = useState<BoardNotice>();
+  const [error, setError] = useState<string | null>(null);
   const [statusDialog, setStatusDialog] = useState<{ open: boolean; focusAdd: boolean }>({
     open: false,
     focusAdd: false,
@@ -192,13 +192,14 @@ export function Board({
       try {
         const result = await changeStatus(item.id, item.version, target.statusId);
         if (!result.ok) {
-          setNotice({ text: result.error, ok: false });
+          setError(result.error);
           return;
         }
+        setError(null);
         router.refresh();
-        setNotice({ text: '状态已更新', ok: true });
+        notifySuccess('状态已更新');
       } catch {
-        setNotice({ text: '状态未更新，已撤回移动。请刷新后再试。', ok: false });
+        setError('状态未更新，已撤回移动。请刷新后再试。');
       }
     });
   }
@@ -213,7 +214,7 @@ export function Board({
     if (!createItem) return;
     const trimmed = title.trim();
     if (!trimmed) {
-      setNotice({ text: '标题不能为空。', ok: false });
+      setError('标题不能为空。');
       return;
     }
     const assigneeId =
@@ -233,18 +234,18 @@ export function Board({
           ...(assigneeId !== undefined ? { assigneeId } : {}),
         });
         if (!res.ok) {
-          setNotice({ text: res.error, ok: false });
+          setError(res.error);
           return;
         }
         onDone();
-        setNotice({
-          text: `已创建 ${project.code}-${res.item.number}：${res.item.title}`,
-          ok: true,
-          id: res.item.id,
+        setError(null);
+        notifySuccess(`已创建 ${project.code}-${res.item.number}：${res.item.title}`, {
+          actionLabel: '查看详情',
+          href: detailHref(href, project.id, res.item.id),
         });
         router.refresh();
       } catch {
-        setNotice({ text: '创建失败，请刷新后重试。', ok: false });
+        setError('创建失败，请刷新后重试。');
       }
     });
   }
@@ -255,15 +256,16 @@ export function Board({
       try {
         const res = await manageStatus(input);
         if (!res.ok) {
-          setNotice({ text: res.error, ok: false });
+          setError(res.error);
           return;
         }
+        setError(null);
         if (successText) {
-          setNotice({ text: successText, ok: true });
+          notifySuccess(successText);
         }
         router.refresh();
       } catch {
-        setNotice({ text: '状态操作失败，请刷新后重试。', ok: false });
+        setError('状态操作失败，请刷新后重试。');
       }
     });
   }
@@ -289,17 +291,9 @@ export function Board({
         createButton={createButton}
       />
 
-      {notice && (
-        <p role={notice.ok ? 'status' : 'alert'} className={notice.ok ? 'board-notice' : 'ws-alert'}>
-          {notice.text}
-          {notice.id && (
-            <>
-              {' '}
-              <Link href={detailHref(href, project.id, notice.id)} scroll={false} className="board-notice-link">
-                查看详情
-              </Link>
-            </>
-          )}
+      {error && (
+        <p role="alert" className="ws-alert">
+          {error}
         </p>
       )}
 

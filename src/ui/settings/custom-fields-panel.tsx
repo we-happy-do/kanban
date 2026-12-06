@@ -10,6 +10,7 @@ import {
 import type { Id, StatusColor } from '@/server/contracts';
 import type { CustomFieldDef, CustomFieldType } from '@/server/work-items/types';
 import { statusColorOptions } from '@/ui/workspace/status-colors';
+import { notifySuccess } from '@/ui/workspace/toast';
 
 const MAX_ENABLED_FIELDS = 15;
 
@@ -44,7 +45,7 @@ function emptyOptionDraft(): OptionDraft {
 
 export function CustomFieldsPanel({ projectId, fields }: Props) {
   const router = useRouter();
-  const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
+  const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   // Create form state
@@ -57,7 +58,7 @@ export function CustomFieldsPanel({ projectId, fields }: Props) {
   const enabledCount = fields.filter((field) => field.enabled).length;
 
   function run<T>(action: () => Promise<CustomFieldActionResult<T>>, onSuccess: (data: T) => void) {
-    setNotice(undefined);
+    setError(null);
     startTransition(async () => {
       try {
         const result = await action();
@@ -65,10 +66,10 @@ export function CustomFieldsPanel({ projectId, fields }: Props) {
           onSuccess(result.data);
           router.refresh();
         } else {
-          setNotice({ text: result.error, error: true });
+          setError(result.error);
         }
       } catch {
-        setNotice({ text: '操作未完成，请刷新后重试。', error: true });
+        setError('操作未完成，请刷新后重试。');
       }
     });
   }
@@ -77,7 +78,7 @@ export function CustomFieldsPanel({ projectId, fields }: Props) {
     event.preventDefault();
     const trimmedName = newName.trim();
     if (!trimmedName) {
-      setNotice({ text: '请输入自定义字段名称。', error: true });
+      setError('请输入自定义字段名称。');
       return;
     }
     const isSelect = newType !== 'number';
@@ -106,7 +107,7 @@ export function CustomFieldsPanel({ projectId, fields }: Props) {
         setNewShowInTable(false);
         setNewShowInBoard(false);
         setNewOptions([emptyOptionDraft()]);
-        setNotice({ text: '已创建自定义字段。' });
+        notifySuccess('已创建自定义字段。');
       },
     );
   }
@@ -120,9 +121,9 @@ export function CustomFieldsPanel({ projectId, fields }: Props) {
         </span>
       </div>
       <div className="app-card-body mgmt-workflow">
-        {notice && (
-          <p className={notice.error ? 'ws-alert' : 'app-status-banner'} role={notice.error ? 'alert' : 'status'}>
-            {notice.text}
+        {error && (
+          <p className="ws-alert" role="alert">
+            {error}
           </p>
         )}
 
@@ -261,7 +262,7 @@ export function CustomFieldsPanel({ projectId, fields }: Props) {
                 canEnable={enabledCount < MAX_ENABLED_FIELDS}
                 pending={pending}
                 onRun={run}
-                onNotice={setNotice}
+                onError={setError}
               />
             ))
           )}
@@ -279,10 +280,10 @@ type RowProps = {
   canEnable: boolean;
   pending: boolean;
   onRun: <T>(action: () => Promise<CustomFieldActionResult<T>>, onSuccess: (data: T) => void) => void;
-  onNotice: (notice: { text: string; error?: boolean }) => void;
+  onError: (message: string) => void;
 };
 
-function CustomFieldRow({ projectId, field, isFirst, isLast, canEnable, pending, onRun, onNotice }: RowProps) {
+function CustomFieldRow({ projectId, field, isFirst, isLast, canEnable, pending, onRun, onError }: RowProps) {
   const [name, setName] = useState(field.name);
   const [showInTable, setShowInTable] = useState(field.showInTable);
   const [showInBoard, setShowInBoard] = useState(field.showInBoard);
@@ -300,7 +301,7 @@ function CustomFieldRow({ projectId, field, isFirst, isLast, canEnable, pending,
     event.preventDefault();
     const trimmedName = name.trim();
     if (!trimmedName) {
-      onNotice({ text: '字段名称不能为空。', error: true });
+      onError('字段名称不能为空。');
       return;
     }
     const payloadOptions =
@@ -325,7 +326,7 @@ function CustomFieldRow({ projectId, field, isFirst, isLast, canEnable, pending,
           showInBoard,
           enabled: field.enabled,
         }),
-      () => onNotice({ text: `已保存自定义字段「${trimmedName}」。` }),
+      () => notifySuccess(`已保存自定义字段「${trimmedName}」。`),
     );
   }
 
@@ -355,7 +356,7 @@ function CustomFieldRow({ projectId, field, isFirst, isLast, canEnable, pending,
           onClick={() =>
             onRun(
               () => reorderCustomFieldAction(projectId, field.id, 'up'),
-              () => onNotice({ text: `已上移字段「${field.name}」。` }),
+              () => notifySuccess(`已上移字段「${field.name}」。`),
             )
           }
         >
@@ -368,7 +369,7 @@ function CustomFieldRow({ projectId, field, isFirst, isLast, canEnable, pending,
           onClick={() =>
             onRun(
               () => reorderCustomFieldAction(projectId, field.id, 'down'),
-              () => onNotice({ text: `已下移字段「${field.name}」。` }),
+              () => notifySuccess(`已下移字段「${field.name}」。`),
             )
           }
         >
@@ -386,8 +387,7 @@ function CustomFieldRow({ projectId, field, isFirst, isLast, canEnable, pending,
                   name: field.name,
                   enabled: !field.enabled,
                 }),
-              () =>
-                onNotice({ text: field.enabled ? `已停用字段「${field.name}」。` : `已启用字段「${field.name}」。` }),
+              () => notifySuccess(field.enabled ? `已停用字段「${field.name}」。` : `已启用字段「${field.name}」。`),
             )
           }
         >
