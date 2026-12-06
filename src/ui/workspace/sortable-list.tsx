@@ -24,6 +24,7 @@ import { GripVertical } from 'lucide-react';
 import {
   createContext,
   useContext,
+  useEffect,
   useId,
   useMemo,
   useState,
@@ -72,6 +73,9 @@ export type SortableListProps<T> = {
  *    (dnd-kit#881). Passing empty scrollableAncestors ensures ArrowUp/ArrowDown
  *    moves immediately.
  */
+const activeKeyboardSensors = new Set<{ getNode: () => HTMLElement | null; cleanup: () => void }>();
+const ARROW_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+
 class InlineKeyboardSensor extends KeyboardSensor {
   constructor(props: KeyboardSensorProps) {
     let attachTimer: ReturnType<typeof setTimeout> | null = null;
@@ -79,6 +83,7 @@ class InlineKeyboardSensor extends KeyboardSensor {
     let captureHandler: ((event: KeyboardEvent) => void) | null = null;
 
     const cleanup = () => {
+      activeKeyboardSensors.delete(entry);
       if (attachTimer !== null) {
         clearTimeout(attachTimer);
         attachTimer = null;
@@ -88,6 +93,8 @@ class InlineKeyboardSensor extends KeyboardSensor {
         captureHandler = null;
       }
     };
+    const entry = { getNode: () => props.activeNode.node.current, cleanup };
+    activeKeyboardSensors.add(entry);
 
     super({
       ...props,
@@ -108,9 +115,21 @@ class InlineKeyboardSensor extends KeyboardSensor {
 
     const baseKeyDown = (this as unknown as { handleKeyDown: (event: KeyboardEvent) => void }).handleKeyDown;
     captureHandler = (event: KeyboardEvent) => {
+      // If the dragged node was unmounted (e.g. popover closed by clicking outside),
+      // clean up without swallowing the user's next keydown event.
+      const activeEl = props.activeNode.node.current;
+      if (!activeEl || !activeEl.isConnected) {
+        cleanup();
+        return;
+      }
       // Stop the event from also reaching KeyboardSensor's own bubble listener
       event.stopPropagation();
       baseKeyDown(event);
+      if (ARROW_KEYS.has(event.code)) {
+        requestAnimationFrame(() => {
+          props.activeNode.node.current?.scrollIntoView({ block: 'nearest' });
+        });
+      }
     };
     attachTimer = setTimeout(() => {
       attachTimer = null;
@@ -176,6 +195,18 @@ export function SortableList<T>({
   }
 
   const listContext = useMemo(() => ({ disabled }), [disabled]);
+
+  useEffect(
+    () => () => {
+      for (const entry of [...activeKeyboardSensors]) {
+        const el = entry.getNode();
+        if (!el || !el.isConnected) {
+          entry.cleanup();
+        }
+      }
+    },
+    [],
+  );
 
   return (
     <SortableListContext.Provider value={listContext}>
