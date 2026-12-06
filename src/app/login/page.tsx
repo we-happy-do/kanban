@@ -1,6 +1,4 @@
 import { redirect } from 'next/navigation';
-import '@/ui/workspace/workspace.css';
-import '@/ui/shell/app-shell.css';
 import { SignInForm } from './forms';
 import { currentSession } from './session';
 

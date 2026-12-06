@@ -1,6 +1,4 @@
 import { redirect } from 'next/navigation';
-import '@/ui/workspace/workspace.css';
-import '@/ui/shell/app-shell.css';
 import { ChangePasswordForm } from '../login/forms';
 import { currentSession } from '../login/session';
 import { signOut } from '../auth-actions';

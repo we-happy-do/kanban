@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { echarts, type ECElementEvent, type ECharts, type EChartsCoreOption } from './echarts-setup';
-import './charts.css';
 
 export type EChartDatumClick = {
   seriesName?: string;

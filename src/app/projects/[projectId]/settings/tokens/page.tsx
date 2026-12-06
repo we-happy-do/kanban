@@ -1,8 +1,5 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import '@/ui/workspace/workspace.css';
-import '@/ui/shell/app-shell.css';
-import '@/ui/management/management.css';
 import { requirePageActor } from '@/app/login/session';
 import { DomainError } from '@/server/contracts';
 import { listTokens } from '@/server/integrations/tokens';

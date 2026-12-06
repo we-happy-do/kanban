@@ -1,8 +1,5 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
-import '@/ui/workspace/workspace.css';
-import '@/ui/shell/app-shell.css';
-import '@/ui/workload/workload.css';
 import { canAdministerWorkspace } from '@/server/accounts/admin';
 import { DomainError, idSchema, typeFilterSchema, type Id } from '@/server/contracts';
 import {

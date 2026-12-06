@@ -10,7 +10,6 @@ import type { WorkItem, WorkItemEditPatch } from '@/server/work-items/types';
 import { ItemDetailDrawer } from '@/ui/item-detail/item-detail-drawer';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
 import { allowedStatusOptions } from '@/ui/workspace/workflow-helpers';
-import './my-tasks.css';
 
 export type MyTasksFilters = {
   projectId: string;

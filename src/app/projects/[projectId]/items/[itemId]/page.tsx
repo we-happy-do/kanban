@@ -1,8 +1,5 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import '@/ui/workspace/workspace.css';
-import '@/ui/shell/app-shell.css';
-import '@/ui/item-detail/item-detail.css';
 import { DomainError } from '@/server/contracts';
 import { loadItemDetailPayload } from '@/server/work-items/detail';
 import { ItemDetailEditor } from '@/ui/item-detail/item-detail-editor';

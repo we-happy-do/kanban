@@ -8,7 +8,6 @@ import type { ErrorCode, Id } from '@/server/contracts';
 import type { WorkItem } from '@/server/work-items/types';
 import { typeLabels } from '@/ui/table/config';
 import { ItemDetailEditor, type ArchiveItemAction, type SaveItemAction } from './item-detail-editor';
-import './item-detail.css';
 
 type Props = {
   projectId: Id;
