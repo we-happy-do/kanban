@@ -99,6 +99,9 @@ export default async function MyTasksPage({ searchParams }: Props) {
             <Link href="/projects" className="ws-btn">
               我的项目
             </Link>
+            <Link href="/workload" className="ws-btn">
+              团队人力
+            </Link>
             {admin && (
               <Link href="/admin" className="ws-btn">
                 工作区管理

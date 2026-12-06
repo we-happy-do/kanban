@@ -37,6 +37,7 @@ const tools = [
   'list_items',
   'list_item_comments',
   'get_iteration_member_stats',
+  'get_iteration_analytics',
   'list_changes',
   'get_iteration_change_summary',
 ].sort();
@@ -249,6 +250,58 @@ test('api_and_mcp_list_items_project_custom_fields_with_historical_labels', asyn
       },
     ]);
     expect(JSON.stringify(structured)).not.toMatch(
+      /PRIVATE DESCRIPTION|private-email|private-login-name|description|"secret"/,
+    );
+  } finally {
+    await client.close();
+  }
+});
+
+test('mcp_exposes_read_only_get_iteration_analytics_matching_api', async () => {
+  const { project, iteration, token } = fixture.one;
+  const projectId = project.id;
+  const iterationId = iteration.id;
+  const client = await connect(token.secret);
+  try {
+    const listed = await client.listTools();
+    const analyticsTool = listed.tools.find((t) => t.name === 'get_iteration_analytics');
+    expect(analyticsTool).toBeDefined();
+    expect(analyticsTool?.annotations?.readOnlyHint).toBe(true);
+
+    const callResult = await client.callTool({
+      name: 'get_iteration_analytics',
+      arguments: { projectId, iterationId, period: 'iteration', tz: 'Asia/Shanghai' },
+    });
+    expect(callResult.isError).not.toBe(true);
+
+    const apiRes = await fetch(
+      `${web.url}/api/v1/projects/${projectId}/iterations/${iterationId}/analytics?period=iteration&tz=Asia/Shanghai`,
+      { headers: { Authorization: `Bearer ${token.secret}` } },
+    );
+    expect(apiRes.status).toBe(200);
+    const apiBody = await apiRes.json();
+    expect(callResult.structuredContent).toEqual(apiBody);
+    expect(callResult.structuredContent).toMatchObject({
+      projectId,
+      iterationId,
+      period: 'iteration',
+      timezone: 'Asia/Shanghai',
+      kpis: { previousDeliveredDays: null },
+    });
+
+    const invalidTz = await client.callTool({
+      name: 'get_iteration_analytics',
+      arguments: { projectId, iterationId, tz: 'Mars/Olympus' },
+    });
+    expect(invalidTz).toMatchObject({ isError: true, content: [{ type: 'text', text: 'invalid' }] });
+
+    const crossProject = await client.callTool({
+      name: 'get_iteration_analytics',
+      arguments: { projectId, iterationId: fixture.two.iteration.id },
+    });
+    expect(crossProject).toMatchObject({ isError: true, content: [{ type: 'text', text: 'not_found' }] });
+
+    expect(JSON.stringify(callResult.structuredContent)).not.toMatch(
       /PRIVATE DESCRIPTION|private-email|private-login-name|description|"secret"/,
     );
   } finally {

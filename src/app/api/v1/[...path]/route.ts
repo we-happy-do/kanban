@@ -53,6 +53,18 @@ export async function GET(request: Request, { params }: { params: Promise<{ path
         return json(await read('get_iteration_member_stats', actor, { projectId, iterationId, type }));
       if (report === 'change-summary')
         return json(await read('get_iteration_change_summary', actor, { projectId, iterationId, type, ...range }));
+      if (report === 'analytics')
+        return json(
+          await read('get_iteration_analytics', actor, {
+            projectId,
+            iterationId,
+            period: field('period'),
+            month: field('month'),
+            week: field('week'),
+            type,
+            tz: field('tz'),
+          }),
+        );
     }
     throw new DomainError('not_found');
   } catch (error) {

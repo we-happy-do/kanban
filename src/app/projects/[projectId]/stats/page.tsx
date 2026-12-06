@@ -106,9 +106,14 @@ export default async function StatsPage({
         <main className="app-card report-notice-card">
           <div className="app-card-body report-notice-body">
             <h1 className="report-notice-title">待办池不提供成员统计，请选择一个迭代。</h1>
-            <Link href={`${path}?scope=backlog`} className="ws-btn ws-btn-primary">
-              返回待办池
-            </Link>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+              <Link href={`${path}?scope=backlog`} className="ws-btn ws-btn-primary">
+                返回待办池
+              </Link>
+              <Link href={`/workload?projects=${projectId}`} className="ws-btn">
+                查看团队人力总览
+              </Link>
+            </div>
           </div>
         </main>
       </div>
