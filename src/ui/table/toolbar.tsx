@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useQueryStates } from 'nuqs';
-import { useCallback, useEffect, useRef, useState, useTransition, type FormEvent } from 'react';
+import { useState, useTransition } from 'react';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/app/projects/[projectId]/actions';
 import type { Id } from '@/server/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
@@ -33,6 +33,7 @@ import type { CustomFieldDef, Status } from '@/server/work-items/types';
 import type { ProjectWorkflowConfig } from '../workspace/workflow-helpers';
 import { CreateItemDialog } from '@/ui/workspace/create-item-dialog';
 import { customFieldColumnKey, parseCustomFieldKey } from '@/ui/workspace/custom-field-view';
+import { syncHrefSearchQuery, useWorkspaceSearchSync } from '@/ui/workspace/use-workspace-search-sync';
 import { countActiveFilters } from '@/ui/workspace/model';
 import { WorkspacePopover } from '@/ui/workspace/popover';
 import { SERVER_QUERY_OPTIONS, workspaceQueryParsers } from '@/ui/workspace/query-parsers';
@@ -189,8 +190,6 @@ export function TableToolbar({
     return columnLabels[key as BuiltinColumnKey];
   };
   const [prevConfig, setPrevConfig] = useState(config);
-  const [prevSearch, setPrevSearch] = useState(search);
-  const [searchInput, setSearchInput] = useState(search);
   const [filterDraft, setFilterDraft] = useState<FilterDraft>(() => cloneFilters(config.filters));
   const [groupDraft, setGroupDraft] = useState<GroupKey[]>(() => [...config.groupBy]);
   const [sortDraft, setSortDraft] = useState<SortKey[]>(() => config.sort.map((s) => ({ ...s })));
@@ -210,58 +209,21 @@ export function TableToolbar({
     });
   }
 
-  if (prevSearch !== search) {
-    setPrevSearch(search);
-    setSearchInput(search);
-  }
-
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const composingRef = useRef(false);
-
-  const cancelPendingSearch = useCallback(() => {
-    if (debounceRef.current !== null) {
-      clearTimeout(debounceRef.current);
-      debounceRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => cancelPendingSearch, [cancelPendingSearch]);
-
-  const scheduleSearchSync = useCallback(
-    (rawValue: string) => {
-      cancelPendingSearch();
-      const trimmed = rawValue.trim();
-      if (trimmed === search.trim()) return;
-      debounceRef.current = setTimeout(() => {
-        debounceRef.current = null;
-        void setWorkspaceQuery({ q: trimmed || null, cursor: null }, { shallow: false, history: 'replace' });
-      }, 250);
-    },
-    [cancelPendingSearch, search, setWorkspaceQuery],
-  );
+  const { searchInput, handleSearchChange, handleCompositionStart, handleCompositionEnd, submitSearch, clearSearch } =
+    useWorkspaceSearchSync({
+      search,
+      clientQuery: workspaceQuery.q,
+      setWorkspaceQuery,
+    });
 
   function applyConfig(nextConfig: ViewConfig) {
     void setWorkspaceQuery({ config: nextConfig, cursor: null }, SERVER_QUERY_OPTIONS);
   }
 
-  function submitSearch(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    cancelPendingSearch();
-    const trimmed = searchInput.trim();
-    void setWorkspaceQuery({ q: trimmed || null, cursor: null }, SERVER_QUERY_OPTIONS);
-  }
-
-  function clearSearch() {
-    cancelPendingSearch();
-    setSearchInput('');
-    if (search.trim() || workspaceQuery.q.trim()) {
-      void setWorkspaceQuery({ q: null, cursor: null }, SERVER_QUERY_OPTIONS);
-    }
-  }
-
   const activeFilterCount = countActiveFilters(config.filters);
-  const activeHref = withQuery(href, { archived: null, cursor: null });
-  const archivedHref = withQuery(href, { archived: '1', cursor: null });
+  const effectiveHref = syncHrefSearchQuery(href, workspaceQuery.q);
+  const activeHref = withQuery(effectiveHref, { archived: null, cursor: null });
+  const archivedHref = withQuery(effectiveHref, { archived: '1', cursor: null });
 
   const assigneeOptions: [string, string][] = [
     ['unassigned', '未分配'],
@@ -313,24 +275,9 @@ export function TableToolbar({
                 placeholder="搜索标题或编号"
                 value={searchInput}
                 maxLength={240}
-                onChange={(event) => {
-                  const next = event.target.value;
-                  setSearchInput(next);
-                  const isComposing =
-                    composingRef.current ||
-                    ('isComposing' in event.nativeEvent && Boolean((event.nativeEvent as InputEvent).isComposing));
-                  if (!isComposing) {
-                    scheduleSearchSync(next);
-                  }
-                }}
-                onCompositionStart={() => {
-                  composingRef.current = true;
-                  cancelPendingSearch();
-                }}
-                onCompositionEnd={(event) => {
-                  composingRef.current = false;
-                  scheduleSearchSync(event.currentTarget.value);
-                }}
+                onChange={handleSearchChange}
+                onCompositionStart={handleCompositionStart}
+                onCompositionEnd={handleCompositionEnd}
                 className="h-8 w-52 max-w-full rounded-sm border border-border bg-secondary pr-7 pl-7 text-[13px] text-foreground placeholder:text-muted-foreground"
               />
               {searchInput.length > 0 && (
@@ -349,7 +296,7 @@ export function TableToolbar({
             </button>
           </form>
 
-          <QuickFilterBar active={quickFilters} href={href} includeOpen={true} />
+          <QuickFilterBar active={quickFilters} href={effectiveHref} includeOpen={true} />
 
           <WorkspacePopover
             label="筛选"

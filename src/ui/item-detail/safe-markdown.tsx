@@ -56,6 +56,34 @@ function chooseSentinel(source: string): string {
   return token;
 }
 
+function findInlineCodeClose(source: string, start: number, tickLength: number): number {
+  let pos = start;
+  while (pos < source.length) {
+    if (source[pos] === '\n') {
+      let probe = pos + 1;
+      while (probe < source.length && (source[probe] === ' ' || source[probe] === '\t')) probe++;
+      if (probe < source.length && source[probe] === '\n') {
+        return -1;
+      }
+      pos += 1;
+      continue;
+    }
+
+    if (source[pos] === '`') {
+      let runEnd = pos;
+      while (runEnd < source.length && source[runEnd] === '`') runEnd++;
+      if (runEnd - pos === tickLength) {
+        return runEnd;
+      }
+      pos = runEnd;
+      continue;
+    }
+
+    pos += 1;
+  }
+  return -1;
+}
+
 /**
  * Replaces raw HTML tags (including underscore tag names like `<data_tag>`) and
  * single/multiline HTML comments outside code fences and inline code spans with
@@ -120,21 +148,31 @@ function maskRawHtmlOutsideCode(source: string): { masked: string; placeholders:
       continue;
     }
 
-    // Preserve inline code spans verbatim (e.g. `<!--`).
+    // Skip backslash-escaped backslashes and backticks outside code spans so \` does not open a code span.
+    if (
+      ch === '\\' &&
+      index + 1 < normalized.length &&
+      (normalized[index + 1] === '\\' || normalized[index + 1] === '`')
+    ) {
+      result += normalized.slice(index, index + 2);
+      index += 2;
+      continue;
+    }
+
+    // Preserve inline code spans verbatim (e.g. `<!--`), stopping at blank lines and requiring an exact closing run.
     if (ch === '`') {
       let tickEnd = index;
       while (tickEnd < normalized.length && normalized[tickEnd] === '`') tickEnd++;
-      const ticks = normalized.slice(index, tickEnd);
-      const closeIndex = normalized.indexOf(ticks, tickEnd);
-      if (closeIndex !== -1) {
-        const spanEnd = closeIndex + ticks.length;
+      const tickLength = tickEnd - index;
+      const spanEnd = findInlineCodeClose(normalized, tickEnd, tickLength);
+      if (spanEnd !== -1) {
         const segment = normalized.slice(index, spanEnd);
         result += segment;
         index = spanEnd;
         lineStart = segment.endsWith('\n');
         continue;
       }
-      result += ticks;
+      result += normalized.slice(index, tickEnd);
       index = tickEnd;
       continue;
     }

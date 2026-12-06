@@ -92,6 +92,7 @@ test.describe.serial('WCAG 2 A/AA automated accessibility gate across core route
       const parent = await createItem(root, project.id, {
         title: '核心视觉与无障碍升级主需求',
         type: 'requirement',
+        description: '- [x] 父级任务\n  - 子步骤一\n  - 子步骤二',
         scope: { kind: 'iteration', iterationId: activeIter.id },
         statusId: started.id,
         priority: 'high',
@@ -219,6 +220,23 @@ test.describe.serial('WCAG 2 A/AA automated accessibility gate across core route
     await page.goto(`${web!.url}/projects/${projectId}?scope=${activeIterId}&item=${parentItemId}`);
     await expect(page.locator('section.item-drawer-panel[role="dialog"]')).toBeVisible();
     await expectNoSeriousA11yViolations(page, '/projects/<id>?item=<id> (detail drawer open)');
+
+    // Switch description to preview mode and verify nested list inside GFM task-list-item stacks vertically
+    await page.getByRole('button', { name: '预览', exact: true }).click();
+    const taskItem = page.locator('.item-markdown li.task-list-item').first();
+    const taskCheckbox = taskItem.locator("input[type='checkbox']").first();
+    const nestedList = taskItem.locator('ul').first();
+    await expect(nestedList).toBeVisible();
+    const [checkboxBox, nestedListBox] = await Promise.all([taskCheckbox.boundingBox(), nestedList.boundingBox()]);
+    expect(checkboxBox).not.toBeNull();
+    expect(nestedListBox).not.toBeNull();
+    expect(nestedListBox!.y).toBeGreaterThanOrEqual(checkboxBox!.y + checkboxBox!.height);
+
+    // Verify no horizontal overflow at 390x844 mobile viewport with nested task list
+    await page.setViewportSize({ width: 390, height: 844 });
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    await page.setViewportSize({ width: 1280, height: 800 });
   });
 
   test('5. /projects/<id>?tab=board has zero critical/serious WCAG 2 AA violations', async ({ context, page }) => {
@@ -243,6 +261,17 @@ test.describe.serial('WCAG 2 A/AA automated accessibility gate across core route
     await page.goto(`${web!.url}/projects/${projectId}/changes?scope=${activeIterId}`);
     await expect(page.locator('.ws-header')).toBeVisible();
     await expectNoSeriousA11yViolations(page, '/projects/<id>/changes');
+
+    // Open DateRangePicker popover with active multi-day range and verify range_middle contrast
+    await page.getByRole('button', { name: '打开日期范围日历' }).click();
+    const rangeDialog = page.getByRole('dialog', { name: '选择日期范围' });
+    await expect(rangeDialog).toBeVisible();
+    const selectedButtons = rangeDialog.locator('td[data-selected="true"] button');
+    expect(await selectedButtons.count()).toBeGreaterThanOrEqual(3);
+    const middleButton = selectedButtons.nth(1);
+    const middleColor = await middleButton.evaluate((el) => getComputedStyle(el).color);
+    expect(middleColor).not.toBe('rgb(255, 255, 255)');
+    await expectNoSeriousA11yViolations(page, '/projects/<id>/changes (date range picker open)');
   });
 
   test('8. /workload overview and capacity modal have zero critical/serious WCAG 2 AA violations', async ({

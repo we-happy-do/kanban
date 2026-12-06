@@ -476,18 +476,24 @@
 }
 
 .item-markdown li.task-list-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
+  position: relative;
+  padding-left: 22px;
 }
 
 .item-markdown li.task-list-item > p {
   margin: 0;
 }
 
-.item-markdown li.task-list-item input[type='checkbox'] {
-  flex: 0 0 auto;
-  margin-top: 4px;
+.item-markdown li.task-list-item > p + p {
+  margin-top: 0.4em;
+}
+
+.item-markdown li.task-list-item > input[type='checkbox'],
+.item-markdown li.task-list-item > p:first-child > input[type='checkbox'] {
+  position: absolute;
+  left: 0;
+  top: 4px;
+  margin: 0;
   accent-color: var(--ws-primary);
 }
 

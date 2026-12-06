@@ -3,7 +3,7 @@
 import { Columns3, Layers, Search, Settings, SlidersHorizontal, X } from 'lucide-react';
 import Link from 'next/link';
 import { useQueryStates } from 'nuqs';
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { ProjectMember } from '@/server/projects/access';
 import type { Filters, ViewConfig } from '@/server/views/queries';
 import type { QuickFilterKey } from '@/server/views/quick-filters';
@@ -12,6 +12,7 @@ import { priorityLabels, typeLabels } from '@/ui/table/config';
 import { WorkspacePopover } from '@/ui/workspace/popover';
 import { SERVER_QUERY_OPTIONS, workspaceQueryParsers } from '@/ui/workspace/query-parsers';
 import { QuickFilterBar } from '@/ui/workspace/quick-filter-bar';
+import { syncHrefSearchQuery, useWorkspaceSearchSync } from '@/ui/workspace/use-workspace-search-sync';
 import { defaultCardFields, type CardFieldPrefs } from './model';
 
 export type BoardToolbarProps = {
@@ -92,8 +93,6 @@ export function BoardToolbar({
 }: BoardToolbarProps) {
   const [workspaceQuery, setWorkspaceQuery] = useQueryStates(workspaceQueryParsers, SERVER_QUERY_OPTIONS);
   const [prevFilters, setPrevFilters] = useState(config.filters);
-  const [prevSearch, setPrevSearch] = useState(search);
-  const [searchInput, setSearchInput] = useState(search);
   const [filterDraft, setFilterDraft] = useState<BoardFilterDraft>(() => cloneBoardFilters(config.filters));
 
   if (prevFilters !== config.filters) {
@@ -101,50 +100,12 @@ export function BoardToolbar({
     setFilterDraft(cloneBoardFilters(config.filters));
   }
 
-  if (prevSearch !== search) {
-    setPrevSearch(search);
-    setSearchInput(search);
-  }
-
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const composingRef = useRef(false);
-
-  const cancelPendingSearch = useCallback(() => {
-    if (debounceRef.current !== null) {
-      clearTimeout(debounceRef.current);
-      debounceRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => cancelPendingSearch, [cancelPendingSearch]);
-
-  const scheduleSearchSync = useCallback(
-    (rawValue: string) => {
-      cancelPendingSearch();
-      const trimmed = rawValue.trim();
-      if (trimmed === search.trim()) return;
-      debounceRef.current = setTimeout(() => {
-        debounceRef.current = null;
-        void setWorkspaceQuery({ q: trimmed || null, cursor: null }, { shallow: false, history: 'replace' });
-      }, 250);
-    },
-    [cancelPendingSearch, search, setWorkspaceQuery],
-  );
-
-  function submitSearch(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    cancelPendingSearch();
-    const trimmed = searchInput.trim();
-    void setWorkspaceQuery({ q: trimmed || null, cursor: null }, SERVER_QUERY_OPTIONS);
-  }
-
-  function clearSearch() {
-    cancelPendingSearch();
-    setSearchInput('');
-    if (search.trim() || workspaceQuery.q.trim()) {
-      void setWorkspaceQuery({ q: null, cursor: null }, SERVER_QUERY_OPTIONS);
-    }
-  }
+  const { searchInput, handleSearchChange, handleCompositionStart, handleCompositionEnd, submitSearch, clearSearch } =
+    useWorkspaceSearchSync({
+      search,
+      clientQuery: workspaceQuery.q,
+      setWorkspaceQuery,
+    });
 
   function applyBoardFilters(draft: BoardFilterDraft) {
     const nextFilters: Filters = {};
@@ -162,6 +123,7 @@ export function BoardToolbar({
   }
 
   const boardCustomFields = customFields.filter((f) => f.enabled && f.showInBoard);
+  const effectiveHref = syncHrefSearchQuery(href, workspaceQuery.q);
 
   const activeFilterCount = countBoardFilters(config.filters);
   const assigneeOptions: [string, string][] = [
@@ -187,24 +149,9 @@ export function BoardToolbar({
               placeholder="搜索标题或编号"
               value={searchInput}
               maxLength={240}
-              onChange={(event) => {
-                const next = event.target.value;
-                setSearchInput(next);
-                const isComposing =
-                  composingRef.current ||
-                  ('isComposing' in event.nativeEvent && Boolean((event.nativeEvent as InputEvent).isComposing));
-                if (!isComposing) {
-                  scheduleSearchSync(next);
-                }
-              }}
-              onCompositionStart={() => {
-                composingRef.current = true;
-                cancelPendingSearch();
-              }}
-              onCompositionEnd={(event) => {
-                composingRef.current = false;
-                scheduleSearchSync(event.currentTarget.value);
-              }}
+              onChange={handleSearchChange}
+              onCompositionStart={handleCompositionStart}
+              onCompositionEnd={handleCompositionEnd}
               className="board-search-input pr-7 pl-7"
             />
             {searchInput.length > 0 && (
@@ -223,7 +170,7 @@ export function BoardToolbar({
           </button>
         </form>
 
-        <QuickFilterBar active={quickFilters} href={href} includeOpen={false} />
+        <QuickFilterBar active={quickFilters} href={effectiveHref} includeOpen={false} />
 
         <WorkspacePopover
           label="筛选"

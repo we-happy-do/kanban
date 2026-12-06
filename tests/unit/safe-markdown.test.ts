@@ -164,6 +164,30 @@ test('blocks_mailto_autolinks_and_urls_inside_escaped_html', () => {
   expect(html).not.toContain('mailto:');
 });
 
+test('does_not_skip_html_masking_on_mismatched_cross_paragraph_or_escaped_backticks', () => {
+  const cases = [
+    '`unclosed <data_tag href="https://evil.com/mismatch">x</data_tag> ``',
+    '`unclosed\n\n<data_tag href="https://evil.com/para">x</data_tag> `',
+    '`unclosed\n   \t\n<data_tag href="https://evil.com/blank">x</data_tag> `',
+    '\\`<data_tag href="https://evil.com/escaped">x</data_tag>\\`',
+  ];
+
+  for (const source of cases) {
+    const html = renderToStaticMarkup(createElement(SafeMarkdown, { source }));
+    expect(html, `source: ${source}`).not.toMatch(/<a\b/i);
+    expect(html, `source: ${source}`).toContain('&lt;data_tag href=&quot;https://evil.com/');
+  }
+
+  // Valid double-backtick inline code span containing a single backtick must still be preserved as code.
+  const validCode = renderToStaticMarkup(
+    createElement(SafeMarkdown, { source: '``<data_tag href="https://example.com">`code`</data_tag>``' }),
+  );
+  expect(validCode).toContain(
+    '<code>&lt;data_tag href=&quot;https://example.com&quot;&gt;`code`&lt;/data_tag&gt;</code>',
+  );
+  expect(validCode).not.toMatch(/<a\b/i);
+});
+
 test('renders_code_block_copy_button_outside_pre_element', () => {
   const source = ['```ts', 'const answer = 42;', '```'].join('\n');
   const html = renderToStaticMarkup(createElement(SafeMarkdown, { source }));
