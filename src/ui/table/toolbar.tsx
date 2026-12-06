@@ -10,10 +10,11 @@ import {
   MoreHorizontal,
   Search,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useQueryStates } from 'nuqs';
+import { useCallback, useEffect, useRef, useState, useTransition, type FormEvent } from 'react';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/app/projects/[projectId]/actions';
 import type { Id } from '@/server/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
@@ -34,6 +35,7 @@ import { CreateItemDialog } from '@/ui/workspace/create-item-dialog';
 import { customFieldColumnKey, parseCustomFieldKey } from '@/ui/workspace/custom-field-view';
 import { countActiveFilters } from '@/ui/workspace/model';
 import { WorkspacePopover } from '@/ui/workspace/popover';
+import { SERVER_QUERY_OPTIONS, workspaceQueryParsers } from '@/ui/workspace/query-parsers';
 import { QuickFilterBar } from '@/ui/workspace/quick-filter-bar';
 import { SortableList, SortableRow } from '@/ui/workspace/sortable-list';
 import { columnLabels, priorityLabels, typeLabels } from './config';
@@ -161,7 +163,11 @@ export function TableToolbar({
   removeView,
   createItem,
 }: TableToolbarProps) {
-  const router = useRouter();
+  const [isQueryPending, startQueryTransition] = useTransition();
+  const [workspaceQuery, setWorkspaceQuery] = useQueryStates(workspaceQueryParsers, {
+    ...SERVER_QUERY_OPTIONS,
+    startTransition: startQueryTransition,
+  });
   const enabledCustomFields = customFields.filter((field) => field.enabled);
   const customFieldById = new Map(customFields.map((field) => [field.id, field]));
   const filterableCustomFields = enabledCustomFields.filter(
@@ -183,6 +189,8 @@ export function TableToolbar({
     return columnLabels[key as BuiltinColumnKey];
   };
   const [prevConfig, setPrevConfig] = useState(config);
+  const [prevSearch, setPrevSearch] = useState(search);
+  const [searchInput, setSearchInput] = useState(search);
   const [filterDraft, setFilterDraft] = useState<FilterDraft>(() => cloneFilters(config.filters));
   const [groupDraft, setGroupDraft] = useState<GroupKey[]>(() => [...config.groupBy]);
   const [sortDraft, setSortDraft] = useState<SortKey[]>(() => config.sort.map((s) => ({ ...s })));
@@ -202,21 +210,53 @@ export function TableToolbar({
     });
   }
 
+  if (prevSearch !== search) {
+    setPrevSearch(search);
+    setSearchInput(search);
+  }
+
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const composingRef = useRef(false);
+
+  const cancelPendingSearch = useCallback(() => {
+    if (debounceRef.current !== null) {
+      clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => cancelPendingSearch, [cancelPendingSearch]);
+
+  const scheduleSearchSync = useCallback(
+    (rawValue: string) => {
+      cancelPendingSearch();
+      const trimmed = rawValue.trim();
+      if (trimmed === search.trim()) return;
+      debounceRef.current = setTimeout(() => {
+        debounceRef.current = null;
+        void setWorkspaceQuery({ q: trimmed || null, cursor: null }, { shallow: false, history: 'replace' });
+      }, 250);
+    },
+    [cancelPendingSearch, search, setWorkspaceQuery],
+  );
+
   function applyConfig(nextConfig: ViewConfig) {
-    const url = new URL(href, window.location.origin);
-    url.searchParams.set('config', JSON.stringify(nextConfig));
-    url.searchParams.delete('cursor');
-    router.push(url.pathname + url.search);
+    void setWorkspaceQuery({ config: nextConfig, cursor: null }, SERVER_QUERY_OPTIONS);
   }
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const url = new URL(href, window.location.origin);
-    const trimmed = String(new FormData(event.currentTarget).get('q') ?? '').trim();
-    if (trimmed) url.searchParams.set('q', trimmed);
-    else url.searchParams.delete('q');
-    url.searchParams.delete('cursor');
-    router.push(url.pathname + url.search);
+    cancelPendingSearch();
+    const trimmed = searchInput.trim();
+    void setWorkspaceQuery({ q: trimmed || null, cursor: null }, SERVER_QUERY_OPTIONS);
+  }
+
+  function clearSearch() {
+    cancelPendingSearch();
+    setSearchInput('');
+    if (search.trim() || workspaceQuery.q.trim()) {
+      void setWorkspaceQuery({ q: null, cursor: null }, SERVER_QUERY_OPTIONS);
+    }
   }
 
   const activeFilterCount = countActiveFilters(config.filters);
@@ -240,6 +280,7 @@ export function TableToolbar({
             key={`${href}:${selectedView ? `${selectedView.id}:${selectedView.name}` : 'default-view'}`}
             label="视图"
             icon={<Columns3 size={14} strokeWidth={1.75} aria-hidden="true" />}
+            disabled={isQueryPending}
           >
             {(close) => (
               <SavedViews
@@ -266,15 +307,42 @@ export function TableToolbar({
                 className="pointer-events-none absolute left-[9px] text-muted-foreground"
               />
               <input
-                key={search}
                 aria-label="搜索标题或编号"
                 name="q"
                 type="search"
                 placeholder="搜索标题或编号"
-                defaultValue={search}
+                value={searchInput}
                 maxLength={240}
-                className="h-8 w-52 max-w-full rounded-sm border border-border bg-secondary pr-2.5 pl-7 text-[13px] text-foreground placeholder:text-muted-foreground"
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setSearchInput(next);
+                  const isComposing =
+                    composingRef.current ||
+                    ('isComposing' in event.nativeEvent && Boolean((event.nativeEvent as InputEvent).isComposing));
+                  if (!isComposing) {
+                    scheduleSearchSync(next);
+                  }
+                }}
+                onCompositionStart={() => {
+                  composingRef.current = true;
+                  cancelPendingSearch();
+                }}
+                onCompositionEnd={(event) => {
+                  composingRef.current = false;
+                  scheduleSearchSync(event.currentTarget.value);
+                }}
+                className="h-8 w-52 max-w-full rounded-sm border border-border bg-secondary pr-7 pl-7 text-[13px] text-foreground placeholder:text-muted-foreground"
               />
+              {searchInput.length > 0 && (
+                <button
+                  type="button"
+                  aria-label="清空搜索"
+                  onClick={clearSearch}
+                  className="absolute right-1.5 inline-flex h-5 w-5 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <X size={13} strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              )}
             </span>
             <button type="submit" className="ws-btn">
               搜索

@@ -2,7 +2,8 @@
 
 import { ArrowLeft, ArrowRight, Calendar, ChevronDown, Download, Settings, X } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
+import { useQueryStates } from 'nuqs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SaveCapacityConfigInput } from '@/app/workload/actions';
 import type { ErrorCode, Id, ItemType, TypeFilter } from '@/server/contracts';
@@ -25,10 +26,16 @@ import {
 import { EChart, type EChartDatumClick } from '@/ui/charts/echart';
 import { formatItemDateRange, formatShortWeekRange, stepIsoDate, stepIsoMonth } from '@/ui/date/date-utils';
 import { ItemDetailDrawer } from '@/ui/item-detail/item-detail-drawer';
+import {
+  DRAWER_QUERY_OPTIONS,
+  SERVER_QUERY_OPTIONS,
+  workloadQueryParsers,
+  type WorkloadAlertFilter,
+} from '@/ui/workspace/query-parsers';
 import { CapacityModal, type CapacityModalMember } from './capacity-modal';
 import { WeeklyHeatmap } from './weekly-heatmap';
 
-export type WorkloadAlertFilter = 'unscheduled' | 'unestimated';
+export type { WorkloadAlertFilter };
 
 export type WorkloadQueryState = {
   period: WorkloadPeriod;
@@ -102,53 +109,19 @@ function formatDeltaBadge(
   return { text: `${prefix} ${pct}%`, tone: 'negative' };
 }
 
-function buildWorkloadHref(
-  current: WorkloadQueryState,
-  patch: Partial<{
-    period: WorkloadPeriod;
-    month: string;
-    week: string;
-    projectsParam: Id[];
-    type: TypeFilter;
-    status: WorkloadStatusScope;
-    onlyOverloaded: boolean;
-    member: string | null;
-    weekIdx: number | null;
-    projectId: Id | null;
-    alert: WorkloadAlertFilter | null;
-  }>,
-): string {
-  const nextPeriod = patch.period ?? current.period;
-  const nextMonth = patch.month ?? current.month;
-  const nextWeek = patch.week ?? current.week;
-  const nextProjects = patch.projectsParam ?? current.projectsParam;
-  const nextType = patch.type ?? current.type;
-  const nextStatus = patch.status ?? current.status;
-  const nextOnlyOverloaded = patch.onlyOverloaded ?? current.onlyOverloaded;
-  const nextMember = patch.member !== undefined ? patch.member : current.member;
-  const nextWeekIdx = patch.weekIdx !== undefined ? patch.weekIdx : current.weekIdx;
-  const nextProjectId = patch.projectId !== undefined ? patch.projectId : current.projectId;
-  const nextAlert = patch.alert !== undefined ? patch.alert : current.alert;
-
-  const qs = new URLSearchParams();
-  if (nextPeriod !== 'month') qs.set('period', nextPeriod);
-  if (nextPeriod === 'month' && nextMonth) qs.set('month', nextMonth);
-  if (nextPeriod === 'week' && nextWeek) qs.set('week', nextWeek);
-  if (nextProjects.length > 0) qs.set('projects', nextProjects.join(','));
-  if (nextType !== 'all') qs.set('type', nextType);
-  if (nextStatus !== 'active') qs.set('status', nextStatus);
-  if (nextOnlyOverloaded) qs.set('onlyOverloaded', '1');
-  if (nextAlert) {
-    qs.set('alert', nextAlert);
-  } else {
-    if (nextMember) qs.set('member', nextMember);
-    if (nextPeriod === 'month' && nextWeekIdx !== null) qs.set('weekIdx', String(nextWeekIdx));
-    if (nextProjectId) qs.set('projectId', nextProjectId);
-  }
-
-  const query = qs.toString();
-  return query ? `/workload?${query}` : '/workload';
-}
+type WorkloadQueryPatch = Partial<{
+  period: WorkloadPeriod;
+  month: string;
+  week: string;
+  projectsParam: Id[];
+  type: TypeFilter;
+  status: WorkloadStatusScope;
+  onlyOverloaded: boolean;
+  member: string | null;
+  weekIdx: number | null;
+  projectId: Id | null;
+  alert: WorkloadAlertFilter | null;
+}>;
 
 export function WorkloadDashboard({
   workload,
@@ -165,7 +138,10 @@ export function WorkloadDashboard({
   archiveDetailAction,
 }: Props) {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const [workloadQuery, setWorkloadQuery] = useQueryStates(workloadQueryParsers, {
+    ...SERVER_QUERY_OPTIONS,
+    scroll: false,
+  });
   const barExportRef = useRef<(() => void) | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
 
@@ -192,10 +168,39 @@ export function WorkloadDashboard({
   }, [projectPopoverOpen]);
 
   const navigate = useCallback(
-    (patch: Parameters<typeof buildWorkloadHref>[1]) => {
-      router.push(buildWorkloadHref(queryState, patch), { scroll: false });
+    (patch: WorkloadQueryPatch) => {
+      const nextPeriod = patch.period ?? queryState.period;
+      const nextMonth = patch.month ?? queryState.month;
+      const nextWeek = patch.week ?? queryState.week;
+      const nextProjects = patch.projectsParam ?? queryState.projectsParam;
+      const nextType = patch.type ?? queryState.type;
+      const nextStatus = patch.status ?? queryState.status;
+      const nextOnlyOverloaded = patch.onlyOverloaded ?? queryState.onlyOverloaded;
+      const nextMember = patch.member !== undefined ? patch.member : queryState.member;
+      const nextWeekIdx = patch.weekIdx !== undefined ? patch.weekIdx : queryState.weekIdx;
+      const nextProjectId = patch.projectId !== undefined ? patch.projectId : queryState.projectId;
+      const nextAlert = patch.alert !== undefined ? patch.alert : queryState.alert;
+
+      void setWorkloadQuery(
+        {
+          period: nextPeriod,
+          month: nextPeriod === 'month' && nextMonth ? nextMonth : null,
+          week: nextPeriod === 'week' && nextWeek ? nextWeek : null,
+          projects: nextProjects,
+          type: nextType,
+          status: nextStatus,
+          onlyOverloaded: nextOnlyOverloaded,
+          alert: nextAlert,
+          member: nextAlert ? null : nextMember,
+          weekIdx: nextAlert || nextPeriod !== 'month' ? null : nextWeekIdx,
+          projectId: nextAlert ? null : nextProjectId,
+          item: null,
+          drawerProject: null,
+        },
+        { ...SERVER_QUERY_OPTIONS, scroll: false },
+      );
     },
-    [queryState, router],
+    [queryState, setWorkloadQuery],
   );
 
   const projectColorMap = useMemo(() => {
@@ -302,15 +307,12 @@ export function WorkloadDashboard({
 
   const openDrawer = useCallback(
     (item: WorkloadDrilldownItem) => {
-      const next = new URLSearchParams(searchParams.toString());
-      next.set('drawerProject', item.projectId);
-      next.set('item', item.id);
-      router.push(`/workload?${next.toString()}`, { scroll: false });
+      void setWorkloadQuery({ drawerProject: item.projectId, item: item.id }, DRAWER_QUERY_OPTIONS);
     },
-    [router, searchParams],
+    [setWorkloadQuery],
   );
 
-  const activeDrawerProject = searchParams.get('drawerProject')?.trim() || null;
+  const activeDrawerProject = workloadQuery.drawerProject?.trim() || null;
 
   const boundLoadDetail = useCallback(
     (itemId: Id) => {

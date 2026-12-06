@@ -2,13 +2,14 @@
 
 import { ExternalLink, X } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useQueryStates } from 'nuqs';
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import type { ItemDetailPayload } from '@/app/projects/[projectId]/actions';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
 import type { ErrorCode, Id } from '@/server/contracts';
 import type { WorkItem } from '@/server/work-items/types';
 import { typeLabels } from '@/ui/table/config';
+import { DRAWER_QUERY_OPTIONS, drawerQueryParsers } from '@/ui/workspace/query-parsers';
 import { ItemDetailEditor, type ArchiveItemAction, type SaveItemAction } from './item-detail-editor';
 
 type Props = {
@@ -31,23 +32,13 @@ export function ItemDetailDrawer({
   saveAction,
   archiveAction,
 }: Props) {
-  const searchParams = useSearchParams();
-  const pathname = usePathname();
-  const router = useRouter();
+  const [drawerQuery, setDrawerQuery] = useQueryStates(drawerQueryParsers, DRAWER_QUERY_OPTIONS);
 
-  const urlItemId = searchParams.get('item')?.trim() || null;
-
-  const closeUrl = useMemo(() => {
-    const next = new URLSearchParams(searchParams.toString());
-    next.delete('item');
-    next.delete('drawerProject');
-    const qs = next.toString();
-    return qs ? `${pathname}?${qs}` : pathname;
-  }, [pathname, searchParams]);
+  const urlItemId = drawerQuery.item?.trim() || null;
 
   const closeDrawer = useCallback(() => {
-    router.push(closeUrl, { scroll: false });
-  }, [closeUrl, router]);
+    void setDrawerQuery({ item: null, drawerProject: null }, DRAWER_QUERY_OPTIONS);
+  }, [setDrawerQuery]);
 
   if (!urlItemId) {
     return null;
