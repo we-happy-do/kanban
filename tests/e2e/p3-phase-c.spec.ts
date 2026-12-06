@@ -17,6 +17,7 @@ import {
 import { listWorkflowTemplates } from '../../src/server/work-items/templates';
 import { startTestWeb } from '../support/fixtures';
 import { withTestDatabase } from '../support/setup-db';
+import { pickOption } from '../support/ui-helpers';
 
 const backlogScope = { kind: 'backlog' } as const;
 const password = 'Phase C browser fixture 2026!';
@@ -192,7 +193,7 @@ test('C2 自定义字段：配置、表格与抽屉编辑、筛选分组保存�
   await cfSection.locator('form').first().getByRole('button', { name: '添加选项' }).click();
   await cfSection.getByLabel('新选项 2 名称').fill('核心引擎');
   await cfSection.getByRole('button', { name: '添加字段' }).click();
-  await expect(page.getByRole('status')).toContainText('已创建自定义字段');
+  await expect(page.getByRole('status').filter({ hasText: '已创建自定义字段' })).toBeVisible();
 
   // multi_select: 影响端 with Web, 移动端
   await cfSection.locator('form').first().getByLabel('字段名称').fill('影响端');
@@ -222,7 +223,7 @@ test('C2 自定义字段：配置、表格与抽屉编辑、筛选分组保存�
   const rowA = page.getByRole('row').filter({ has: page.getByRole('link', { name: '字段项甲', exact: true }) });
   const rowB = page.getByRole('row').filter({ has: page.getByRole('link', { name: '字段项乙', exact: true }) });
 
-  await rowA.getByLabel(`所属模块 ${project.code}-${itemA.number}`).selectOption(formulaOpt.id);
+  await pickOption(rowA, `所属模块 ${project.code}-${itemA.number}`, formulaOpt.label, true);
   await expect(page.getByRole('status').filter({ hasText: '已更新' })).toBeVisible();
 
   const pointsInput = rowA.getByLabel(`故事点 ${project.code}-${itemA.number}`);
@@ -230,8 +231,10 @@ test('C2 自定义字段：配置、表格与抽屉编辑、筛选分组保存�
   await pointsInput.press('Enter');
   await expect(pointsInput).toHaveValue('8');
 
-  await rowB.getByLabel(`所属模块 ${project.code}-2`).selectOption(engineOpt.id);
-  await expect(rowB.getByLabel(`所属模块 ${project.code}-2`)).toHaveValue(engineOpt.id);
+  await pickOption(rowB, `所属模块 ${project.code}-2`, engineOpt.label, true);
+  await expect(rowB.getByRole('combobox', { name: `所属模块 ${project.code}-2`, exact: true })).toContainText(
+    engineOpt.label,
+  );
 
   // Edit multi_select in right detail drawer
   await rowA.getByRole('link', { name: '字段项甲', exact: true }).click();
@@ -301,7 +304,7 @@ test('C2 自定义字段：配置、表格与抽屉编辑、筛选分组保存�
   await expect(page.getByRole('link', { name: '字段项甲', exact: true })).toBeVisible();
 
   await page.goto(`${web!.url}/projects/${project.id}?item=${itemA.id}`);
-  await expect(drawer.getByLabel('所属模块').locator('option:checked')).toHaveText('=SUM(A1)（已停用）');
+  await expect(drawer.getByRole('combobox', { name: '所属模块', exact: true })).toContainText('=SUM(A1)（已停用）');
   await expect(drawer.getByText('故事点（已停用）', { exact: true })).toBeVisible();
   await expect(drawer.locator('.item-cf-section .item-readonly-value', { hasText: '8' })).toBeVisible();
 
@@ -464,16 +467,17 @@ test('C3 我的工作台：登录后默认进项目页、顶部与面包屑导�
   await page.goto(`${web!.url}/my-tasks`);
 
   // 5. Inline status change obeys Stage B transition rules
-  const statusSelectB = page.getByLabel(`修改 ${projB.code}-${reqB.number} 状态`);
-  const optionLabels = await statusSelectB.locator('option').allInnerTexts();
+  const statusSelectB = page.getByRole('combobox', { name: `修改 ${projB.code}-${reqB.number} 状态`, exact: true });
+  await statusSelectB.click();
+  const optionLabels = await page.getByRole('option').allInnerTexts();
   expect(optionLabels).toContain('待评估');
   expect(optionLabels).toContain('待开发');
   expect(optionLabels).not.toContain('已发布');
 
   const statusesB = await listStatuses(actor, projB.id);
   const toDevStatus = statusesB.find((s) => s.name === '待开发')!;
-  await statusSelectB.selectOption(toDevStatus.id);
-  await expect(statusSelectB).toHaveValue(toDevStatus.id);
+  await page.getByRole('option', { name: toDevStatus.name, exact: true }).click();
+  await expect(statusSelectB).toContainText(toDevStatus.name);
   expect((await getItem(actor, projB.id, reqB.id)).statusId).toBe(toDevStatus.id);
 
   // 6. Clicking a title slides open the right detail drawer and saves cleanly

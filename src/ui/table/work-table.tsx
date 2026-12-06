@@ -3,14 +3,20 @@
 import { ChevronDown, ChevronRight, Pencil } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useId, useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from 'react';
+import { useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from 'react';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/app/projects/[projectId]/actions';
-import type { Id, ItemType, Priority, Scope, StatusColor } from '@/server/contracts';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
+import type { Id, ItemType, Scope } from '@/server/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { BulkUpdateOperation } from '@/server/work-items/commands';
 import type { CustomFieldDef, Iteration, Status } from '@/server/work-items/types';
 import type { BuiltinColumnKey, ColumnKey, RowGroup, TableResult, TableRow, ViewConfig } from '@/server/views/queries';
 import { formatCustomFieldDisplay, parseCustomFieldKey } from '../workspace/custom-field-view';
+import { ItemTypeSelect } from '../workspace/item-type-select';
+import { MemberCombobox } from '../workspace/member-combobox';
+import { PrioritySelect } from '../workspace/priority-select';
+import { StatusSelect } from '../workspace/status-select';
 import {
   allowedStatusOptions,
   pickQuickCreateType,
@@ -82,14 +88,9 @@ export function WorkTable({
   }
   const [error, setError] = useState<{ text: string; id?: Id } | null>(null);
   const [pending, start] = useTransition();
-  const remapDialog = useRef<HTMLDialogElement>(null);
-  const remapTitleId = useId();
   const [remap, setRemap] = useState<{ row: TableRow; type: ItemType; statusId: Id }>();
-  useEffect(() => {
-    if (remap && !remapDialog.current?.open) remapDialog.current?.showModal();
-  }, [remap]);
   function closeRemap() {
-    remapDialog.current?.close();
+    if (pending) return;
     setRemap(undefined);
   }
 
@@ -216,15 +217,15 @@ export function WorkTable({
       if (def.fieldType === 'single_select') {
         const currentValue = typeof rawValue === 'string' ? rawValue : '';
         const visibleOptions = def.options.filter((opt) => opt.enabled || opt.id === currentValue);
+        const currentOption = visibleOptions.find((opt) => opt.id === currentValue);
         return (
-          <select
-            className="work-cell-select"
-            aria-label={`${def.name} ${short}`}
-            defaultValue={currentValue}
+          <Select
+            value={currentValue || '__empty__'}
             disabled={pending}
-            onChange={(event) => {
-              const element = event.currentTarget;
-              const nextValue = element.value || null;
+            onValueChange={(next) => {
+              if (next === null) return;
+              const nextValue = next === '__empty__' ? null : next;
+              if ((nextValue ?? '') === currentValue) return;
               run(
                 {
                   kind: 'edit',
@@ -233,22 +234,22 @@ export function WorkTable({
                   patch: { customFields: { [def.id]: nextValue } },
                 },
                 row,
-                {
-                  reset: () => {
-                    element.value = currentValue;
-                  },
-                },
               );
             }}
           >
-            <option value="">—</option>
-            {visibleOptions.map((opt) => (
-              <option key={opt.id} value={opt.id}>
-                {opt.label}
-                {!opt.enabled ? '（已停用）' : ''}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger aria-label={`${def.name} ${short}`} className="h-7 min-w-[5.5rem] px-2 text-xs">
+              {currentOption ? `${currentOption.label}${currentOption.enabled ? '' : '（已停用）'}` : '—'}
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__empty__">—</SelectItem>
+              {visibleOptions.map((opt) => (
+                <SelectItem key={opt.id} value={opt.id} disabled={!opt.enabled}>
+                  {opt.label}
+                  {!opt.enabled ? '（已停用）' : ''}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         );
       }
       if (def.fieldType === 'number') {
@@ -335,55 +336,6 @@ export function WorkTable({
         </div>
       );
     }
-    const choice = (
-      label: string,
-      key: 'statusId' | 'type' | 'priority',
-      currentValue: string,
-      values: [string, string][],
-      extra?: { className?: string; statusCategory?: TableRow['statusCategory']; statusColor?: StatusColor },
-    ) => (
-      <select
-        className={extra?.className ?? 'work-cell-select'}
-        data-status-category={extra?.statusCategory}
-        data-status-color={extra?.statusColor}
-        aria-label={label}
-        defaultValue={currentValue}
-        disabled={pending}
-        onChange={(event) => {
-          const element = event.currentTarget;
-          if (key === 'type') {
-            const type = element.value as ItemType;
-            if (!enabledStatuses.get(row.statusId)?.applicableTypes.includes(type)) {
-              element.value = currentValue;
-              const statusId = pickRemappedStatus(statuses, type, row.statusCategory, workflow?.typeDefaults[type]);
-              if (statusId) setRemap({ row, type, statusId });
-              return;
-            }
-          }
-          run(
-            {
-              kind: 'edit',
-              id: row.id,
-              version: row.version,
-              patch: { [key]: element.value },
-            },
-            row,
-            {
-              reset: () => {
-                element.value = currentValue;
-              },
-            },
-          );
-        }}
-      >
-        {values.map(([id, name]) => (
-          <option key={id} value={id}>
-            {name}
-          </option>
-        ))}
-      </select>
-    );
-
     switch (column) {
       case 'title':
         if (!archived && editingId === row.id) {
@@ -488,28 +440,36 @@ export function WorkTable({
         );
       case 'number':
         return <span className="work-cell-number">{short}</span>;
-      case 'status':
-        return archived ? (
-          <span
-            className="work-status-badge"
-            data-status-category={row.statusCategory}
-            data-status-color={resolveStatusColor(row.statusColor, row.statusCategory)}
-          >
-            {statusLabel(row)}
-          </span>
-        ) : (
-          choice(
-            '状态',
-            'statusId',
-            row.statusId,
-            allowedStatusOptions(statuses, workflow, row.type, row.statusId).map((s) => [s.id, s.name]),
-            {
-              className: 'work-cell-select work-status-select',
-              statusCategory: row.statusCategory,
-              statusColor: resolveStatusColor(row.statusColor, row.statusCategory),
-            },
-          )
+      case 'status': {
+        if (archived) {
+          return (
+            <span
+              className="work-status-badge"
+              data-status-category={row.statusCategory}
+              data-status-color={resolveStatusColor(row.statusColor, row.statusCategory)}
+            >
+              {statusLabel(row)}
+            </span>
+          );
+        }
+        const allowed = allowedStatusOptions(statuses, workflow, row.type, row.statusId);
+        const currentStatus = statuses.find((s) => s.id === row.statusId);
+        const rowStatuses =
+          currentStatus && !allowed.some((s) => s.id === currentStatus.id) ? [currentStatus, ...allowed] : allowed;
+        return (
+          <StatusSelect
+            compact
+            statuses={rowStatuses}
+            value={row.statusId}
+            ariaLabel="状态"
+            disabled={pending}
+            onValueChange={(nextStatusId) => {
+              if (nextStatusId === row.statusId) return;
+              run({ kind: 'edit', id: row.id, version: row.version, patch: { statusId: nextStatusId } }, row);
+            }}
+          />
         );
+      }
       case 'assignee':
         return archived ? (
           assigneeLabel(row)
@@ -522,11 +482,45 @@ export function WorkTable({
           />
         );
       case 'type':
-        return archived ? typeLabels[row.type] : choice('类型', 'type', row.type, Object.entries(typeLabels));
+        return archived ? (
+          typeLabels[row.type]
+        ) : (
+          <ItemTypeSelect
+            compact
+            value={row.type}
+            ariaLabel="类型"
+            disabled={pending}
+            onValueChange={(nextType) => {
+              if (nextType === row.type) return;
+              if (!enabledStatuses.get(row.statusId)?.applicableTypes.includes(nextType)) {
+                const statusId = pickRemappedStatus(
+                  statuses,
+                  nextType,
+                  row.statusCategory,
+                  workflow?.typeDefaults[nextType],
+                );
+                if (statusId) setRemap({ row, type: nextType, statusId });
+                return;
+              }
+              run({ kind: 'edit', id: row.id, version: row.version, patch: { type: nextType } }, row);
+            }}
+          />
+        );
       case 'priority':
-        return archived
-          ? priorityLabels[row.priority]
-          : choice('优先级', 'priority', row.priority, Object.entries(priorityLabels));
+        return archived ? (
+          priorityLabels[row.priority]
+        ) : (
+          <PrioritySelect
+            compact
+            value={row.priority}
+            ariaLabel="优先级"
+            disabled={pending}
+            onValueChange={(nextPriority) => {
+              if (nextPriority === row.priority) return;
+              run({ kind: 'edit', id: row.id, version: row.version, patch: { priority: nextPriority } }, row);
+            }}
+          />
+        );
       case 'startDate':
         return archived ? (
           <span className="work-cell-date-text">{row.startDate ?? '—'}</span>
@@ -746,131 +740,110 @@ export function WorkTable({
 
   return (
     <section aria-label="工作项表格" className="work-table-section">
-      <dialog
-        ref={remapDialog}
-        aria-labelledby={remapTitleId}
-        className="ws-dialog work-remap-dialog"
-        onClose={() => setRemap(undefined)}
-        onCancel={(event) => {
-          if (pending) event.preventDefault();
+      <Dialog
+        open={Boolean(remap)}
+        preventClose={pending}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) closeRemap();
         }}
       >
-        {remap && (
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              const { row, type, statusId } = remap;
-              closeRemap();
-              run({ kind: 'edit', id: row.id, version: row.version, patch: { type, statusId } }, row);
-            }}
-          >
-            <header className="ws-dialog-header">
-              <h2 id={remapTitleId} className="ws-dialog-title">
-                切换工作项类型
-              </h2>
-            </header>
-            <div className="ws-dialog-body">
-              <label className="app-field">
-                <span className="app-label">{typeLabels[remap.type]}的目标状态</span>
-                <select
-                  className="app-select"
-                  value={remap.statusId}
-                  onChange={(event) => {
-                    setRemap({ ...remap, statusId: event.currentTarget.value });
-                  }}
-                >
-                  {allowedStatusOptions(statuses, undefined, remap.type).map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div className="ws-dialog-actions">
-              <button type="button" className="ws-btn" onClick={closeRemap}>
-                取消
-              </button>
-              <button type="submit" className="ws-btn ws-btn-primary">
-                确认切换
-              </button>
-            </div>
-          </form>
-        )}
-      </dialog>
+        <DialogContent className="work-remap-dialog w-[min(25rem,calc(100vw-2rem))]">
+          {remap && (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                const { row, type, statusId } = remap;
+                setRemap(undefined);
+                run({ kind: 'edit', id: row.id, version: row.version, patch: { type, statusId } }, row);
+              }}
+            >
+              <DialogHeader>
+                <DialogTitle>切换工作项类型</DialogTitle>
+              </DialogHeader>
+              <div className="ws-dialog-body">
+                <div className="app-field">
+                  <span className="app-label">{typeLabels[remap.type]}的目标状态</span>
+                  <StatusSelect
+                    statuses={allowedStatusOptions(statuses, undefined, remap.type)}
+                    value={remap.statusId}
+                    ariaLabel={`${typeLabels[remap.type]}的目标状态`}
+                    disabled={pending}
+                    onValueChange={(statusId) => setRemap({ ...remap, statusId })}
+                  />
+                </div>
+              </div>
+              <DialogFooter>
+                <button type="button" className="ws-btn" disabled={pending} onClick={closeRemap}>
+                  取消
+                </button>
+                <button type="submit" className="ws-btn ws-btn-primary" disabled={pending}>
+                  确认切换
+                </button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
       {!archived && picked.length > 0 && (
         <div role="region" aria-label="批量操作" className="ws-bulk-bar">
           <span className="ws-bulk-count">已选 {picked.length} 项</span>
-          <select
-            className="ws-bulk-select"
-            aria-label="批量改状态"
+          <StatusSelect
+            compact
+            statuses={statuses.filter((s) => s.enabled)}
             value=""
+            ariaLabel="批量改状态"
+            placeholder="批量改状态"
             disabled={pending}
-            onChange={(e) => {
-              const statusId = e.currentTarget.value;
+            className="w-auto min-w-[7.5rem]"
+            onValueChange={(statusId) => {
               if (!statusId) return;
               runBulkUpdate({ kind: 'status', statusId });
             }}
-          >
-            <option value="">批量改状态</option>
-            {statuses
-              .filter((s) => s.enabled)
-              .map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-          </select>
-          <select
-            className="ws-bulk-select"
-            aria-label="批量改负责人"
-            value=""
+          />
+          <MemberCombobox
+            compact
+            members={activeMembers}
+            value={null}
+            ariaLabel="批量改负责人"
+            placeholder="批量改负责人"
+            includeUnassigned
             disabled={pending}
-            onChange={(e) => {
-              const next = e.currentTarget.value;
-              if (!next) return;
-              runBulkUpdate({ kind: 'assignee', assigneeId: next === '__unassigned__' ? null : next });
-            }}
-          >
-            <option value="">批量改负责人</option>
-            <option value="__unassigned__">未分配</option>
-            {activeMembers.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.displayName}
-              </option>
-            ))}
-          </select>
-          <select
-            className="ws-bulk-select"
-            aria-label="批量改优先级"
+            className="w-auto min-w-[8rem]"
+            onValueChange={(assigneeId) => runBulkUpdate({ kind: 'assignee', assigneeId })}
+          />
+          <PrioritySelect
+            compact
             value=""
+            ariaLabel="批量改优先级"
+            placeholder="批量改优先级"
             disabled={pending}
-            onChange={(e) => {
-              const priority = e.currentTarget.value as Priority | '';
-              if (!priority) return;
-              runBulkUpdate({ kind: 'priority', priority });
-            }}
-          >
-            <option value="">批量改优先级</option>
-            {Object.entries(priorityLabels).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </select>
+            className="w-auto min-w-[7.5rem]"
+            onValueChange={(priority) => runBulkUpdate({ kind: 'priority', priority })}
+          />
           {options.length > 0 && (
             <span className="ws-bulk-move">
-              <label className="ws-bulk-target">
+              <span className="ws-bulk-target">
                 <span>迁移到</span>
-                <select value={target} onChange={(e) => setTarget(e.target.value)} disabled={pending}>
-                  <option value="">选择范围</option>
-                  {options.map((i) => (
-                    <option key={i.id} value={i.id}>
-                      {i.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <Select
+                  value={target || null}
+                  disabled={pending}
+                  onValueChange={(next) => {
+                    if (next === null) return;
+                    setTarget(next);
+                  }}
+                >
+                  <SelectTrigger aria-label="迁移到" className="h-7 w-auto min-w-[7.5rem] px-2 text-xs">
+                    {target ? (options.find((i) => i.id === target)?.name ?? '选择范围') : '选择范围'}
+                  </SelectTrigger>
+                  <SelectContent>
+                    {options.map((i) => (
+                      <SelectItem key={i.id} value={i.id}>
+                        {i.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </span>
               <button
                 type="button"
                 className="ws-btn ws-btn-primary ws-btn-sm"

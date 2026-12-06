@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { requirePageActor, requireSameOrigin } from '@/app/login/session';
 import { DomainError, type Id, type StatusColor } from '@/server/contracts';
-import { reorderCustomField, saveCustomField } from '@/server/work-items/custom-fields';
+import { reorderCustomField, reorderCustomFields, saveCustomField } from '@/server/work-items/custom-fields';
 import type { CustomFieldDef, CustomFieldType } from '@/server/work-items/types';
 
 type PageActor = Awaited<ReturnType<typeof requirePageActor>>;
@@ -56,4 +56,11 @@ export async function reorderCustomFieldAction(
   direction: 'up' | 'down',
 ): Promise<CustomFieldActionResult<void>> {
   return execute(projectId, (actor) => reorderCustomField(actor, projectId, fieldId, direction));
+}
+
+export async function reorderCustomFieldsAction(
+  projectId: Id,
+  orderedIds: Id[],
+): Promise<CustomFieldActionResult<CustomFieldDef[]>> {
+  return execute(projectId, (actor) => reorderCustomFields(actor, projectId, orderedIds));
 }

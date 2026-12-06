@@ -1,5 +1,6 @@
 'use client';
 
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { MonthWeekBucket } from '@/server/reporting/capacity-math';
 import type { WorkloadMemberRow } from '@/server/reporting/workload';
 import { formatDaysValue } from '@/ui/charts/chart-options';
@@ -87,21 +88,36 @@ export function WeeklyHeatmap({
                 return (
                   <tr key={memberKey} className={rowSelected ? 'wl-hm-row-active' : undefined}>
                     <th scope="row" className="wl-hm-member-cell">
-                      <button
-                        type="button"
-                        className="wl-hm-member-btn"
-                        onClick={() => onSelectMember(memberKey)}
-                        title={member.capacityNote ? `个人微调：${member.capacityNote}` : undefined}
-                      >
-                        <span className="wl-hm-member-name">{member.displayName}</span>
-                        {member.assigneeId === null ? (
-                          <span className="wl-mini-tag wl-mini-tag-muted">待指派</span>
-                        ) : !member.active ? (
-                          <span className="wl-mini-tag wl-mini-tag-muted">已退出</span>
-                        ) : member.hasPersonalOverride ? (
-                          <span className="wl-mini-tag wl-mini-tag-info">微调</span>
-                        ) : null}
-                      </button>
+                      {member.capacityNote ? (
+                        <Tooltip>
+                          <TooltipTrigger
+                            type="button"
+                            className="wl-hm-member-btn"
+                            onClick={() => onSelectMember(memberKey)}
+                          >
+                            <span className="wl-hm-member-name">{member.displayName}</span>
+                            {member.assigneeId === null ? (
+                              <span className="wl-mini-tag wl-mini-tag-muted">待指派</span>
+                            ) : !member.active ? (
+                              <span className="wl-mini-tag wl-mini-tag-muted">已退出</span>
+                            ) : member.hasPersonalOverride ? (
+                              <span className="wl-mini-tag wl-mini-tag-info">微调</span>
+                            ) : null}
+                          </TooltipTrigger>
+                          <TooltipContent>个人微调：{member.capacityNote}</TooltipContent>
+                        </Tooltip>
+                      ) : (
+                        <button type="button" className="wl-hm-member-btn" onClick={() => onSelectMember(memberKey)}>
+                          <span className="wl-hm-member-name">{member.displayName}</span>
+                          {member.assigneeId === null ? (
+                            <span className="wl-mini-tag wl-mini-tag-muted">待指派</span>
+                          ) : !member.active ? (
+                            <span className="wl-mini-tag wl-mini-tag-muted">已退出</span>
+                          ) : member.hasPersonalOverride ? (
+                            <span className="wl-mini-tag wl-mini-tag-info">微调</span>
+                          ) : null}
+                        </button>
+                      )}
                     </th>
 
                     {member.weeks.map((cell) => {
@@ -127,16 +143,21 @@ export function WeeklyHeatmap({
 
                       return (
                         <td key={cell.weekIndex} className="wl-hm-cell-td">
-                          <button
-                            type="button"
-                            className={`wl-hm-cell ${toneClass}${isSelected ? ' wl-hm-cell-selected' : ''}`}
-                            aria-pressed={isSelected}
-                            title={`${member.displayName} ${cell.label}：已排 ${formatDaysValue(cell.assignedDays)} 天 / 容量 ${capText}（${rateText}）`}
-                            onClick={() => onSelectCell(memberKey, cell.weekIndex)}
-                          >
-                            <span>{formatDaysValue(cell.assignedDays)}天</span>
-                            {cell.status === 'overloaded' && <span className="wl-hm-spike-tag"> · 撞期</span>}
-                          </button>
+                          <Tooltip>
+                            <TooltipTrigger
+                              type="button"
+                              className={`wl-hm-cell ${toneClass}${isSelected ? ' wl-hm-cell-selected' : ''}`}
+                              aria-pressed={isSelected}
+                              onClick={() => onSelectCell(memberKey, cell.weekIndex)}
+                            >
+                              <span>{formatDaysValue(cell.assignedDays)}天</span>
+                              {cell.status === 'overloaded' && <span className="wl-hm-spike-tag"> · 撞期</span>}
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              {member.displayName} {cell.label}：已排 {formatDaysValue(cell.assignedDays)} 天 / 容量{' '}
+                              {capText}（{rateText}）
+                            </TooltipContent>
+                          </Tooltip>
                         </td>
                       );
                     })}

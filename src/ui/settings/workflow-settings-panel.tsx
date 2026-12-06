@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, useTransition } from 'react';
+import { useState, useTransition } from 'react';
 import {
   applyTemplateAction,
   deleteTemplateAction,
@@ -11,6 +11,7 @@ import {
   updateTemplateAction,
   type WorkflowActionResult,
 } from '@/app/projects/[projectId]/settings/workflow-actions';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { itemTypeSchema, type Id, type ItemType } from '@/server/contracts';
 import type { ProjectAuditEvent, TemplateApplyPreview, WorkflowTemplate } from '@/server/work-items/templates';
 import type { Status } from '@/server/work-items/types';
@@ -35,15 +36,15 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
   const [preview, setPreview] = useState<TemplateApplyPreview>();
   const [previewError, setPreviewError] = useState('');
   const [pending, start] = useTransition();
-  const previewDialog = useRef<HTMLDialogElement>(null);
-  const previewTitle = useId();
   const options = allowedStatusOptions(statuses, undefined, type);
   const edges = workflow.transitions.filter((edge) => edge.itemType === type);
   const edgeKeys = new Set(edges.map((edge) => `${edge.fromStatusId}:${edge.toStatusId}`));
 
-  useEffect(() => {
-    if (preview && !previewDialog.current?.open) previewDialog.current?.showModal();
-  }, [preview]);
+  function closePreview() {
+    if (pending) return;
+    setPreview(undefined);
+    setPreviewError('');
+  }
 
   function run<T>(
     action: () => Promise<WorkflowActionResult<T>>,
@@ -290,84 +291,75 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
           )}
         </div>
       </section>
-      <dialog
-        ref={previewDialog}
-        className="ws-dialog mgmt-template-preview"
-        aria-labelledby={previewTitle}
-        onClose={() => {
-          setPreview(undefined);
-          setPreviewError('');
-        }}
-        onCancel={(event) => {
-          if (pending) event.preventDefault();
+      <Dialog
+        open={Boolean(preview)}
+        preventClose={pending}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) closePreview();
         }}
       >
-        {preview && (
-          <>
-            <header className="ws-dialog-header">
-              <h2 id={previewTitle} className="ws-dialog-title">
-                应用模板「{preview.templateName}」
-              </h2>
-            </header>
-            <div className="ws-dialog-body mgmt-workflow">
-              {previewError && (
-                <p role="alert" className="ws-alert">
-                  {previewError}
-                </p>
-              )}
-              <PreviewList
-                title="同名状态冲突"
-                values={preview.conflicts.map(
-                  (s) => `${s.name}（${categoryLabels[s.existingCategory]} → ${categoryLabels[s.templateCategory]}）`,
+        <DialogContent className="mgmt-template-preview w-[min(38rem,calc(100vw-2rem))]">
+          {preview && (
+            <>
+              <DialogHeader>
+                <DialogTitle>应用模板「{preview.templateName}」</DialogTitle>
+              </DialogHeader>
+              <div className="ws-dialog-body mgmt-workflow">
+                {previewError && (
+                  <p role="alert" className="ws-alert m-0">
+                    {previewError}
+                  </p>
                 )}
-              />
-              <PreviewList
-                title="新增状态"
-                values={preview.toAdd.map(
-                  (s) => `${s.name}（${s.applicableTypes.map((t) => typeLabels[t]).join('、')}）`,
-                )}
-              />
-              <PreviewList
-                title="保留活跃占用的状态与类型"
-                values={preview.retainedActive.map(
-                  (s) => `${s.name}（${s.retainedTypes.map((t) => typeLabels[t]).join('、')}）`,
-                )}
-              />
-              <PreviewList title="停用未使用的状态" values={preview.toDisable.map((s) => s.name)} />
-              <p>限制流转类型 {preview.enforceTypes.map((t) => typeLabels[t]).join('、') || '无'}</p>
-              <p>自动补充 {preview.escapeEdgeCount} 条迁出规则</p>
-            </div>
-            <div className="ws-dialog-actions">
-              <button
-                type="button"
-                className="ws-btn"
-                disabled={pending}
-                onClick={() => previewDialog.current?.close()}
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                className="ws-btn ws-btn-primary"
-                disabled={pending || preview.conflicts.length > 0}
-                onClick={() => {
-                  setPreviewError('');
-                  run(
-                    () => applyTemplateAction(projectId, preview.templateId),
-                    () => {
-                      previewDialog.current?.close();
-                      announce('已应用流程模板。');
-                    },
-                    setPreviewError,
-                  );
-                }}
-              >
-                确认应用
-              </button>
-            </div>
-          </>
-        )}
-      </dialog>
+                <PreviewList
+                  title="同名状态冲突"
+                  values={preview.conflicts.map(
+                    (s) => `${s.name}（${categoryLabels[s.existingCategory]} → ${categoryLabels[s.templateCategory]}）`,
+                  )}
+                />
+                <PreviewList
+                  title="新增状态"
+                  values={preview.toAdd.map(
+                    (s) => `${s.name}（${s.applicableTypes.map((t) => typeLabels[t]).join('、')}）`,
+                  )}
+                />
+                <PreviewList
+                  title="保留活跃占用的状态与类型"
+                  values={preview.retainedActive.map(
+                    (s) => `${s.name}（${s.retainedTypes.map((t) => typeLabels[t]).join('、')}）`,
+                  )}
+                />
+                <PreviewList title="停用未使用的状态" values={preview.toDisable.map((s) => s.name)} />
+                <p>限制流转类型 {preview.enforceTypes.map((t) => typeLabels[t]).join('、') || '无'}</p>
+                <p>自动补充 {preview.escapeEdgeCount} 条迁出规则</p>
+              </div>
+              <DialogFooter>
+                <button type="button" className="ws-btn" disabled={pending} onClick={closePreview}>
+                  取消
+                </button>
+                <button
+                  type="button"
+                  className="ws-btn ws-btn-primary"
+                  disabled={pending || preview.conflicts.length > 0}
+                  onClick={() => {
+                    setPreviewError('');
+                    run(
+                      () => applyTemplateAction(projectId, preview.templateId),
+                      () => {
+                        setPreview(undefined);
+                        setPreviewError('');
+                        announce('已应用流程模板。');
+                      },
+                      setPreviewError,
+                    );
+                  }}
+                >
+                  确认应用
+                </button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

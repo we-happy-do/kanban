@@ -305,6 +305,44 @@ export async function reorderChecklistItem(
   });
 }
 
+export async function reorderChecklists(
+  actor: Actor,
+  projectId: Id,
+  itemId: Id,
+  orderedIds: readonly Id[],
+): Promise<WorkItemChecklistItem[]> {
+  const normalizedIds = parse(z.array(idSchema), [...orderedIds]).map((id) => id.toLowerCase());
+  return writeForItem(actor, projectId, itemId, async (client) => {
+    const { rows: existing } = await client.query<{ id: Id }>(
+      'select id from work_item_checklists where project_id=$1 and item_id=$2 order by position,id',
+      [projectId, itemId],
+    );
+    const existingSet = new Set(existing.map((row) => row.id));
+    const uniqueIds = new Set(normalizedIds);
+    if (
+      normalizedIds.length !== existing.length ||
+      uniqueIds.size !== existing.length ||
+      normalizedIds.some((id) => !existingSet.has(id))
+    ) {
+      throw new DomainError('invalid', '检查项排序列表必须包含当前工作项的全部检查项且不能重复');
+    }
+    if (normalizedIds.length > 0) {
+      await client.query(
+        `update work_item_checklists as c
+        set position=ord.pos::int
+        from unnest($3::uuid[]) with ordinality as ord(id,pos)
+        where c.project_id=$1 and c.item_id=$2 and c.id=ord.id`,
+        [projectId, itemId, normalizedIds],
+      );
+    }
+    const { rows } = await client.query<ChecklistRow>(
+      `select ${checklistColumns} from work_item_checklists where project_id=$1 and item_id=$2 order by position,id`,
+      [projectId, itemId],
+    );
+    return rows.map(toChecklist);
+  });
+}
+
 export async function deleteChecklistItem(actor: Actor, projectId: Id, itemId: Id, checklistId: Id): Promise<void> {
   return writeForItem(actor, projectId, itemId, async (client) => {
     const { rowCount } = await client.query(

@@ -274,6 +274,44 @@ export async function reorderCustomField(
   });
 }
 
+export async function reorderCustomFields(
+  actor: Actor,
+  projectId: Id,
+  orderedIds: readonly Id[],
+): Promise<CustomFieldDef[]> {
+  const normalizedIds = parse(z.array(idSchema), [...orderedIds]).map((id) => id.toLowerCase());
+  return transaction(async (client) => {
+    await lockProject(client, actor, projectId, 'admin');
+    const { rows: existing } = await client.query<{ id: Id }>(
+      'select id from custom_fields where project_id=$1 order by position,id',
+      [projectId],
+    );
+    const existingSet = new Set(existing.map((row) => row.id));
+    const uniqueIds = new Set(normalizedIds);
+    if (
+      normalizedIds.length !== existing.length ||
+      uniqueIds.size !== existing.length ||
+      normalizedIds.some((id) => !existingSet.has(id))
+    ) {
+      throw new DomainError('invalid', '自定义字段排序列表必须包含当前项目的全部字段且不能重复');
+    }
+    if (normalizedIds.length > 0) {
+      await client.query(
+        `update custom_fields as cf
+        set position=ord.pos::int
+        from unnest($2::uuid[]) with ordinality as ord(id,pos)
+        where cf.project_id=$1 and cf.id=ord.id`,
+        [projectId, normalizedIds],
+      );
+    }
+    const { rows } = await client.query<CustomFieldRow>(
+      `select ${customFieldColumns} from custom_fields where project_id=$1 order by position,id`,
+      [projectId],
+    );
+    return rows.map(toCustomFieldDef);
+  });
+}
+
 export async function loadItemFieldValues(
   actor: Actor,
   projectId: Id,

@@ -1,0 +1,51 @@
+'use client';
+
+import { Popover as PopoverPrimitive } from '@base-ui/react/popover';
+
+import { cn } from '@/lib/utils';
+
+export const Popover = PopoverPrimitive.Root;
+export const PopoverTrigger = PopoverPrimitive.Trigger;
+export const PopoverClose = PopoverPrimitive.Close;
+export const PopoverTitle = PopoverPrimitive.Title;
+export const PopoverDescription = PopoverPrimitive.Description;
+
+export type PopoverContentProps = PopoverPrimitive.Popup.Props &
+  Pick<PopoverPrimitive.Positioner.Props, 'side' | 'sideOffset' | 'align' | 'alignOffset' | 'collisionPadding'> & {
+    positionerClassName?: string;
+  };
+
+export function PopoverContent({
+  className,
+  positionerClassName,
+  side = 'bottom',
+  sideOffset = 6,
+  align = 'start',
+  alignOffset = 0,
+  collisionPadding = 12,
+  role = 'dialog',
+  ...props
+}: PopoverContentProps) {
+  return (
+    <PopoverPrimitive.Portal>
+      <PopoverPrimitive.Positioner
+        side={side}
+        sideOffset={sideOffset}
+        align={align}
+        alignOffset={alignOffset}
+        collisionPadding={collisionPadding}
+        className={cn('z-50 outline-none', positionerClassName)}
+      >
+        <PopoverPrimitive.Popup
+          data-slot="popover-content"
+          role={role}
+          className={cn(
+            'max-h-[min(var(--available-height),calc(100vh-24px))] w-max min-w-[13rem] max-w-[min(var(--ws-popover-width,21rem),calc(100vw-24px))] overflow-y-auto rounded-md border border-border bg-popover p-2 text-popover-foreground shadow-[var(--ws-shadow-md)] outline-none transition-[opacity,transform] duration-150 ease-out data-[instant]:transition-none data-[starting-style]:scale-95 data-[starting-style]:opacity-0',
+            className,
+          )}
+          {...props}
+        />
+      </PopoverPrimitive.Positioner>
+    </PopoverPrimitive.Portal>
+  );
+}
