@@ -89,8 +89,10 @@ export function WorkTable({
   const [error, setError] = useState<{ text: string; id?: Id } | null>(null);
   const [pending, start] = useTransition();
   const [remap, setRemap] = useState<{ row: TableRow; type: ItemType; statusId: Id }>();
+  const [remapError, setRemapError] = useState<string | null>(null);
   function closeRemap() {
     if (pending) return;
+    setRemapError(null);
     setRemap(undefined);
   }
 
@@ -103,14 +105,15 @@ export function WorkTable({
   const run = (
     operation: Parameters<TableMutation>[0],
     row?: TableRow,
-    callbacks?: { reset?: () => void; onSuccess?: () => void },
+    callbacks?: { reset?: () => void; onSuccess?: () => void; onError?: (message: string) => void },
   ) =>
     start(async () => {
       try {
         const res = await mutate(operation);
         if (!res.ok) {
           callbacks?.reset?.();
-          setError({ text: res.error, id: row?.id });
+          if (callbacks?.onError) callbacks.onError(res.error);
+          else setError({ text: res.error, id: row?.id });
           return;
         }
         if (operation.kind === 'move' || (operation.kind === 'bulk-update' && operation.operation.kind === 'archive')) {
@@ -140,7 +143,9 @@ export function WorkTable({
         router.refresh();
       } catch {
         callbacks?.reset?.();
-        setError({ text: '保存失败，请刷新后重试。', id: row?.id });
+        const fallback = '保存失败，请刷新后重试。';
+        if (callbacks?.onError) callbacks.onError(fallback);
+        else setError({ text: fallback, id: row?.id });
       }
     });
 
@@ -499,7 +504,10 @@ export function WorkTable({
                   row.statusCategory,
                   workflow?.typeDefaults[nextType],
                 );
-                if (statusId) setRemap({ row, type: nextType, statusId });
+                if (statusId) {
+                  setRemapError(null);
+                  setRemap({ row, type: nextType, statusId });
+                }
                 return;
               }
               run({ kind: 'edit', id: row.id, version: row.version, patch: { type: nextType } }, row);
@@ -752,15 +760,29 @@ export function WorkTable({
             <form
               onSubmit={(event) => {
                 event.preventDefault();
+                if (pending) return;
+                setRemapError(null);
                 const { row, type, statusId } = remap;
-                setRemap(undefined);
-                run({ kind: 'edit', id: row.id, version: row.version, patch: { type, statusId } }, row);
+                run({ kind: 'edit', id: row.id, version: row.version, patch: { type, statusId } }, row, {
+                  onSuccess: () => {
+                    setRemapError(null);
+                    setRemap(undefined);
+                  },
+                  onError: (message) => {
+                    setRemapError(message);
+                  },
+                });
               }}
             >
               <DialogHeader>
                 <DialogTitle>切换工作项类型</DialogTitle>
               </DialogHeader>
               <div className="ws-dialog-body">
+                {remapError && (
+                  <p role="alert" className="ws-alert m-0">
+                    {remapError}
+                  </p>
+                )}
                 <div className="app-field">
                   <span className="app-label">{typeLabels[remap.type]}的目标状态</span>
                   <StatusSelect

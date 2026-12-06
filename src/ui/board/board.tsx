@@ -426,7 +426,7 @@ export function Board({
                             statusName={column.status.name}
                             canMoveLeft={statusIndex > 0}
                             canMoveRight={statusIndex >= 0 && statusIndex < allStatuses.length - 1}
-                            busy={pending}
+                            busy={pending || Boolean(activeDrag)}
                             onEdit={() => openStatusManager(false)}
                             onMoveLeft={() =>
                               handleColumnManage({
@@ -459,7 +459,7 @@ export function Board({
                         canCreate && createItem ? (
                           <ColumnQuickCreate
                             statusName={column.status.name}
-                            busy={pending}
+                            busy={pending || Boolean(activeDrag)}
                             onSubmit={(title, onDone) => handleQuickCreate(column.status, lane.id, title, onDone)}
                           />
                         ) : null
@@ -467,7 +467,7 @@ export function Board({
                     >
                       {column.items.map((item) => (
                         <Card
-                          key={`${item.id}:${item.version}`}
+                          key={item.id}
                           item={item}
                           project={project}
                           itemHref={detailHref(href, project.id, item.id)}
@@ -589,9 +589,16 @@ function ColumnHeaderMenu({
   onMoveRight: () => void;
   onDisable: () => void;
 }) {
+  const [open, setOpen] = useState(false);
+
   return (
     <div className="board-col-menu">
-      <DropdownMenu>
+      <DropdownMenu
+        open={open && !busy}
+        onOpenChange={(nextOpen) => {
+          setOpen(busy ? false : nextOpen);
+        }}
+      >
         <DropdownMenuTrigger
           type="button"
           className="board-col-menu-trigger"
