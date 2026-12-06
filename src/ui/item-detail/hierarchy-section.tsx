@@ -3,8 +3,9 @@
 import { Plus, Search } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useId, useState, useTransition, type FormEvent } from 'react';
+import { useId, useRef, useState, useTransition, type FormEvent } from 'react';
 import { createChildItemAction, searchParentCandidatesAction } from '@/app/projects/[projectId]/actions';
+import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList } from '@/components/ui/combobox';
 import type { Id, Scope } from '@/server/contracts';
 import type { ChildItemSummary, ItemProgress, ParentCandidate } from '@/server/work-items/hierarchy';
 import type { Iteration, WorkItem } from '@/server/work-items/types';
@@ -62,9 +63,11 @@ export function HierarchySection({
   const [error, setError] = useState('');
 
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [popupOpen, setPopupOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [candidates, setCandidates] = useState<ParentCandidate[]>([]);
   const [searching, setSearching] = useState(false);
+  const searchSeqRef = useRef(0);
 
   const readOnly = Boolean(item.archivedAt);
   const children = updatedChildren?.previous === childrenItems ? updatedChildren.items : childrenItems;
@@ -101,10 +104,12 @@ export function HierarchySection({
   }
 
   async function loadCandidates(query: string) {
+    const seq = ++searchSeqRef.current;
     setSearching(true);
     setError('');
     try {
       const res = await searchParentCandidatesAction(projectId, item.id, query);
+      if (seq !== searchSeqRef.current) return;
       if (!res.ok) {
         setError(res.error);
         setCandidates([]);
@@ -112,20 +117,32 @@ export function HierarchySection({
       }
       setCandidates(res.items);
     } catch {
+      if (seq !== searchSeqRef.current) return;
       setError('加载父工作项候选列表失败，请重试。');
     } finally {
-      setSearching(false);
+      if (seq === searchSeqRef.current) {
+        setSearching(false);
+      }
     }
+  }
+
+  function closePicker() {
+    searchSeqRef.current += 1;
+    setSearching(false);
+    setPopupOpen(false);
+    setPickerOpen(false);
   }
 
   function handleOpenPicker() {
     setPickerOpen(true);
+    setPopupOpen(true);
     setSearch('');
     void loadCandidates('');
   }
 
   function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setPopupOpen(true);
     void loadCandidates(search);
   }
 
@@ -143,7 +160,7 @@ export function HierarchySection({
           parentId: res.item.parentId,
           info: { ...candidate, archived: false },
         });
-        setPickerOpen(false);
+        closePicker();
         onItemUpdated(res.item);
         router.refresh();
       } catch {
@@ -241,48 +258,64 @@ export function HierarchySection({
 
         {pickerOpen && !item.parentId && children.length === 0 && !readOnly && (
           <div className="item-hierarchy-picker">
-            <form className="item-collaboration-controls" onSubmit={handleSearchSubmit}>
-              <input
-                className="app-input"
-                aria-label="搜索父工作项"
-                placeholder={`搜索父工作项标题或编号（如 ${projectCode}-1）`}
-                value={search}
-                disabled={pending}
-                onChange={(event) => setSearch(event.currentTarget.value)}
-              />
-              <button type="submit" className="ws-btn" disabled={pending || searching}>
-                <Search size={14} strokeWidth={1.75} aria-hidden="true" />
-                搜索
-              </button>
-              <button type="button" className="ws-btn" disabled={pending} onClick={() => setPickerOpen(false)}>
-                取消
-              </button>
-            </form>
-            {searching ? (
-              <p className="item-collaboration-empty">正在搜索候选父工作项...</p>
-            ) : candidates.length === 0 ? (
-              <p className="item-collaboration-empty">暂无可关联的未归档根工作项</p>
-            ) : (
-              <ul className="item-hierarchy-candidates">
-                {candidates.map((candidate) => (
-                  <li key={candidate.id} className="item-hierarchy-candidate-row">
-                    <button
-                      type="button"
-                      className="item-hierarchy-candidate-btn"
-                      disabled={pending}
-                      onClick={() => handleLinkParent(candidate)}
-                    >
-                      <span className="item-hierarchy-key">
-                        {projectCode}-{candidate.number}
-                      </span>
-                      <span className="item-hierarchy-title">{candidate.title}</span>
-                      <span className="app-chip">{scopeLabel(candidate.scope)}</span>
-                      <span className="item-hierarchy-status-meta">{candidate.statusName}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <Combobox
+              open={popupOpen}
+              onOpenChange={setPopupOpen}
+              filter={null}
+              inputValue={search}
+              value={null}
+              disabled={pending}
+              onInputValueChange={(nextQuery, details) => {
+                setSearch(nextQuery);
+                if (details.reason === 'input-change') {
+                  setPopupOpen(true);
+                  void loadCandidates(nextQuery);
+                }
+              }}
+              onValueChange={(nextId) => {
+                if (!nextId) return;
+                const matched = candidates.find((c) => c.id === nextId);
+                if (matched) handleLinkParent(matched);
+              }}
+            >
+              <form className="item-collaboration-controls" onSubmit={handleSearchSubmit}>
+                <ComboboxInput
+                  aria-label="搜索父工作项"
+                  placeholder={`搜索父工作项标题或编号（如 ${projectCode}-1）`}
+                  className="h-[34px] flex-1"
+                  disabled={pending}
+                />
+                <button type="submit" className="ws-btn" disabled={pending || searching}>
+                  <Search size={14} strokeWidth={1.75} aria-hidden="true" />
+                  搜索
+                </button>
+                <button type="button" className="ws-btn" disabled={pending} onClick={closePicker}>
+                  取消
+                </button>
+              </form>
+              <ComboboxContent className="min-w-[min(24rem,calc(100vw-2rem))]">
+                {searching ? (
+                  <p className="px-2.5 py-3 text-center text-xs text-muted-foreground">正在搜索候选父工作项...</p>
+                ) : candidates.length === 0 ? (
+                  <p className="px-2.5 py-3 text-center text-xs text-muted-foreground">暂无可关联的未归档根工作项</p>
+                ) : (
+                  <ComboboxList>
+                    {candidates.map((candidate) => (
+                      <ComboboxItem key={candidate.id} value={candidate.id} disabled={pending}>
+                        <span className="inline-flex min-w-0 items-center gap-2">
+                          <span className="item-hierarchy-key shrink-0">
+                            {projectCode}-{candidate.number}
+                          </span>
+                          <span className="truncate font-medium">{candidate.title}</span>
+                          <span className="app-chip shrink-0">{scopeLabel(candidate.scope)}</span>
+                          <span className="shrink-0 text-xs text-muted-foreground">{candidate.statusName}</span>
+                        </span>
+                      </ComboboxItem>
+                    ))}
+                  </ComboboxList>
+                )}
+              </ComboboxContent>
+            </Combobox>
           </div>
         )}
 

@@ -6,6 +6,7 @@ import { createItem, editItem, getItem } from '../../src/server/work-items/comma
 import { listStatuses, saveIteration } from '../../src/server/work-items/settings';
 import { startTestWeb } from '../support/fixtures';
 import { withTestDatabase } from '../support/setup-db';
+import { pickOption } from '../support/ui-helpers';
 
 const password = 'P3 Phase A browser password 2026!';
 
@@ -161,15 +162,14 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await expect(statusRow.locator('.ws-status-pill')).toHaveAttribute('data-status-color', 'violet');
       await expect(statusRow.locator('.ws-status-dot')).toHaveAttribute('data-status-color', 'violet');
 
-      // Verify custom violet color actually renders in table status select (not overridden by started blue)
+      // Verify custom violet color actually renders in table StatusSelect (not overridden by started blue)
       await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}`);
       const defectRow = page.locator('tbody tr').filter({ hasText: '普通待办缺陷' });
-      const tableStatusSelect = defectRow.locator('select.work-status-select');
-      await tableStatusSelect.selectOption({ label: '待验收' });
+      const tableStatusSelect = defectRow.getByRole('combobox', { name: '状态', exact: true });
+      await pickOption(defectRow, '状态', '待验收', true);
       await expect(tableStatusSelect).toHaveAttribute('data-status-color', 'violet');
-      await expect(tableStatusSelect).toHaveCSS('background-color', 'rgb(237, 233, 254)');
-      await expect(tableStatusSelect).toHaveCSS('color', 'rgb(109, 40, 217)');
-      await tableStatusSelect.selectOption({ label: '未开始' });
+      await expect(tableStatusSelect.locator('.ws-status-dot')).toHaveAttribute('data-status-color', 'violet');
+      await pickOption(defectRow, '状态', '未开始', true);
       await expect(tableStatusSelect).toHaveAttribute('data-status-category', 'unstarted');
 
       // Visit board as admin: check colored dot & trailing + 添加状态列
@@ -184,6 +184,24 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
 
       const dialog = page.getByRole('dialog', { name: '管理看板状态' });
       await expect(dialog).toBeVisible();
+      const statusLabelledBy = await dialog.getAttribute('aria-labelledby');
+      expect(statusLabelledBy).toBeTruthy();
+      await expect(page.locator(`#${statusLabelledBy}`)).toHaveText('管理看板状态');
+      await expect(dialog.getByLabel('新状态名称')).toBeFocused();
+
+      // Focus trap: Tab and Shift+Tab remain inside StatusManagerDialog
+      for (let step = 0; step < 12; step += 1) {
+        await page.keyboard.press('Tab');
+        await expect
+          .poll(() => dialog.evaluate((el) => Boolean(document.activeElement && el.contains(document.activeElement))), {
+            message: `StatusManagerDialog Tab step ${step + 1} escaped dialog`,
+          })
+          .toBe(true);
+      }
+      await page.keyboard.press('Shift+Tab');
+      await expect
+        .poll(() => dialog.evaluate((el) => Boolean(document.activeElement && el.contains(document.activeElement))))
+        .toBe(true);
 
       // In-place create with color swatch
       await dialog.getByLabel('新状态名称').fill('部署中');
@@ -192,16 +210,71 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await dialog.getByRole('button', { name: '添加状态', exact: true }).click();
       await expect(dialog.getByLabel('状态名称 部署中')).toBeVisible();
 
-      // Reorder up
-      await dialog.getByRole('button', { name: '上移 部署中' }).click();
+      // Reorder up via KeyboardSensor
+      const deployHandle = dialog.getByRole('button', { name: '拖动排序 部署中' });
+      await expect(deployHandle).toBeEnabled();
+      await deployHandle.scrollIntoViewIfNeeded();
+      await deployHandle.focus();
+      await page.keyboard.press('Space');
+      await expect(deployHandle).toHaveAttribute('aria-pressed', 'true');
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0))));
+      await page.keyboard.press('ArrowUp');
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0))));
+      await page.keyboard.press('Space');
+      await expect
+        .poll(async () => {
+          const names = await dialog
+            .locator('.board-status-name-input')
+            .evaluateAll((els) => els.map((el) => (el as HTMLInputElement).value));
+          return names.indexOf('部署中') < names.indexOf('待验收');
+        })
+        .toBe(true);
 
       // Disable conflict error (cannot disable status with active items: 进行中)
+      // Intercept action to verify Escape is ignored while pending
+      let releaseStatusPending!: () => void;
+      const statusPendingGate = new Promise<void>((resolve) => {
+        releaseStatusPending = resolve;
+      });
+      let statusIntercepted = false;
+      const statusRouteMatcher = (url: URL) => url.pathname === `/projects/${projectId}`;
+      await page.route(statusRouteMatcher, async (route) => {
+        const req = route.request();
+        if (!statusIntercepted && req.method() === 'POST' && req.headers()['next-action']) {
+          statusIntercepted = true;
+          await statusPendingGate;
+        }
+        await route.continue();
+      });
       await dialog.getByRole('button', { name: '停用 进行中' }).click();
+      await expect.poll(() => statusIntercepted).toBe(true);
+      await expect(dialog.getByRole('button', { name: '完成', exact: true })).toBeDisabled();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeVisible();
+      releaseStatusPending();
       await expect(dialog.getByRole('alert')).toContainText('无法停用');
+      await page.unroute(statusRouteMatcher);
 
+      // Closing and reopening StatusManagerDialog clears stale validation error banner
       await dialog.getByRole('button', { name: '完成', exact: true }).click();
       await expect(dialog).toBeHidden();
+      await page.getByRole('button', { name: '管理状态' }).click();
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole('alert')).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
       await expect(page.locator('section.board-column[aria-label="部署中"]')).toBeVisible();
+
+      // Verify reordered status columns persist after page reload
+      await page.reload();
+      await expect
+        .poll(async () => {
+          const labels = await page
+            .locator('section.board-column')
+            .evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') ?? ''));
+          return labels.indexOf('部署中') >= 0 && labels.indexOf('部署中') < labels.indexOf('待验收');
+        })
+        .toBe(true);
 
       // Ordinary member does NOT see 管理状态 or + 添加状态列
       await memberCtx.addCookies([{ name: SESSION_COOKIE, value: memberSecret, url: web!.url }]);
@@ -311,12 +384,62 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await page.getByRole('button', { name: '新建工作项' }).click();
       const createDialog = page.getByRole('dialog', { name: '新建工作项' });
       await expect(createDialog).toBeVisible();
-      await createDialog.getByLabel('新建标题').fill('弹窗新建需求');
-      await createDialog.getByLabel('类型').selectOption('requirement');
-      await createDialog.getByLabel('优先级').selectOption('high');
-      await createDialog.getByRole('button', { name: '创建', exact: true }).click();
+      const createLabelledBy = await createDialog.getAttribute('aria-labelledby');
+      expect(createLabelledBy).toBeTruthy();
+      await expect(page.locator(`#${createLabelledBy}`)).toHaveText('新建工作项');
 
+      // Focus trap: Tab remains inside CreateItemDialog
+      for (let step = 0; step < 12; step += 1) {
+        await page.keyboard.press('Tab');
+        await expect
+          .poll(
+            () => createDialog.evaluate((el) => Boolean(document.activeElement && el.contains(document.activeElement))),
+            { message: `CreateItemDialog Tab step ${step + 1} escaped dialog` },
+          )
+          .toBe(true);
+      }
+
+      // Trigger validation error banner, close, and reopen to verify stale error resets
+      await createDialog.getByLabel('新建标题').fill('日期倒挂校验');
+      await createDialog.getByLabel('计划开始日期').fill('2026-12-20');
+      await createDialog.getByLabel('截止日期').fill('2026-12-01');
+      await createDialog.getByRole('button', { name: '创建', exact: true }).click();
+      await expect(createDialog.getByRole('alert')).toBeVisible();
+      await expect(createDialog.getByRole('button', { name: '创建', exact: true })).toBeEnabled();
+      await page.keyboard.press('Escape');
       await expect(createDialog).toBeHidden();
+
+      await page.getByRole('button', { name: '新建工作项' }).click();
+      await expect(createDialog).toBeVisible();
+      await expect(createDialog.getByRole('alert')).toHaveCount(0);
+
+      await createDialog.getByLabel('新建标题').fill('弹窗新建需求');
+      await pickOption(createDialog, '类型', '需求', true);
+      await pickOption(createDialog, '优先级', '高', true);
+
+      // Intercept submit action to verify Escape is ignored while pending
+      let releaseCreatePending!: () => void;
+      const createPendingGate = new Promise<void>((resolve) => {
+        releaseCreatePending = resolve;
+      });
+      let createIntercepted = false;
+      const createRouteMatcher = (url: URL) => url.pathname === `/projects/${projectId}`;
+      await page.route(createRouteMatcher, async (route) => {
+        const req = route.request();
+        if (!createIntercepted && req.method() === 'POST' && req.headers()['next-action']) {
+          createIntercepted = true;
+          await createPendingGate;
+        }
+        await route.continue();
+      });
+      await createDialog.getByRole('button', { name: '创建', exact: true }).click();
+      await expect.poll(() => createIntercepted).toBe(true);
+      await expect(createDialog.getByRole('button', { name: '创建中...' })).toBeDisabled();
+      await page.keyboard.press('Escape');
+      await expect(createDialog).toBeVisible();
+      releaseCreatePending();
+      await expect(createDialog).toBeHidden();
+      await page.unroute(createRouteMatcher);
       expect(page.url()).toContain(`/projects/${projectId}?scope=${iterId}`);
       expect(page.url()).not.toContain('/items/');
       const toast = page.getByRole('status').filter({ hasText: '弹窗新建需求' });
@@ -363,18 +486,18 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await expect(bulkBar).toContainText('已选 2 项');
 
       const doingStatus = (await listStatuses(adminActor, projectId)).find((s) => s.name === '进行中')!;
-      await bulkBar.getByLabel('批量改状态').selectOption(doingStatus.id);
+      await pickOption(bulkBar, '批量改状态', doingStatus.name, true);
       await expect(page.getByRole('status').filter({ hasText: '已批量更新 2 项' }).last()).toBeVisible();
-      await expect(row1.getByLabel('状态')).toHaveValue(doingStatus.id);
-      await expect(row2.getByLabel('状态')).toHaveValue(doingStatus.id);
+      await expect(row1.getByRole('combobox', { name: '状态', exact: true })).toContainText(doingStatus.name);
+      await expect(row2.getByRole('combobox', { name: '状态', exact: true })).toContainText(doingStatus.name);
 
-      await bulkBar.getByLabel('批量改负责人').selectOption(memberUserId);
+      await pickOption(bulkBar, '批量改负责人', '开发成员乙', true);
       await expect(page.getByRole('status').filter({ hasText: '已批量更新 2 项' }).last()).toBeVisible();
-      await expect(row1.getByRole('button', { name: '负责人：开发成员乙' })).toBeVisible();
+      await expect(row1.getByRole('combobox', { name: '负责人', exact: true })).toContainText('开发成员乙');
 
-      await bulkBar.getByLabel('批量改优先级').selectOption('urgent');
+      await pickOption(bulkBar, '批量改优先级', '紧急', true);
       await expect(page.getByRole('status').filter({ hasText: '已批量更新 2 项' }).last()).toBeVisible();
-      await expect(row1.getByLabel('优先级')).toHaveValue('urgent');
+      await expect(row1.getByRole('combobox', { name: '优先级', exact: true })).toContainText('紧急');
 
       // Archive 1 row via bulk bar
       await row1.getByRole('checkbox').uncheck();
@@ -409,10 +532,37 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await expect(drawer).toBeVisible();
       await expectNoPageOverflow(page);
 
+      // Focus trap: repeated Tab / Shift+Tab must remain inside the dialog
+      await expect
+        .poll(() =>
+          drawer.evaluate((dialog) => Boolean(document.activeElement && dialog.contains(document.activeElement))),
+        )
+        .toBe(true);
+      for (let step = 0; step < 25; step += 1) {
+        await page.keyboard.press('Tab');
+        await expect
+          .poll(
+            () =>
+              drawer.evaluate((dialog) => Boolean(document.activeElement && dialog.contains(document.activeElement))),
+            { message: `Tab step ${step + 1} escaped dialog` },
+          )
+          .toBe(true);
+      }
+      for (let step = 0; step < 3; step += 1) {
+        await page.keyboard.press('Shift+Tab');
+        await expect
+          .poll(
+            () =>
+              drawer.evaluate((dialog) => Boolean(document.activeElement && dialog.contains(document.activeElement))),
+            { message: `Shift+Tab step ${step + 1} escaped dialog` },
+          )
+          .toBe(true);
+      }
+
       // Multi-field save
       await drawer.getByLabel('标题', { exact: true }).fill('管理员逾期高优任务（已更新）');
       await drawer.getByLabel('详情描述').fill('Phase A 抽屉多字段编辑验证');
-      await drawer.getByLabel('优先级').selectOption('high');
+      await pickOption(drawer, '优先级', '高', true);
       await drawer.getByRole('button', { name: '保存工作项' }).click();
       await expect(drawer.getByRole('status')).toContainText('已保存工作项');
 
@@ -446,15 +596,15 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       // Inline edit in table while drawer is closed, then reopen drawer to verify fresh state (no stale cache)
       const versionBeforeInline = (await getItem(adminActor, projectId, mineOverdueId)).version;
       const targetRow = page.getByRole('row', { name: /外部并发修改标题/ });
-      await targetRow.getByLabel('优先级').selectOption('low');
+      await pickOption(targetRow, '优先级', '低', true);
       await expect(page.getByRole('status')).toContainText('已更新');
-      await expect(targetRow.getByLabel('优先级')).toHaveValue('low');
+      await expect(targetRow.getByRole('combobox', { name: '优先级', exact: true })).toContainText('低');
 
       await page.getByRole('link', { name: '外部并发修改标题' }).click();
       await page.waitForURL(new RegExp(`item=${mineOverdueId}`));
       await expect(drawer).toBeVisible();
       await expect(drawer.locator('.item-drawer-header .app-chip')).toHaveText(`v${versionBeforeInline + 1}`);
-      await expect(drawer.getByLabel('优先级')).toHaveValue('low');
+      await expect(drawer.getByRole('combobox', { name: '优先级', exact: true })).toContainText('低');
       await expect(drawer.getByLabel('标题', { exact: true })).toHaveValue('外部并发修改标题');
       await drawer.getByRole('button', { name: '关闭' }).click();
       await page.waitForURL((url) => !url.searchParams.has('item'));

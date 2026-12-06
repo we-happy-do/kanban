@@ -3,7 +3,8 @@
 import { useRouter } from 'next/navigation';
 import { useId, useState, useTransition, type FormEvent } from 'react';
 import type { ItemDetailPayload } from '@/app/projects/[projectId]/actions';
-import { itemTypeSchema, prioritySchema, type Id, type ItemType, type Priority } from '@/server/contracts';
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
+import type { Id, ItemType, Priority } from '@/server/contracts';
 import type {
   CustomFieldDef,
   CustomFieldPatch,
@@ -12,6 +13,10 @@ import type {
   WorkItemEditPatch,
 } from '@/server/work-items/types';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
+import { ItemTypeSelect } from '@/ui/workspace/item-type-select';
+import { MemberCombobox } from '@/ui/workspace/member-combobox';
+import { PrioritySelect } from '@/ui/workspace/priority-select';
+import { StatusSelect } from '@/ui/workspace/status-select';
 import { allowedStatusOptions, pickRemappedStatus } from '@/ui/workspace/workflow-helpers';
 import { resolveStatusColor } from '@/ui/workspace/status-colors';
 import { notifySuccess } from '@/ui/workspace/toast';
@@ -96,6 +101,9 @@ export function ItemDetailEditor({
   const [preview, setPreview] = useState(false);
 
   const [selection, setSelection] = useState<{ version: number; type: ItemType; statusId: Id }>();
+  const [assigneeDraft, setAssigneeDraft] = useState<{ version: number; value: Id | null }>();
+  const [priorityDraft, setPriorityDraft] = useState<{ version: number; value: Priority }>();
+  const [restoreStatusDraft, setRestoreStatusDraft] = useState<{ version: number; value: Id | '' }>();
   const { project, statuses, members, iterations, workflow, customFields, customFieldValues } = initialDetail;
   const item = overrideItem && overrideItem.version >= initialDetail.item.version ? overrideItem : initialDetail.item;
   const savedCustomValues =
@@ -109,12 +117,19 @@ export function ItemDetailEditor({
   const description = draft ?? item.description;
   const stage = statuses.find((s) => s.id === item.statusId);
   const selected = selection?.version === item.version ? selection : { type: item.type, statusId: item.statusId };
-  const statusOptions = allowedStatusOptions(
+  const selectedAssigneeId = assigneeDraft?.version === item.version ? assigneeDraft.value : (item.assigneeId ?? null);
+  const selectedPriority = priorityDraft?.version === item.version ? priorityDraft.value : item.priority;
+  const selectedRestoreStatus = restoreStatusDraft?.version === item.version ? restoreStatusDraft.value : '';
+  const allowedStatuses = allowedStatusOptions(
     statuses,
     workflow,
     selected.type,
     selected.type === item.type ? item.statusId : undefined,
   );
+  const statusOptions =
+    stage && !allowedStatuses.some((s) => s.id === stage.id) && selected.statusId === stage.id
+      ? [stage, ...allowedStatuses]
+      : allowedStatuses;
   function selectType(type: ItemType) {
     const current = statuses.find((s) => s.id === selected.statusId);
     const options = allowedStatusOptions(statuses, workflow, type, type === item.type ? item.statusId : undefined);
@@ -275,6 +290,12 @@ export function ItemDetailEditor({
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const nextStatusId = String(form.get('statusId') ?? '').trim() || undefined;
+    const needsRestoreStatus = !stage?.enabled || !stage.applicableTypes.includes(item.type);
+    if (needsRestoreStatus && !nextStatusId) {
+      setError('请选择启用的状态。');
+      setSavedNotice(null);
+      return;
+    }
     startTransition(async () => {
       try {
         const res = await archiveAction(item.id, item.version, true, nextStatusId);
@@ -379,23 +400,17 @@ export function ItemDetailEditor({
                       <label className="app-label" htmlFor={restoreStatusId}>
                         恢复后状态
                       </label>
-                      <select
+                      <StatusSelect
                         id={restoreStatusId}
-                        className="app-select"
                         name="statusId"
+                        statuses={allowedStatusOptions(statuses, undefined, item.type)}
+                        value={selectedRestoreStatus}
+                        ariaLabel="恢复后状态"
+                        placeholder="请选择启用的状态"
                         required
-                        defaultValue=""
                         disabled={pending}
-                      >
-                        <option value="" disabled>
-                          请选择启用的状态
-                        </option>
-                        {allowedStatusOptions(statuses, undefined, item.type).map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name}
-                          </option>
-                        ))}
-                      </select>
+                        onValueChange={(value) => setRestoreStatusDraft({ version: item.version, value })}
+                      />
                     </div>
                   </>
                 ) : (
@@ -558,81 +573,62 @@ export function ItemDetailEditor({
                   <label className="app-label" htmlFor={statusId}>
                     状态
                   </label>
-                  <select
+                  <StatusSelect
                     id={statusId}
-                    className="app-select"
                     name="statusId"
+                    statuses={statusOptions}
                     value={selected.statusId}
-                    onChange={(event) =>
-                      setSelection({ version: item.version, type: selected.type, statusId: event.currentTarget.value })
-                    }
+                    ariaLabel="状态"
                     disabled={pending}
-                  >
-                    {statusOptions.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
+                    onValueChange={(nextStatusId) =>
+                      setSelection({ version: item.version, type: selected.type, statusId: nextStatusId })
+                    }
+                  />
                 </div>
                 <div className="app-field">
                   <label className="app-label" htmlFor={assigneeId}>
                     负责人
                   </label>
-                  <select
+                  <MemberCombobox
                     id={assigneeId}
-                    className="app-select"
                     name="assigneeId"
-                    defaultValue={item.assigneeId ?? ''}
+                    members={members}
+                    value={selectedAssigneeId}
+                    currentFormer={
+                      currentAssignee && !currentAssignee.active
+                        ? { id: currentAssignee.id, displayName: currentAssignee.displayName }
+                        : null
+                    }
+                    ariaLabel="负责人"
                     disabled={pending}
-                  >
-                    <option value="">未分配</option>
-                    {members
-                      .filter((m) => m.active || m.id === item.assigneeId)
-                      .map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.displayName}
-                          {m.active ? '' : '（已退出）'}
-                        </option>
-                      ))}
-                  </select>
+                    onValueChange={(value) => setAssigneeDraft({ version: item.version, value })}
+                  />
                 </div>
                 <div className="app-field">
                   <label className="app-label" htmlFor={typeId}>
                     类型
                   </label>
-                  <select
+                  <ItemTypeSelect
                     id={typeId}
-                    className="app-select"
                     name="type"
                     value={selected.type}
+                    ariaLabel="类型"
                     disabled={pending}
-                    onChange={(event) => selectType(event.currentTarget.value as ItemType)}
-                  >
-                    {itemTypeSchema.options.map((t) => (
-                      <option key={t} value={t}>
-                        {typeLabels[t]}
-                      </option>
-                    ))}
-                  </select>
+                    onValueChange={selectType}
+                  />
                 </div>
                 <div className="app-field">
                   <label className="app-label" htmlFor={priorityId}>
                     优先级
                   </label>
-                  <select
+                  <PrioritySelect
                     id={priorityId}
-                    className="app-select"
                     name="priority"
-                    defaultValue={item.priority}
+                    value={selectedPriority}
+                    ariaLabel="优先级"
                     disabled={pending}
-                  >
-                    {prioritySchema.options.map((p) => (
-                      <option key={p} value={p}>
-                        {priorityLabels[p]}
-                      </option>
-                    ))}
-                  </select>
+                    onValueChange={(value) => setPriorityDraft({ version: item.version, value })}
+                  />
                 </div>
                 <div className="app-field">
                   <label className="app-label" htmlFor={startDateId}>
@@ -711,31 +707,41 @@ export function ItemDetailEditor({
                         const currentVal = Object.hasOwn(customDrafts, field.id)
                           ? String(customDrafts[field.id] ?? '')
                           : savedVal;
+                        const visibleOptions = field.options.filter((opt) => opt.enabled || opt.id === savedVal);
+                        const selectedOpt = visibleOptions.find((opt) => opt.id === currentVal);
                         return (
                           <div key={field.id} className="app-field">
                             <label className="app-label" htmlFor={controlId}>
                               {field.name}
                             </label>
-                            <select
-                              id={controlId}
-                              className="app-select"
-                              value={currentVal}
+                            <Select
+                              value={currentVal || '__empty__'}
                               disabled={pending}
-                              onChange={(event) => {
-                                const value = event.currentTarget.value;
+                              onValueChange={(next) => {
+                                if (next === null) return;
+                                const value = next === '__empty__' ? '' : next;
                                 setCustomDrafts((prev) => ({ ...prev, [field.id]: value }));
                               }}
                             >
-                              <option value="">未设置</option>
-                              {field.options
-                                .filter((opt) => opt.enabled || opt.id === savedVal)
-                                .map((opt) => (
-                                  <option key={opt.id} value={opt.id}>
+                              <SelectTrigger
+                                id={controlId}
+                                aria-label={field.name}
+                                className="h-[34px] w-full text-[13px]"
+                              >
+                                {selectedOpt
+                                  ? `${selectedOpt.label}${selectedOpt.enabled ? '' : '（已停用）'}`
+                                  : '未设置'}
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__empty__">未设置</SelectItem>
+                                {visibleOptions.map((opt) => (
+                                  <SelectItem key={opt.id} value={opt.id} disabled={!opt.enabled}>
                                     {opt.label}
                                     {opt.enabled ? '' : '（已停用）'}
-                                  </option>
+                                  </SelectItem>
                                 ))}
-                            </select>
+                              </SelectContent>
+                            </Select>
                           </div>
                         );
                       }

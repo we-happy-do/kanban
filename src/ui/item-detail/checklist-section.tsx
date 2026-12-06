@@ -1,13 +1,14 @@
 'use client';
 
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { useId, useOptimistic, useState, useTransition } from 'react';
 import type { Id } from '@/server/contracts';
 import type { WorkItemChecklistItem } from '@/server/work-items/comments';
+import { SortableList, SortableRow } from '@/ui/workspace/sortable-list';
 import {
   addChecklistAction,
   deleteChecklistAction,
-  reorderChecklistAction,
+  reorderChecklistsAction,
   updateChecklistAction,
   type CollaborationResult,
 } from './collaboration-actions';
@@ -76,104 +77,114 @@ export function ChecklistSection({ projectId, itemId, checklists, readOnly }: Pr
             {error}
           </p>
         )}
-        {items.length > 0 && (
-          <ul className="item-checklist-rows">
-            {items.map((entry, index) => (
-              <li key={entry.id} className="item-checklist-row" data-completed={entry.completed}>
-                <input
-                  type="checkbox"
-                  aria-label={entry.title}
-                  checked={entry.completed}
-                  disabled={readOnly || pending}
-                  onChange={(event) => {
-                    const completed = event.currentTarget.checked;
-                    mutate(() => updateChecklistAction(projectId, itemId, entry.id, { completed }), undefined, {
-                      id: entry.id,
-                      completed,
-                    });
-                  }}
-                />
-                {readOnly ? (
+        {items.length > 0 &&
+          (readOnly ? (
+            <ul className="item-checklist-rows">
+              {items.map((entry) => (
+                <li key={entry.id} className="item-checklist-row" data-completed={entry.completed}>
+                  <input type="checkbox" aria-label={entry.title} checked={entry.completed} disabled />
                   <span className="item-checklist-title">{entry.title}</span>
-                ) : renaming?.id === entry.id ? (
-                  <form
-                    className="item-collaboration-controls item-checklist-rename"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      mutate(
-                        () => updateChecklistAction(projectId, itemId, entry.id, { title: renaming.title }),
-                        () => setRenaming(null),
-                      );
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key !== 'Escape') return;
-                      event.preventDefault();
-                      setRenaming(null);
-                    }}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <SortableList
+              as="ul"
+              className="item-checklist-rows"
+              items={items}
+              getId={(entry) => entry.id}
+              disabled={pending}
+              onReorder={(orderedIds) => mutate(() => reorderChecklistsAction(projectId, itemId, orderedIds))}
+            >
+              {(orderedItems) =>
+                orderedItems.map((entry) => (
+                  <SortableRow
+                    key={entry.id}
+                    id={entry.id}
+                    handleLabel={`拖动排序 ${entry.title}`}
+                    disabled={pending || renaming?.id === entry.id}
+                    className="item-checklist-row"
+                    data-completed={entry.completed}
                   >
                     <input
-                      className="app-input"
-                      aria-label="检查项名称"
-                      autoFocus
-                      required
-                      maxLength={240}
-                      value={renaming.title}
+                      type="checkbox"
+                      aria-label={entry.title}
+                      checked={entry.completed}
                       disabled={pending}
-                      onChange={(event) => setRenaming({ id: entry.id, title: event.currentTarget.value })}
+                      onChange={(event) => {
+                        const checked = event.currentTarget.checked;
+                        mutate(
+                          () => updateChecklistAction(projectId, itemId, entry.id, { completed: checked }),
+                          undefined,
+                          {
+                            id: entry.id,
+                            completed: checked,
+                          },
+                        );
+                      }}
                     />
-                    <button className="ws-btn" type="submit" disabled={pending || !renaming.title.trim()}>
-                      保存
-                    </button>
-                    <button className="ws-btn" type="button" disabled={pending} onClick={() => setRenaming(null)}>
-                      取消
-                    </button>
-                  </form>
-                ) : (
-                  <>
-                    <button
-                      className="item-checklist-title item-checklist-rename-button"
-                      type="button"
-                      disabled={pending}
-                      title="重命名检查项"
-                      onClick={() => setRenaming({ id: entry.id, title: entry.title })}
-                    >
-                      {entry.title}
-                    </button>
-                    <div className="item-collaboration-controls">
-                      <button
-                        className="ws-btn"
-                        type="button"
-                        disabled={pending || index === 0}
-                        onClick={() => mutate(() => reorderChecklistAction(projectId, itemId, entry.id, 'up'))}
+                    {renaming?.id === entry.id ? (
+                      <form
+                        className="item-collaboration-controls item-checklist-rename"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          mutate(
+                            () => updateChecklistAction(projectId, itemId, entry.id, { title: renaming.title }),
+                            () => setRenaming(null),
+                          );
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key !== 'Escape') return;
+                          event.preventDefault();
+                          setRenaming(null);
+                        }}
                       >
-                        <ArrowUp size={14} strokeWidth={1.75} aria-hidden="true" />
-                        上移
-                      </button>
-                      <button
-                        className="ws-btn"
-                        type="button"
-                        disabled={pending || index === items.length - 1}
-                        onClick={() => mutate(() => reorderChecklistAction(projectId, itemId, entry.id, 'down'))}
-                      >
-                        <ArrowDown size={14} strokeWidth={1.75} aria-hidden="true" />
-                        下移
-                      </button>
-                      <button
-                        className="ws-btn"
-                        type="button"
-                        disabled={pending}
-                        onClick={() => mutate(() => deleteChecklistAction(projectId, itemId, entry.id))}
-                      >
-                        <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
-                        删除
-                      </button>
-                    </div>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
+                        <input
+                          className="app-input"
+                          aria-label="检查项名称"
+                          autoFocus
+                          required
+                          maxLength={240}
+                          value={renaming.title}
+                          disabled={pending}
+                          onChange={(event) => setRenaming({ id: entry.id, title: event.currentTarget.value })}
+                        />
+                        <button className="ws-btn" type="submit" disabled={pending || !renaming.title.trim()}>
+                          保存
+                        </button>
+                        <button className="ws-btn" type="button" disabled={pending} onClick={() => setRenaming(null)}>
+                          取消
+                        </button>
+                      </form>
+                    ) : (
+                      <>
+                        <button
+                          className="item-checklist-title item-checklist-rename-button"
+                          type="button"
+                          disabled={pending}
+                          title="重命名检查项"
+                          onClick={() => setRenaming({ id: entry.id, title: entry.title })}
+                        >
+                          {entry.title}
+                        </button>
+                        <div className="item-collaboration-controls">
+                          <button
+                            className="ws-btn"
+                            type="button"
+                            disabled={pending}
+                            onClick={() => mutate(() => deleteChecklistAction(projectId, itemId, entry.id))}
+                          >
+                            <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
+                            删除
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </SortableRow>
+                ))
+              }
+            </SortableList>
+          ))}
         {readOnly ? (
           items.length === 0 && <p className="item-collaboration-empty">暂无检查项</p>
         ) : (

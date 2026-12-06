@@ -2,8 +2,6 @@
 
 import {
   ArrowDown,
-  ArrowLeft,
-  ArrowRight,
   ArrowUp,
   ArrowUpDown,
   Columns3,
@@ -15,7 +13,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState, type CSSProperties, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/app/projects/[projectId]/actions';
 import type { Id } from '@/server/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
@@ -37,6 +35,7 @@ import { customFieldColumnKey, parseCustomFieldKey } from '@/ui/workspace/custom
 import { countActiveFilters } from '@/ui/workspace/model';
 import { WorkspacePopover } from '@/ui/workspace/popover';
 import { QuickFilterBar } from '@/ui/workspace/quick-filter-bar';
+import { SortableList, SortableRow } from '@/ui/workspace/sortable-list';
 import { columnLabels, priorityLabels, typeLabels } from './config';
 import { SavedViews } from './saved-views';
 
@@ -132,179 +131,12 @@ function withQuery(href: string, changes: Record<string, string | null>): string
   return qs ? `${pathname}?${qs}` : pathname;
 }
 
-const toolbarStyle: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  flexWrap: 'wrap',
-  gap: '8px',
-  padding: '8px 12px',
-  marginBottom: '12px',
-  border: '1px solid var(--ws-border)',
-  borderRadius: 'var(--ws-radius-md)',
-  background: 'var(--ws-surface)',
-};
-
-const leftGroupStyle: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  flexWrap: 'wrap',
-  gap: '6px',
-  minWidth: 0,
-};
-
-const rightGroupStyle: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: '8px',
-  flexShrink: 0,
-};
-
-const searchFormStyle: CSSProperties = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: '4px',
-};
-
-const searchInputWrapStyle: CSSProperties = {
-  position: 'relative',
-  display: 'inline-flex',
-  alignItems: 'center',
-  maxWidth: '100%',
-};
-
-const searchIconStyle: CSSProperties = {
-  position: 'absolute',
-  left: '9px',
-  color: 'var(--ws-text-muted)',
-  pointerEvents: 'none',
-};
-
-const searchInputStyle: CSSProperties = {
-  height: '32px',
-  width: '13rem',
-  maxWidth: '100%',
-  padding: '0 10px 0 28px',
-  border: '1px solid var(--ws-border)',
-  borderRadius: 'var(--ws-radius-sm)',
-  background: 'var(--ws-surface-subtle)',
-  color: 'var(--ws-text)',
-  fontSize: '13px',
-};
-
-const panelBodyStyle: CSSProperties = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '10px',
-  minWidth: '17rem',
-};
-
-const filterScrollStyle: CSSProperties = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '10px',
-  maxHeight: '22rem',
-  overflowY: 'auto',
-  paddingRight: '2px',
-};
-
-const fieldsetStyle: CSSProperties = {
-  margin: 0,
-  padding: '6px 8px',
-  border: '1px solid var(--ws-border)',
-  borderRadius: 'var(--ws-radius-sm)',
-};
-
-const legendStyle: CSSProperties = {
-  padding: '0 4px',
-  fontSize: '12px',
-  fontWeight: 600,
-  color: 'var(--ws-text-secondary)',
-};
-
-const checkListStyle: CSSProperties = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '4px',
-  marginTop: '4px',
-};
-
-const checkLabelStyle: CSSProperties = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: '6px',
-  fontSize: '13px',
-  color: 'var(--ws-text)',
-  cursor: 'pointer',
-};
-
-const panelFooterStyle: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'flex-end',
-  gap: '6px',
-  paddingTop: '8px',
-  borderTop: '1px solid var(--ws-border)',
-};
-
-const smallBtnStyle: CSSProperties = {
-  height: '26px',
-  padding: '0 8px',
-  fontSize: '12px',
-};
-
-const selectStyle: CSSProperties = {
-  height: '30px',
-  padding: '0 8px',
-  border: '1px solid var(--ws-border-strong)',
-  borderRadius: 'var(--ws-radius-sm)',
-  background: 'var(--ws-surface)',
-  color: 'var(--ws-text)',
-  fontSize: '13px',
-};
-
-const rowItemStyle: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: '6px',
-  fontSize: '13px',
-};
-
-const menuLinksStyle: CSSProperties = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '4px',
-  paddingTop: '8px',
-  borderTop: '1px solid var(--ws-border)',
-};
-
-const menuLinkStyle: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: '6px',
-  padding: '6px 8px',
-  borderRadius: 'var(--ws-radius-sm)',
-  color: 'var(--ws-text)',
-  textDecoration: 'none',
-  fontSize: '13px',
-};
-
-const archiveBannerStyle: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  flexWrap: 'wrap',
-  gap: '8px 12px',
-  padding: '10px 14px',
-  marginBottom: '12px',
-  border: '1px solid var(--ws-warn-border)',
-  borderRadius: 'var(--ws-radius-md)',
-  background: 'var(--ws-warn-bg)',
-  color: 'var(--ws-warn-fg)',
-  fontSize: '13px',
-  fontWeight: 500,
-};
+const smallBtnClass = 'ws-btn h-[26px] px-2 text-xs';
+const smallPrimaryBtnClass = 'ws-btn ws-btn-primary h-[26px] px-2 text-xs';
+const fieldsetClass = 'm-0 rounded-sm border border-border px-2 py-1.5';
+const legendClass = 'px-1 text-xs font-semibold text-[var(--ws-text-secondary)]';
+const checkLabelClass = 'inline-flex cursor-pointer items-center gap-1.5 text-[13px] text-foreground';
+const selectClass = 'h-[30px] rounded-sm border border-input bg-card px-2 text-[13px] text-foreground';
 
 export function TableToolbar({
   project,
@@ -398,8 +230,12 @@ export function TableToolbar({
 
   return (
     <>
-      <div className="ws-toolbar" role="toolbar" aria-label="表格工具栏" style={toolbarStyle}>
-        <div style={leftGroupStyle}>
+      <div
+        className="ws-toolbar mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-2"
+        role="toolbar"
+        aria-label="表格工具栏"
+      >
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <WorkspacePopover
             key={`${href}:${selectedView ? `${selectedView.id}:${selectedView.name}` : 'default-view'}`}
             label="视图"
@@ -421,9 +257,14 @@ export function TableToolbar({
             )}
           </WorkspacePopover>
 
-          <form onSubmit={submitSearch} style={searchFormStyle}>
-            <span style={searchInputWrapStyle}>
-              <Search size={14} strokeWidth={1.75} aria-hidden="true" style={searchIconStyle} />
+          <form onSubmit={submitSearch} className="inline-flex items-center gap-1">
+            <span className="relative inline-flex max-w-full items-center">
+              <Search
+                size={14}
+                strokeWidth={1.75}
+                aria-hidden="true"
+                className="pointer-events-none absolute left-[9px] text-muted-foreground"
+              />
               <input
                 key={search}
                 aria-label="搜索标题或编号"
@@ -432,7 +273,7 @@ export function TableToolbar({
                 placeholder="搜索标题或编号"
                 defaultValue={search}
                 maxLength={240}
-                style={searchInputStyle}
+                className="h-8 w-52 max-w-full rounded-sm border border-border bg-secondary pr-2.5 pl-7 text-[13px] text-foreground placeholder:text-muted-foreground"
               />
             </span>
             <button type="submit" className="ws-btn">
@@ -449,13 +290,13 @@ export function TableToolbar({
             onDismiss={() => setFilterDraft(cloneFilters(config.filters))}
           >
             {(close) => (
-              <div style={panelBodyStyle}>
-                <div style={filterScrollStyle}>
-                  <fieldset style={fieldsetStyle}>
-                    <legend style={legendStyle}>状态</legend>
-                    <div style={checkListStyle}>
+              <div className="flex min-w-[17rem] flex-col gap-2.5">
+                <div className="flex max-h-[22rem] flex-col gap-2.5 overflow-y-auto pr-0.5">
+                  <fieldset className={fieldsetClass}>
+                    <legend className={legendClass}>状态</legend>
+                    <div className="mt-1 flex flex-col gap-1">
                       {statuses.map((status) => (
-                        <label key={status.id} style={checkLabelStyle}>
+                        <label key={status.id} className={checkLabelClass}>
                           <input
                             type="checkbox"
                             checked={filterDraft.statusIds.includes(status.id)}
@@ -472,11 +313,11 @@ export function TableToolbar({
                     </div>
                   </fieldset>
 
-                  <fieldset style={fieldsetStyle}>
-                    <legend style={legendStyle}>负责人</legend>
-                    <div style={checkListStyle}>
+                  <fieldset className={fieldsetClass}>
+                    <legend className={legendClass}>负责人</legend>
+                    <div className="mt-1 flex flex-col gap-1">
                       {assigneeOptions.map(([value, label]) => (
-                        <label key={value} style={checkLabelStyle}>
+                        <label key={value} className={checkLabelClass}>
                           <input
                             type="checkbox"
                             checked={filterDraft.assignees.includes(value)}
@@ -493,12 +334,12 @@ export function TableToolbar({
                     </div>
                   </fieldset>
 
-                  <fieldset style={fieldsetStyle}>
-                    <legend style={legendStyle}>类型</legend>
-                    <div style={checkListStyle}>
+                  <fieldset className={fieldsetClass}>
+                    <legend className={legendClass}>类型</legend>
+                    <div className="mt-1 flex flex-col gap-1">
                       {(Object.entries(typeLabels) as [NonNullable<Filters['types']>[number], string][]).map(
                         ([value, label]) => (
-                          <label key={value} style={checkLabelStyle}>
+                          <label key={value} className={checkLabelClass}>
                             <input
                               type="checkbox"
                               checked={filterDraft.types.includes(value)}
@@ -516,12 +357,12 @@ export function TableToolbar({
                     </div>
                   </fieldset>
 
-                  <fieldset style={fieldsetStyle}>
-                    <legend style={legendStyle}>优先级</legend>
-                    <div style={checkListStyle}>
+                  <fieldset className={fieldsetClass}>
+                    <legend className={legendClass}>优先级</legend>
+                    <div className="mt-1 flex flex-col gap-1">
                       {(Object.entries(priorityLabels) as [NonNullable<Filters['priorities']>[number], string][]).map(
                         ([value, label]) => (
-                          <label key={value} style={checkLabelStyle}>
+                          <label key={value} className={checkLabelClass}>
                             <input
                               type="checkbox"
                               checked={filterDraft.priorities.includes(value)}
@@ -544,11 +385,11 @@ export function TableToolbar({
                     const visibleOptions = field.options.filter((opt) => opt.enabled || selectedIds.includes(opt.id));
                     if (visibleOptions.length === 0) return null;
                     return (
-                      <fieldset key={field.id} style={fieldsetStyle}>
-                        <legend style={legendStyle}>{field.name}</legend>
-                        <div style={checkListStyle}>
+                      <fieldset key={field.id} className={fieldsetClass}>
+                        <legend className={legendClass}>{field.name}</legend>
+                        <div className="mt-1 flex flex-col gap-1">
                           {visibleOptions.map((opt) => (
-                            <label key={opt.id} style={checkLabelStyle}>
+                            <label key={opt.id} className={checkLabelClass}>
                               <input
                                 type="checkbox"
                                 checked={selectedIds.includes(opt.id)}
@@ -573,11 +414,10 @@ export function TableToolbar({
                   })}
                 </div>
 
-                <div style={panelFooterStyle}>
+                <div className="flex items-center justify-end gap-1.5 border-t border-border pt-2">
                   <button
                     type="button"
-                    className="ws-btn"
-                    style={smallBtnStyle}
+                    className={smallBtnClass}
                     onClick={() =>
                       setFilterDraft({ statusIds: [], assignees: [], types: [], priorities: [], customFields: {} })
                     }
@@ -586,8 +426,7 @@ export function TableToolbar({
                   </button>
                   <button
                     type="button"
-                    className="ws-btn"
-                    style={smallBtnStyle}
+                    className={smallBtnClass}
                     onClick={() => {
                       setFilterDraft(cloneFilters(config.filters));
                       close();
@@ -597,8 +436,7 @@ export function TableToolbar({
                   </button>
                   <button
                     type="button"
-                    className="ws-btn ws-btn-primary"
-                    style={smallBtnStyle}
+                    className={smallPrimaryBtnClass}
                     onClick={() => {
                       applyConfig({ ...config, filters: packFilters(filterDraft) });
                       close();
@@ -618,13 +456,13 @@ export function TableToolbar({
             onDismiss={() => setGroupDraft([...config.groupBy])}
           >
             {(close) => (
-              <div style={panelBodyStyle}>
+              <div className="flex min-w-[17rem] flex-col gap-2.5">
                 {[0, 1, 2].map((index) => (
-                  <div key={index} style={rowItemStyle}>
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <div key={index} className="flex items-center justify-between gap-1.5 text-[13px]">
+                    <label className="inline-flex items-center gap-1.5">
                       <span>第 {index + 1} 级分组</span>
                       <select
-                        style={selectStyle}
+                        className={selectClass}
                         value={groupDraft[index] ?? ''}
                         disabled={index > groupDraft.length}
                         onChange={(event) => {
@@ -649,11 +487,10 @@ export function TableToolbar({
                         ))}
                       </select>
                     </label>
-                    <span style={{ display: 'inline-flex', gap: '4px' }}>
+                    <span className="inline-flex gap-1">
                       <button
                         type="button"
-                        className="ws-btn"
-                        style={smallBtnStyle}
+                        className={smallBtnClass}
                         aria-label={`向上移动分组 ${index + 1}`}
                         disabled={index === 0 || index >= groupDraft.length}
                         onClick={() => setGroupDraft((prev) => swap(prev, index, index - 1))}
@@ -662,8 +499,7 @@ export function TableToolbar({
                       </button>
                       <button
                         type="button"
-                        className="ws-btn"
-                        style={smallBtnStyle}
+                        className={smallBtnClass}
                         aria-label={`向下移动分组 ${index + 1}`}
                         disabled={index >= groupDraft.length - 1}
                         onClick={() => setGroupDraft((prev) => swap(prev, index, index + 1))}
@@ -673,11 +509,10 @@ export function TableToolbar({
                     </span>
                   </div>
                 ))}
-                <div style={panelFooterStyle}>
+                <div className="flex items-center justify-end gap-1.5 border-t border-border pt-2">
                   <button
                     type="button"
-                    className="ws-btn"
-                    style={smallBtnStyle}
+                    className={smallBtnClass}
                     onClick={() => {
                       setGroupDraft([...config.groupBy]);
                       close();
@@ -687,8 +522,7 @@ export function TableToolbar({
                   </button>
                   <button
                     type="button"
-                    className="ws-btn ws-btn-primary"
-                    style={smallBtnStyle}
+                    className={smallPrimaryBtnClass}
                     onClick={() => {
                       applyConfig({ ...config, groupBy: groupDraft });
                       close();
@@ -708,18 +542,17 @@ export function TableToolbar({
             onDismiss={() => setSortDraft(config.sort.map((s) => ({ ...s })))}
           >
             {(close) => (
-              <div style={panelBodyStyle}>
+              <div className="flex min-w-[17rem] flex-col gap-2.5">
                 {sortDraft.length > 0 && (
-                  <ol style={{ margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <ol className="m-0 flex list-decimal flex-col gap-1.5 pl-[18px]">
                     {sortDraft.map((rule, index) => (
-                      <li key={rule.key} style={{ fontSize: '13px' }}>
-                        <div style={rowItemStyle}>
+                      <li key={rule.key} className="text-[13px]">
+                        <div className="flex items-center justify-between gap-1.5 text-[13px]">
                           <span>{columnLabels[rule.key]}</span>
-                          <span style={{ display: 'inline-flex', gap: '4px' }}>
+                          <span className="inline-flex gap-1">
                             <button
                               type="button"
-                              className="ws-btn"
-                              style={smallBtnStyle}
+                              className={smallBtnClass}
                               onClick={() =>
                                 setSortDraft((prev) =>
                                   prev.map((s) =>
@@ -734,8 +567,7 @@ export function TableToolbar({
                             </button>
                             <button
                               type="button"
-                              className="ws-btn"
-                              style={smallBtnStyle}
+                              className={smallBtnClass}
                               disabled={index === 0}
                               onClick={() => setSortDraft((prev) => swap(prev, index, index - 1))}
                             >
@@ -743,8 +575,7 @@ export function TableToolbar({
                             </button>
                             <button
                               type="button"
-                              className="ws-btn"
-                              style={smallBtnStyle}
+                              className={smallBtnClass}
                               onClick={() => setSortDraft((prev) => prev.filter((s) => s.key !== rule.key))}
                             >
                               移除
@@ -755,18 +586,10 @@ export function TableToolbar({
                     ))}
                   </ol>
                 )}
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '8px',
-                    fontSize: '13px',
-                  }}
-                >
+                <label className="flex items-center justify-between gap-2 text-[13px]">
                   <span>添加排序字段</span>
                   <select
-                    style={selectStyle}
+                    className={selectClass}
                     value=""
                     onChange={(event) => {
                       const key = event.target.value as BuiltinColumnKey;
@@ -783,11 +606,10 @@ export function TableToolbar({
                       ))}
                   </select>
                 </label>
-                <div style={panelFooterStyle}>
+                <div className="flex items-center justify-end gap-1.5 border-t border-border pt-2">
                   <button
                     type="button"
-                    className="ws-btn"
-                    style={smallBtnStyle}
+                    className={smallBtnClass}
                     onClick={() => {
                       setSortDraft(config.sort.map((s) => ({ ...s })));
                       close();
@@ -797,8 +619,7 @@ export function TableToolbar({
                   </button>
                   <button
                     type="button"
-                    className="ws-btn ws-btn-primary"
-                    style={smallBtnStyle}
+                    className={smallPrimaryBtnClass}
                     onClick={() => {
                       applyConfig({ ...config, sort: sortDraft });
                       close();
@@ -818,11 +639,11 @@ export function TableToolbar({
             onDismiss={() => setColumnsDraft({ columns: [...config.columns], titlePinned: config.titlePinned })}
           >
             {(close) => (
-              <div style={panelBodyStyle}>
-                <fieldset style={fieldsetStyle}>
-                  <legend style={legendStyle}>列设置</legend>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
-                    <label style={checkLabelStyle}>
+              <div className="flex min-w-[17rem] flex-col gap-2.5">
+                <fieldset className={fieldsetClass}>
+                  <legend className={legendClass}>列设置</legend>
+                  <div className="mt-1 flex flex-col gap-2">
+                    <label className={checkLabelClass}>
                       <input
                         type="checkbox"
                         checked={columnsDraft.titlePinned}
@@ -832,46 +653,31 @@ export function TableToolbar({
                       />
                       冻结标题列
                     </label>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                      {columnsDraft.columns.map((key, index) => (
-                        <div key={key} style={rowItemStyle}>
-                          <span>{getColumnLabel(key)}</span>
-                          <span style={{ display: 'inline-flex', gap: '4px' }}>
-                            <button
-                              type="button"
-                              className="ws-btn"
-                              style={smallBtnStyle}
-                              aria-label={`向左移动${getColumnLabel(key)}列`}
-                              disabled={index === 0}
-                              onClick={() =>
-                                setColumnsDraft((prev) => ({
-                                  ...prev,
-                                  columns: swap(prev.columns, index, index - 1),
-                                }))
-                              }
-                            >
-                              <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              className="ws-btn"
-                              style={smallBtnStyle}
-                              aria-label={`向右移动${getColumnLabel(key)}列`}
-                              disabled={index >= columnsDraft.columns.length - 1}
-                              onClick={() =>
-                                setColumnsDraft((prev) => ({
-                                  ...prev,
-                                  columns: swap(prev.columns, index, index + 1),
-                                }))
-                              }
-                            >
-                              <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
-                            </button>
+                    <SortableList
+                      as="ul"
+                      className="m-0 flex list-none flex-col gap-1 p-0"
+                      items={columnsDraft.columns}
+                      getId={(key) => key}
+                      onReorder={(orderedIds) =>
+                        setColumnsDraft((prev) => ({
+                          ...prev,
+                          columns: orderedIds as ColumnKey[],
+                        }))
+                      }
+                    >
+                      {(orderedColumns) =>
+                        orderedColumns.map((key) => (
+                          <SortableRow
+                            key={key}
+                            id={key}
+                            handleLabel={`拖动排序 ${getColumnLabel(key)}列`}
+                            className="flex items-center justify-between gap-1.5 rounded-sm py-0.5 text-[13px]"
+                          >
+                            <span className="flex-1 truncate">{getColumnLabel(key)}</span>
                             {key !== 'title' && (
                               <button
                                 type="button"
-                                className="ws-btn"
-                                style={smallBtnStyle}
+                                className={smallBtnClass}
                                 onClick={() =>
                                   setColumnsDraft((prev) => ({
                                     ...prev,
@@ -882,20 +688,19 @@ export function TableToolbar({
                                 隐藏
                               </button>
                             )}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
+                          </SortableRow>
+                        ))
+                      }
+                    </SortableList>
                     {allColumns.some((k) => !columnsDraft.columns.includes(k)) && (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                      <div className="flex flex-wrap gap-1">
                         {allColumns
                           .filter((k) => !columnsDraft.columns.includes(k))
                           .map((k) => (
                             <button
                               key={k}
                               type="button"
-                              className="ws-btn"
-                              style={smallBtnStyle}
+                              className={smallBtnClass}
                               onClick={() => setColumnsDraft((prev) => ({ ...prev, columns: [...prev.columns, k] }))}
                             >
                               显示{getColumnLabel(k)}
@@ -903,11 +708,10 @@ export function TableToolbar({
                           ))}
                       </div>
                     )}
-                    <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <div className="flex justify-end">
                       <button
                         type="button"
-                        className="ws-btn ws-btn-primary"
-                        style={smallBtnStyle}
+                        className={smallPrimaryBtnClass}
                         onClick={() => {
                           applyConfig({
                             ...config,
@@ -923,14 +727,14 @@ export function TableToolbar({
                   </div>
                 </fieldset>
 
-                <div style={menuLinksStyle}>
+                <div className="flex flex-col gap-1 border-t border-border pt-2">
                   <a
                     href={exportHref}
                     onClick={() => {
                       setColumnsDraft({ columns: [...config.columns], titlePinned: config.titlePinned });
                       close();
                     }}
-                    style={menuLinkStyle}
+                    className="flex items-center gap-1.5 rounded-sm px-2 py-1.5 text-[13px] text-foreground no-underline transition-colors hover:bg-muted"
                   >
                     <Download size={14} strokeWidth={1.75} aria-hidden="true" />
                     导出 CSV
@@ -942,7 +746,7 @@ export function TableToolbar({
                         setColumnsDraft({ columns: [...config.columns], titlePinned: config.titlePinned });
                         close();
                       }}
-                      style={menuLinkStyle}
+                      className="flex items-center gap-1.5 rounded-sm px-2 py-1.5 text-[13px] text-foreground no-underline transition-colors hover:bg-muted"
                     >
                       已归档
                     </Link>
@@ -953,7 +757,7 @@ export function TableToolbar({
           </WorkspacePopover>
         </div>
 
-        <div style={rightGroupStyle}>
+        <div className="flex shrink-0 items-center gap-2">
           {canCreate && (
             <CreateItemDialog
               project={project}
@@ -967,7 +771,11 @@ export function TableToolbar({
       </div>
 
       {archived && (
-        <div role="region" aria-label="归档模式" className="ws-archive-banner" style={archiveBannerStyle}>
+        <div
+          role="region"
+          aria-label="归档模式"
+          className="ws-archive-banner mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-md border border-[var(--ws-warn-border)] bg-[var(--ws-warn-bg)] px-3.5 py-2.5 text-[13px] font-medium text-[var(--ws-warn-fg)]"
+        >
           <span>当前正在查看已归档工作项（只读列表，可恢复工作项）。</span>
           <Link href={activeHref} className="ws-btn">
             返回当前工作项

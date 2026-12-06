@@ -6,6 +6,7 @@ import { createItem, editItem } from '../../src/server/work-items/commands';
 import { listStatuses, saveIteration, saveStatus, setStatusEnabled } from '../../src/server/work-items/settings';
 import { startTestWeb } from '../support/fixtures';
 import { withTestDatabase } from '../support/setup-db';
+import { pickOption } from '../support/ui-helpers';
 
 const password = 'P2 pages style password 2026!';
 
@@ -198,7 +199,6 @@ test.describe.serial('P2 app pages style unification (Task 2: work item detail)'
   let itemId = '';
   let conflictItemId = '';
   let inProgressId = '';
-  let completedId = '';
   let extraStartedId = '';
 
   test.beforeAll(async () => {
@@ -220,9 +220,7 @@ test.describe.serial('P2 app pages style unification (Task 2: work item detail)'
       });
       const statuses = await listStatuses(root, projectId);
       const started = statuses.find((s) => s.category === 'started')!;
-      const completed = statuses.find((s) => s.category === 'completed')!;
       inProgressId = started.id;
-      completedId = completed.id;
       const extraStarted = await saveStatus(root, projectId, { name: '待评审', category: 'started' });
       extraStartedId = extraStarted.id;
 
@@ -286,19 +284,19 @@ test.describe.serial('P2 app pages style unification (Task 2: work item detail)'
 
       await page.getByLabel('标题', { exact: true }).fill('已更新工作项标题');
       await page.getByLabel('详情描述').fill('第一行详情\n第二行验收标准');
-      await page.getByRole('combobox', { name: '状态', exact: true }).selectOption(extraStartedId);
-      await page.getByRole('combobox', { name: '优先级', exact: true }).selectOption('urgent');
+      await pickOption(page, '状态', '待评审', true);
+      await pickOption(page, '优先级', '紧急', true);
       await page.getByLabel('截止日期').fill('2026-12-12');
       await page.getByRole('button', { name: '保存工作项', exact: true }).click();
 
-      await page.waitForLoadState('networkidle');
+      await expect(page.getByText(/已保存工作项/)).toBeVisible();
       await page.reload();
 
       await expect(page.getByRole('heading', { level: 1 })).toContainText('DET-1 · 已更新工作项标题');
       await expect(page.getByLabel('标题', { exact: true })).toHaveValue('已更新工作项标题');
       await expect(page.getByLabel('详情描述')).toHaveValue('第一行详情\n第二行验收标准');
-      await expect(page.getByRole('combobox', { name: '状态', exact: true })).toHaveValue(extraStartedId);
-      await expect(page.getByRole('combobox', { name: '优先级', exact: true })).toHaveValue('urgent');
+      await expect(page.getByRole('combobox', { name: '状态', exact: true })).toContainText('待评审');
+      await expect(page.getByRole('combobox', { name: '优先级', exact: true })).toContainText('紧急');
       await expect(page.getByLabel('截止日期')).toHaveValue('2026-12-12');
 
       await page.setViewportSize({ width: 390, height: 844 });
@@ -364,12 +362,12 @@ test.describe.serial('P2 app pages style unification (Task 2: work item detail)'
 
       const restoreStatusSelect = page.getByRole('combobox', { name: '恢复后状态', exact: true });
       await expect(restoreStatusSelect).toBeVisible();
-      await expect(restoreStatusSelect).toHaveAttribute('required', '');
-      await restoreStatusSelect.selectOption(completedId);
+      await expect(restoreStatusSelect).toHaveAttribute('aria-required', 'true');
+      await pickOption(page, '恢复后状态', '已完成', true);
       await page.getByRole('button', { name: '恢复工作项', exact: true }).click();
 
       await expect(page.getByRole('button', { name: '保存工作项', exact: true })).toBeVisible();
-      await expect(page.getByRole('combobox', { name: '状态', exact: true })).toHaveValue(completedId);
+      await expect(page.getByRole('combobox', { name: '状态', exact: true })).toContainText('已完成');
     } finally {
       await ctx.close();
     }

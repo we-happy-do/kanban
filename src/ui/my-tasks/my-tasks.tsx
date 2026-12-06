@@ -3,12 +3,14 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useMemo, useState, type FormEvent } from 'react';
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import type { ErrorCode, Id } from '@/server/contracts';
 import type { ItemDetailPayload } from '@/server/work-items/detail';
 import type { MyTaskItem, MyTasksCategory, MyTasksOrder, MyTasksResult } from '@/server/work-items/my-tasks';
-import type { WorkItem, WorkItemEditPatch } from '@/server/work-items/types';
+import type { Status, WorkItem, WorkItemEditPatch } from '@/server/work-items/types';
 import { ItemDetailDrawer } from '@/ui/item-detail/item-detail-drawer';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
+import { StatusSelect } from '@/ui/workspace/status-select';
 import { allowedStatusOptions } from '@/ui/workspace/workflow-helpers';
 
 export type MyTasksFilters = {
@@ -192,9 +194,22 @@ export function MyTasksWorkbench({
     const projectWorkflow = result.workflowsByProject[row.projectId];
     const allowed = allowedStatusOptions(projectStatuses, projectWorkflow, row.type, row.statusId);
     const hasCurrent = allowed.some((s) => s.id === row.statusId);
-    const options = hasCurrent
+    const currentFromProject = projectStatuses.find((s) => s.id === row.statusId);
+    const options: Status[] = hasCurrent
       ? allowed
-      : [{ id: row.statusId, name: row.statusName, category: row.statusCategory }, ...allowed];
+      : [
+          currentFromProject ?? {
+            id: row.statusId,
+            name: row.statusName,
+            category: row.statusCategory,
+            color: null,
+            position: 0,
+            isDefault: false,
+            enabled: false,
+            applicableTypes: [row.type],
+          },
+          ...allowed,
+        ];
 
     const isOpen = row.statusCategory !== 'completed';
     const isOverdue = isOpen && Boolean(row.dueDate && row.dueDate < today);
@@ -227,20 +242,14 @@ export function MyTasksWorkbench({
             {priorityLabels[row.priority]}
           </span>
           {row.dueDate && <span className={dueClass}>{isOverdue ? `已逾期 ${row.dueDate}` : row.dueDate}</span>}
-          <select
-            className="mt-status-select"
-            data-category={row.statusCategory}
-            aria-label={`修改 ${row.projectCode}-${row.number} 状态`}
+          <StatusSelect
+            compact
+            statuses={options}
             value={row.statusId}
+            ariaLabel={`修改 ${row.projectCode}-${row.number} 状态`}
             disabled={Boolean(pendingIds[row.id])}
-            onChange={(event) => handleStatusChange(row, event.target.value)}
-          >
-            {options.map((opt) => (
-              <option key={opt.id} value={opt.id}>
-                {opt.name}
-              </option>
-            ))}
-          </select>
+            onValueChange={(nextStatusId) => handleStatusChange(row, nextStatusId)}
+          />
         </div>
       </li>
     );
@@ -272,19 +281,30 @@ export function MyTasksWorkbench({
       </section>
 
       <div className="mt-toolbar">
-        <select
-          className="mt-filter-select"
-          aria-label="按项目筛选"
-          value={filters.projectId}
-          onChange={(event) => navigateWith({ projectId: event.target.value })}
+        <Select
+          value={filters.projectId || '__all__'}
+          onValueChange={(next) => {
+            if (next === null) return;
+            navigateWith({ projectId: next === '__all__' ? '' : next });
+          }}
         >
-          <option value="">全部项目（{result.projects.length}）</option>
-          {result.projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.code} · {p.name}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger aria-label="按项目筛选" className="h-[34px] w-auto min-w-[10.5rem]">
+            {filters.projectId
+              ? (() => {
+                  const found = result.projects.find((p) => p.id === filters.projectId);
+                  return found ? `${found.code} · ${found.name}` : `全部项目（${result.projects.length}）`;
+                })()
+              : `全部项目（${result.projects.length}）`}
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">全部项目（{result.projects.length}）</SelectItem>
+            {result.projects.map((p) => (
+              <SelectItem key={p.id} value={p.id}>
+                {p.code} · {p.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
 
         <div className="mt-segmented" role="group" aria-label="按状态分类筛选">
           {categoryOptions.map((opt) => (

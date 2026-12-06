@@ -1,6 +1,6 @@
 'use client';
 
-import { GripVertical, MoreHorizontal, Plus } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Ban, GripVertical, MoreHorizontal, Pencil, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -36,6 +36,14 @@ import type {
   CreateItemInlineResult,
   ManageProjectStatusInput,
 } from '@/app/projects/[projectId]/actions';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { Id } from '@/server/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { ViewConfig } from '@/server/views/queries';
@@ -45,6 +53,7 @@ import { priorityLabels, typeLabels } from '../table/config';
 import { formatCustomFieldDisplay } from '../workspace/custom-field-view';
 import { allowedStatusOptions, pickQuickCreateType, type ProjectWorkflowConfig } from '../workspace/workflow-helpers';
 import { resolveStatusColor } from '../workspace/status-colors';
+import { StatusSelect } from '../workspace/status-select';
 import { notifySuccess } from '../workspace/toast';
 import { BoardToolbar } from './board-toolbar';
 import {
@@ -580,88 +589,37 @@ function ColumnHeaderMenu({
   onMoveRight: () => void;
   onDisable: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuId = useId();
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-    const onPointerDown = (event: MouseEvent | PointerEvent) => {
-      const target = event.target as Node | null;
-      if (target && rootRef.current && !rootRef.current.contains(target)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('pointerdown', onPointerDown);
-    };
-  }, [open]);
-
-  function choose(action: () => void) {
-    setOpen(false);
-    action();
-  }
-
   return (
-    <div ref={rootRef} className="board-col-menu">
-      <button
-        ref={triggerRef}
-        type="button"
-        className="board-col-menu-trigger"
-        aria-label={`列操作 ${statusName}`}
-        aria-expanded={open}
-        aria-haspopup="menu"
-        aria-controls={open ? menuId : undefined}
-        disabled={busy}
-        onClick={() => setOpen((prev) => !prev)}
-      >
-        <MoreHorizontal size={15} strokeWidth={1.75} aria-hidden="true" />
-      </button>
-      {open && (
-        <div id={menuId} role="menu" aria-label={`${statusName} 列操作`} className="board-col-menu-panel">
-          <button type="button" role="menuitem" className="board-col-menu-item" onClick={() => choose(onEdit)}>
+    <div className="board-col-menu">
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          type="button"
+          className="board-col-menu-trigger"
+          aria-label={`列操作 ${statusName}`}
+          disabled={busy}
+        >
+          <MoreHorizontal size={15} strokeWidth={1.75} aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent aria-label={`${statusName} 列操作`}>
+          <DropdownMenuItem onClick={onEdit}>
+            <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
             编辑状态
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="board-col-menu-item"
-            disabled={!canMoveLeft || busy}
-            onClick={() => choose(onMoveLeft)}
-          >
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={!canMoveLeft || busy} onClick={onMoveLeft}>
+            <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
             左移
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="board-col-menu-item"
-            disabled={!canMoveRight || busy}
-            onClick={() => choose(onMoveRight)}
-          >
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={!canMoveRight || busy} onClick={onMoveRight}>
+            <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
             右移
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="board-col-menu-item board-col-menu-danger"
-            disabled={busy}
-            onClick={() => choose(onDisable)}
-          >
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive" disabled={busy} onClick={onDisable}>
+            <Ban size={14} strokeWidth={1.75} aria-hidden="true" />
             停用
-          </button>
-        </div>
-      )}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }
@@ -825,17 +783,23 @@ function Card({
             </span>
           )}
           {cardFields.estimateDays && item.estimateDays !== null && (
-            <span className="board-chip board-chip-estimate" title={`预估人天：${item.estimateDays} 天`}>
-              {formatDays(item.estimateDays)}天
-            </span>
+            <Tooltip>
+              <TooltipTrigger render={<span className="board-chip board-chip-estimate" />}>
+                {formatDays(item.estimateDays)}天
+              </TooltipTrigger>
+              <TooltipContent>预估人天：{item.estimateDays} 天</TooltipContent>
+            </Tooltip>
           )}
           {cardFields.startDate && item.startDate && (
-            <span
-              className="board-chip board-chip-schedule"
-              title={`计划开始：${item.startDate}${item.dueDate ? `，截止：${item.dueDate}` : ''}`}
-            >
-              {item.dueDate ? `${item.startDate} ~ ${item.dueDate}` : `始 ${item.startDate}`}
-            </span>
+            <Tooltip>
+              <TooltipTrigger render={<span className="board-chip board-chip-schedule" />}>
+                {item.dueDate ? `${item.startDate} ~ ${item.dueDate}` : `始 ${item.startDate}`}
+              </TooltipTrigger>
+              <TooltipContent>
+                计划开始：{item.startDate}
+                {item.dueDate ? `，截止：${item.dueDate}` : ''}
+              </TooltipContent>
+            </Tooltip>
           )}
           {cardFields.dueDate && item.dueDate && (
             <span
@@ -846,18 +810,31 @@ function Card({
             </span>
           )}
           {cardFields.childProgress && item.childProgress && (
-            <span
-              className="board-chip board-chip-progress"
-              aria-label={`子任务进度 ${item.childProgress.completed}/${item.childProgress.total}`}
-              title={`子工作项已完成 ${item.childProgress.completed}/${item.childProgress.total}`}
-            >
-              {item.childProgress.completed}/{item.childProgress.total}
-            </span>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <span
+                    className="board-chip board-chip-progress"
+                    aria-label={`子任务进度 ${item.childProgress.completed}/${item.childProgress.total}`}
+                  />
+                }
+              >
+                {item.childProgress.completed}/{item.childProgress.total}
+              </TooltipTrigger>
+              <TooltipContent>
+                子工作项已完成 {item.childProgress.completed}/{item.childProgress.total}
+              </TooltipContent>
+            </Tooltip>
           )}
           {customChips.map(({ def, display }) => (
-            <span key={def.id} className="board-chip board-chip-custom" title={`${def.name}：${display}`}>
-              {def.name}: {display}
-            </span>
+            <Tooltip key={def.id}>
+              <TooltipTrigger render={<span className="board-chip board-chip-custom" />}>
+                {def.name}: {display}
+              </TooltipTrigger>
+              <TooltipContent>
+                {def.name}：{display}
+              </TooltipContent>
+            </Tooltip>
           ))}
         </div>
       )}
@@ -869,21 +846,17 @@ function Card({
         </p>
       )}
 
-      <label className="board-card-status">
-        流转状态{' '}
-        <select
-          aria-label={`流转状态 ${short}`}
+      <div className="board-card-status">
+        <span>流转状态</span>
+        <StatusSelect
+          compact
+          statuses={options}
           value={source.statusId}
+          ariaLabel={`流转状态 ${short}`}
           disabled={busy}
-          onChange={(e) => move(item, source, { ...source, statusId: e.target.value })}
-        >
-          {options.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </select>
-      </label>
+          onValueChange={(statusId) => move(item, source, { ...source, statusId })}
+        />
+      </div>
     </article>
   );
 }

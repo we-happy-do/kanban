@@ -208,10 +208,12 @@ test.describe.serial('WCAG 2 A/AA automated accessibility gate across core route
 
     // Open 筛选 popover state
     await page.getByRole('button', { name: /^筛选/ }).click();
-    await expect(page.getByRole('dialog')).toBeVisible();
+    const filterDialog = page.getByRole('dialog');
+    await expect(filterDialog).toBeVisible();
+    await expect(filterDialog).toHaveCSS('opacity', '1');
     await expectNoSeriousA11yViolations(page, '/projects/<id> (filter popover open)');
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(filterDialog).toHaveCount(0);
 
     // Open right detail drawer ?item=<id> state
     await page.goto(`${web!.url}/projects/${projectId}?scope=${activeIterId}&item=${parentItemId}`);
@@ -254,7 +256,9 @@ test.describe.serial('WCAG 2 A/AA automated accessibility gate across core route
     await expectNoSeriousA11yViolations(page, '/workload (overview)');
 
     await page.getByRole('button', { name: '容量设置', exact: true }).click();
-    await expect(page.locator('dialog.wl-modal[open]')).toBeVisible();
+    const capacityModal = page.getByRole('dialog', { name: '容量与工作日设置' });
+    await expect(capacityModal).toBeVisible();
+    await expect(capacityModal).toHaveCSS('opacity', '1');
     await expectNoSeriousA11yViolations(page, '/workload (capacity modal open)');
   });
 

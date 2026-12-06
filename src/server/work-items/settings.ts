@@ -211,3 +211,37 @@ export async function reorderStatus(actor: Actor, projectId: Id, id: Id, directi
       );
   });
 }
+
+export async function reorderStatuses(actor: Actor, projectId: Id, orderedIds: readonly Id[]): Promise<Status[]> {
+  const normalizedIds = parse(z.array(idSchema), [...orderedIds]).map((id) => id.toLowerCase());
+  return transaction(async (client) => {
+    await lockProject(client, actor, projectId, 'admin');
+    const { rows: existing } = await client.query<{ id: Id }>(
+      'select id from statuses where project_id=$1 order by position,id',
+      [projectId],
+    );
+    const existingSet = new Set(existing.map((row) => row.id));
+    const uniqueIds = new Set(normalizedIds);
+    if (
+      normalizedIds.length !== existing.length ||
+      uniqueIds.size !== existing.length ||
+      normalizedIds.some((id) => !existingSet.has(id))
+    ) {
+      throw new DomainError('invalid', '状态排序列表必须包含当前项目的全部状态且不能重复');
+    }
+    if (normalizedIds.length > 0) {
+      await client.query(
+        `update statuses as s
+        set position=ord.pos::int
+        from unnest($2::uuid[]) with ordinality as ord(id,pos)
+        where s.project_id=$1 and s.id=ord.id`,
+        [projectId, normalizedIds],
+      );
+    }
+    return (
+      await client.query<Status>(`select ${statusColumns} from statuses where project_id=$1 order by position,id`, [
+        projectId,
+      ])
+    ).rows;
+  });
+}
