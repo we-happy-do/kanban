@@ -39,7 +39,9 @@
 - 语言约定：UI 文案（`lang="zh-CN"`）、文档与规范统一使用中文。
 - 禁止手改或提交：`.next*/`、`next-env.d.ts`、`*.tsbuildinfo`、`playwright-report/`、`test-results/`、`.env`（仅 `.env.example` 入库）。
 - `db/migrations/` 已提交 SQL 只增不改（按序号递增，如 `006_*.sql`），生产升级不靠回滚表结构。
-- 零外部 UI/样式框架：禁止引入 Tailwind 或通用 UI 组件库，沿用原生 CSS 与 `src/ui/workspace/workspace.css` 的 `.ws-page` / `--ws-*` 令牌；统计图表允许按需使用 `echarts/core` + `SVGRenderer`（不引入第三方 React 包装器）。
+- 样式与 UI 底座边界：采用 **Tailwind CSS v4**（`@tailwindcss/postcss`）与 **`shadcn/ui`（`@base-ui/react` 底座，组件源码归属 `src/components/ui/`）**，严格沿用 `--ws-*` 浅色视觉令牌为唯一色板来源；**禁止引入带预设视觉体系的通用组件库**（如 Ant Design、MUI、Chakra UI、Arco、Semi）或运行时 CSS-in-JS 库。
+- 新旧样式红线：既有 10 个 `src/ui/**/*.css` 文件统一在 `src/app/globals.css` 以 `@layer legacy` 导入，**禁止在组件/页面 TSX 中新增或保留零散全局 CSS 导入**；新页面与重构组件优先使用 Tailwind v4 工具类与 `src/components/ui/` 原语，禁止新增百行内联 `CSSProperties` 样式对象。
+- 允许的原子工具包：图标 `lucide-react`、轻提示 `sonner`、拖拽 `@dnd-kit/{core,sortable,utilities}`、图表 `echarts/core + SVGRenderer`、日历/日期 `react-day-picker` + `date-fns`、URL 状态 `nuqs`、安全 Markdown `react-markdown` + `remark-gfm`、离线字体 `@fontsource-variable/inter`、无障碍测试 `@axe-core/playwright`（devDep）。
 - 领域与安全红线：`statuses.category` 仅允许 `unstarted | started | completed`；受保护写操作须经 `requireBusinessActor` + `requireSameOrigin()` 并在事务内加锁；禁止移除/停用工作区或项目最后一位有效管理员；`/api/v1/*` 与 `/api/mcp` 保持只读兼容且禁返邮箱、登录名、任务描述与凭据。
 
 ## 关键文档索引

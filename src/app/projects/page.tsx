@@ -1,7 +1,4 @@
 import Link from 'next/link';
-import '@/ui/workspace/workspace.css';
-import '@/ui/shell/app-shell.css';
-import '@/ui/management/management.css';
 import { canAdministerWorkspace } from '@/server/accounts/admin';
 import { listVisibleProjects } from '@/server/projects/access';
 import { AppTopBar } from '@/ui/shell/app-topbar';

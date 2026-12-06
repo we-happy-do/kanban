@@ -1,5 +1,6 @@
 'use client';
 
+import { Plus, Search } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useId, useState, useTransition, type FormEvent } from 'react';
@@ -250,6 +251,7 @@ export function HierarchySection({
                 onChange={(event) => setSearch(event.currentTarget.value)}
               />
               <button type="submit" className="ws-btn" disabled={pending || searching}>
+                <Search size={14} strokeWidth={1.75} aria-hidden="true" />
                 搜索
               </button>
               <button type="button" className="ws-btn" disabled={pending} onClick={() => setPickerOpen(false)}>
@@ -331,8 +333,14 @@ export function HierarchySection({
                 disabled={pending}
                 onChange={(event) => setChildTitle(event.currentTarget.value)}
               />
-              <button type="submit" className="ws-btn" disabled={pending || !childTitle.trim()}>
-                + 添加子任务
+              <button
+                type="submit"
+                className="ws-btn"
+                aria-label="+ 添加子任务"
+                disabled={pending || !childTitle.trim()}
+              >
+                <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
+                添加子任务
               </button>
             </form>
             {currentIterationArchived && (

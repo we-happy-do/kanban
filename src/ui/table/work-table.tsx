@@ -1,5 +1,6 @@
 'use client';
 
+import { ChevronDown, ChevronRight, Pencil } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from 'react';
@@ -17,10 +18,10 @@ import {
   type ProjectWorkflowConfig,
 } from '../workspace/workflow-helpers';
 import { resolveStatusColor } from '../workspace/status-colors';
+import { notifySuccess } from '../workspace/toast';
 import type { TableMutation } from './actions';
 import { AssigneeCell, assigneeLabel } from './assignee-cell';
 import { columnLabels, priorityLabels, typeLabels } from './config';
-import './table.css';
 
 type Props = {
   project: ProjectRef;
@@ -79,7 +80,7 @@ export function WorkTable({
       return next;
     });
   }
-  const [notice, setNotice] = useState<{ text: string; error?: boolean; id?: Id }>();
+  const [error, setError] = useState<{ text: string; id?: Id } | null>(null);
   const [pending, start] = useTransition();
   const remapDialog = useRef<HTMLDialogElement>(null);
   const remapTitleId = useId();
@@ -108,7 +109,7 @@ export function WorkTable({
         const res = await mutate(operation);
         if (!res.ok) {
           callbacks?.reset?.();
-          setNotice({ text: res.error, error: true, id: row?.id });
+          setError({ text: res.error, id: row?.id });
           return;
         }
         if (operation.kind === 'move' || (operation.kind === 'bulk-update' && operation.operation.kind === 'archive')) {
@@ -133,11 +134,12 @@ export function WorkTable({
                 : operation.kind === 'archive'
                   ? '已归档。'
                   : '已恢复。';
-        setNotice({ text, id: row?.id });
+        setError(null);
+        notifySuccess(text, row ? { actionLabel: '查看详情', href: detail(row.id) } : undefined);
         router.refresh();
       } catch {
         callbacks?.reset?.();
-        setNotice({ text: '保存失败，请刷新后重试。', error: true, id: row?.id });
+        setError({ text: '保存失败，请刷新后重试。', id: row?.id });
       }
     });
 
@@ -170,7 +172,7 @@ export function WorkTable({
     if (!createItem) return;
     const trimmed = title.trim();
     if (!trimmed) {
-      setNotice({ text: '标题不能为空。', error: true });
+      setError({ text: '标题不能为空。' });
       return;
     }
     start(async () => {
@@ -180,14 +182,18 @@ export function WorkTable({
           ...(status ? { statusId: status.id, type: pickQuickCreateType(status, config.filters.types) } : {}),
         });
         if (!res.ok) {
-          setNotice({ text: res.error, error: true });
+          setError({ text: res.error });
           return;
         }
         clear();
-        setNotice({ text: `已创建 ${project.code}-${res.item.number}：${res.item.title}`, id: res.item.id });
+        setError(null);
+        notifySuccess(`已创建 ${project.code}-${res.item.number}：${res.item.title}`, {
+          actionLabel: '查看详情',
+          href: detail(res.item.id),
+        });
         router.refresh();
       } catch {
-        setNotice({ text: '创建失败，请刷新后重试。', error: true });
+        setError({ text: '创建失败，请刷新后重试。' });
       }
     });
   }
@@ -438,7 +444,11 @@ export function WorkTable({
                   aria-label={isCollapsed ? `展开 ${short} 的子工作项` : `折叠 ${short} 的子工作项`}
                   onClick={() => toggleParent(row.id)}
                 >
-                  {isCollapsed ? '▸' : '▾'}
+                  {isCollapsed ? (
+                    <ChevronRight size={14} strokeWidth={1.75} aria-hidden="true" />
+                  ) : (
+                    <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
+                  )}
                 </button>
               ) : null}
               {row.depth === 0 && row.parentNumber !== null && (
@@ -471,7 +481,7 @@ export function WorkTable({
                 disabled={pending}
                 onClick={() => setEditingId(row.id)}
               >
-                ✎
+                <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
               </button>
             )}
           </div>
@@ -581,7 +591,7 @@ export function WorkTable({
         const commitEstimate = (element: HTMLInputElement) => {
           if (element.validity.badInput) {
             element.value = currentText;
-            setNotice({ text: '预估人天格式无效，请输入 0–999 的数字（最多两位小数）。', error: true, id: row.id });
+            setError({ text: '预估人天格式无效，请输入 0–999 的数字（最多两位小数）。', id: row.id });
             return;
           }
           const trimmed = element.value.trim();
@@ -597,7 +607,7 @@ export function WorkTable({
           const parsed = Number(trimmed);
           if (!Number.isFinite(parsed) || parsed < 0 || parsed > 999 || Math.round(parsed * 100) / 100 !== parsed) {
             element.value = currentText;
-            setNotice({ text: '预估人天须在 0–999 之间且最多两位小数。', error: true, id: row.id });
+            setError({ text: '预估人天须在 0–999 之间且最多两位小数。', id: row.id });
             return;
           }
           if (parsed === row.estimateDays) return;
@@ -900,11 +910,11 @@ export function WorkTable({
         </div>
       )}
 
-      {notice && (
-        <p role={notice.error ? 'alert' : 'status'} className={notice.error ? 'ws-alert' : 'ws-notice'}>
-          {notice.text}{' '}
-          {notice.id && (
-            <Link href={detail(notice.id)} scroll={false} className="work-notice-link">
+      {error && (
+        <p role="alert" className="ws-alert">
+          {error.text}{' '}
+          {error.id && (
+            <Link href={detail(error.id)} scroll={false} className="work-notice-link">
               查看详情
             </Link>
           )}

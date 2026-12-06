@@ -1,9 +1,11 @@
 'use client';
 
+import { ChevronDown } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 export type WorkspacePopoverProps = {
   label: ReactNode;
+  icon?: ReactNode;
   ariaLabel?: string;
   badge?: number;
   align?: 'left' | 'right';
@@ -14,6 +16,7 @@ export type WorkspacePopoverProps = {
 
 export function WorkspacePopover({
   label,
+  icon,
   ariaLabel,
   badge,
   align = 'left',
@@ -123,10 +126,11 @@ export function WorkspacePopover({
         aria-label={ariaLabel}
         onClick={toggle}
       >
+        {icon}
         <span className="ws-popover-trigger-label">{label}</span>
         {typeof badge === 'number' && badge > 0 && <span className="ws-popover-badge">{badge}</span>}
         <span className="ws-popover-caret" aria-hidden="true">
-          ▾
+          <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
         </span>
       </button>
       {open && (

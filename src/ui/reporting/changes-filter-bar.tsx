@@ -1,5 +1,6 @@
 'use client';
 
+import { Globe, Search } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import type { TypeFilter } from '@/server/contracts';
@@ -150,7 +151,10 @@ export function ChangesFilterBar({
             );
           })}
         </div>
-        <span className="report-tz-badge">本地时区 {base.timeZone}</span>
+        <span className="report-tz-badge">
+          <Globe size={14} strokeWidth={1.75} aria-hidden="true" />
+          本地时区 {base.timeZone}
+        </span>
       </div>
 
       <form onSubmit={handleSubmit} className="report-changes-form">
@@ -222,6 +226,7 @@ export function ChangesFilterBar({
         </div>
         <div className="report-filter-submit">
           <button type="submit" className="ws-btn ws-btn-primary">
+            <Search size={14} strokeWidth={1.75} aria-hidden="true" />
             查询变更
           </button>
         </div>

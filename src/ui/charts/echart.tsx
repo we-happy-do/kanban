@@ -1,8 +1,8 @@
 'use client';
 
+import { Download } from 'lucide-react';
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { echarts, type ECElementEvent, type ECharts, type EChartsCoreOption } from './echarts-setup';
-import './charts.css';
 
 export type EChartDatumClick = {
   seriesName?: string;
@@ -130,6 +130,7 @@ export function EChart({
       {showInlineExport && (
         <div className="chart-host-header">
           <button type="button" className="chart-export-btn" onClick={handleExport}>
+            <Download size={14} strokeWidth={1.75} aria-hidden="true" />
             导出图片
           </button>
         </div>

@@ -1,6 +1,4 @@
 import type { ReactNode } from 'react';
-import '../workspace/workspace.css';
-import './app-shell.css';
 
 export type AppTopBarProps = {
   title: string;

@@ -1,5 +1,6 @@
 'use client';
 
+import { X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { SaveCapacityConfigInput } from '@/app/workload/actions';
 import type { Id } from '@/server/contracts';
@@ -245,7 +246,7 @@ export function CapacityModal({ open, month, snapshot, activeMembers, saveAction
             disabled={submitting}
             onClick={onClose}
           >
-            ×
+            <X size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </header>
 

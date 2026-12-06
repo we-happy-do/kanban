@@ -1,5 +1,6 @@
 'use client';
 
+import { Columns3, Layers, Search, Settings, SlidersHorizontal } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent, type ReactNode } from 'react';
@@ -137,16 +138,30 @@ export function BoardToolbar({
     <div className="board-toolbar" role="toolbar" aria-label="看板工具栏">
       <div className="board-toolbar-left">
         <form onSubmit={submitSearch} className="board-search-form">
-          <input
-            key={search}
-            aria-label="搜索标题或编号"
-            name="q"
-            type="search"
-            placeholder="搜索标题或编号"
-            defaultValue={search}
-            maxLength={240}
-            className="board-search-input"
-          />
+          <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', maxWidth: '100%' }}>
+            <Search
+              size={14}
+              strokeWidth={1.75}
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                left: '9px',
+                color: 'var(--ws-text-muted)',
+                pointerEvents: 'none',
+              }}
+            />
+            <input
+              key={search}
+              aria-label="搜索标题或编号"
+              name="q"
+              type="search"
+              placeholder="搜索标题或编号"
+              defaultValue={search}
+              maxLength={240}
+              className="board-search-input"
+              style={{ paddingLeft: '28px' }}
+            />
+          </span>
           <button type="submit" className="ws-btn">
             搜索
           </button>
@@ -156,6 +171,7 @@ export function BoardToolbar({
 
         <WorkspacePopover
           label="筛选"
+          icon={<SlidersHorizontal size={14} strokeWidth={1.75} aria-hidden="true" />}
           badge={activeFilterCount}
           onDismiss={() => setFilterDraft(cloneBoardFilters(config.filters))}
         >
@@ -268,10 +284,15 @@ export function BoardToolbar({
           className={swimlanes ? 'ws-btn board-btn-active' : 'ws-btn'}
           data-active={swimlanes ? 'true' : undefined}
         >
+          <Layers size={14} strokeWidth={1.75} aria-hidden="true" />
           {swimlanes ? '关闭负责人泳道' : '按负责人分泳道'}
         </Link>
 
-        <WorkspacePopover label="卡片字段" ariaLabel="卡片字段">
+        <WorkspacePopover
+          label="卡片字段"
+          icon={<Columns3 size={14} strokeWidth={1.75} aria-hidden="true" />}
+          ariaLabel="卡片字段"
+        >
           {() => (
             <div className="board-popover-body board-fields-popover">
               <div className="board-check-list">
@@ -340,6 +361,7 @@ export function BoardToolbar({
         <div className="board-toolbar-right">
           {admin && onOpenStatusManager && (
             <button type="button" className="ws-btn" onClick={onOpenStatusManager}>
+              <Settings size={14} strokeWidth={1.75} aria-hidden="true" />
               管理状态
             </button>
           )}

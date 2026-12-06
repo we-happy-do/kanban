@@ -1,8 +1,5 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import '@/ui/workspace/workspace.css';
-import '@/ui/shell/app-shell.css';
-import '@/ui/reporting/reporting.css';
 import { DomainError, typeFilterSchema } from '@/server/contracts';
 import { getProject, requireProject } from '@/server/projects/access';
 import { getIterationChangeSummary, listChanges } from '@/server/reporting/changes';

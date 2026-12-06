@@ -14,13 +14,11 @@ import type {
 import { priorityLabels, typeLabels } from '@/ui/table/config';
 import { allowedStatusOptions, pickRemappedStatus } from '@/ui/workspace/workflow-helpers';
 import { resolveStatusColor } from '@/ui/workspace/status-colors';
+import { notifySuccess } from '@/ui/workspace/toast';
 import { ActivitySection } from './activity-section';
 import { ChecklistSection } from './checklist-section';
 import { HierarchySection } from './hierarchy-section';
 import { SafeMarkdown } from './safe-markdown';
-import '@/ui/workspace/workspace.css';
-import '@/ui/shell/app-shell.css';
-import './item-detail.css';
 
 export type SaveItemAction = (
   itemId: Id,
@@ -241,6 +239,7 @@ export function ItemDetailEditor({
         setDraft(null);
         setError(null);
         setSavedNotice(`已保存工作项（v${res.item.version}）`);
+        notifySuccess(`已保存 ${project.code}-${res.item.number}（v${res.item.version}）`);
         onItemChange?.(res.item);
         router.refresh();
       } catch {
@@ -287,6 +286,7 @@ export function ItemDetailEditor({
         setOverrideItem(res.item);
         setError(null);
         setSavedNotice(`已恢复工作项（v${res.item.version}）`);
+        notifySuccess(`已恢复 ${project.code}-${res.item.number}（v${res.item.version}）`);
         onItemChange?.(res.item);
         router.refresh();
       } catch {
@@ -328,12 +328,6 @@ export function ItemDetailEditor({
       {error && (
         <p role="alert" className="ws-alert">
           {error}
-        </p>
-      )}
-
-      {savedNotice && !error && (
-        <p role="status" className="app-status-banner app-status-banner-info item-detail-notice">
-          {savedNotice}
         </p>
       )}
 
@@ -542,7 +536,13 @@ export function ItemDetailEditor({
                 </div>
               </div>
               <div className="app-card-footer">
-                <span className="item-detail-hint">修改后点击保存立即同步团队视图</span>
+                {savedNotice && !error ? (
+                  <span role="status" className="item-detail-hint">
+                    {savedNotice}
+                  </span>
+                ) : (
+                  <span className="item-detail-hint">修改后点击保存立即同步团队视图</span>
+                )}
                 <button type="submit" className="ws-btn ws-btn-primary" disabled={pending}>
                   保存工作项
                 </button>

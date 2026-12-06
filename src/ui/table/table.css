@@ -398,6 +398,13 @@
   white-space: nowrap;
 }
 
+.work-cell-select.work-assignee-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
 .work-assignee-options {
   min-width: min(10rem, 90vw);
   max-width: min(18rem, 90vw);
@@ -539,22 +546,22 @@
   white-space: nowrap;
 }
 
-.work-status-select[data-status-category='unstarted'],
-.work-status-badge[data-status-category='unstarted'] {
+.work-status-select[data-status-category='unstarted']:not([data-status-color]),
+.work-status-badge[data-status-category='unstarted']:not([data-status-color]) {
   background: var(--ws-status-unstarted-bg);
   color: var(--ws-status-unstarted-fg);
   border-color: var(--ws-status-unstarted-border);
 }
 
-.work-status-select[data-status-category='started'],
-.work-status-badge[data-status-category='started'] {
+.work-status-select[data-status-category='started']:not([data-status-color]),
+.work-status-badge[data-status-category='started']:not([data-status-color]) {
   background: var(--ws-status-started-bg);
   color: var(--ws-status-started-fg);
   border-color: var(--ws-status-started-border);
 }
 
-.work-status-select[data-status-category='completed'],
-.work-status-badge[data-status-category='completed'] {
+.work-status-select[data-status-category='completed']:not([data-status-color]),
+.work-status-badge[data-status-category='completed']:not([data-status-color]) {
   background: var(--ws-status-completed-bg);
   color: var(--ws-status-completed-fg);
   border-color: var(--ws-status-completed-border);

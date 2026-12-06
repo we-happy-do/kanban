@@ -1,5 +1,18 @@
 'use client';
 
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ArrowUpDown,
+  Columns3,
+  Download,
+  Layers,
+  MoreHorizontal,
+  Search,
+  SlidersHorizontal,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type CSSProperties, type FormEvent } from 'react';
@@ -153,11 +166,25 @@ const searchFormStyle: CSSProperties = {
   gap: '4px',
 };
 
+const searchInputWrapStyle: CSSProperties = {
+  position: 'relative',
+  display: 'inline-flex',
+  alignItems: 'center',
+  maxWidth: '100%',
+};
+
+const searchIconStyle: CSSProperties = {
+  position: 'absolute',
+  left: '9px',
+  color: 'var(--ws-text-muted)',
+  pointerEvents: 'none',
+};
+
 const searchInputStyle: CSSProperties = {
   height: '32px',
   width: '13rem',
   maxWidth: '100%',
-  padding: '0 10px',
+  padding: '0 10px 0 28px',
   border: '1px solid var(--ws-border)',
   borderRadius: 'var(--ws-radius-sm)',
   background: 'var(--ws-surface-subtle)',
@@ -255,6 +282,7 @@ const menuLinksStyle: CSSProperties = {
 const menuLinkStyle: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
+  gap: '6px',
   padding: '6px 8px',
   borderRadius: 'var(--ws-radius-sm)',
   color: 'var(--ws-text)',
@@ -375,6 +403,7 @@ export function TableToolbar({
           <WorkspacePopover
             key={`${href}:${selectedView ? `${selectedView.id}:${selectedView.name}` : 'default-view'}`}
             label="视图"
+            icon={<Columns3 size={14} strokeWidth={1.75} aria-hidden="true" />}
           >
             {(close) => (
               <SavedViews
@@ -393,16 +422,19 @@ export function TableToolbar({
           </WorkspacePopover>
 
           <form onSubmit={submitSearch} style={searchFormStyle}>
-            <input
-              key={search}
-              aria-label="搜索标题或编号"
-              name="q"
-              type="search"
-              placeholder="搜索标题或编号"
-              defaultValue={search}
-              maxLength={240}
-              style={searchInputStyle}
-            />
+            <span style={searchInputWrapStyle}>
+              <Search size={14} strokeWidth={1.75} aria-hidden="true" style={searchIconStyle} />
+              <input
+                key={search}
+                aria-label="搜索标题或编号"
+                name="q"
+                type="search"
+                placeholder="搜索标题或编号"
+                defaultValue={search}
+                maxLength={240}
+                style={searchInputStyle}
+              />
+            </span>
             <button type="submit" className="ws-btn">
               搜索
             </button>
@@ -412,6 +444,7 @@ export function TableToolbar({
 
           <WorkspacePopover
             label="筛选"
+            icon={<SlidersHorizontal size={14} strokeWidth={1.75} aria-hidden="true" />}
             badge={activeFilterCount}
             onDismiss={() => setFilterDraft(cloneFilters(config.filters))}
           >
@@ -580,6 +613,7 @@ export function TableToolbar({
 
           <WorkspacePopover
             label="分组"
+            icon={<Layers size={14} strokeWidth={1.75} aria-hidden="true" />}
             badge={config.groupBy.length}
             onDismiss={() => setGroupDraft([...config.groupBy])}
           >
@@ -624,7 +658,7 @@ export function TableToolbar({
                         disabled={index === 0 || index >= groupDraft.length}
                         onClick={() => setGroupDraft((prev) => swap(prev, index, index - 1))}
                       >
-                        ↑
+                        <ArrowUp size={14} strokeWidth={1.75} aria-hidden="true" />
                       </button>
                       <button
                         type="button"
@@ -634,7 +668,7 @@ export function TableToolbar({
                         disabled={index >= groupDraft.length - 1}
                         onClick={() => setGroupDraft((prev) => swap(prev, index, index + 1))}
                       >
-                        ↓
+                        <ArrowDown size={14} strokeWidth={1.75} aria-hidden="true" />
                       </button>
                     </span>
                   </div>
@@ -669,6 +703,7 @@ export function TableToolbar({
 
           <WorkspacePopover
             label="排序"
+            icon={<ArrowUpDown size={14} strokeWidth={1.75} aria-hidden="true" />}
             badge={config.sort.length}
             onDismiss={() => setSortDraft(config.sort.map((s) => ({ ...s })))}
           >
@@ -778,6 +813,7 @@ export function TableToolbar({
 
           <WorkspacePopover
             label="更多"
+            icon={<MoreHorizontal size={14} strokeWidth={1.75} aria-hidden="true" />}
             align="right"
             onDismiss={() => setColumnsDraft({ columns: [...config.columns], titlePinned: config.titlePinned })}
           >
@@ -814,7 +850,7 @@ export function TableToolbar({
                                 }))
                               }
                             >
-                              ←
+                              <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
                             </button>
                             <button
                               type="button"
@@ -829,7 +865,7 @@ export function TableToolbar({
                                 }))
                               }
                             >
-                              →
+                              <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
                             </button>
                             {key !== 'title' && (
                               <button
@@ -896,6 +932,7 @@ export function TableToolbar({
                     }}
                     style={menuLinkStyle}
                   >
+                    <Download size={14} strokeWidth={1.75} aria-hidden="true" />
                     导出 CSV
                   </a>
                   {!archived && (

@@ -1,5 +1,6 @@
 'use client';
 
+import { ExternalLink, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -8,7 +9,6 @@ import type { ErrorCode, Id } from '@/server/contracts';
 import type { WorkItem } from '@/server/work-items/types';
 import { typeLabels } from '@/ui/table/config';
 import { ItemDetailEditor, type ArchiveItemAction, type SaveItemAction } from './item-detail-editor';
-import './item-detail.css';
 
 type Props = {
   projectId: Id;
@@ -171,10 +171,11 @@ function ItemDetailDrawerPanel({
           </div>
           <div className="item-drawer-header-right">
             <Link href={`/projects/${projectId}/items/${displayItem.id}`} className="item-drawer-open-link">
-              独立页打开 ↗
+              独立页打开
+              <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
             </Link>
             <button type="button" className="ws-btn item-drawer-close" aria-label="关闭" onClick={onClose}>
-              ×
+              <X size={15} strokeWidth={1.75} aria-hidden="true" />
             </button>
           </div>
         </header>

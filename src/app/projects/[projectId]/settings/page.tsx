@@ -1,8 +1,5 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import '@/ui/workspace/workspace.css';
-import '@/ui/shell/app-shell.css';
-import '@/ui/management/management.css';
 import { DomainError, itemTypeSchema, statusCategorySchema } from '@/server/contracts';
 import { canAdministerWorkspace } from '@/server/accounts/admin';
 import { listProjectAuditEvents, listWorkflowTemplates } from '@/server/work-items/templates';
