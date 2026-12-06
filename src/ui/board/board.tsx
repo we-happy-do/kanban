@@ -42,6 +42,7 @@ import { BoardToolbar } from './board-toolbar';
 import {
   boardFieldsStorageKey,
   canDrop,
+  formatDays,
   isCardOverdue,
   optimisticMove,
   parseCardFieldPrefs,
@@ -661,6 +662,8 @@ function Card({
   const showBadges =
     cardFields.type ||
     cardFields.priority ||
+    (cardFields.estimateDays && item.estimateDays !== null) ||
+    (cardFields.startDate && Boolean(item.startDate)) ||
     (cardFields.dueDate && Boolean(item.dueDate)) ||
     (cardFields.childProgress && Boolean(item.childProgress)) ||
     customChips.length > 0;
@@ -703,6 +706,19 @@ function Card({
           {cardFields.priority && (
             <span className="board-chip board-chip-priority" data-priority={item.priority}>
               {priorityLabels[item.priority]}
+            </span>
+          )}
+          {cardFields.estimateDays && item.estimateDays !== null && (
+            <span className="board-chip board-chip-estimate" title={`预估人天：${item.estimateDays} 天`}>
+              {formatDays(item.estimateDays)}天
+            </span>
+          )}
+          {cardFields.startDate && item.startDate && (
+            <span
+              className="board-chip board-chip-schedule"
+              title={`计划开始：${item.startDate}${item.dueDate ? `，截止：${item.dueDate}` : ''}`}
+            >
+              {item.dueDate ? `${item.startDate} ~ ${item.dueDate}` : `始 ${item.startDate}`}
             </span>
           )}
           {cardFields.dueDate && item.dueDate && (

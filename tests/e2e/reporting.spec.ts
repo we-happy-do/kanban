@@ -61,7 +61,7 @@ test('member count drills into the same items; backlog has changes but no member
     await expect(viewNav.getByRole('link', { name: '成员统计' })).toHaveAttribute('aria-current', 'page');
     const row = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: '统计负责人', exact: true }) });
     await expect(row).toContainText('50%');
-    await row.getByRole('link', { name: '1', exact: true }).click();
+    await row.locator('a[href*="filter=completed"]').click();
     await expect(page.getByRole('link', { name: /成员已完成任务/ })).toBeVisible();
     await expect(page.getByRole('link', { name: /成员未完成任务/ })).toHaveCount(0);
 

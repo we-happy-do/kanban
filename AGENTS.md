@@ -39,7 +39,7 @@
 - 语言约定：UI 文案（`lang="zh-CN"`）、文档与规范统一使用中文。
 - 禁止手改或提交：`.next*/`、`next-env.d.ts`、`*.tsbuildinfo`、`playwright-report/`、`test-results/`、`.env`（仅 `.env.example` 入库）。
 - `db/migrations/` 已提交 SQL 只增不改（按序号递增，如 `006_*.sql`），生产升级不靠回滚表结构。
-- 零外部 UI/样式框架：禁止引入 Tailwind 或组件库，沿用原生 CSS 与 `src/ui/workspace/workspace.css` 的 `.ws-page` / `--ws-*` 令牌。
+- 零外部 UI/样式框架：禁止引入 Tailwind 或通用 UI 组件库，沿用原生 CSS 与 `src/ui/workspace/workspace.css` 的 `.ws-page` / `--ws-*` 令牌；统计图表允许按需使用 `echarts/core` + `SVGRenderer`（不引入第三方 React 包装器）。
 - 领域与安全红线：`statuses.category` 仅允许 `unstarted | started | completed`；受保护写操作须经 `requireBusinessActor` + `requireSameOrigin()` 并在事务内加锁；禁止移除/停用工作区或项目最后一位有效管理员；`/api/v1/*` 与 `/api/mcp` 保持只读兼容且禁返邮箱、登录名、任务描述与凭据。
 
 ## 关键文档索引

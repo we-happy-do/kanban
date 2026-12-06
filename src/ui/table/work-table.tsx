@@ -517,6 +517,32 @@ export function WorkTable({
         return archived
           ? priorityLabels[row.priority]
           : choice('优先级', 'priority', row.priority, Object.entries(priorityLabels));
+      case 'startDate':
+        return archived ? (
+          <span className="work-cell-date-text">{row.startDate ?? '—'}</span>
+        ) : (
+          <input
+            className="work-cell-date"
+            aria-label={`计划开始 ${short}`}
+            type="date"
+            defaultValue={row.startDate ?? ''}
+            disabled={pending}
+            onBlur={(event) => {
+              const element = event.currentTarget;
+              if ((element.value || null) !== row.startDate) {
+                run(
+                  { kind: 'edit', id: row.id, version: row.version, patch: { startDate: element.value || null } },
+                  row,
+                  {
+                    reset: () => {
+                      element.value = row.startDate ?? '';
+                    },
+                  },
+                );
+              }
+            }}
+          />
+        );
       case 'dueDate':
         return archived ? (
           <span className="work-cell-date-text">{row.dueDate ?? '—'}</span>
@@ -543,6 +569,68 @@ export function WorkTable({
             }}
           />
         );
+      case 'estimateDays': {
+        if (archived) {
+          return (
+            <span className="work-cell-estimate-text">
+              {row.estimateDays === null ? '—' : `${row.estimateDays} 天`}
+            </span>
+          );
+        }
+        const currentText = row.estimateDays === null ? '' : String(row.estimateDays);
+        const commitEstimate = (element: HTMLInputElement) => {
+          if (element.validity.badInput) {
+            element.value = currentText;
+            setNotice({ text: '预估人天格式无效，请输入 0–999 的数字（最多两位小数）。', error: true, id: row.id });
+            return;
+          }
+          const trimmed = element.value.trim();
+          if (trimmed === '') {
+            if (row.estimateDays === null) return;
+            run({ kind: 'edit', id: row.id, version: row.version, patch: { estimateDays: null } }, row, {
+              reset: () => {
+                element.value = currentText;
+              },
+            });
+            return;
+          }
+          const parsed = Number(trimmed);
+          if (!Number.isFinite(parsed) || parsed < 0 || parsed > 999 || Math.round(parsed * 100) / 100 !== parsed) {
+            element.value = currentText;
+            setNotice({ text: '预估人天须在 0–999 之间且最多两位小数。', error: true, id: row.id });
+            return;
+          }
+          if (parsed === row.estimateDays) return;
+          run({ kind: 'edit', id: row.id, version: row.version, patch: { estimateDays: parsed } }, row, {
+            reset: () => {
+              element.value = currentText;
+            },
+          });
+        };
+        return (
+          <input
+            type="number"
+            min="0"
+            max="999"
+            step="0.5"
+            className="work-cell-number-input work-cell-estimate-input"
+            aria-label={`预估人天 ${short}`}
+            defaultValue={currentText}
+            disabled={pending}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                event.currentTarget.blur();
+              } else if (event.key === 'Escape') {
+                event.preventDefault();
+                event.currentTarget.value = currentText;
+                event.currentTarget.blur();
+              }
+            }}
+            onBlur={(event) => commitEstimate(event.currentTarget)}
+          />
+        );
+      }
     }
   }
 

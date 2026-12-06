@@ -46,7 +46,9 @@ export type WorkItemFields = {
   statusId: Id;
   assigneeId: Id | null;
   priority: Priority;
+  startDate: string | null;
   dueDate: string | null;
+  estimateDays: number | null;
 };
 export type WorkItemEditPatch = Partial<WorkItemFields> & {
   parentId?: Id | null;
@@ -82,7 +84,15 @@ export const fieldsSchema = z.strictObject({
   statusId: idSchema,
   assigneeId: idSchema.nullable(),
   priority: prioritySchema,
+  startDate: z.iso.date().nullable(),
   dueDate: z.iso.date().nullable(),
+  estimateDays: z
+    .number()
+    .finite()
+    .min(0)
+    .max(999)
+    .refine((n) => Math.round(n * 100) / 100 === n)
+    .nullable(),
 });
 export const createItemSchema = fieldsSchema
   .partial()
@@ -95,19 +105,22 @@ export const editItemPatchSchema = fieldsSchema.partial().extend({
 export const versionSchema = z.number().int().min(1).max(2_147_483_647);
 
 export const workItemSelect = `w.id,w.project_id as "projectId",w.number,w.title,w.description,w.type,w.status_id as "statusId",
- s.category as "statusCategory",w.assignee_id as "assigneeId",w.priority,w.due_date::text as "dueDate",w.iteration_id as "iterationId",
+ s.category as "statusCategory",w.assignee_id as "assigneeId",w.priority,w.start_date::text as "startDate",w.due_date::text as "dueDate",
+ w.estimate_days as "estimateDays",w.iteration_id as "iterationId",
  w.parent_id as "parentId",w.version,w.archived_at as "archivedAt",w.created_at as "createdAt"`;
 export const workItemFrom = 'work_items w join statuses s on s.project_id=w.project_id and s.id=w.status_id';
-export type WorkItemRow = Omit<WorkItem, 'scope' | 'archivedAt' | 'createdAt'> & {
+export type WorkItemRow = Omit<WorkItem, 'scope' | 'archivedAt' | 'createdAt' | 'estimateDays'> & {
+  estimateDays: string | number | null;
   iterationId: Id | null;
   archivedAt: Date | null;
   createdAt: Date;
 };
 export const scopeId = (scope: Scope) => (scope.kind === 'iteration' ? scope.iterationId : null);
 export const sameScope = (a: Scope, b: Scope) => scopeId(a) === scopeId(b);
-export function toWorkItem({ iterationId, archivedAt, createdAt, ...row }: WorkItemRow): WorkItem {
+export function toWorkItem({ iterationId, archivedAt, createdAt, estimateDays, ...row }: WorkItemRow): WorkItem {
   return {
     ...row,
+    estimateDays: estimateDays === null ? null : Number(estimateDays),
     scope: iterationId ? { kind: 'iteration', iterationId } : { kind: 'backlog' },
     archivedAt: archivedAt?.toISOString() ?? null,
     createdAt: createdAt.toISOString(),

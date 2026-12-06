@@ -1,0 +1,69 @@
+/* Shared ECharts SVG container & card layout */
+
+.chart-host {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.chart-host-header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.chart-canvas {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-canvas svg {
+  display: block;
+  max-width: 100%;
+}
+
+.chart-export-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--ws-border-strong);
+  border-radius: var(--ws-radius-sm);
+  background: var(--ws-surface);
+  color: var(--ws-text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.chart-export-btn:hover {
+  background: var(--ws-surface-hover);
+  border-color: var(--ws-text-muted);
+  color: var(--ws-text);
+}
+
+.chart-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  border: 1px dashed var(--ws-border);
+  border-radius: var(--ws-radius-md);
+  background: var(--ws-surface-subtle);
+  color: var(--ws-text-muted);
+  font-size: 13px;
+}

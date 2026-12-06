@@ -456,6 +456,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+.board-chip-estimate,
+.board-chip-schedule {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .board-chip-custom {
   max-width: 100%;
   overflow: hidden;

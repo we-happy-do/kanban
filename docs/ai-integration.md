@@ -7,7 +7,8 @@
 - 评论读取需要在签发令牌时勾选「允许读取评论」。现有令牌及未勾选的令牌仅限元数据，请重新签发以启用评论权限。对当前项目读取评论时，仅元数据令牌会收到 HTTP `403`（`forbidden`），MCP 会返回 `isError: true` 和 `forbidden`。
 - 评论可通过 `GET /api/v1/projects/{projectId}/items/{itemId}/comments` 或 `list_item_comments`（`{ projectId, itemId, cursor? }`）读取。归档工作项的未删除评论也可读取。每页最多 50 条，将 `nextCursor` 原样传给同一工作项的下一次调用，值为 `null` 时已到末页。
 - 工作项范围显式传入 `{"kind":"backlog"}` 或 `{"kind":"iteration","iterationId":"…"}`。统计和完整摘要只接受迭代。越权 ID 和不存在的 ID 不作区分。
-- `GET /api/v1/projects/{projectId}/items` 与 MCP `list_items` 返回的工作项包含 `parentId`（父工作项 UUID 或 `null`）、`childProgress`（子工作项 `{ completed, total }` 或 `null`）、`checklistProgress`（检查清单 `{ completed, total }`）及 `customFields` 数组；其中 `customFields` 仅列出已填写的自定义字段（每项含 `fieldId`、`name`、`type`、`value`、`displayValue`，已软停用的历史选项仍保留显示名称）。
+- `GET /api/v1/projects/{projectId}/items` 与 MCP `list_items` 返回的工作项包含 `startDate`（计划开始日期 `YYYY-MM-DD` 或 `null`）、`dueDate`、`estimateDays`（预估人天 `0–999` 或 `null`）、`parentId`（父工作项 UUID 或 `null`）、`childProgress`（子工作项 `{ completed, total }` 或 `null`）、`checklistProgress`（检查清单 `{ completed, total }`）及 `customFields` 数组；其中 `customFields` 仅列出已填写的自定义字段（每项含 `fieldId`、`name`、`type`、`value`、`displayValue`，已软停用的历史选项仍保留显示名称）。
+- `GET /api/v1/projects/{projectId}/iterations/{iterationId}/member-stats` 与 MCP `get_iteration_member_stats` 在每个成员行额外返回 `open`（未完成事项数）与 `estimateDays`（`{ total, completed, open }`，单位人天；同迭代同筛选类型下若父项存在未归档子项，父项自身预估人天不重复计入汇总）。
 - 归档、状态和类型按事件发生时的快照查证；迁出用前值，其他用后值。查询时间使用 `[from,to)`，两端都要带时区。摘要默认 `task`，且 `created_completed` 是 `created` 的子集，不是流转完成。
 - 下钻时调用 `list_changes`，显式传入摘要返回的类型与时间、同一迭代范围和单个类别；将 `nextCursor` 原样传给下一次同参数调用。工作项来源链接供有网页访问权限的团队成员打开。
 

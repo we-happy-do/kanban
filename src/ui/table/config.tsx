@@ -5,7 +5,9 @@ export const columnLabels = {
   assignee: '负责人',
   type: '类型',
   priority: '优先级',
+  startDate: '计划开始',
   dueDate: '截止日期',
+  estimateDays: '预估人天',
 } as const;
 
 export const typeLabels = {

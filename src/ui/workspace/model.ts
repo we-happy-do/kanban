@@ -11,6 +11,8 @@ export type ScopeRedirectQuery = {
   override?: ViewConfig;
   swimlanes?: boolean;
   type?: string;
+  period?: string;
+  unit?: string;
   from?: string;
   to?: string;
 };
@@ -45,6 +47,8 @@ export function resolveScopeRedirect(
     if (scopeValue === 'backlog') return `${base}?scope=backlog`;
     const query = new URLSearchParams({ scope: scopeValue });
     if (preserved.type) query.set('type', preserved.type);
+    if (preserved.period && preserved.period !== 'iteration') query.set('period', preserved.period);
+    if (preserved.unit) query.set('unit', preserved.unit);
     return `${base}/stats?${query}`;
   }
 

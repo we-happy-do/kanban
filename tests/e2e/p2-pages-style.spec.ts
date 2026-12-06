@@ -478,13 +478,15 @@ test.describe.serial('P2 app pages style unification (Task 3: stats & changes re
       await expect(page.locator('.report-filter-bar')).toBeVisible();
 
       const kpiCards = page.locator('.report-kpi-card');
-      await expect(kpiCards).toHaveCount(3);
-      await expect(kpiCards.nth(0)).toContainText('统计事项总数');
+      await expect(kpiCards).toHaveCount(4);
+      await expect(kpiCards.nth(0)).toContainText('当期计划总量');
       await expect(kpiCards.nth(0)).toContainText('4');
-      await expect(kpiCards.nth(1)).toContainText('已完成事项');
+      await expect(kpiCards.nth(1)).toContainText('已完成');
       await expect(kpiCards.nth(1)).toContainText('2');
-      await expect(kpiCards.nth(2)).toContainText('整体完成率');
-      await expect(kpiCards.nth(2)).toContainText('50%');
+      await expect(kpiCards.nth(1)).toContainText('50%');
+      await expect(kpiCards.nth(2)).toContainText('未完成（含已逾期）');
+      await expect(kpiCards.nth(2)).toContainText('2');
+      await expect(kpiCards.nth(3)).toContainText('当期实际交付');
       await expect(page.locator('.report-kpi-grid')).not.toContainText('NaN');
 
       // Exact rowheader locators are intact despite decorative avatars
@@ -523,9 +525,12 @@ test.describe.serial('P2 app pages style unification (Task 3: stats & changes re
       // 2. Empty iteration shows 0 / — (no NaN)
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.goto(`${web!.url}/projects/${projectId}/stats?scope=${emptyIterId}`);
+      await expect(kpiCards).toHaveCount(4);
       await expect(kpiCards.nth(0)).toContainText('0');
       await expect(kpiCards.nth(1)).toContainText('0');
-      await expect(kpiCards.nth(2)).toContainText('—');
+      await expect(kpiCards.nth(1)).toContainText('—');
+      await expect(kpiCards.nth(2)).toContainText('0');
+      await expect(kpiCards.nth(3)).toContainText('0');
       await expect(page.locator('.report-kpi-grid')).not.toContainText('NaN');
 
       // 3. Backlog scope notice card in .ws-page and fits 390px

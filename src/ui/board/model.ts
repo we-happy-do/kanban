@@ -24,7 +24,9 @@ export type BoardCard = Pick<
   | 'assigneeName'
   | 'assigneeActive'
   | 'priority'
+  | 'startDate'
   | 'dueDate'
+  | 'estimateDays'
   | 'createdAt'
   | 'version'
   | 'childProgress'
@@ -36,7 +38,9 @@ export type CardFieldPrefs = {
   type: boolean;
   priority: boolean;
   assignee: boolean;
+  startDate: boolean;
   dueDate: boolean;
+  estimateDays: boolean;
   childProgress: boolean;
   customFields: Record<Id, boolean>;
 };
@@ -46,10 +50,16 @@ export const defaultCardFields: CardFieldPrefs = {
   type: true,
   priority: true,
   assignee: true,
+  startDate: false,
   dueDate: true,
+  estimateDays: true,
   childProgress: true,
   customFields: {},
 };
+
+export function formatDays(days: number): string {
+  return Number(days.toFixed(1)).toString();
+}
 
 export const boardFieldsStorageKey = (projectId: Id) => `kanban:board-fields:${projectId}`;
 
@@ -69,7 +79,9 @@ export function parseCardFieldPrefs(raw: string | null): CardFieldPrefs {
       type: typeof parsed.type === 'boolean' ? parsed.type : defaultCardFields.type,
       priority: typeof parsed.priority === 'boolean' ? parsed.priority : defaultCardFields.priority,
       assignee: typeof parsed.assignee === 'boolean' ? parsed.assignee : defaultCardFields.assignee,
+      startDate: typeof parsed.startDate === 'boolean' ? parsed.startDate : defaultCardFields.startDate,
       dueDate: typeof parsed.dueDate === 'boolean' ? parsed.dueDate : defaultCardFields.dueDate,
+      estimateDays: typeof parsed.estimateDays === 'boolean' ? parsed.estimateDays : defaultCardFields.estimateDays,
       childProgress: typeof parsed.childProgress === 'boolean' ? parsed.childProgress : defaultCardFields.childProgress,
       customFields,
     };

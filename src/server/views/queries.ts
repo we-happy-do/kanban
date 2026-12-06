@@ -39,7 +39,17 @@ import {
   type QuickFilterKey,
 } from './quick-filters';
 
-export const columnKeys = ['number', 'title', 'status', 'assignee', 'type', 'priority', 'dueDate'] as const;
+export const columnKeys = [
+  'number',
+  'title',
+  'status',
+  'assignee',
+  'type',
+  'priority',
+  'startDate',
+  'dueDate',
+  'estimateDays',
+] as const;
 export type BuiltinColumnKey = (typeof columnKeys)[number];
 export type ColumnKey = BuiltinColumnKey | CustomFieldColumnKey;
 export const groupKeys = ['status', 'assignee', 'type', 'priority'] as const;
@@ -197,15 +207,44 @@ export function groupRows<T extends Groupable>(
 }
 
 export const prioritySql = "case w.priority when 'urgent' then 4 when 'high' then 3 when 'normal' then 2 else 1 end";
-const sorts: Record<BuiltinColumnKey, { sql: string; cast: 'text' | 'int' }> = {
-  number: { sql: 'w.number', cast: 'int' },
-  title: { sql: 'lower(w.title)', cast: 'text' },
-  status: { sql: 's.position', cast: 'int' },
-  assignee: { sql: "coalesce(lower(a.display_name),'')", cast: 'text' },
-  type: { sql: 'w.type', cast: 'text' },
-  priority: { sql: prioritySql, cast: 'int' },
-  dueDate: { sql: "coalesce(w.due_date::text,'9999-12-31')", cast: 'text' },
-};
+export function sortSql(key: BuiltinColumnKey, direction: 'asc' | 'desc'): { sql: string; cast: 'text' | 'int' } {
+  switch (key) {
+    case 'number':
+      return { sql: 'w.number', cast: 'int' };
+    case 'title':
+      return { sql: 'lower(w.title)', cast: 'text' };
+    case 'status':
+      return { sql: 's.position', cast: 'int' };
+    case 'assignee':
+      return { sql: "coalesce(lower(a.display_name),'')", cast: 'text' };
+    case 'type':
+      return { sql: 'w.type', cast: 'text' };
+    case 'priority':
+      return { sql: prioritySql, cast: 'int' };
+    case 'startDate':
+      return {
+        sql:
+          direction === 'asc'
+            ? "coalesce(w.start_date::text,'9999-12-31')"
+            : "coalesce(w.start_date::text,'0000-01-01')",
+        cast: 'text',
+      };
+    case 'dueDate':
+      return {
+        sql:
+          direction === 'asc' ? "coalesce(w.due_date::text,'9999-12-31')" : "coalesce(w.due_date::text,'0000-01-01')",
+        cast: 'text',
+      };
+    case 'estimateDays':
+      return {
+        sql:
+          direction === 'asc'
+            ? 'coalesce(round(w.estimate_days*100)::int,2147483647)'
+            : 'coalesce(round(w.estimate_days*100)::int,-1)',
+        cast: 'int',
+      };
+  }
+}
 export const tableRowSelect = `${workItemSelect},s.name as "statusName",s.color as "statusColor",s.position as "statusPosition",a.display_name as "assigneeName",
   case when a.id is not null then m.exited_at is null and a.disabled_at is null end as "assigneeActive"`;
 export const tableRowFrom = `${workItemFrom} join projects p on p.id=w.project_id
@@ -372,7 +411,7 @@ export async function queryTable(
   ];
   if (hierarchyFlat) contextParts.push('hierarchy');
   const context = createHash('sha256').update(JSON.stringify(contextParts)).digest('hex');
-  const order = config.sort.map((s) => ({ ...sorts[s.key], direction: s.direction }));
+  const order = config.sort.map((s) => ({ ...sortSql(s.key, s.direction), direction: s.direction }));
   const baseWhere = [...query.where];
   const baseParams = [...query.params];
   if (input.cursor) {
@@ -515,7 +554,9 @@ export async function allMatchingRows(
     quickFilters: input.quickFilters,
     defs,
   });
-  const order = [...config.sort.map((s) => `(${sorts[s.key].sql}) ${s.direction}`), 'w.id asc'].join(',');
+  const order = [...config.sort.map((s) => `(${sortSql(s.key, s.direction).sql}) ${s.direction}`), 'w.id asc'].join(
+    ',',
+  );
   const baseRows = (
     await db.query<TableRowDb>(
       `select ${tableRowSelect} from ${tableRowFrom}

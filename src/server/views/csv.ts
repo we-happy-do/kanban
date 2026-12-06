@@ -23,7 +23,9 @@ const heading: Record<BuiltinColumnKey, string> = {
   assignee: '负责人',
   type: '类型',
   priority: '优先级',
+  startDate: '计划开始',
   dueDate: '截止日期',
+  estimateDays: '预估人天',
 };
 const cell = (value: string) => {
   // The apostrophe is before any leading whitespace, not after it.
@@ -80,7 +82,9 @@ export async function exportTableCsv(
       assignee: w.assigneeName ?? '未分配',
       type: { task: '任务', defect: '缺陷', requirement: '需求' }[w.type],
       priority: { low: '低', normal: '普通', high: '高', urgent: '紧急' }[w.priority],
+      startDate: w.startDate ?? '',
       dueDate: w.dueDate ?? '',
+      estimateDays: w.estimateDays === null ? '' : String(w.estimateDays),
     }[c as BuiltinColumnKey];
   };
   const line = (xs: string[]) => xs.map(cell).join(',') + '\r\n';
