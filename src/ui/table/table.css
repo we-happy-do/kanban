@@ -398,6 +398,13 @@
   white-space: nowrap;
 }
 
+.work-cell-select.work-assignee-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
 .work-assignee-options {
   min-width: min(10rem, 90vw);
   max-width: min(18rem, 90vw);
