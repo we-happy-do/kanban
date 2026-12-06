@@ -178,6 +178,43 @@ test('renders_code_block_copy_button_outside_pre_element', () => {
   expect(preMatch![1]).toContain('const answer = 42;');
 });
 
+test('restores_raw_html_inside_indented_and_list_nested_code_blocks', () => {
+  const source = [
+    '    <script>alert(1)</script>',
+    '    <!-- indented comment -->',
+    '',
+    '- 列表步骤',
+    '',
+    '  ```html',
+    '  <div title="demo">nested</div>',
+    '  ```',
+  ].join('\n');
+  const html = renderToStaticMarkup(createElement(SafeMarkdown, { source }));
+
+  expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+  expect(html).toContain('&lt;!-- indented comment --&gt;');
+  expect(html).toContain('&lt;div title=&quot;demo&quot;&gt;nested&lt;/div&gt;');
+  expect(html).not.toContain('\uE000');
+  expect(html).not.toContain('RAWHTML');
+  expect(html).not.toMatch(/<script\b/i);
+});
+
+test('neutralizes_inline_and_reference_images', () => {
+  const source = [
+    '![内联图](https://evil.com/inline.png)',
+    '',
+    '![引用图][img-ref]',
+    '',
+    '[img-ref]: https://evil.com/tracker.png',
+  ].join('\n');
+  const html = renderToStaticMarkup(createElement(SafeMarkdown, { source }));
+
+  expect(html).toContain('内联图');
+  expect(html).toContain('引用图');
+  expect(html).not.toMatch(/<img\b/i);
+  expect(html).not.toContain('evil.com');
+});
+
 test.each(['http://example.com', 'https://example.com/docs', 'HTTPS://example.com'])('allows %s as a link', (href) => {
   expect(isSafeMarkdownHref(href)).toBe(true);
 });

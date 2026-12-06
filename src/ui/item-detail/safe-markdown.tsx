@@ -203,7 +203,7 @@ function createRemarkSafeHtmlAndLinks(placeholders: Map<string, string>) {
             continue;
           }
 
-          if (child.type === 'image') {
+          if (child.type === 'image' || child.type === 'imageReference') {
             nextChildren.push({
               type: 'text',
               value: restorePlaceholders(child.alt ?? '', placeholders),
@@ -211,7 +211,10 @@ function createRemarkSafeHtmlAndLinks(placeholders: Map<string, string>) {
             continue;
           }
 
-          if (child.type === 'text' && typeof child.value === 'string') {
+          if (
+            (child.type === 'text' || child.type === 'code' || child.type === 'inlineCode') &&
+            typeof child.value === 'string'
+          ) {
             child.value = restorePlaceholders(child.value, placeholders);
             nextChildren.push(child);
             continue;
@@ -277,6 +280,9 @@ const markdownComponents: Components = {
         {children}
       </a>
     );
+  },
+  img({ alt }) {
+    return <span>{alt ?? ''}</span>;
   },
   pre({ children }) {
     const codeProps = isValidElement<{ className?: string; children?: ReactNode }>(children)
