@@ -7,7 +7,8 @@ import {
   computeWeekPeriodCapacity,
   type MonthCapacityLookup,
 } from '../../src/server/reporting/capacity-math';
-import { countWeekdays, round2 } from '../../src/server/reporting/interpolation';
+import { countWeekdays, interpolateEstimateDays, round2 } from '../../src/server/reporting/interpolation';
+import { dateRangeToUtcBounds, timestampToLocalDate } from '../../src/server/reporting/timezone';
 
 describe('reporting capacity math', () => {
   test('computes_iteration_and_week_capacities_with_and_without_overrides', () => {
@@ -45,11 +46,31 @@ describe('reporting capacity math', () => {
     );
     expect(round2(cellSum)).toBe(18);
 
-    // March 2026 starts on Sunday (2026-03-01): that partial week has 0 workdays and must be excluded
+    // March 2026 starts on Sunday (2026-03-01): no separate 0-workday column, and leading Sunday is absorbed into W1
     const marWeeks = computeMonthWeeks('2026-03');
     expect(marWeeks.every((w) => w.workdaysInMonth > 0)).toBe(true);
-    expect(marWeeks[0]?.clippedStart).toBe('2026-03-02');
+    expect(marWeeks[0]?.clippedStart).toBe('2026-03-01');
+    expect(marWeeks[0]?.workdaysInMonth).toBe(5);
     expect(marWeeks[0]?.label).toBe('W1');
+
+    // August 2026 starts on Saturday (2026-08-01..08-02): absorbed into W1 so pure-weekend tasks remain visible & summable
+    const augWeeks = computeMonthWeeks('2026-08');
+    expect(augWeeks.every((w) => w.workdaysInMonth > 0)).toBe(true);
+    expect(augWeeks[0]?.clippedStart).toBe('2026-08-01');
+    expect(augWeeks[0]?.clippedEnd).toBe('2026-08-09');
+    expect(augWeeks[0]?.workdaysInMonth).toBe(5);
+    expect(augWeeks[augWeeks.length - 1]?.clippedEnd).toBe('2026-08-31');
+    const weekendOnlyDays = augWeeks.reduce(
+      (sum, bucket) =>
+        sum +
+        interpolateEstimateDays(
+          { startDate: '2026-08-01', dueDate: '2026-08-02', estimateDays: 2 },
+          bucket.clippedStart,
+          bucket.clippedEnd,
+        ).days,
+      0,
+    );
+    expect(round2(weekendOnlyDays)).toBe(2);
 
     // Zero workdays / zero capacity guards never produce NaN or Infinity
     expect(computeWeekCellCapacity(21, 0, 5)).toBe(0);
@@ -85,5 +106,22 @@ describe('reporting capacity math', () => {
     // C = null (inactive / unassigned) -> loadRate: null, status: null
     expect(classifyLoadStatus(10, null)).toEqual({ loadRate: null, status: null });
     expect(classifyLoadStatus(0, null)).toEqual({ loadRate: null, status: null });
+  });
+
+  test('computes_exact_utc_bounds_across_midnight_dst_transitions', () => {
+    // America/Sao_Paulo sprang forward from 2018-11-04 00:00 (-03:00) to 01:00 (-02:00)
+    const { fromUtc, toUtc } = dateRangeToUtcBounds('2018-11-01', '2018-11-03', 'America/Sao_Paulo');
+    expect(fromUtc.toISOString()).toBe('2018-11-01T03:00:00.000Z');
+    // Upper bound must be 2018-11-04T03:00:00.000Z (first instant of 2018-11-04), NOT 02:00:00Z (2018-11-03 23:00)
+    expect(toUtc.toISOString()).toBe('2018-11-04T03:00:00.000Z');
+
+    // Event at 2018-11-03 23:30 BRT (2018-11-04T02:30:00Z) must fall strictly before toUtc
+    const lateEvent = new Date('2018-11-04T02:30:00.000Z');
+    expect(timestampToLocalDate(lateEvent, 'America/Sao_Paulo')).toBe('2018-11-03');
+    expect(lateEvent.getTime()).toBeLessThan(toUtc.getTime());
+
+    // Fall-back at midnight: America/Sao_Paulo 2019-02-17 00:00 (-02:00 -> -03:00)
+    const fallBack = dateRangeToUtcBounds('2019-02-16', '2019-02-16', 'America/Sao_Paulo');
+    expect(fallBack.toUtc.toISOString()).toBe('2019-02-17T03:00:00.000Z');
   });
 });

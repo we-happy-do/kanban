@@ -33,8 +33,8 @@ export type MonthCapacitySnapshot = {
 export type SaveCapacityConfigInput = {
   month: string;
   defaults?: {
-    defaultMonthlyCapacity: number;
-    defaultWeeklyCapacity: number;
+    defaultMonthlyCapacity?: number;
+    defaultWeeklyCapacity?: number;
   };
   monthOverride?: {
     workingDays: number | null;
@@ -60,6 +60,13 @@ const updateDefaultsSchema = z.object({
   defaultWeeklyCapacity: weeklyDaysSchema,
 });
 
+const partialDefaultsSchema = z
+  .object({
+    defaultMonthlyCapacity: monthlyDaysSchema.optional(),
+    defaultWeeklyCapacity: weeklyDaysSchema.optional(),
+  })
+  .refine((v) => v.defaultMonthlyCapacity !== undefined || v.defaultWeeklyCapacity !== undefined);
+
 const upsertMonthSchema = z.object({
   month: monthSchema,
   workingDays: monthlyDaysSchema.nullable(),
@@ -74,7 +81,7 @@ const upsertMemberMonthSchema = z.object({
 
 const saveCapacityConfigSchema = z.object({
   month: monthSchema,
-  defaults: updateDefaultsSchema.optional(),
+  defaults: partialDefaultsSchema.optional(),
   monthOverride: z
     .object({
       workingDays: monthlyDaysSchema.nullable(),
@@ -321,19 +328,19 @@ export async function getMonthCapacitySnapshot(
 async function applyWorkspaceCapacityDefaults(
   client: PoolClient,
   actor: Actor,
-  input: z.infer<typeof updateDefaultsSchema>,
+  input: z.infer<typeof partialDefaultsSchema>,
 ): Promise<WorkspaceCapacityDefaults> {
   await requireWorkspaceAdmin(actor, client);
   const {
     rows: [row],
   } = await client.query<WorkspaceDefaultsRow>(
     `update workspace
-     set default_monthly_capacity = $1,
-         default_weekly_capacity = $2
+     set default_monthly_capacity = coalesce($1, default_monthly_capacity),
+         default_weekly_capacity = coalesce($2, default_weekly_capacity)
      where id = true
      returning default_monthly_capacity as "defaultMonthlyCapacity",
                default_weekly_capacity as "defaultWeeklyCapacity"`,
-    [input.defaultMonthlyCapacity, input.defaultWeeklyCapacity],
+    [input.defaultMonthlyCapacity ?? null, input.defaultWeeklyCapacity ?? null],
   );
   return {
     defaultMonthlyCapacity: Number(row.defaultMonthlyCapacity),

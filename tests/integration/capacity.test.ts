@@ -363,3 +363,29 @@ test('rolls_back_save_capacity_config_atomically_on_mid_batch_failure', async ()
     note: '半月休假',
   });
 });
+
+test('preserves_unchanged_default_field_during_concurrent_partial_saves', async () => {
+  // Baseline: 21 / 5
+  await capacity.updateWorkspaceCapacityDefaults(adminActor, {
+    defaultMonthlyCapacity: 21,
+    defaultWeeklyCapacity: 5,
+  });
+
+  // Admin A only changes monthly capacity to 22
+  await capacity.saveCapacityConfig(adminActor, {
+    month: '2026-12',
+    defaults: { defaultMonthlyCapacity: 22 },
+  });
+
+  // Admin B (who opened modal before A saved) only changes weekly capacity to 4.5
+  await capacity.saveCapacityConfig(adminActor, {
+    month: '2026-12',
+    defaults: { defaultWeeklyCapacity: 4.5 },
+  });
+
+  const snapshot = await capacity.getMonthCapacitySnapshot(adminActor, '2026-12', []);
+  expect(snapshot.defaults).toEqual({
+    defaultMonthlyCapacity: 22,
+    defaultWeeklyCapacity: 4.5,
+  });
+});

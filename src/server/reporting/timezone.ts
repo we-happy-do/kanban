@@ -128,7 +128,23 @@ function localMidnightToUtc(dateStr: string, tz: string): Date {
   const candidate1 = utcGuess - offset1;
   const offset2 = getTimeZoneOffsetMs(candidate1, tz);
   const candidate2 = utcGuess - offset2;
-  return new Date(candidate2);
+
+  if (formatDateInTimezone(new Date(candidate2), tz) >= dateStr) {
+    return new Date(candidate2);
+  }
+  if (formatDateInTimezone(new Date(candidate1), tz) >= dateStr) {
+    return new Date(candidate1);
+  }
+
+  // Fallback for unusual multi-hour midnight spring-forward gaps.
+  let adjusted = candidate2;
+  for (let step = 0; step < 6; step += 1) {
+    adjusted += 30 * 60 * 1000;
+    if (formatDateInTimezone(new Date(adjusted), tz) >= dateStr) {
+      return new Date(adjusted);
+    }
+  }
+  return new Date(candidate1);
 }
 
 export function dateRangeToUtcBounds(startDate: string, endDate: string, tz: string): { fromUtc: Date; toUtc: Date } {

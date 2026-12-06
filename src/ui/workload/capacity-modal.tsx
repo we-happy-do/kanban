@@ -126,14 +126,15 @@ export function CapacityModal({ open, month, snapshot, activeMembers, saveAction
         return;
       }
 
-      if (
-        nextMonthly !== snapshot.defaults.defaultMonthlyCapacity ||
-        nextWeekly !== snapshot.defaults.defaultWeeklyCapacity
-      ) {
-        payload.defaults = {
-          defaultMonthlyCapacity: nextMonthly,
-          defaultWeeklyCapacity: nextWeekly,
-        };
+      const changedDefaults: NonNullable<SaveCapacityConfigInput['defaults']> = {};
+      if (nextMonthly !== snapshot.defaults.defaultMonthlyCapacity) {
+        changedDefaults.defaultMonthlyCapacity = nextMonthly;
+      }
+      if (nextWeekly !== snapshot.defaults.defaultWeeklyCapacity) {
+        changedDefaults.defaultWeeklyCapacity = nextWeekly;
+      }
+      if (Object.keys(changedDefaults).length > 0) {
+        payload.defaults = changedDefaults;
         hasChanges = true;
       }
 
