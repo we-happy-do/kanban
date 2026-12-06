@@ -10,8 +10,7 @@ export type NotifySuccessOptions = {
   onAction?: () => void;
 };
 
-const WORKSPACE_STATUS_TOAST_ID = 'workspace-status-toast';
-let toastTick = 0;
+let toastSeq = 0;
 
 const containerStyle: CSSProperties = {
   display: 'inline-flex',
@@ -38,6 +37,7 @@ const actionStyle: CSSProperties = {
 };
 
 export function notifySuccess(message: string, options?: NotifySuccessOptions): void {
+  const toastId = `workspace-status-${++toastSeq}`;
   const actionLabel = options?.actionLabel;
   const href = options?.href;
   const onAction = options?.onAction;
@@ -52,7 +52,7 @@ export function notifySuccess(message: string, options?: NotifySuccessOptions): 
             style: actionStyle,
             onClick: () => {
               onAction?.();
-              toast.dismiss(WORKSPACE_STATUS_TOAST_ID);
+              toast.dismiss(toastId);
             },
           },
           actionLabel,
@@ -65,7 +65,7 @@ export function notifySuccess(message: string, options?: NotifySuccessOptions): 
               style: actionStyle,
               onClick: () => {
                 onAction();
-                toast.dismiss(WORKSPACE_STATUS_TOAST_ID);
+                toast.dismiss(toastId);
               },
             },
             actionLabel,
@@ -79,9 +79,8 @@ export function notifySuccess(message: string, options?: NotifySuccessOptions): 
     actionNode,
   );
 
-  toastTick = (toastTick + 1) % 2;
   toast.success(content, {
-    id: WORKSPACE_STATUS_TOAST_ID,
-    duration: 4500 + toastTick,
+    id: toastId,
+    duration: 4500,
   });
 }

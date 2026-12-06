@@ -14,6 +14,7 @@ import {
   useDroppable,
   useSensor,
   useSensors,
+  type Announcements,
   type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
@@ -163,6 +164,8 @@ export function Board({
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [activeDrag, setActiveDrag] = useState<{ item: BoardCard; statusCategory: Status['category'] } | null>(null);
+  const boardSectionRef = useRef<HTMLElement>(null);
+  const pendingFocusRef = useRef<{ itemId: Id; statusId: Id } | null>(null);
   const [statusDialog, setStatusDialog] = useState<{ open: boolean; focusAdd: boolean }>({
     open: false,
     focusAdd: false,
@@ -196,7 +199,57 @@ export function Board({
     () => (statuses.length > 0 ? statuses : (shown.lanes[0]?.columns.map((c) => c.status) ?? [])),
     [statuses, shown.lanes],
   );
+  const statusNameById = useMemo(() => new Map(allStatuses.map((s) => [s.id, s.name])), [allStatuses]);
   const activeMemberIds = useMemo(() => new Set(members.filter((m) => m.active).map((m) => m.id)), [members]);
+
+  useEffect(() => {
+    if (pending) return;
+    const pendingFocus = pendingFocusRef.current;
+    if (!pendingFocus) return;
+    const selector = `[data-status-id="${pendingFocus.statusId}"] [data-testid="drag-${pendingFocus.itemId}"]`;
+    const handle = boardSectionRef.current?.querySelector<HTMLButtonElement>(selector);
+    if (!handle || handle.disabled) return;
+    pendingFocusRef.current = null;
+    handle.focus();
+  }, [pending, shown]);
+
+  const accessibility = useMemo(() => {
+    const itemLabel = (active: { id: string | number; data: { current?: unknown } }) => {
+      const card = active.data.current as DragCardData | undefined;
+      return card ? `${project.code}-${card.item.number} ${card.item.title}` : String(active.id);
+    };
+    const columnLabel = (over: { id: string | number; data: { current?: unknown } } | null) => {
+      const cell = over?.data.current as Cell | undefined;
+      if (!cell) return null;
+      return statusNameById.get(cell.statusId) ?? null;
+    };
+    const announcements: Announcements = {
+      onDragStart({ active }) {
+        return `已拿起工作项 ${itemLabel(active)}。`;
+      },
+      onDragOver({ active, over }) {
+        const col = columnLabel(over);
+        return col
+          ? `工作项 ${itemLabel(active)} 位于「${col}」列上方。`
+          : `工作项 ${itemLabel(active)} 已移出目标列。`;
+      },
+      onDragEnd({ active, over }) {
+        const col = columnLabel(over);
+        return col
+          ? `已将工作项 ${itemLabel(active)} 放入「${col}」列。`
+          : `已放下工作项 ${itemLabel(active)}，未变更状态。`;
+      },
+      onDragCancel({ active }) {
+        return `已取消拖动工作项 ${itemLabel(active)}。`;
+      },
+    };
+    return {
+      announcements,
+      screenReaderInstructions: {
+        draggable: '按空格或回车键拿起卡片，使用方向键移动到目标状态列，再次按空格或回车键放下，按 Esc 取消。',
+      },
+    };
+  }, [project.code, statusNameById]);
 
   function openStatusManager(focusAdd = false) {
     setStatusDialog({ open: true, focusAdd });
@@ -209,6 +262,7 @@ export function Board({
       try {
         const result = await changeStatus(item.id, item.version, target.statusId);
         if (!result.ok) {
+          pendingFocusRef.current = null;
           setError(result.error);
           return;
         }
@@ -216,6 +270,7 @@ export function Board({
         router.refresh();
         notifySuccess('状态已更新');
       } catch {
+        pendingFocusRef.current = null;
         setError('状态未更新，已撤回移动。请刷新后再试。');
       }
     });
@@ -232,11 +287,19 @@ export function Board({
     setActiveDrag(null);
   }
 
-  function drop({ active, over }: DragEndEvent) {
+  function drop({ active, over, activatorEvent }: DragEndEvent) {
     setActiveDrag(null);
     const card = active.data.current as DragCardData | undefined;
     const target = over?.data.current as Cell | undefined;
-    if (card && target) move(card.item, card.source, target);
+    if (card && target && canDrop(card.source, target)) {
+      const isKeyboardDrop =
+        activatorEvent instanceof KeyboardEvent ||
+        (activatorEvent != null && ('key' in activatorEvent || activatorEvent.type === 'keydown'));
+      if (isKeyboardDrop) {
+        pendingFocusRef.current = { itemId: card.item.id, statusId: target.statusId };
+      }
+      move(card.item, card.source, target);
+    }
   }
 
   function handleQuickCreate(status: Status, laneId: string, title: string, onDone: () => void) {
@@ -300,7 +363,7 @@ export function Board({
   }
 
   return (
-    <section aria-label="工作项看板">
+    <section ref={boardSectionRef} aria-label="工作项看板">
       <BoardToolbar
         href={href ?? toggleHref}
         config={config}
@@ -330,6 +393,7 @@ export function Board({
         id={id}
         sensors={sensors}
         collisionDetection={boardCollisionDetection}
+        accessibility={accessibility}
         onDragStart={handleDragStart}
         onDragEnd={drop}
         onDragCancel={handleDragCancel}
@@ -476,7 +540,13 @@ function Column({
   });
   const statusColor = resolveStatusColor(column.status.color, column.status.category);
   return (
-    <section aria-label={column.status.name} className="board-column" data-over={isOver} ref={setNodeRef}>
+    <section
+      aria-label={column.status.name}
+      className="board-column"
+      data-status-id={column.status.id}
+      data-over={isOver}
+      ref={setNodeRef}
+    >
       <div className="board-column-header">
         <h4 className="board-column-title">
           <span className="ws-status-dot" data-status-color={statusColor} aria-hidden="true" />

@@ -161,6 +161,17 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await expect(statusRow.locator('.ws-status-pill')).toHaveAttribute('data-status-color', 'violet');
       await expect(statusRow.locator('.ws-status-dot')).toHaveAttribute('data-status-color', 'violet');
 
+      // Verify custom violet color actually renders in table status select (not overridden by started blue)
+      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}`);
+      const defectRow = page.locator('tbody tr').filter({ hasText: '普通待办缺陷' });
+      const tableStatusSelect = defectRow.locator('select.work-status-select');
+      await tableStatusSelect.selectOption({ label: '待验收' });
+      await expect(tableStatusSelect).toHaveAttribute('data-status-color', 'violet');
+      await expect(tableStatusSelect).toHaveCSS('background-color', 'rgb(237, 233, 254)');
+      await expect(tableStatusSelect).toHaveCSS('color', 'rgb(109, 40, 217)');
+      await tableStatusSelect.selectOption({ label: '未开始' });
+      await expect(tableStatusSelect).toHaveAttribute('data-status-category', 'unstarted');
+
       // Visit board as admin: check colored dot & trailing + 添加状态列
       await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&tab=board`);
       const reviewCol = page.locator('section.board-column[aria-label="待验收"]');
@@ -353,23 +364,23 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
 
       const doingStatus = (await listStatuses(adminActor, projectId)).find((s) => s.name === '进行中')!;
       await bulkBar.getByLabel('批量改状态').selectOption(doingStatus.id);
-      await expect(page.getByRole('status')).toContainText('已批量更新 2 项');
+      await expect(page.getByRole('status').filter({ hasText: '已批量更新 2 项' }).last()).toBeVisible();
       await expect(row1.getByLabel('状态')).toHaveValue(doingStatus.id);
       await expect(row2.getByLabel('状态')).toHaveValue(doingStatus.id);
 
       await bulkBar.getByLabel('批量改负责人').selectOption(memberUserId);
-      await expect(page.getByRole('status')).toContainText('已批量更新 2 项');
+      await expect(page.getByRole('status').filter({ hasText: '已批量更新 2 项' }).last()).toBeVisible();
       await expect(row1.getByRole('button', { name: '负责人：开发成员乙' })).toBeVisible();
 
       await bulkBar.getByLabel('批量改优先级').selectOption('urgent');
-      await expect(page.getByRole('status')).toContainText('已批量更新 2 项');
+      await expect(page.getByRole('status').filter({ hasText: '已批量更新 2 项' }).last()).toBeVisible();
       await expect(row1.getByLabel('优先级')).toHaveValue('urgent');
 
       // Archive 1 row via bulk bar
       await row1.getByRole('checkbox').uncheck();
       await expect(bulkBar).toContainText('已选 1 项');
       await bulkBar.getByRole('button', { name: '批量归档' }).click();
-      await expect(page.getByRole('status')).toContainText('已批量归档 1 项');
+      await expect(page.getByRole('status').filter({ hasText: '已批量归档 1 项' }).last()).toBeVisible();
       await expect(page.getByRole('row', { name: /表格行内新建任务/ })).toHaveCount(0);
 
       // Narrow 390x844 zero-overflow check on table

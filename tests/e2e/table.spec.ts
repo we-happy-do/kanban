@@ -91,7 +91,8 @@ test('three groups, reorder, pin, inline title edit, conflict, archive/restore a
       .getByRole('row', { name: /排入迭代/ })
       .getByLabel('状态')
       .selectOption(done.id);
-    await expect(page.getByRole('status')).toContainText('已更新');
+    await expect(page.getByRole('status').filter({ hasText: '已更新' }).last()).toBeVisible();
+    await page.getByRole('button', { name: '关闭提示' }).first().click();
     await expect(page.locator('[data-group-level="1"] > summary').filter({ hasText: '已完成' })).toBeVisible();
     const updatedStatus = page.getByRole('row', { name: /排入迭代/ }).getByLabel('状态');
     await expect(updatedStatus).toHaveAttribute('data-status-category', 'completed');
@@ -118,7 +119,7 @@ test('three groups, reorder, pin, inline title edit, conflict, archive/restore a
     const editInput = page.getByLabel('标题输入 BOARD-1');
     await editInput.fill('排入迭代已改名');
     await editInput.press('Enter');
-    await expect(page.getByRole('status')).toContainText('已更新');
+    await expect(page.getByRole('status').filter({ hasText: '已更新' }).last()).toBeVisible();
     await expect(page.getByLabel('标题输入 BOARD-1')).toHaveCount(0);
     await expect(page.getByRole('link', { name: '排入迭代已改名' })).toBeVisible();
 
@@ -153,7 +154,7 @@ test('three groups, reorder, pin, inline title edit, conflict, archive/restore a
     await page.getByLabel('选中 BOARD-1').check();
     await page.getByLabel('迁移到').selectOption(sprint.id);
     await page.getByRole('button', { name: '迁移选中项' }).click();
-    await expect(page.getByRole('status')).toContainText('已迁移 1 项');
+    await expect(page.getByRole('status').filter({ hasText: '已迁移 1 项' }).last()).toBeVisible();
     expect((await getItem(actor, p.id, first.id)).scope).toEqual({ kind: 'iteration', iterationId: sprint.id });
 
     // Concurrency conflict: backend increments version before inline title submit

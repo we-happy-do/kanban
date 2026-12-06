@@ -286,6 +286,11 @@ test('renders_floating_drag_overlay_and_moves_card_between_columns', async ({ pa
     await page.keyboard.press('Space');
     await expect(page.getByTestId('board-drag-overlay')).toHaveCount(0);
     await expect(doneColumn.getByRole('link', { name: /DRAG-1.*悬浮拖拽卡片/ })).toBeVisible();
+    await expect(doneColumn.getByTestId(`drag-${task.id}`)).toBeFocused();
+    const liveRegion = page.locator('[id^="DndLiveRegion"]');
+    await expect(liveRegion).toContainText(`DRAG-1 悬浮拖拽卡片`);
+    await expect(liveRegion).toContainText(done.name);
+    await expect(liveRegion).not.toContainText(task.id);
   } finally {
     try {
       await web?.close();
