@@ -1,5 +1,6 @@
 'use client';
 
+import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { useId, useOptimistic, useState, useTransition } from 'react';
 import type { Id } from '@/server/contracts';
 import type { WorkItemChecklistItem } from '@/server/work-items/comments';
@@ -145,6 +146,7 @@ export function ChecklistSection({ projectId, itemId, checklists, readOnly }: Pr
                         disabled={pending || index === 0}
                         onClick={() => mutate(() => reorderChecklistAction(projectId, itemId, entry.id, 'up'))}
                       >
+                        <ArrowUp size={14} strokeWidth={1.75} aria-hidden="true" />
                         上移
                       </button>
                       <button
@@ -153,6 +155,7 @@ export function ChecklistSection({ projectId, itemId, checklists, readOnly }: Pr
                         disabled={pending || index === items.length - 1}
                         onClick={() => mutate(() => reorderChecklistAction(projectId, itemId, entry.id, 'down'))}
                       >
+                        <ArrowDown size={14} strokeWidth={1.75} aria-hidden="true" />
                         下移
                       </button>
                       <button
@@ -161,6 +164,7 @@ export function ChecklistSection({ projectId, itemId, checklists, readOnly }: Pr
                         disabled={pending}
                         onClick={() => mutate(() => deleteChecklistAction(projectId, itemId, entry.id))}
                       >
+                        <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
                         删除
                       </button>
                     </div>
@@ -193,8 +197,9 @@ export function ChecklistSection({ projectId, itemId, checklists, readOnly }: Pr
               disabled={pending}
               onChange={(event) => setTitle(event.currentTarget.value)}
             />
-            <button className="ws-btn" type="submit" disabled={pending || !title.trim()}>
-              + 添加检查项
+            <button className="ws-btn" type="submit" aria-label="+ 添加检查项" disabled={pending || !title.trim()}>
+              <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
+              添加检查项
             </button>
           </form>
         )}

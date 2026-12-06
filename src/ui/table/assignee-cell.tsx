@@ -1,5 +1,6 @@
 'use client';
 
+import { ChevronDown } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import type { ProjectMember } from '@/server/projects/access';
 import type { TableRow } from '@/server/views/queries';
@@ -54,7 +55,8 @@ export function AssigneeCell({
         aria-haspopup="dialog"
         popoverTarget={popupId}
       >
-        {label} <span aria-hidden="true">▾</span>
+        <span>{label}</span>
+        <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
       </button>
       <div
         ref={popup}

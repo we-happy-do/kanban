@@ -1,5 +1,6 @@
 'use client';
 
+import { GripVertical, MoreHorizontal, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -382,8 +383,14 @@ export function Board({
                 })}
                 {admin && manageStatus && laneIndex === 0 && (
                   <div className="board-column-ghost">
-                    <button type="button" className="board-column-ghost-btn" onClick={() => openStatusManager(true)}>
-                      + 添加状态列
+                    <button
+                      type="button"
+                      className="board-column-ghost-btn"
+                      aria-label="+ 添加状态列"
+                      onClick={() => openStatusManager(true)}
+                    >
+                      <Plus size={15} strokeWidth={1.75} aria-hidden="true" />
+                      添加状态列
                     </button>
                   </div>
                 )}
@@ -507,7 +514,7 @@ function ColumnHeaderMenu({
         disabled={busy}
         onClick={() => setOpen((prev) => !prev)}
       >
-        ⋯
+        <MoreHorizontal size={15} strokeWidth={1.75} aria-hidden="true" />
       </button>
       {open && (
         <div id={menuId} role="menu" aria-label={`${statusName} 列操作`} className="board-col-menu-panel">
@@ -609,10 +616,12 @@ function ColumnQuickCreate({
           ref={triggerRef}
           type="button"
           className="board-quick-add-trigger"
+          aria-label="+ 快速新建"
           disabled={busy}
           onClick={() => setOpen(true)}
         >
-          + 快速新建
+          <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
+          快速新建
         </button>
       )}
     </div>
@@ -687,7 +696,7 @@ function Card({
           aria-label={`拖动 ${short}`}
           disabled={busy}
         >
-          ⠿
+          <GripVertical size={14} strokeWidth={1.75} aria-hidden="true" />
         </button>
         <Link href={itemHref} scroll={false} className="board-card-link">
           {cardFields.number && <span className="board-card-number">{short} · </span>}
