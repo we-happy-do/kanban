@@ -225,7 +225,7 @@ test('renders_floating_drag_overlay_and_moves_card_between_columns', async ({ pa
       endsOn: '2026-10-10',
     });
     const scope = { kind: 'iteration' as const, iterationId: iteration.id };
-    const [, inProgress] = await listStatuses(actor, project.id);
+    const [, inProgress, done] = await listStatuses(actor, project.id);
     const task = await createItem(actor, project.id, {
       title: '悬浮拖拽卡片',
       scope,
@@ -274,6 +274,18 @@ test('renders_floating_drag_overlay_and_moves_card_between_columns', async ({ pa
         .getByRole('region', { name: inProgress.name, exact: true })
         .getByRole('link', { name: /DRAG-1.*悬浮拖拽卡片/ }),
     ).toBeVisible();
+
+    const keyboardHandle = page.getByTestId(`drag-${task.id}`);
+    const doneColumn = page.getByRole('region', { name: done.name, exact: true });
+    await keyboardHandle.focus();
+    await page.keyboard.press('Space');
+    await expect(page.getByTestId('board-drag-overlay')).toBeVisible();
+    for (let step = 0; step < 11; step += 1) {
+      await page.keyboard.press('ArrowRight');
+    }
+    await page.keyboard.press('Space');
+    await expect(page.getByTestId('board-drag-overlay')).toHaveCount(0);
+    await expect(doneColumn.getByRole('link', { name: /DRAG-1.*悬浮拖拽卡片/ })).toBeVisible();
   } finally {
     try {
       await web?.close();
