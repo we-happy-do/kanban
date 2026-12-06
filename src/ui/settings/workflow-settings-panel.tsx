@@ -16,6 +16,7 @@ import type { ProjectAuditEvent, TemplateApplyPreview, WorkflowTemplate } from '
 import type { Status } from '@/server/work-items/types';
 import { LocalTime } from '@/ui/reporting/local-time';
 import { typeLabels } from '@/ui/table/config';
+import { notifySuccess } from '@/ui/workspace/toast';
 import { allowedStatusOptions, type ProjectWorkflowConfig } from '@/ui/workspace/workflow-helpers';
 
 type Props = {
@@ -30,7 +31,7 @@ const categoryLabels = { unstarted: '未开始', started: '进行中', completed
 
 export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates, audits, workspaceAdmin }: Props) {
   const [type, setType] = useState<ItemType>('task');
-  const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
+  const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<TemplateApplyPreview>();
   const [previewError, setPreviewError] = useState('');
   const [pending, start] = useTransition();
@@ -47,9 +48,9 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
   function run<T>(
     action: () => Promise<WorkflowActionResult<T>>,
     onSuccess: (data: T) => void,
-    onError: (error: string) => void = (text) => setNotice({ text, error: true }),
+    onError: (error: string) => void = (text) => setError(text),
   ) {
-    setNotice(undefined);
+    setError(null);
     start(async () => {
       try {
         const result = await action();
@@ -60,14 +61,14 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
       }
     });
   }
-  const announce = (text: string) => setNotice({ text });
+  const announce = (text: string) => notifySuccess(text);
   const rulesKey = JSON.stringify([type, workflow.rules[type], edges, options.map((status) => status.id)]);
 
   return (
     <>
-      {notice && (
-        <p className={notice.error ? 'ws-alert' : 'app-status-banner'} role={notice.error ? 'alert' : 'status'}>
-          {notice.text}
+      {error && (
+        <p className="ws-alert" role="alert">
+          {error}
         </p>
       )}
       <section className="app-card" id="workflow-rules">
