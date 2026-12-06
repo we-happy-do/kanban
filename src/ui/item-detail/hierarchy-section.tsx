@@ -3,7 +3,7 @@
 import { Plus, Search } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useId, useState, useTransition, type FormEvent } from 'react';
+import { useId, useRef, useState, useTransition, type FormEvent } from 'react';
 import { createChildItemAction, searchParentCandidatesAction } from '@/app/projects/[projectId]/actions';
 import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList } from '@/components/ui/combobox';
 import type { Id, Scope } from '@/server/contracts';
@@ -63,9 +63,11 @@ export function HierarchySection({
   const [error, setError] = useState('');
 
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [popupOpen, setPopupOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [candidates, setCandidates] = useState<ParentCandidate[]>([]);
   const [searching, setSearching] = useState(false);
+  const searchSeqRef = useRef(0);
 
   const readOnly = Boolean(item.archivedAt);
   const children = updatedChildren?.previous === childrenItems ? updatedChildren.items : childrenItems;
@@ -102,10 +104,12 @@ export function HierarchySection({
   }
 
   async function loadCandidates(query: string) {
+    const seq = ++searchSeqRef.current;
     setSearching(true);
     setError('');
     try {
       const res = await searchParentCandidatesAction(projectId, item.id, query);
+      if (seq !== searchSeqRef.current) return;
       if (!res.ok) {
         setError(res.error);
         setCandidates([]);
@@ -113,20 +117,32 @@ export function HierarchySection({
       }
       setCandidates(res.items);
     } catch {
+      if (seq !== searchSeqRef.current) return;
       setError('加载父工作项候选列表失败，请重试。');
     } finally {
-      setSearching(false);
+      if (seq === searchSeqRef.current) {
+        setSearching(false);
+      }
     }
+  }
+
+  function closePicker() {
+    searchSeqRef.current += 1;
+    setSearching(false);
+    setPopupOpen(false);
+    setPickerOpen(false);
   }
 
   function handleOpenPicker() {
     setPickerOpen(true);
+    setPopupOpen(true);
     setSearch('');
     void loadCandidates('');
   }
 
   function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setPopupOpen(true);
     void loadCandidates(search);
   }
 
@@ -144,7 +160,7 @@ export function HierarchySection({
           parentId: res.item.parentId,
           info: { ...candidate, archived: false },
         });
-        setPickerOpen(false);
+        closePicker();
         onItemUpdated(res.item);
         router.refresh();
       } catch {
@@ -243,13 +259,15 @@ export function HierarchySection({
         {pickerOpen && !item.parentId && children.length === 0 && !readOnly && (
           <div className="item-hierarchy-picker">
             <Combobox
-              open
+              open={popupOpen}
+              onOpenChange={setPopupOpen}
               filter={null}
               inputValue={search}
               value={null}
               disabled={pending}
               onInputValueChange={(nextQuery) => {
                 setSearch(nextQuery);
+                setPopupOpen(true);
                 void loadCandidates(nextQuery);
               }}
               onValueChange={(nextId) => {
@@ -269,7 +287,7 @@ export function HierarchySection({
                   <Search size={14} strokeWidth={1.75} aria-hidden="true" />
                   搜索
                 </button>
-                <button type="button" className="ws-btn" disabled={pending} onClick={() => setPickerOpen(false)}>
+                <button type="button" className="ws-btn" disabled={pending} onClick={closePicker}>
                   取消
                 </button>
               </form>
