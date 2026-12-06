@@ -265,10 +265,12 @@ export function HierarchySection({
               inputValue={search}
               value={null}
               disabled={pending}
-              onInputValueChange={(nextQuery) => {
+              onInputValueChange={(nextQuery, details) => {
                 setSearch(nextQuery);
-                setPopupOpen(true);
-                void loadCandidates(nextQuery);
+                if (details.reason === 'input-change') {
+                  setPopupOpen(true);
+                  void loadCandidates(nextQuery);
+                }
               }}
               onValueChange={(nextId) => {
                 if (!nextId) return;
