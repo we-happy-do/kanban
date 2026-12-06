@@ -239,6 +239,25 @@ test('neutralizes_inline_and_reference_images', () => {
   expect(html).not.toContain('evil.com');
 });
 
+test('blocks_autolinks_inside_colon_namespaced_tags', () => {
+  const source = '<doc:note href="https://example.com/docs">说明</doc:note>';
+  const html = renderToStaticMarkup(createElement(SafeMarkdown, { source }));
+
+  expect(html).toContain('&lt;doc:note href=&quot;https://example.com/docs&quot;&gt;说明&lt;/doc:note&gt;');
+  expect(html).not.toMatch(/<a\b/i);
+});
+
+test('does_not_swallow_following_body_when_quoted_tilde_fence_contains_unclosed_comment', () => {
+  const source = ['> ~~~', '> <!-- unclosed comment', '> ~~~', '', '后续正文'].join('\n');
+  const html = renderToStaticMarkup(createElement(SafeMarkdown, { source }));
+
+  const preMatch = html.match(/<pre>([\s\S]*?)<\/pre>/);
+  expect(preMatch).not.toBeNull();
+  expect(preMatch![1]).toContain('&lt;!-- unclosed comment');
+  expect(preMatch![1]).not.toContain('后续正文');
+  expect(html).toContain('<p>后续正文</p>');
+});
+
 test.each(['http://example.com', 'https://example.com/docs', 'HTTPS://example.com'])('allows %s as a link', (href) => {
   expect(isSafeMarkdownHref(href)).toBe(true);
 });

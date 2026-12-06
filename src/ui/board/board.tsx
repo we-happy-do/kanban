@@ -113,6 +113,7 @@ function detailHref(baseHref: string | undefined, projectId: Id, itemId: Id): st
 }
 
 type Props = {
+  pageKey?: string;
   board: BoardResult;
   project: ProjectRef;
   statuses?: Status[];
@@ -138,6 +139,7 @@ type Props = {
 };
 
 export function Board({
+  pageKey,
   board,
   project,
   statuses = [],
@@ -399,6 +401,7 @@ export function Board({
       )}
 
       <DndContext
+        key={pageKey ?? ''}
         id={id}
         sensors={sensors}
         collisionDetection={boardCollisionDetection}

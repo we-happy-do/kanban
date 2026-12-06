@@ -52,6 +52,7 @@ describe('query-parsers', () => {
 
     expect(Object.keys(statsQueryParsers).sort()).toEqual([
       'a',
+      'completed',
       'cursor',
       'filter',
       'item',
@@ -108,6 +109,9 @@ describe('query-parsers', () => {
     expect(statsQueryParsers.period.parse('month')).toBe('month');
     expect(statsQueryParsers.type.parse('bogus')).toBeNull();
     expect(statsQueryParsers.filter.parse('overdue')).toBe('overdue');
+    expect(statsQueryParsers.completed.parse('1')).toBe(true);
+    expect(statsQueryParsers.completed.parse('0')).toBe(false);
+    expect(statsQueryParsers.completed.serialize(true)).toBe('1');
     expect(workloadQueryParsers.weekIdx.parse('3')).toBe(3);
     expect(workloadQueryParsers.weekIdx.parse('abc')).toBeNull();
     expect(myTasksQueryParsers.category.parse('started')).toBe('started');

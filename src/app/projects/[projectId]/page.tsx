@@ -177,7 +177,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
         )}
         {'lanes' in result ? (
           <Board
-            key={cursor}
+            pageKey={cursor ?? ''}
             board={result}
             project={project}
             statuses={statuses}

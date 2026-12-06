@@ -65,6 +65,7 @@ export const statsQueryParsers = {
   unit: parseAsStringEnum<AnalyticsUnit>(['days', 'count']),
   a: parseAsString,
   filter: parseAsStringEnum<DrilldownFilter>(['all', 'completed', 'open', 'overdue', 'unscheduled', 'unestimated']),
+  completed: parseAsFlag,
   cursor: parseAsString,
   item: parseAsString,
 };

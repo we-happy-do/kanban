@@ -266,6 +266,7 @@ test.describe.serial('WCAG 2 A/AA automated accessibility gate across core route
     await page.getByRole('button', { name: '打开日期范围日历' }).click();
     const rangeDialog = page.getByRole('dialog', { name: '选择日期范围' });
     await expect(rangeDialog).toBeVisible();
+    await expect(rangeDialog).toHaveCSS('opacity', '1');
     const selectedButtons = rangeDialog.locator('td[data-selected="true"] button');
     expect(await selectedButtons.count()).toBeGreaterThanOrEqual(3);
     const middleButton = selectedButtons.nth(1);

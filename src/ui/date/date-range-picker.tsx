@@ -99,7 +99,6 @@ export function DateRangePicker({
     setStartDraft(raw);
     const trimmed = raw.trim();
     if (trimmed === '') {
-      onChange({ startDate: '', endDate });
       return;
     }
     const parsed = parseIsoDateStrict(trimmed);
@@ -133,7 +132,6 @@ export function DateRangePicker({
     setEndDraft(raw);
     const trimmed = raw.trim();
     if (trimmed === '') {
-      onChange({ startDate, endDate: '' });
       return;
     }
     const parsed = parseIsoDateStrict(trimmed);

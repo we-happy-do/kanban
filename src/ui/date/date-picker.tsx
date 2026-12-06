@@ -61,8 +61,6 @@ export function DatePicker({
     setDraftText(raw);
     const trimmed = raw.trim();
     if (trimmed === '') {
-      if (!isControlled) setInternalValue('');
-      onChange?.('');
       return;
     }
     const parsed = parseIsoDateStrict(trimmed);

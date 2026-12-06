@@ -5,8 +5,18 @@ import { isValidElement, useEffect, useState, type ReactElement, type ReactNode 
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
-const tagStartPattern = /<\/?[a-zA-Z][a-zA-Z0-9_-]*(?=[\s/>])/y;
-const fenceOpenPattern = /^ {0,3}(`{3,}|~{3,})/;
+const tagStartPattern = /<\/?[a-zA-Z][a-zA-Z0-9_.:-]*(?=[\s/>])/y;
+const fenceOpenPattern = /^((?:[ \t]*>[ \t]?)*) {0,3}(`{3,}|~{3,})/;
+
+function stripBlockquotePrefix(line: string, depth: number): string | null {
+  let rest = line;
+  for (let i = 0; i < depth; i++) {
+    const match = rest.match(/^[ \t]*>[ \t]?/);
+    if (!match) return null;
+    rest = rest.slice(match[0].length);
+  }
+  return rest;
+}
 
 interface MdastNode {
   type: string;
@@ -97,7 +107,7 @@ function maskRawHtmlOutsideCode(source: string): { masked: string; placeholders:
   const sentinel = chooseSentinel(normalized);
   let result = '';
   let index = 0;
-  let inFence: { char: string; length: number } | null = null;
+  let inFence: { char: string; length: number; quoteDepth: number } | null = null;
   let lineStart = true;
 
   while (index < normalized.length) {
@@ -107,25 +117,32 @@ function maskRawHtmlOutsideCode(source: string): { masked: string; placeholders:
       const line = normalized.slice(index, lineEnd);
 
       if (inFence) {
-        const closeMatch = line.match(new RegExp(`^ {0,3}${inFence.char}{${inFence.length},}[ \\t]*$`));
-        result += line;
-        index = lineEnd;
-        if (index < normalized.length) {
-          result += '\n';
-          index += 1;
+        const innerLine = inFence.quoteDepth > 0 ? stripBlockquotePrefix(line, inFence.quoteDepth) : line;
+        if (innerLine === null) {
+          inFence = null;
+        } else {
+          const closeMatch = innerLine.match(new RegExp(`^ {0,3}${inFence.char}{${inFence.length},}[ \\t]*$`));
+          result += line;
+          index = lineEnd;
+          if (index < normalized.length) {
+            result += '\n';
+            index += 1;
+          }
+          if (closeMatch) inFence = null;
+          lineStart = true;
+          continue;
         }
-        if (closeMatch) inFence = null;
-        lineStart = true;
-        continue;
       }
 
       const openMatch = line.match(fenceOpenPattern);
       if (openMatch) {
-        const fence = openMatch[1];
+        const quotePrefix = openMatch[1];
+        const fence = openMatch[2];
         const rest = line.slice(openMatch[0].length);
         // Backtick info strings cannot contain backticks in CommonMark.
         if (fence[0] !== '`' || !rest.includes('`')) {
-          inFence = { char: fence[0], length: fence.length };
+          const quoteDepth = (quotePrefix.match(/>/g) ?? []).length;
+          inFence = { char: fence[0], length: fence.length, quoteDepth };
           result += line;
           index = lineEnd;
           if (index < normalized.length) {

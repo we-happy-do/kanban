@@ -560,8 +560,15 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       }
 
       // Invalid date entry in ItemDetailEditor rolls back on Enter & blur without submitting invalid value
+      // Including clearing to empty first, then typing an invalid date (must restore originalDue, not empty!)
       const drawerDueInput = drawer.getByLabel('截止日期', { exact: true });
       const originalDue = await drawerDueInput.inputValue();
+      expect(originalDue).not.toBe('');
+      await drawerDueInput.fill('');
+      await drawerDueInput.fill('2026-02-30');
+      await drawerDueInput.blur();
+      await expect(drawerDueInput).toHaveValue(originalDue);
+      await expect(drawer.getByRole('alert')).toHaveCount(0);
       await drawerDueInput.fill('2026-02-30');
       await drawerDueInput.press('Enter');
       await expect(drawerDueInput).toHaveValue(originalDue);
@@ -570,6 +577,18 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await drawerDueInput.blur();
       await expect(drawerDueInput).toHaveValue(originalDue);
       await expect(drawer.getByRole('alert')).toHaveCount(0);
+
+      // Calendar popover opened inside ItemDetailDrawer must layer above the Sheet (z-[70] > z-[60]) and be clickable
+      const drawerDueCalendarTrigger = drawerDueInput.locator('..').getByRole('button', { name: '打开日历' });
+      await drawerDueCalendarTrigger.click();
+      const drawerCalendarPopover = page.locator('[data-slot="popover-content"]').last();
+      await expect(drawerCalendarPopover).toBeVisible();
+      await drawerCalendarPopover.getByRole('button', { name: '今天', exact: true }).click();
+      await expect(drawerCalendarPopover).toBeHidden();
+      // Restore original due date before saving
+      await drawerDueInput.fill(originalDue);
+      await drawerDueInput.blur();
+      await expect(drawerDueInput).toHaveValue(originalDue);
 
       // Multi-field save
       await drawer.getByLabel('标题', { exact: true }).fill('管理员逾期高优任务（已更新）');

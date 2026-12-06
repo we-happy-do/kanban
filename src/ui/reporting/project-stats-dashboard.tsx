@@ -143,6 +143,7 @@ export function ProjectStatsDashboard({
       unit: nextUnit,
       a: nextA,
       filter: nextFilter && nextFilter !== 'all' ? nextFilter : null,
+      completed: null,
       cursor: nextCursor,
       item: patch.item ?? null,
     });
@@ -217,14 +218,20 @@ export function ProjectStatsDashboard({
     if (!data?.key) return;
     const nextFilter: DrilldownFilter =
       data.key === 'completed' ? 'completed' : data.key === 'overdue' ? 'overdue' : 'open';
-    void setStatsQuery({ a: null, filter: nextFilter, cursor: null }, { ...SERVER_QUERY_OPTIONS, scroll: false });
+    void setStatsQuery(
+      { a: null, filter: nextFilter, completed: null, cursor: null },
+      { ...SERVER_QUERY_OPTIONS, scroll: false },
+    );
   };
 
   const handleMemberBarClick = (params: EChartDatumClick) => {
     const data = params.data as { assigneeId?: Id | null } | undefined;
     if (!data || !('assigneeId' in data)) return;
     const key = data.assigneeId ?? 'unassigned';
-    void setStatsQuery({ a: key, filter: null, cursor: null }, { ...SERVER_QUERY_OPTIONS, scroll: false });
+    void setStatsQuery(
+      { a: key, filter: null, completed: null, cursor: null },
+      { ...SERVER_QUERY_OPTIONS, scroll: false },
+    );
   };
 
   const statusFilterHref = (key: StatusBreakdownSlice['key']) => {
