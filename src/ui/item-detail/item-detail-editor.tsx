@@ -13,6 +13,7 @@ import type {
   WorkItemEditPatch,
 } from '@/server/work-items/types';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
+import { DatePicker } from '@/ui/date/date-picker';
 import { ItemTypeSelect } from '@/ui/workspace/item-type-select';
 import { MemberCombobox } from '@/ui/workspace/member-combobox';
 import { PrioritySelect } from '@/ui/workspace/priority-select';
@@ -634,12 +635,11 @@ export function ItemDetailEditor({
                   <label className="app-label" htmlFor={startDateId}>
                     计划开始日期
                   </label>
-                  <input
+                  <DatePicker
                     id={startDateId}
-                    className="app-input"
-                    type="date"
                     name="startDate"
                     defaultValue={item.startDate ?? ''}
+                    ariaLabel="计划开始日期"
                     disabled={pending}
                   />
                 </div>
@@ -647,12 +647,11 @@ export function ItemDetailEditor({
                   <label className="app-label" htmlFor={dueDateId}>
                     截止日期
                   </label>
-                  <input
+                  <DatePicker
                     id={dueDateId}
-                    className="app-input"
-                    type="date"
                     name="dueDate"
                     defaultValue={item.dueDate ?? ''}
+                    ariaLabel="截止日期"
                     disabled={pending}
                   />
                 </div>

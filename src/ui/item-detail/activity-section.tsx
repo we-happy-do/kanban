@@ -468,7 +468,7 @@ export function ActivitySection({
                     <p>
                       <strong>{event.actorName}</strong> {describeEvent(event)}
                     </p>
-                    <LocalTime value={event.occurredAt} />
+                    <LocalTime value={event.occurredAt} mode="relative" />
                   </li>
                 );
               }
@@ -478,7 +478,7 @@ export function ActivitySection({
                 <li key={`comment-${comment.id}`} className="item-timeline-comment" hidden={filter === 'events'}>
                   <div className="item-comment-meta">
                     <strong>{comment.author.displayName}</strong>
-                    <LocalTime value={comment.createdAt} />
+                    <LocalTime value={comment.createdAt} mode="relative" />
                   </div>
                   {activeEdit === comment.id ? (
                     <CommentForm

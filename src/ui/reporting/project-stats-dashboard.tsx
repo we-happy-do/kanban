@@ -27,6 +27,7 @@ import {
   STATUS_SLICE_COLORS,
 } from '@/ui/charts/chart-options';
 import { EChart, type EChartDatumClick } from '@/ui/charts/echart';
+import { formatItemDateRange, formatShortWeekRange, stepIsoDate, stepIsoMonth } from '@/ui/date/date-utils';
 import { formatCompletionRate } from './summary';
 
 export type StatsQueryState = {
@@ -67,44 +68,6 @@ const FILTER_LABELS: Record<DrilldownFilter, string> = {
   unscheduled: '未排日期',
   unestimated: '未填预估人天',
 };
-
-function stepMonth(month: string, delta: -1 | 1): string {
-  const parts = month.split('-');
-  const year = Number(parts[0]);
-  const m = Number(parts[1]);
-  if (!Number.isInteger(year) || !Number.isInteger(m)) return month;
-  const total = year * 12 + (m - 1) + delta;
-  const nextYear = Math.floor(total / 12);
-  const nextMonth = (((total % 12) + 12) % 12) + 1;
-  return `${String(nextYear).padStart(4, '0')}-${String(nextMonth).padStart(2, '0')}`;
-}
-
-function stepDateIso(iso: string, deltaDays: number): string {
-  const parts = iso.split('-');
-  const y = Number(parts[0]);
-  const m = Number(parts[1]);
-  const d = Number(parts[2]);
-  if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return iso;
-  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
-  const yy = String(dt.getUTCFullYear()).padStart(4, '0');
-  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
-  const dd = String(dt.getUTCDate()).padStart(2, '0');
-  return `${yy}-${mm}-${dd}`;
-}
-
-function formatShortWeekRange(startIso: string, endIso: string): string {
-  const s = startIso.length >= 10 ? `${Number(startIso.slice(5, 7))}/${startIso.slice(8, 10)}` : startIso;
-  const e = endIso.length >= 10 ? `${Number(endIso.slice(5, 7))}/${endIso.slice(8, 10)}` : endIso;
-  return `${s}–${e}`;
-}
-
-function formatItemDateRange(startDate: string | null, dueDate: string | null): string | null {
-  const short = (d: string) => (d.length >= 10 ? d.slice(5) : d);
-  if (startDate && dueDate) return `${short(startDate)} ~ ${short(dueDate)}`;
-  if (dueDate) return `截止 ${short(dueDate)}`;
-  if (startDate) return `开始 ${short(startDate)}`;
-  return null;
-}
 
 function formatDeltaBadge(
   current: number,
@@ -333,7 +296,7 @@ export function ProjectStatsDashboard({
             {period === 'month' && (
               <div className="report-stepper" role="group" aria-label="月份切换">
                 <Link
-                  href={buildStatsHref(basePath, queryState, { period: 'month', month: stepMonth(activeMonth, -1) })}
+                  href={buildStatsHref(basePath, queryState, { period: 'month', month: stepIsoMonth(activeMonth, -1) })}
                   className="report-stepper-link"
                   aria-label="上月"
                 >
@@ -341,7 +304,7 @@ export function ProjectStatsDashboard({
                 </Link>
                 <span className="report-stepper-label">{activeMonth}</span>
                 <Link
-                  href={buildStatsHref(basePath, queryState, { period: 'month', month: stepMonth(activeMonth, 1) })}
+                  href={buildStatsHref(basePath, queryState, { period: 'month', month: stepIsoMonth(activeMonth, 1) })}
                   className="report-stepper-link"
                   aria-label="下月"
                 >
@@ -355,7 +318,7 @@ export function ProjectStatsDashboard({
                 <Link
                   href={buildStatsHref(basePath, queryState, {
                     period: 'week',
-                    week: stepDateIso(activeWeekStart, -7),
+                    week: stepIsoDate(activeWeekStart, -7),
                   })}
                   className="report-stepper-link"
                   aria-label="上周"
@@ -366,7 +329,7 @@ export function ProjectStatsDashboard({
                 <Link
                   href={buildStatsHref(basePath, queryState, {
                     period: 'week',
-                    week: stepDateIso(activeWeekStart, 7),
+                    week: stepIsoDate(activeWeekStart, 7),
                   })}
                   className="report-stepper-link"
                   aria-label="下周"

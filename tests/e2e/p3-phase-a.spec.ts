@@ -678,10 +678,38 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       // Verify events render for this range
       await expect(page.locator('.report-events-table')).toBeVisible();
 
-      // Narrow 390x844 zero-overflow check on Changes page
+      // Narrow 390x844 zero-overflow check + single-month DateRangePicker popover selection on Changes page
       await page.setViewportSize({ width: 390, height: 844 });
       await expectNoPageOverflow(page);
+
+      const urlBeforeCalendar = page.url();
+      await page.getByRole('button', { name: '打开日期范围日历' }).click();
+      const calendarDialog = page.getByRole('dialog', { name: '选择日期范围' });
+      await expect(calendarDialog).toBeVisible();
+      await expect(calendarDialog).toHaveAttribute('data-months', '1');
+      await expect(calendarDialog.locator('table')).toHaveCount(1);
+      await expectNoPageOverflow(page);
+
+      const monthDays = calendarDialog.locator('tbody td:not([data-outside="true"]) button');
+      await monthDays.nth(3).click();
+      await monthDays.nth(7).click();
+      await calendarDialog.getByRole('button', { name: '应用', exact: true }).click();
+      await expect(calendarDialog).toBeHidden();
+      await page.waitForURL(
+        (url) => url.href !== urlBeforeCalendar && url.searchParams.has('from') && url.searchParams.has('to'),
+      );
+      const calendarUrl = new URL(page.url());
+      expect(calendarUrl.searchParams.get('from')).toMatch(/^\d{4}-\d{2}-\d{2}T00:00:00[+-]\d{2}:\d{2}$/);
+      expect(calendarUrl.searchParams.get('to')).toMatch(/^\d{4}-\d{2}-\d{2}T00:00:00[+-]\d{2}:\d{2}$/);
+
+      // Desktop 1280x800 opens dual-month calendar popover
       await page.setViewportSize({ width: 1280, height: 800 });
+      await page.getByRole('button', { name: '打开日期范围日历' }).click();
+      await expect(calendarDialog).toBeVisible();
+      await expect(calendarDialog).toHaveAttribute('data-months', '2');
+      await expect(calendarDialog.locator('table')).toHaveCount(2);
+      await page.keyboard.press('Escape');
+      await expect(calendarDialog).toBeHidden();
 
       // Invalid date range via date picker inputs shows role="alert"
       await page.getByLabel('开始日期').fill('2026-12-10');

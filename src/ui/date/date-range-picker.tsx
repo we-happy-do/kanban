@@ -1,0 +1,358 @@
+'use client';
+
+import { ArrowRight, Calendar as CalendarIcon } from 'lucide-react';
+import { useCallback, useMemo, useState, useSyncExternalStore, type RefObject } from 'react';
+import type { DateRange } from 'react-day-picker';
+import { Calendar } from '@/components/ui/calendar';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { cn } from '@/lib/utils';
+import { formatIsoDate, parseIsoDateStrict } from './date-utils';
+
+export type DateRangePreset = {
+  label: string;
+  startDate: string;
+  endDate: string;
+};
+
+export type DateRangePickerProps = {
+  startId?: string;
+  endId?: string;
+  startDate: string;
+  endDate: string;
+  onChange: (next: { startDate: string; endDate: string }) => void;
+  onApply?: (next: { startDate: string; endDate: string }) => void;
+  presets?: readonly DateRangePreset[];
+  disabled?: boolean;
+  startInputRef?: RefObject<HTMLInputElement | null>;
+  className?: string;
+};
+
+function useMediaQuery(query: string): boolean {
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+        return () => {};
+      }
+      const media = window.matchMedia(query);
+      media.addEventListener('change', onStoreChange);
+      return () => media.removeEventListener('change', onStoreChange);
+    },
+    [query],
+  );
+
+  const getSnapshot = useCallback(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return false;
+    }
+    return window.matchMedia(query).matches;
+  }, [query]);
+
+  const getServerSnapshot = useCallback(() => false, []);
+
+  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+}
+
+export function DateRangePicker({
+  startId = 'date-range-start',
+  endId = 'date-range-end',
+  startDate,
+  endDate,
+  onChange,
+  onApply,
+  presets = [],
+  disabled = false,
+  startInputRef,
+  className,
+}: DateRangePickerProps) {
+  const isDesktop = useMediaQuery('(min-width: 640px)');
+  const [open, setOpen] = useState(false);
+  const [startDraft, setStartDraft] = useState<string | null>(null);
+  const [endDraft, setEndDraft] = useState<string | null>(null);
+  const [pendingRange, setPendingRange] = useState<{ startDate: string; endDate: string }>({
+    startDate,
+    endDate,
+  });
+  const [month, setMonth] = useState<Date>(() => parseIsoDateStrict(startDate) ?? new Date());
+
+  const displayStart = startDraft !== null ? startDraft : startDate;
+  const displayEnd = endDraft !== null ? endDraft : endDate;
+
+  const selectedRange = useMemo<DateRange | undefined>(() => {
+    const from = parseIsoDateStrict(pendingRange.startDate) ?? undefined;
+    const to = parseIsoDateStrict(pendingRange.endDate) ?? undefined;
+    if (!from && !to) return undefined;
+    return { from, to };
+  }, [pendingRange.endDate, pendingRange.startDate]);
+
+  function handleOpenChange(nextOpen: boolean) {
+    if (disabled && nextOpen) return;
+    if (nextOpen) {
+      setPendingRange({ startDate, endDate });
+      const anchor = parseIsoDateStrict(startDate) ?? parseIsoDateStrict(endDate) ?? new Date();
+      setMonth(anchor);
+    }
+    setOpen(nextOpen);
+  }
+
+  function handleStartChange(raw: string) {
+    setStartDraft(raw);
+    const trimmed = raw.trim();
+    if (trimmed === '') {
+      onChange({ startDate: '', endDate });
+      return;
+    }
+    const parsed = parseIsoDateStrict(trimmed);
+    if (parsed) {
+      const normalized = formatIsoDate(parsed);
+      onChange({ startDate: normalized, endDate });
+      setMonth(parsed);
+    }
+  }
+
+  function commitStartDraft() {
+    if (startDraft === null) return;
+    const trimmed = startDraft.trim();
+    if (trimmed === '') {
+      setStartDraft(null);
+      onChange({ startDate: '', endDate });
+      return;
+    }
+    const parsed = parseIsoDateStrict(trimmed);
+    if (parsed) {
+      const normalized = formatIsoDate(parsed);
+      setStartDraft(null);
+      onChange({ startDate: normalized, endDate });
+      setMonth(parsed);
+      return;
+    }
+    setStartDraft(null);
+  }
+
+  function handleEndChange(raw: string) {
+    setEndDraft(raw);
+    const trimmed = raw.trim();
+    if (trimmed === '') {
+      onChange({ startDate, endDate: '' });
+      return;
+    }
+    const parsed = parseIsoDateStrict(trimmed);
+    if (parsed) {
+      const normalized = formatIsoDate(parsed);
+      onChange({ startDate, endDate: normalized });
+    }
+  }
+
+  function commitEndDraft() {
+    if (endDraft === null) return;
+    const trimmed = endDraft.trim();
+    if (trimmed === '') {
+      setEndDraft(null);
+      onChange({ startDate, endDate: '' });
+      return;
+    }
+    const parsed = parseIsoDateStrict(trimmed);
+    if (parsed) {
+      const normalized = formatIsoDate(parsed);
+      setEndDraft(null);
+      onChange({ startDate, endDate: normalized });
+      return;
+    }
+    setEndDraft(null);
+  }
+
+  function handleRangeSelect(range: DateRange | undefined) {
+    if (!range) {
+      setPendingRange({ startDate: '', endDate: '' });
+      return;
+    }
+    const nextStart = range.from ? formatIsoDate(range.from) : '';
+    const nextEnd = range.to ? formatIsoDate(range.to) : '';
+    setPendingRange({ startDate: nextStart, endDate: nextEnd });
+  }
+
+  function handleApplyRange() {
+    if (!pendingRange.startDate) return;
+    const next = {
+      startDate: pendingRange.startDate,
+      endDate: pendingRange.endDate || pendingRange.startDate,
+    };
+    setStartDraft(null);
+    setEndDraft(null);
+    onChange(next);
+    onApply?.(next);
+    setOpen(false);
+  }
+
+  function handlePresetSelect(preset: DateRangePreset) {
+    const next = { startDate: preset.startDate, endDate: preset.endDate };
+    setPendingRange(next);
+    setStartDraft(null);
+    setEndDraft(null);
+    onChange(next);
+    onApply?.(next);
+    setOpen(false);
+  }
+
+  function handleClear() {
+    setPendingRange({ startDate: '', endDate: '' });
+    setStartDraft(null);
+    setEndDraft(null);
+    onChange({ startDate: '', endDate: '' });
+  }
+
+  const inputShellClass = cn(
+    'relative inline-flex h-[34px] w-full items-center rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card transition-colors focus-within:border-[var(--ws-primary)] focus-within:ring-2 focus-within:ring-[var(--ws-primary)]/15',
+    open && 'border-[var(--ws-primary)] ring-2 ring-[var(--ws-primary)]/15',
+    disabled && 'cursor-not-allowed opacity-60',
+  );
+
+  const inputClass =
+    'h-full w-full min-w-0 bg-transparent pl-2.5 pr-8 text-[13px] text-foreground outline-none placeholder:text-muted-foreground/70 tabular-nums';
+
+  const triggerBtnClass =
+    'absolute right-0.5 inline-flex size-7 cursor-pointer items-center justify-center rounded-[var(--ws-radius-sm)] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40';
+
+  return (
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <div
+        className={cn(
+          'grid min-w-0 grid-cols-1 items-end gap-2 sm:col-span-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]',
+          className,
+        )}
+      >
+        <div className="app-field min-w-0">
+          <label htmlFor={startId} className="app-label">
+            开始日期
+          </label>
+          <div className={inputShellClass}>
+            <input
+              ref={startInputRef}
+              id={startId}
+              name="startDate"
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="YYYY-MM-DD"
+              required
+              disabled={disabled}
+              value={displayStart}
+              onChange={(event) => handleStartChange(event.currentTarget.value)}
+              onBlur={commitStartDraft}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && startDraft !== null) {
+                  commitStartDraft();
+                } else if (event.key === 'Escape') {
+                  setStartDraft(null);
+                  setOpen(false);
+                }
+              }}
+              className={inputClass}
+            />
+            <PopoverTrigger type="button" disabled={disabled} aria-label="打开日期范围日历" className={triggerBtnClass}>
+              <CalendarIcon size={14} strokeWidth={1.75} aria-hidden="true" />
+            </PopoverTrigger>
+          </div>
+        </div>
+
+        <span
+          aria-hidden="true"
+          className="hidden h-[34px] items-center justify-center text-muted-foreground sm:inline-flex"
+        >
+          <ArrowRight size={14} strokeWidth={1.75} />
+        </span>
+
+        <div className="app-field min-w-0">
+          <label htmlFor={endId} className="app-label">
+            结束日期
+          </label>
+          <div className={inputShellClass}>
+            <input
+              id={endId}
+              name="endDate"
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="YYYY-MM-DD"
+              required
+              disabled={disabled}
+              value={displayEnd}
+              onChange={(event) => handleEndChange(event.currentTarget.value)}
+              onBlur={commitEndDraft}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && endDraft !== null) {
+                  commitEndDraft();
+                } else if (event.key === 'Escape') {
+                  setEndDraft(null);
+                  setOpen(false);
+                }
+              }}
+              className={inputClass}
+            />
+            <button
+              type="button"
+              disabled={disabled}
+              aria-label="展开日期范围日历"
+              onClick={() => handleOpenChange(!open)}
+              className={triggerBtnClass}
+            >
+              <CalendarIcon size={14} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <PopoverContent
+        align="start"
+        className="w-auto max-w-[calc(100vw-24px)] p-3"
+        aria-label="选择日期范围"
+        data-months={isDesktop ? '2' : '1'}
+      >
+        <Calendar
+          mode="range"
+          numberOfMonths={isDesktop ? 2 : 1}
+          selected={selectedRange}
+          month={month}
+          onMonthChange={setMonth}
+          onSelect={handleRangeSelect}
+        />
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ws-border)] pt-2.5">
+          <div className="flex flex-wrap items-center gap-1">
+            {presets.map((preset) => {
+              const active = pendingRange.startDate === preset.startDate && pendingRange.endDate === preset.endDate;
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => handlePresetSelect(preset)}
+                  className={cn(
+                    'cursor-pointer rounded-[var(--ws-radius-sm)] px-2 py-1 text-xs font-medium transition-colors',
+                    active
+                      ? 'bg-[var(--ws-primary-soft)] text-[var(--ws-primary-hover)]'
+                      : 'bg-[var(--ws-surface-subtle)] text-foreground hover:bg-muted',
+                  )}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={handleClear}
+              className="cursor-pointer rounded-[var(--ws-radius-sm)] px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              清除
+            </button>
+          </div>
+          <button
+            type="button"
+            disabled={!pendingRange.startDate}
+            onClick={handleApplyRange}
+            className="cursor-pointer rounded-[var(--ws-radius-sm)] bg-[var(--ws-primary)] px-3 py-1 text-xs font-medium text-white transition-colors hover:bg-[var(--ws-primary-hover)] disabled:pointer-events-none disabled:opacity-50"
+          >
+            应用
+          </button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}

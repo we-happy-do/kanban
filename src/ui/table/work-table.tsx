@@ -12,6 +12,7 @@ import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { BulkUpdateOperation } from '@/server/work-items/commands';
 import type { CustomFieldDef, Iteration, Status } from '@/server/work-items/types';
 import type { BuiltinColumnKey, ColumnKey, RowGroup, TableResult, TableRow, ViewConfig } from '@/server/views/queries';
+import { DatePicker } from '@/ui/date/date-picker';
 import { formatCustomFieldDisplay, parseCustomFieldKey } from '../workspace/custom-field-view';
 import { ItemTypeSelect } from '../workspace/item-type-select';
 import { MemberCombobox } from '../workspace/member-combobox';
@@ -525,24 +526,15 @@ export function WorkTable({
         return archived ? (
           <span className="work-cell-date-text">{row.startDate ?? '—'}</span>
         ) : (
-          <input
-            className="work-cell-date"
-            aria-label={`计划开始 ${short}`}
-            type="date"
-            defaultValue={row.startDate ?? ''}
+          <DatePicker
+            compact
+            ariaLabel={`计划开始 ${short}`}
+            value={row.startDate ?? ''}
             disabled={pending}
-            onBlur={(event) => {
-              const element = event.currentTarget;
-              if ((element.value || null) !== row.startDate) {
-                run(
-                  { kind: 'edit', id: row.id, version: row.version, patch: { startDate: element.value || null } },
-                  row,
-                  {
-                    reset: () => {
-                      element.value = row.startDate ?? '';
-                    },
-                  },
-                );
+            onCommit={(nextValue) => {
+              const normalized = nextValue || null;
+              if (normalized !== row.startDate) {
+                run({ kind: 'edit', id: row.id, version: row.version, patch: { startDate: normalized } }, row);
               }
             }}
           />
@@ -551,24 +543,15 @@ export function WorkTable({
         return archived ? (
           <span className="work-cell-date-text">{row.dueDate ?? '—'}</span>
         ) : (
-          <input
-            className="work-cell-date"
-            aria-label="截止日期"
-            type="date"
-            defaultValue={row.dueDate ?? ''}
+          <DatePicker
+            compact
+            ariaLabel="截止日期"
+            value={row.dueDate ?? ''}
             disabled={pending}
-            onBlur={(event) => {
-              const element = event.currentTarget;
-              if ((element.value || null) !== row.dueDate) {
-                run(
-                  { kind: 'edit', id: row.id, version: row.version, patch: { dueDate: element.value || null } },
-                  row,
-                  {
-                    reset: () => {
-                      element.value = row.dueDate ?? '';
-                    },
-                  },
-                );
+            onCommit={(nextValue) => {
+              const normalized = nextValue || null;
+              if (normalized !== row.dueDate) {
+                run({ kind: 'edit', id: row.id, version: row.version, patch: { dueDate: normalized } }, row);
               }
             }}
           />

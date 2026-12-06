@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import type { Id, ItemType, Priority } from '@/server/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { Status } from '@/server/work-items/types';
+import { DatePicker } from '@/ui/date/date-picker';
 import { ItemTypeSelect } from './item-type-select';
 import { MemberCombobox } from './member-combobox';
 import { PrioritySelect } from './priority-select';
@@ -48,6 +49,8 @@ export function CreateItemDialog({ project, statuses, workflow, members = [], cr
   const [explicitStatus, setExplicitStatus] = useState('');
   const [assigneeId, setAssigneeId] = useState<Id | null>(null);
   const [priority, setPriority] = useState<Priority>('normal');
+  const [startDate, setStartDate] = useState('');
+  const [dueDate, setDueDate] = useState('');
   const enabledStatuses = allowedStatusOptions(statuses, undefined, type);
   const defaultStatus =
     enabledStatuses.find((s) => s.id === workflow?.typeDefaults[type]) ?? enabledStatuses.find((s) => s.isDefault);
@@ -58,6 +61,8 @@ export function CreateItemDialog({ project, statuses, workflow, members = [], cr
     setExplicitStatus('');
     setAssigneeId(null);
     setPriority('normal');
+    setStartDate('');
+    setDueDate('');
     setSubmitError(null);
     setOpen(true);
   }
@@ -124,6 +129,8 @@ export function CreateItemDialog({ project, statuses, workflow, members = [], cr
           return;
         }
         formRef.current?.reset();
+        setStartDate('');
+        setDueDate('');
         setSubmitError(null);
         setOpen(false);
         notifySuccess(`已创建 ${project.code}-${res.item.number} · ${res.item.title}`, {
@@ -229,14 +236,28 @@ export function CreateItemDialog({ project, statuses, workflow, members = [], cr
                     disabled={pending}
                   />
                 </div>
-                <label className={fieldClass}>
-                  计划开始日期
-                  <input name="startDate" type="date" disabled={pending} className={controlClass} />
-                </label>
-                <label className={fieldClass}>
-                  截止日期
-                  <input name="dueDate" type="date" disabled={pending} className={controlClass} />
-                </label>
+                <div className={fieldClass}>
+                  <label htmlFor={`${baseId}-start-date`}>计划开始日期</label>
+                  <DatePicker
+                    id={`${baseId}-start-date`}
+                    name="startDate"
+                    value={startDate}
+                    onChange={setStartDate}
+                    ariaLabel="计划开始日期"
+                    disabled={pending}
+                  />
+                </div>
+                <div className={fieldClass}>
+                  <label htmlFor={`${baseId}-due-date`}>截止日期</label>
+                  <DatePicker
+                    id={`${baseId}-due-date`}
+                    name="dueDate"
+                    value={dueDate}
+                    onChange={setDueDate}
+                    ariaLabel="截止日期"
+                    disabled={pending}
+                  />
+                </div>
                 <label className={fieldClass}>
                   预估人天
                   <input

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import type { TypeFilter } from '@/server/contracts';
 import { categories, type ChangeCategory } from '@/server/reporting/types';
+import { DateRangePicker, type DateRangePreset } from '@/ui/date/date-range-picker';
 import { categoryLabels, typeLabels } from './labels';
 import {
   detectRangePreset,
@@ -96,6 +97,24 @@ export function ChangesFilterBar({
     { key: 'custom', label: '自定义' },
   ];
 
+  const popoverPresets = useMemo<DateRangePreset[]>(() => {
+    if (!mounted) return [];
+    const now = new Date();
+    const keys: Exclude<RangePreset, 'custom'>[] = iteration
+      ? ['today', '7d', 'week', 'iteration']
+      : ['today', '7d', 'week'];
+    const labels: Record<Exclude<RangePreset, 'custom'>, string> = {
+      today: '今天',
+      '7d': '近 7 天',
+      week: '本周',
+      iteration: '当前迭代',
+    };
+    return keys.map((key) => ({
+      label: labels[key],
+      ...presetToLocalDates(key, now, iteration),
+    }));
+  }, [mounted, iteration]);
+
   function navigateWithRange(nextFrom: string, nextTo: string) {
     const search = new URLSearchParams({
       scope: scopeValue,
@@ -158,35 +177,20 @@ export function ChangesFilterBar({
       </div>
 
       <form onSubmit={handleSubmit} className="report-changes-form">
-        <div className="app-field">
-          <label htmlFor="changes-start-date" className="app-label">
-            开始日期
-          </label>
-          <input
-            ref={startDateRef}
-            id="changes-start-date"
-            name="startDate"
-            type="date"
-            value={current.startDate}
-            onChange={(event) => patchDraft({ startDate: event.target.value, activePreset: 'custom' })}
-            required
-            className="app-input"
-          />
-        </div>
-        <div className="app-field">
-          <label htmlFor="changes-end-date" className="app-label">
-            结束日期
-          </label>
-          <input
-            id="changes-end-date"
-            name="endDate"
-            type="date"
-            value={current.endDate}
-            onChange={(event) => patchDraft({ endDate: event.target.value, activePreset: 'custom' })}
-            required
-            className="app-input"
-          />
-        </div>
+        <DateRangePicker
+          startId="changes-start-date"
+          endId="changes-end-date"
+          startInputRef={startDateRef}
+          startDate={current.startDate}
+          endDate={current.endDate}
+          presets={popoverPresets}
+          onChange={({ startDate, endDate }) => patchDraft({ startDate, endDate, activePreset: 'custom' })}
+          onApply={({ startDate, endDate }) => {
+            if (!startDate || !endDate) return;
+            const range = localDatesToIsoRange(startDate, endDate, new Date().getTimezoneOffset());
+            navigateWithRange(range.from, range.to);
+          }}
+        />
         <div className="app-field">
           <label htmlFor="changes-type" className="app-label">
             工作项类型

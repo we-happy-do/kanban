@@ -1,0 +1,81 @@
+'use client';
+
+import { format } from 'date-fns';
+import { zhCN } from 'date-fns/locale/zh-CN';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { DayPicker, type DayPickerProps } from 'react-day-picker';
+
+import { cn } from '@/lib/utils';
+
+export type CalendarProps = DayPickerProps;
+
+export function Calendar({
+  className,
+  classNames,
+  showOutsideDays = true,
+  locale = zhCN,
+  weekStartsOn = 1,
+  ...props
+}: CalendarProps) {
+  return (
+    <DayPicker
+      locale={locale}
+      weekStartsOn={weekStartsOn}
+      showOutsideDays={showOutsideDays}
+      formatters={{
+        formatCaption: (month) => format(month, 'yyyy年M月', { locale: zhCN }),
+        ...props.formatters,
+      }}
+      labels={{
+        labelPrevious: () => '上一月',
+        labelNext: () => '下一月',
+        ...props.labels,
+      }}
+      className={cn('p-1 text-foreground select-none', className)}
+      classNames={{
+        root: 'relative w-fit',
+        months: 'relative flex flex-col gap-4 sm:flex-row',
+        month: 'flex flex-col gap-2',
+        month_caption: 'relative flex h-8 items-center justify-center px-8',
+        caption_label: 'text-[13px] font-semibold tracking-tight text-foreground',
+        nav: 'pointer-events-none absolute inset-x-0 top-0 z-10 flex h-8 items-center justify-between',
+        button_previous:
+          'pointer-events-auto inline-flex size-7 cursor-pointer items-center justify-center rounded-[var(--ws-radius-sm)] border border-transparent bg-transparent text-muted-foreground transition-colors hover:border-[var(--ws-border)] hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40',
+        button_next:
+          'pointer-events-auto inline-flex size-7 cursor-pointer items-center justify-center rounded-[var(--ws-radius-sm)] border border-transparent bg-transparent text-muted-foreground transition-colors hover:border-[var(--ws-border)] hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40',
+        month_grid: 'w-full border-collapse',
+        weekdays: 'flex',
+        weekday: 'w-8 py-1 text-center text-[11px] font-medium text-muted-foreground',
+        weeks: 'flex flex-col gap-0.5',
+        week: 'flex w-full',
+        day: 'relative p-0 text-center text-[13px] focus-within:relative focus-within:z-20',
+        day_button:
+          'inline-flex size-8 cursor-pointer items-center justify-center rounded-[var(--ws-radius-sm)] text-[13px] font-normal text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ws-primary)]',
+        selected:
+          '[&>button]:bg-[var(--ws-primary)] [&>button]:font-medium [&>button]:text-white [&>button]:hover:bg-[var(--ws-primary-hover)]',
+        range_start:
+          'rounded-l-[var(--ws-radius-sm)] bg-[var(--ws-primary-soft)] [&>button]:bg-[var(--ws-primary)] [&>button]:font-medium [&>button]:text-white [&>button]:hover:bg-[var(--ws-primary-hover)]',
+        range_end:
+          'rounded-r-[var(--ws-radius-sm)] bg-[var(--ws-primary-soft)] [&>button]:bg-[var(--ws-primary)] [&>button]:font-medium [&>button]:text-white [&>button]:hover:bg-[var(--ws-primary-hover)]',
+        range_middle:
+          'bg-[var(--ws-primary-soft)] [&>button]:rounded-none [&>button]:bg-transparent [&>button]:text-[var(--ws-primary-hover)] [&>button]:hover:bg-[var(--ws-primary-soft)]',
+        today:
+          '[&>button]:font-semibold [&>button]:text-[var(--ws-primary)] [&>button]:ring-1 [&>button]:ring-[var(--ws-primary)]/40',
+        outside: '[&>button]:text-muted-foreground/50',
+        disabled: '[&>button]:pointer-events-none [&>button]:opacity-40',
+        hidden: 'invisible',
+        ...classNames,
+      }}
+      components={{
+        Chevron: ({ orientation }) =>
+          orientation === 'left' ? (
+            <ChevronLeft size={15} strokeWidth={1.75} aria-hidden="true" />
+          ) : (
+            <ChevronRight size={15} strokeWidth={1.75} aria-hidden="true" />
+          ),
+        ...props.components,
+      }}
+      {...props}
+    />
+  );
+}

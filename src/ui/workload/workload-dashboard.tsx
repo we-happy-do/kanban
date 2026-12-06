@@ -23,6 +23,7 @@ import {
   type WorkloadChartProject,
 } from '@/ui/charts/chart-options';
 import { EChart, type EChartDatumClick } from '@/ui/charts/echart';
+import { formatItemDateRange, formatShortWeekRange, stepIsoDate, stepIsoMonth } from '@/ui/date/date-utils';
 import { ItemDetailDrawer } from '@/ui/item-detail/item-detail-drawer';
 import { CapacityModal, type CapacityModalMember } from './capacity-modal';
 import { WeeklyHeatmap } from './weekly-heatmap';
@@ -84,43 +85,6 @@ const ITEM_TYPE_LABELS: Record<ItemType, string> = {
   task: '任务',
   defect: '缺陷',
 };
-
-function stepMonth(month: string, delta: -1 | 1): string {
-  const parts = month.split('-');
-  const year = Number(parts[0]);
-  const m = Number(parts[1]);
-  if (!Number.isInteger(year) || !Number.isInteger(m)) return month;
-  const total = year * 12 + (m - 1) + delta;
-  const nextYear = Math.floor(total / 12);
-  const nextMonth = (((total % 12) + 12) % 12) + 1;
-  return `${String(nextYear).padStart(4, '0')}-${String(nextMonth).padStart(2, '0')}`;
-}
-
-function stepDateIso(iso: string, deltaDays: number): string {
-  const parts = iso.split('-');
-  const y = Number(parts[0]);
-  const m = Number(parts[1]);
-  const d = Number(parts[2]);
-  if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return iso;
-  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
-  const yy = String(dt.getUTCFullYear()).padStart(4, '0');
-  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
-  const dd = String(dt.getUTCDate()).padStart(2, '0');
-  return `${yy}-${mm}-${dd}`;
-}
-
-function formatShortWeekRange(startIso: string, endIso: string): string {
-  const fmt = (iso: string) => (iso.length >= 10 ? `${Number(iso.slice(5, 7))}/${iso.slice(8, 10)}` : iso);
-  return `${fmt(startIso)}–${fmt(endIso)}`;
-}
-
-function formatItemDateRange(startDate: string | null, dueDate: string | null): string {
-  const short = (d: string) => (d.length >= 10 ? d.slice(5) : d);
-  if (startDate && dueDate) return `${short(startDate)} ~ ${short(dueDate)}`;
-  if (dueDate) return `截止 ${short(dueDate)}`;
-  if (startDate) return `开始 ${short(startDate)}`;
-  return '未排日期';
-}
 
 function formatDeltaBadge(
   current: number,
@@ -501,8 +465,8 @@ export function WorkloadDashboard({
                 className="wl-stepper-btn"
                 onClick={() =>
                   workload.period === 'month'
-                    ? navigate({ month: stepMonth(workload.month, -1), weekIdx: null })
-                    : navigate({ week: stepDateIso(workload.weekStart, -7), weekIdx: null })
+                    ? navigate({ month: stepIsoMonth(workload.month, -1), weekIdx: null })
+                    : navigate({ week: stepIsoDate(workload.weekStart, -7), weekIdx: null })
                 }
               >
                 <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -517,8 +481,8 @@ export function WorkloadDashboard({
                 className="wl-stepper-btn"
                 onClick={() =>
                   workload.period === 'month'
-                    ? navigate({ month: stepMonth(workload.month, 1), weekIdx: null })
-                    : navigate({ week: stepDateIso(workload.weekStart, 7), weekIdx: null })
+                    ? navigate({ month: stepIsoMonth(workload.month, 1), weekIdx: null })
+                    : navigate({ week: stepIsoDate(workload.weekStart, 7), weekIdx: null })
                 }
               >
                 {workload.period === 'month' ? '下月' : '下周'}
@@ -981,7 +945,9 @@ export function WorkloadDashboard({
                         </div>
 
                         <div className="wl-task-meta">
-                          <span className="wl-task-date">{formatItemDateRange(item.startDate, item.dueDate)}</span>
+                          <span className="wl-task-date">
+                            {formatItemDateRange(item.startDate, item.dueDate) ?? '未排日期'}
+                          </span>
                           {(!selectedMemberRow || queryState.alert) && (
                             <span className="wl-task-assignee">{item.assigneeName ?? '未分配'}</span>
                           )}
