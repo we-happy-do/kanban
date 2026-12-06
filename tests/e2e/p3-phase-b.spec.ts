@@ -13,6 +13,7 @@ import { listStatuses, saveStatus } from '../../src/server/work-items/settings';
 import { applyWorkflowTemplate, listWorkflowTemplates } from '../../src/server/work-items/templates';
 import { seedPagedComments, startTestWeb } from '../support/fixtures';
 import { withTestDatabase } from '../support/setup-db';
+import { pickOption } from '../support/ui-helpers';
 
 const scope = { kind: 'backlog' } as const;
 const password = 'Phase B browser fixture 2026!';
@@ -270,7 +271,7 @@ test('模板预览保留活跃占用，套用后可迁出并写入审计', async
   await page.getByRole('button', { name: '保存当前流程为模板' }).click();
   await expect(page.getByText('阶段 B 自定义流程', { exact: true })).toBeVisible();
   await page.goto(`${web!.url}/projects/${p.id}/items/${requirement.id}`);
-  await page.getByRole('combobox', { name: '状态', exact: true }).selectOption({ label: '待评估' });
+  await pickOption(page, '状态', '待评估', true);
   await page.getByRole('button', { name: '保存工作项' }).click();
   await expect(page.getByText(/已保存工作项/)).toBeVisible();
 
@@ -361,16 +362,16 @@ test('看板拦截非法流转，表格原子切换类型与状态', async ({ pa
   const row = (title: string) =>
     page.getByRole('row').filter({ has: page.getByRole('link', { name: title, exact: true }) });
   const defectRow = row('已解决缺陷');
-  await defectRow.getByRole('combobox', { name: '类型' }).selectOption('task');
+  await pickOption(defectRow, '类型', '任务', true);
   const confirm = page.getByRole('dialog', { name: '切换工作项类型' });
-  await expect(confirm.getByLabel('任务的目标状态')).toHaveValue(status('已完成'));
+  await expect(confirm.getByRole('combobox', { name: '任务的目标状态', exact: true })).toContainText('已完成');
   await page.keyboard.press('Escape');
   await expect(confirm).not.toBeVisible();
-  await expect(defectRow.getByRole('combobox', { name: '类型' })).toHaveValue('defect');
-  await defectRow.getByRole('combobox', { name: '类型' }).selectOption('task');
+  await expect(defectRow.getByRole('combobox', { name: '类型', exact: true })).toContainText('缺陷');
+  await pickOption(defectRow, '类型', '任务', true);
   await confirm.getByRole('button', { name: '确认切换' }).click();
-  await expect(defectRow.getByRole('combobox', { name: '状态' })).toHaveValue(status('已完成'));
-  await expect(defectRow.getByRole('combobox', { name: '类型' })).toHaveValue('task');
+  await expect(defectRow.getByRole('combobox', { name: '状态', exact: true })).toContainText('已完成');
+  await expect(defectRow.getByRole('combobox', { name: '类型', exact: true })).toContainText('任务');
   const changes = await listChanges(actor, p.id, scope, {
     category: 'reopened',
     from: new Date(Date.now() - 3_600_000).toISOString(),
@@ -383,7 +384,7 @@ test('看板拦截非法流转，表格原子切换类型与状态', async ({ pa
   const events = await Promise.all(ids.map((id) => listItemEvents(actor, p.id, id)));
   await defectRow.getByRole('checkbox').check();
   await row('待评估需求').getByRole('checkbox').check();
-  await page.getByRole('combobox', { name: '批量改状态' }).selectOption(status('进行中'));
+  await pickOption(page, '批量改状态', '进行中', true);
   await expect(page.getByRole('region', { name: '工作项表格' }).getByRole('alert')).toContainText(
     '适用于全部所选工作项类型',
   );
@@ -414,20 +415,21 @@ test('设置可独立保存默认状态与流转规则，历史归档项可选�
   await page.getByRole('button', { name: '新建工作项', exact: true }).click();
   const create = page.getByRole('dialog', { name: '新建工作项' });
   await create.getByLabel('新建标题').fill('使用需求默认状态');
-  await create.getByRole('combobox', { name: '类型', exact: true }).selectOption('requirement');
-  await expect(create.getByLabel('初始状态').locator('option:checked')).toHaveText('默认（待开发）');
+  await pickOption(create, '类型', '需求', true);
+  await expect(create.getByRole('combobox', { name: '初始状态', exact: true })).toContainText('默认（待开发）');
   await create.getByRole('button', { name: '创建', exact: true }).click();
   const newRow = page.getByRole('row').filter({ has: page.getByRole('link', { name: '使用需求默认状态' }) });
-  await expect(newRow.getByRole('combobox', { name: '状态' })).toHaveValue(status('待开发'));
-  await newRow.getByRole('combobox', { name: '状态' }).selectOption(status('提测中'));
-  await expect(newRow.getByRole('combobox', { name: '状态' })).toHaveValue(status('提测中'));
+  await expect(newRow.getByRole('combobox', { name: '状态', exact: true })).toContainText('待开发');
+  await pickOption(newRow, '状态', '提测中', true);
+  await expect(newRow.getByRole('combobox', { name: '状态', exact: true })).toContainText('提测中');
 
   await page.goto(`${workspace}?archived=1`);
   await page.getByRole('link', { name: '选择恢复状态' }).click();
   const drawer = page.getByRole('dialog');
-  const restoreStatus = drawer.getByLabel('恢复后状态');
-  await expect(restoreStatus.locator('option').filter({ hasText: /^未开始$/ })).toHaveCount(0);
-  await restoreStatus.selectOption(status('已发布'));
+  const restoreStatus = drawer.getByRole('combobox', { name: '恢复后状态', exact: true });
+  await restoreStatus.click();
+  await expect(page.getByRole('option', { name: '未开始', exact: true })).toHaveCount(0);
+  await page.getByRole('option', { name: '已发布', exact: true }).click();
   await drawer.getByRole('button', { name: '恢复工作项' }).click();
   await expect(drawer.getByText(/已恢复工作项/)).toBeVisible();
   expect(await getItem(actor, p.id, legacy.id)).toMatchObject({ archivedAt: null, statusId: status('已发布') });

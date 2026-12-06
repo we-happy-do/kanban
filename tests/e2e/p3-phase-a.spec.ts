@@ -6,6 +6,7 @@ import { createItem, editItem, getItem } from '../../src/server/work-items/comma
 import { listStatuses, saveIteration } from '../../src/server/work-items/settings';
 import { startTestWeb } from '../support/fixtures';
 import { withTestDatabase } from '../support/setup-db';
+import { pickOption } from '../support/ui-helpers';
 
 const password = 'P3 Phase A browser password 2026!';
 
@@ -374,8 +375,8 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await expect(createDialog.getByRole('alert')).toHaveCount(0);
 
       await createDialog.getByLabel('新建标题').fill('弹窗新建需求');
-      await createDialog.getByLabel('类型').selectOption('requirement');
-      await createDialog.getByLabel('优先级').selectOption('high');
+      await pickOption(createDialog, '类型', '需求', true);
+      await pickOption(createDialog, '优先级', '高', true);
 
       // Intercept submit action to verify Escape is ignored while pending
       let releaseCreatePending!: () => void;
@@ -446,18 +447,18 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await expect(bulkBar).toContainText('已选 2 项');
 
       const doingStatus = (await listStatuses(adminActor, projectId)).find((s) => s.name === '进行中')!;
-      await bulkBar.getByLabel('批量改状态').selectOption(doingStatus.id);
+      await pickOption(bulkBar, '批量改状态', doingStatus.name, true);
       await expect(page.getByRole('status')).toContainText('已批量更新 2 项');
-      await expect(row1.getByLabel('状态')).toHaveValue(doingStatus.id);
-      await expect(row2.getByLabel('状态')).toHaveValue(doingStatus.id);
+      await expect(row1.getByRole('combobox', { name: '状态', exact: true })).toContainText(doingStatus.name);
+      await expect(row2.getByRole('combobox', { name: '状态', exact: true })).toContainText(doingStatus.name);
 
-      await bulkBar.getByLabel('批量改负责人').selectOption(memberUserId);
+      await pickOption(bulkBar, '批量改负责人', '开发成员乙', true);
       await expect(page.getByRole('status')).toContainText('已批量更新 2 项');
-      await expect(row1.getByRole('button', { name: '负责人：开发成员乙' })).toBeVisible();
+      await expect(row1.getByRole('combobox', { name: '负责人', exact: true })).toContainText('开发成员乙');
 
-      await bulkBar.getByLabel('批量改优先级').selectOption('urgent');
+      await pickOption(bulkBar, '批量改优先级', '紧急', true);
       await expect(page.getByRole('status')).toContainText('已批量更新 2 项');
-      await expect(row1.getByLabel('优先级')).toHaveValue('urgent');
+      await expect(row1.getByRole('combobox', { name: '优先级', exact: true })).toContainText('紧急');
 
       // Archive 1 row via bulk bar
       await row1.getByRole('checkbox').uncheck();
@@ -522,7 +523,7 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       // Multi-field save
       await drawer.getByLabel('标题', { exact: true }).fill('管理员逾期高优任务（已更新）');
       await drawer.getByLabel('详情描述').fill('Phase A 抽屉多字段编辑验证');
-      await drawer.getByLabel('优先级').selectOption('high');
+      await pickOption(drawer, '优先级', '高', true);
       await drawer.getByRole('button', { name: '保存工作项' }).click();
       await expect(drawer.getByRole('status')).toContainText('已保存工作项');
 
@@ -556,15 +557,15 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       // Inline edit in table while drawer is closed, then reopen drawer to verify fresh state (no stale cache)
       const versionBeforeInline = (await getItem(adminActor, projectId, mineOverdueId)).version;
       const targetRow = page.getByRole('row', { name: /外部并发修改标题/ });
-      await targetRow.getByLabel('优先级').selectOption('low');
+      await pickOption(targetRow, '优先级', '低', true);
       await expect(page.getByRole('status')).toContainText('已更新');
-      await expect(targetRow.getByLabel('优先级')).toHaveValue('low');
+      await expect(targetRow.getByRole('combobox', { name: '优先级', exact: true })).toContainText('低');
 
       await page.getByRole('link', { name: '外部并发修改标题' }).click();
       await page.waitForURL(new RegExp(`item=${mineOverdueId}`));
       await expect(drawer).toBeVisible();
       await expect(drawer.locator('.item-drawer-header .app-chip')).toHaveText(`v${versionBeforeInline + 1}`);
-      await expect(drawer.getByLabel('优先级')).toHaveValue('low');
+      await expect(drawer.getByRole('combobox', { name: '优先级', exact: true })).toContainText('低');
       await expect(drawer.getByLabel('标题', { exact: true })).toHaveValue('外部并发修改标题');
       await drawer.getByRole('button', { name: '关闭' }).click();
       await page.waitForURL((url) => !url.searchParams.has('item'));

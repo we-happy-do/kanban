@@ -2,15 +2,18 @@
 
 import { Plus, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useRef, useState, useTransition, type FormEvent } from 'react';
+import { useId, useRef, useState, useTransition, type FormEvent } from 'react';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/app/projects/[projectId]/actions';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { Id, ItemType, Priority } from '@/server/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { Status } from '@/server/work-items/types';
+import { ItemTypeSelect } from './item-type-select';
+import { MemberCombobox } from './member-combobox';
+import { PrioritySelect } from './priority-select';
+import { StatusSelect } from './status-select';
 import { notifySuccess } from './toast';
 import { allowedStatusOptions, type ProjectWorkflowConfig } from './workflow-helpers';
-import { priorityLabels, typeLabels } from '@/ui/table/config';
 
 export type CreatedItemSummary = {
   id: Id;
@@ -34,6 +37,7 @@ const controlClass =
 
 export function CreateItemDialog({ project, statuses, workflow, members = [], createAction, onCreated }: Props) {
   const router = useRouter();
+  const baseId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
@@ -42,6 +46,8 @@ export function CreateItemDialog({ project, statuses, workflow, members = [], cr
 
   const [type, setType] = useState<ItemType>('task');
   const [explicitStatus, setExplicitStatus] = useState('');
+  const [assigneeId, setAssigneeId] = useState<Id | null>(null);
+  const [priority, setPriority] = useState<Priority>('normal');
   const enabledStatuses = allowedStatusOptions(statuses, undefined, type);
   const defaultStatus =
     enabledStatuses.find((s) => s.id === workflow?.typeDefaults[type]) ?? enabledStatuses.find((s) => s.isDefault);
@@ -50,6 +56,8 @@ export function CreateItemDialog({ project, statuses, workflow, members = [], cr
   function openDialog() {
     setType('task');
     setExplicitStatus('');
+    setAssigneeId(null);
+    setPriority('normal');
     setSubmitError(null);
     setOpen(true);
   }
@@ -170,65 +178,57 @@ export function CreateItemDialog({ project, statuses, workflow, members = [], cr
                 />
               </label>
               <div className={gridClass}>
-                <label className={fieldClass}>
-                  初始状态
-                  <select
+                <div className={fieldClass}>
+                  <label htmlFor={`${baseId}-status`}>初始状态</label>
+                  <StatusSelect
+                    id={`${baseId}-status`}
                     name="statusId"
+                    statuses={enabledStatuses}
                     value={explicitStatus}
-                    onChange={(event) => setExplicitStatus(event.currentTarget.value)}
+                    onValueChange={setExplicitStatus}
+                    ariaLabel="初始状态"
+                    allowEmpty={{ label: defaultStatus ? `默认（${defaultStatus.name}）` : '默认' }}
                     disabled={pending}
-                    className={controlClass}
-                  >
-                    <option value="">{defaultStatus ? `默认（${defaultStatus.name}）` : '默认'}</option>
-                    {enabledStatuses.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className={fieldClass}>
-                  类型
-                  <select
+                  />
+                </div>
+                <div className={fieldClass}>
+                  <label htmlFor={`${baseId}-type`}>类型</label>
+                  <ItemTypeSelect
+                    id={`${baseId}-type`}
                     name="type"
                     value={type}
+                    ariaLabel="类型"
                     disabled={pending}
-                    className={controlClass}
-                    onChange={(event) => {
-                      const next = event.currentTarget.value as ItemType;
+                    onValueChange={(next) => {
                       setType(next);
                       if (!allowedStatusOptions(statuses, undefined, next).some((s) => s.id === explicitStatus))
                         setExplicitStatus('');
                     }}
-                  >
-                    {(Object.entries(typeLabels) as [ItemType, string][]).map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className={fieldClass}>
-                  负责人
-                  <select name="assigneeId" defaultValue="" disabled={pending} className={controlClass}>
-                    <option value="">未分配</option>
-                    {activeMembers.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.displayName}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className={fieldClass}>
-                  优先级
-                  <select name="priority" defaultValue="normal" disabled={pending} className={controlClass}>
-                    {(Object.entries(priorityLabels) as [Priority, string][]).map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                  />
+                </div>
+                <div className={fieldClass}>
+                  <label htmlFor={`${baseId}-assignee`}>负责人</label>
+                  <MemberCombobox
+                    id={`${baseId}-assignee`}
+                    name="assigneeId"
+                    members={activeMembers}
+                    value={assigneeId}
+                    onValueChange={setAssigneeId}
+                    ariaLabel="负责人"
+                    disabled={pending}
+                  />
+                </div>
+                <div className={fieldClass}>
+                  <label htmlFor={`${baseId}-priority`}>优先级</label>
+                  <PrioritySelect
+                    id={`${baseId}-priority`}
+                    name="priority"
+                    value={priority}
+                    onValueChange={setPriority}
+                    ariaLabel="优先级"
+                    disabled={pending}
+                  />
+                </div>
                 <label className={fieldClass}>
                   计划开始日期
                   <input name="startDate" type="date" disabled={pending} className={controlClass} />

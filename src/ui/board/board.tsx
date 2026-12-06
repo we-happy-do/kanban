@@ -51,6 +51,7 @@ import { priorityLabels, typeLabels } from '../table/config';
 import { formatCustomFieldDisplay } from '../workspace/custom-field-view';
 import { allowedStatusOptions, pickQuickCreateType, type ProjectWorkflowConfig } from '../workspace/workflow-helpers';
 import { resolveStatusColor } from '../workspace/status-colors';
+import { StatusSelect } from '../workspace/status-select';
 import { notifySuccess } from '../workspace/toast';
 import { BoardToolbar } from './board-toolbar';
 import {
@@ -774,21 +775,17 @@ function Card({
         </p>
       )}
 
-      <label className="board-card-status">
-        流转状态{' '}
-        <select
-          aria-label={`流转状态 ${short}`}
+      <div className="board-card-status">
+        <span>流转状态</span>
+        <StatusSelect
+          compact
+          statuses={options}
           value={source.statusId}
+          ariaLabel={`流转状态 ${short}`}
           disabled={busy}
-          onChange={(e) => move(item, source, { ...source, statusId: e.target.value })}
-        >
-          {options.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </select>
-      </label>
+          onValueChange={(statusId) => move(item, source, { ...source, statusId })}
+        />
+      </div>
     </article>
   );
 }

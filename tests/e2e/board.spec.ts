@@ -95,8 +95,8 @@ test('finishes_card_from_table_filtered_to_open_statuses', async ({ page, contex
     await expect(column.getByRole('link', { name: /FLOW-1.*拖入完成列/ })).toBeVisible();
     await expect(page.getByRole('status').filter({ hasText: '状态已更新' })).toBeVisible();
     await column.getByRole('link', { name: /FLOW-1/ }).click();
-    await expect(page.getByRole('combobox', { name: '状态', exact: true })).toHaveValue(done.id);
-    await expect(page.getByRole('combobox', { name: '负责人', exact: true })).toHaveValue(actor.userId);
+    await expect(page.getByRole('combobox', { name: '状态', exact: true })).toContainText(done.name);
+    await expect(page.getByRole('combobox', { name: '负责人', exact: true })).toContainText('看板负责人');
     await page.goBack();
     await page.getByRole('link', { name: '表格', exact: true }).click();
     await expect(page.getByRole('region', { name: '工作项表格' })).toBeVisible();

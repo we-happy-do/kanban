@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { startTestWeb } from '../support/fixtures';
 import { withTestDatabase } from '../support/setup-db';
+import { pickOption } from '../support/ui-helpers';
 import { bootstrapAdmin } from '../../src/server/accounts/admin';
 import { login, SESSION_COOKIE } from '../../src/server/accounts/auth';
 import { createProject } from '../../src/server/projects/access';
@@ -38,28 +39,24 @@ test('three groups, reorder, pin, inline title edit, conflict, archive/restore a
     await expect(page.getByRole('button', { name: '迁移选中项' })).toHaveCount(0);
     await expect(page.getByRole('region', { name: '批量操作' })).toHaveCount(0);
     const firstRow = page.getByRole('row', { name: /排入迭代/ });
-    const assignee = page.getByRole('dialog', { name: '负责人', exact: true });
-    await expect(assignee).toBeHidden();
-    const assigneeTrigger = firstRow.getByRole('button', { name: '负责人：未分配' });
+    const assigneeTrigger = firstRow.getByRole('combobox', { name: '负责人', exact: true });
+    await expect(assigneeTrigger).toContainText('未分配');
     await assigneeTrigger.press('Enter');
-    const unassigned = assignee.getByRole('button', { name: '未分配' });
-    await expect(unassigned).toBeVisible();
-    await page.keyboard.press('Tab');
-    await expect(unassigned).toBeFocused();
+    const searchInput = page.getByRole('combobox', { name: '搜索项目成员' });
+    await expect(searchInput).toBeVisible();
+    await expect(page.getByRole('option', { name: '未分配', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
-    await page.keyboard.press('ArrowDown');
-    await expect(assignee).toBeHidden();
-    await expect(assigneeTrigger).toBeFocused();
+    await expect(searchInput).toBeHidden();
     expect((await getItem(actor, p.id, first.id)).assigneeId).toBeNull();
-    await assigneeTrigger.click();
-    await assignee.getByRole('button', { name: '工作区管理员' }).click();
-    await expect(firstRow.getByRole('button', { name: '负责人：工作区管理员' })).toBeVisible();
-    await expect(assignee).toBeHidden();
+    await pickOption(firstRow, '负责人', '工作区管理员', true);
+    await expect(firstRow.getByRole('combobox', { name: '负责人', exact: true })).toContainText('工作区管理员');
 
     // Status control carries data-status-category and displays full status text
-    const firstStatus = page.getByRole('row', { name: /排入迭代/ }).getByLabel('状态');
+    const firstStatus = page
+      .getByRole('row', { name: /排入迭代/ })
+      .getByRole('combobox', { name: '状态', exact: true });
     await expect(firstStatus).toHaveAttribute('data-status-category', 'unstarted');
-    await expect(firstStatus.locator('option:checked')).toHaveText('未开始');
+    await expect(firstStatus).toContainText('未开始');
 
     // Configure 3-level grouping via 分组 popover and reorder level 3 up
     await page.getByRole('button', { name: /^分组/ }).click();
@@ -87,15 +84,14 @@ test('three groups, reorder, pin, inline title edit, conflict, archive/restore a
     await expect(pinnedCell).toHaveCSS('background-color', 'rgb(255, 255, 255)');
 
     // Inline status change updates group and data-status-category
-    await page
-      .getByRole('row', { name: /排入迭代/ })
-      .getByLabel('状态')
-      .selectOption(done.id);
+    await pickOption(page.getByRole('row', { name: /排入迭代/ }), '状态', done.name, true);
     await expect(page.getByRole('status')).toContainText('已更新');
     await expect(page.locator('[data-group-level="1"] > summary').filter({ hasText: '已完成' })).toBeVisible();
-    const updatedStatus = page.getByRole('row', { name: /排入迭代/ }).getByLabel('状态');
+    const updatedStatus = page
+      .getByRole('row', { name: /排入迭代/ })
+      .getByRole('combobox', { name: '状态', exact: true });
     await expect(updatedStatus).toHaveAttribute('data-status-category', 'completed');
-    await expect(updatedStatus.locator('option:checked')).toHaveText('已完成');
+    await expect(updatedStatus).toContainText('已完成');
 
     // Inline title edit: Esc cancels without firing a request
     let postsDuringCancel = 0;
@@ -151,7 +147,7 @@ test('three groups, reorder, pin, inline title edit, conflict, archive/restore a
     await expect(page.getByLabel('选中 BOARD-1')).not.toBeChecked();
 
     await page.getByLabel('选中 BOARD-1').check();
-    await page.getByLabel('迁移到').selectOption(sprint.id);
+    await pickOption(page, '迁移到', sprint.name, true);
     await page.getByRole('button', { name: '迁移选中项' }).click();
     await expect(page.getByRole('status')).toContainText('已迁移 1 项');
     expect((await getItem(actor, p.id, first.id)).scope).toEqual({ kind: 'iteration', iterationId: sprint.id });
