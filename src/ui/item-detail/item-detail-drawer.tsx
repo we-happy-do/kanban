@@ -3,8 +3,9 @@
 import { ExternalLink, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import type { ItemDetailPayload } from '@/app/projects/[projectId]/actions';
+import { Sheet, SheetContent } from '@/components/ui/sheet';
 import type { ErrorCode, Id } from '@/server/contracts';
 import type { WorkItem } from '@/server/work-items/types';
 import { typeLabels } from '@/ui/table/config';
@@ -83,7 +84,6 @@ function ItemDetailDrawerPanel({
   onClose,
 }: PanelProps) {
   const headingId = useId();
-  const panelRef = useRef<HTMLElement>(null);
   const [fetched, setFetched] = useState<{
     itemId: Id;
     detail: ItemDetailPayload | null;
@@ -117,28 +117,6 @@ function ItemDetailDrawerPanel({
     };
   }, [needsClientFetch, itemId, loadDetailAction]);
 
-  const openItemId = detail?.item.id ?? null;
-
-  useEffect(() => {
-    if (!openItemId) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    panelRef.current?.focus({ preventScroll: true });
-
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [openItemId, onClose]);
-
   if (!detail) {
     return null;
   }
@@ -149,15 +127,19 @@ function ItemDetailDrawerPanel({
       : detail.item;
 
   return (
-    <div className="item-drawer-layer">
-      <div className="item-drawer-scrim" aria-hidden="true" onClick={onClose} />
-      <section
-        ref={panelRef}
+    <Sheet
+      open={Boolean(detail)}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <SheetContent
+        render={<section />}
         role="dialog"
         aria-modal="true"
         aria-labelledby={headingId}
-        tabIndex={-1}
-        className="item-drawer-panel"
+        className="item-drawer-panel z-[60] overflow-y-auto overflow-x-hidden bg-background max-md:w-screen max-md:border-l-0"
+        backdropClassName="z-[60]"
       >
         <header className="item-drawer-header">
           <div className="item-drawer-header-left">
@@ -190,7 +172,7 @@ function ItemDetailDrawerPanel({
             onItemChange={setHeaderOverride}
           />
         </div>
-      </section>
-    </div>
+      </SheetContent>
+    </Sheet>
   );
 }

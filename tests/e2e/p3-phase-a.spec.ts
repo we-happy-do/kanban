@@ -398,6 +398,33 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await expect(drawer).toBeVisible();
       await expectNoPageOverflow(page);
 
+      // Focus trap: repeated Tab / Shift+Tab must remain inside the dialog
+      await expect
+        .poll(() =>
+          drawer.evaluate((dialog) => Boolean(document.activeElement && dialog.contains(document.activeElement))),
+        )
+        .toBe(true);
+      for (let step = 0; step < 25; step += 1) {
+        await page.keyboard.press('Tab');
+        await expect
+          .poll(
+            () =>
+              drawer.evaluate((dialog) => Boolean(document.activeElement && dialog.contains(document.activeElement))),
+            { message: `Tab step ${step + 1} escaped dialog` },
+          )
+          .toBe(true);
+      }
+      for (let step = 0; step < 3; step += 1) {
+        await page.keyboard.press('Shift+Tab');
+        await expect
+          .poll(
+            () =>
+              drawer.evaluate((dialog) => Boolean(document.activeElement && dialog.contains(document.activeElement))),
+            { message: `Shift+Tab step ${step + 1} escaped dialog` },
+          )
+          .toBe(true);
+      }
+
       // Multi-field save
       await drawer.getByLabel('标题', { exact: true }).fill('管理员逾期高优任务（已更新）');
       await drawer.getByLabel('详情描述').fill('Phase A 抽屉多字段编辑验证');
