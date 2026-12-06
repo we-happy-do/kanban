@@ -1,5 +1,6 @@
 'use client';
 
+import { Plus, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useId, useRef, useState, useTransition, type CSSProperties, type FormEvent, type MouseEvent } from 'react';
@@ -86,6 +87,9 @@ const toastLinkStyle: CSSProperties = {
 };
 
 const toastCloseStyle: CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
   height: '24px',
   padding: '0 6px',
   border: '1px solid transparent',
@@ -201,6 +205,7 @@ export function CreateItemDialog({ project, statuses, workflow, members = [], cr
   return (
     <>
       <button ref={triggerRef} type="button" className="ws-btn ws-btn-primary" onClick={openDialog}>
+        <Plus size={15} strokeWidth={1.75} aria-hidden="true" />
         新建工作项
       </button>
       <dialog
@@ -223,7 +228,7 @@ export function CreateItemDialog({ project, statuses, workflow, members = [], cr
               onClick={closeDialog}
               style={{ height: '28px', padding: '0 8px' }}
             >
-              ×
+              <X size={15} strokeWidth={1.75} aria-hidden="true" />
             </button>
           </div>
           <div className="ws-dialog-body">
@@ -350,7 +355,7 @@ export function CreateItemDialog({ project, statuses, workflow, members = [], cr
             查看详情
           </Link>
           <button type="button" aria-label="关闭提示" style={toastCloseStyle} onClick={() => setCreatedToast(null)}>
-            ×
+            <X size={14} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
       )}

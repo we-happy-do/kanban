@@ -179,6 +179,7 @@ body:has(.ws-page) {
 .ws-settings-link {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   padding: 5px 10px;
   border-radius: var(--ws-radius-sm);
   border: 1px solid var(--ws-border);
@@ -335,6 +336,7 @@ body:has(.ws-page) {
   position: relative;
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   padding: 8px 2px 10px;
   color: var(--ws-text-secondary);
   text-decoration: none;
@@ -414,6 +416,8 @@ body:has(.ws-page) {
 }
 
 .ws-popover-caret {
+  display: inline-flex;
+  align-items: center;
   font-size: 11px;
   color: var(--ws-text-muted);
   line-height: 1;

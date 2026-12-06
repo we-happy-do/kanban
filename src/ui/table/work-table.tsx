@@ -1,5 +1,6 @@
 'use client';
 
+import { ChevronDown, ChevronRight, Pencil } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from 'react';
@@ -437,7 +438,11 @@ export function WorkTable({
                   aria-label={isCollapsed ? `展开 ${short} 的子工作项` : `折叠 ${short} 的子工作项`}
                   onClick={() => toggleParent(row.id)}
                 >
-                  {isCollapsed ? '▸' : '▾'}
+                  {isCollapsed ? (
+                    <ChevronRight size={14} strokeWidth={1.75} aria-hidden="true" />
+                  ) : (
+                    <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
+                  )}
                 </button>
               ) : null}
               {row.depth === 0 && row.parentNumber !== null && (
@@ -470,7 +475,7 @@ export function WorkTable({
                 disabled={pending}
                 onClick={() => setEditingId(row.id)}
               >
-                ✎
+                <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
               </button>
             )}
           </div>

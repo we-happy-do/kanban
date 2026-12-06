@@ -1,4 +1,15 @@
-import { expect, test } from 'vitest';
+import { createElement, type ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { expect, test, vi } from 'vitest';
+
+vi.mock('next/link', () => ({
+  default: ({ href, children, ...rest }: { href: string; children?: ReactNode; [key: string]: unknown }) =>
+    createElement('a', { href, ...rest }, children),
+}));
+
+vi.mock('../../src/ui/workspace/iteration-rollover-dialog', () => ({
+  IterationRolloverButton: () => createElement('button', { type: 'button' }, '结转迭代'),
+}));
 
 const pid = '11111111-1111-4111-8111-111111111111';
 const iterId = '22222222-2222-4222-8222-222222222222';
@@ -67,4 +78,51 @@ test('resolveScopeRedirect handles stats, changes, board, and table scope switch
   expect(tableUrl.searchParams.get('view')).toBe('view-1');
   expect(tableUrl.searchParams.has('tab')).toBe(false);
   expect(tableUrl.searchParams.has('archived')).toBe(false);
+});
+
+test('renders_header_tabs_and_scope_trigger_with_decorative_svg_icons_and_preserved_names', async () => {
+  const { ProjectHeader } = await import('../../src/ui/workspace/project-header');
+  const html = renderToStaticMarkup(
+    createElement(ProjectHeader, {
+      project: { id: pid, name: '核心平台', code: 'CORE' },
+      scope: { kind: 'iteration', iterationId: iterId },
+      iterations: [
+        {
+          id: iterId,
+          name: 'Sprint 1',
+          startsOn: '2026-11-01',
+          endsOn: '2026-11-10',
+          archivedAt: null,
+        },
+      ],
+      activeTab: 'table',
+      admin: true,
+      tabHrefs: {
+        table: `/projects/${pid}?scope=${iterId}`,
+        board: `/projects/${pid}?scope=${iterId}&tab=board`,
+        stats: `/projects/${pid}/stats?scope=${iterId}`,
+        changes: `/projects/${pid}/changes?scope=${iterId}`,
+      },
+      switchScope: async () => {},
+    }),
+  );
+
+  // Trigger must no longer render raw Unicode caret glyph
+  expect(html).not.toContain('▾');
+
+  // Decorative SVG icons must be present and every <svg> must carry aria-hidden="true"
+  const svgTags = html.match(/<svg\b[^>]*>/g) ?? [];
+  expect(svgTags.length).toBeGreaterThanOrEqual(6);
+  for (const tag of svgTags) {
+    expect(tag).toContain('aria-hidden="true"');
+  }
+
+  // Tab links must preserve exact Chinese accessible names
+  const tabMatches = [...html.matchAll(/<a\b[^>]*class="ws-tab"[^>]*>([\s\S]*?)<\/a>/g)].map((m) =>
+    m[1]
+      .replace(/<svg\b[\s\S]*?<\/svg>/g, '')
+      .replace(/<[^>]+>/g, '')
+      .trim(),
+  );
+  expect(tabMatches).toEqual(['表格', '看板', '成员统计', '变更记录']);
 });

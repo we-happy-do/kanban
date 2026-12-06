@@ -1,5 +1,6 @@
 'use client';
 
+import { ArrowDown, ArrowRight, ArrowUp, Plus, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState, useTransition, type FormEvent, type MouseEvent } from 'react';
@@ -146,7 +147,7 @@ export function StatusManagerDialog({
           disabled={pending}
           onClick={() => dialogRef.current?.close()}
         >
-          ×
+          <X size={15} strokeWidth={1.75} aria-hidden="true" />
         </button>
       </div>
 
@@ -191,6 +192,7 @@ export function StatusManagerDialog({
               </select>
             </label>
             <button type="submit" className="ws-btn ws-btn-primary" disabled={pending}>
+              <Plus size={15} strokeWidth={1.75} aria-hidden="true" />
               添加状态
             </button>
           </div>
@@ -230,7 +232,8 @@ export function StatusManagerDialog({
 
       <div className="ws-dialog-actions">
         <Link href={`/projects/${projectId}/settings#workflow-rules`} className="ws-btn">
-          前往项目设置配置流转规则与模板 →
+          前往项目设置配置流转规则与模板
+          <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
         </Link>
         <button type="button" className="ws-btn" disabled={pending} onClick={() => dialogRef.current?.close()}>
           完成
@@ -342,6 +345,7 @@ function StatusManagerRow({
             disabled={pending || isFirst}
             onClick={() => onMutate({ kind: 'reorder', id: status.id, direction: 'up' })}
           >
+            <ArrowUp size={14} strokeWidth={1.75} aria-hidden="true" />
             上移
           </button>
           <button
@@ -351,6 +355,7 @@ function StatusManagerRow({
             disabled={pending || isLast}
             onClick={() => onMutate({ kind: 'reorder', id: status.id, direction: 'down' })}
           >
+            <ArrowDown size={14} strokeWidth={1.75} aria-hidden="true" />
             下移
           </button>
           <button

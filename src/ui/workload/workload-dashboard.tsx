@@ -1,5 +1,6 @@
 'use client';
 
+import { ArrowLeft, ArrowRight, Calendar, ChevronDown, Download, Settings, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -504,9 +505,11 @@ export function WorkloadDashboard({
                     : navigate({ week: stepDateIso(workload.weekStart, -7), weekIdx: null })
                 }
               >
-                {workload.period === 'month' ? '< 上月' : '< 上周'}
+                <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
+                {workload.period === 'month' ? '上月' : '上周'}
               </button>
               <span className="wl-stepper-label">
+                <Calendar size={14} strokeWidth={1.75} aria-hidden="true" />
                 {periodLabel}（标准 {formatDaysValue(workload.companyStandardDays)} 天）
               </span>
               <button
@@ -518,7 +521,8 @@ export function WorkloadDashboard({
                     : navigate({ week: stepDateIso(workload.weekStart, 7), weekIdx: null })
                 }
               >
-                {workload.period === 'month' ? '下月 >' : '下周 >'}
+                {workload.period === 'month' ? '下月' : '下周'}
+                <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
               </button>
             </div>
 
@@ -538,7 +542,7 @@ export function WorkloadDashboard({
                 }}
               >
                 <span>{projectButtonLabel}</span>
-                <span aria-hidden="true">▾</span>
+                <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
               </button>
               {projectPopoverOpen && (
                 <div className="wl-popover" role="dialog" aria-label="选择项目范围">
@@ -636,6 +640,7 @@ export function WorkloadDashboard({
           {canOpenCapacityModal && (
             <div className="wl-filter-right">
               <button type="button" className="ws-btn" onClick={() => setCapacityModalOpen(true)}>
+                <Settings size={14} strokeWidth={1.75} aria-hidden="true" />
                 容量设置
               </button>
             </div>
@@ -710,7 +715,14 @@ export function WorkloadDashboard({
                 {kpis.overloadedCount} 人
               </div>
               <div className="wl-kpi-sub wl-kpi-cta">
-                {workload.onlyOverloaded ? '已筛选超标成员 · 点击查看全部' : '点击筛选超标成员 →'}
+                {workload.onlyOverloaded ? (
+                  '已筛选超标成员 · 点击查看全部'
+                ) : (
+                  <>
+                    点击筛选超标成员
+                    <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
+                  </>
+                )}
               </div>
             </button>
           </section>
@@ -756,7 +768,8 @@ export function WorkloadDashboard({
                   })
                 }
               >
-                展开明细补填 →
+                展开明细补填
+                <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
               </button>
             </div>
           )}
@@ -776,6 +789,7 @@ export function WorkloadDashboard({
                     disabled={workload.members.length === 0}
                     onClick={() => barExportRef.current?.()}
                   >
+                    <Download size={14} strokeWidth={1.75} aria-hidden="true" />
                     导出图片
                   </button>
                 </header>
@@ -937,7 +951,8 @@ export function WorkloadDashboard({
                     )}
                     {selectedProjectRef && (
                       <button type="button" className="wl-filter-chip" onClick={() => navigate({ projectId: null })}>
-                        项目：{selectedProjectRef.code} ×
+                        项目：{selectedProjectRef.code}
+                        <X size={14} strokeWidth={1.75} aria-hidden="true" />
                       </button>
                     )}
                   </div>
@@ -987,7 +1002,8 @@ export function WorkloadDashboard({
                         <div className="wl-task-foot">
                           <span className="wl-task-type-tag">{ITEM_TYPE_LABELS[item.type]}</span>
                           <Link href={`/projects/${item.projectId}`} className="wl-project-link">
-                            进入项目 →
+                            进入项目
+                            <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
                           </Link>
                         </div>
                       </li>

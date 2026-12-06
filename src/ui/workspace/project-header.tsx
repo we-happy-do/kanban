@@ -1,5 +1,6 @@
 'use client';
 
+import { BarChart3, History, Kanban, Settings, Table2 } from 'lucide-react';
 import Link from 'next/link';
 import type { Scope } from '@/server/contracts';
 import type { ProjectRef } from '@/server/projects/access';
@@ -128,6 +129,7 @@ export function ProjectHeader({
             )}
             {admin && (
               <Link href={`/projects/${project.id}/settings`} className="ws-settings-link">
+                <Settings size={15} strokeWidth={1.75} aria-hidden="true" />
                 项目设置
               </Link>
             )}
@@ -135,17 +137,21 @@ export function ProjectHeader({
         </div>
         <nav aria-label="项目视图" className="ws-tabs">
           <Link href={tabHrefs.table} className="ws-tab" aria-current={activeTab === 'table' ? 'page' : undefined}>
+            <Table2 size={15} strokeWidth={1.75} aria-hidden="true" />
             表格
           </Link>
           <Link href={tabHrefs.board} className="ws-tab" aria-current={activeTab === 'board' ? 'page' : undefined}>
+            <Kanban size={15} strokeWidth={1.75} aria-hidden="true" />
             看板
           </Link>
           {tabHrefs.stats && (
             <Link href={tabHrefs.stats} className="ws-tab" aria-current={activeTab === 'stats' ? 'page' : undefined}>
+              <BarChart3 size={15} strokeWidth={1.75} aria-hidden="true" />
               成员统计
             </Link>
           )}
           <Link href={tabHrefs.changes} className="ws-tab" aria-current={activeTab === 'changes' ? 'page' : undefined}>
+            <History size={15} strokeWidth={1.75} aria-hidden="true" />
             变更记录
           </Link>
         </nav>

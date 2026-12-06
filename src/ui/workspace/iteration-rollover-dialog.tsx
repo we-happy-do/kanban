@@ -1,5 +1,6 @@
 'use client';
 
+import { Plus, RefreshCw, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useId, useRef, useState, useTransition, type FormEvent, type MouseEvent } from 'react';
 import { executeRolloverAction, loadRolloverPreviewAction } from '@/app/projects/[projectId]/rollover-actions';
@@ -212,6 +213,7 @@ export function IterationRolloverButton({
   return (
     <>
       <button ref={triggerRef} type="button" className={className} onClick={openDialog}>
+        <RefreshCw size={15} strokeWidth={1.75} aria-hidden="true" />
         结束并结转
       </button>
       <dialog
@@ -233,7 +235,7 @@ export function IterationRolloverButton({
               disabled={pending}
               onClick={closeDialog}
             >
-              ×
+              <X size={15} strokeWidth={1.75} aria-hidden="true" />
             </button>
           </div>
 
@@ -389,10 +391,14 @@ export function IterationRolloverButton({
                             type="radio"
                             name="rolloverTargetMode"
                             value="new_iteration"
+                            aria-label="+ 快速新建下一迭代"
                             checked={targetMode === 'new_iteration'}
                             onChange={() => setTargetMode('new_iteration')}
                           />
-                          <span>+ 快速新建下一迭代</span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                            <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
+                            快速新建下一迭代
+                          </span>
                         </label>
                         {targetMode === 'new_iteration' && (
                           <div className="ws-rollover-subpanel ws-rollover-new-grid">
