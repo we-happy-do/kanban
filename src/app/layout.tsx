@@ -1,3 +1,6 @@
+import '@fontsource-variable/inter';
+import './globals.css';
+
 import type { ReactNode } from 'react';
 
 export const metadata = { title: '团队项目管理' };

@@ -53,7 +53,6 @@ import {
   type Cell,
 } from './model';
 import { StatusManagerDialog } from './status-manager-dialog';
-import './board.css';
 
 type ChangeStatus = (itemId: Id, version: number, statusId: Id) => Promise<{ ok: true } | { ok: false; error: string }>;
 type ManageStatus = (raw: ManageProjectStatusInput) => Promise<{ ok: true } | { ok: false; error: string }>;

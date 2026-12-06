@@ -20,7 +20,6 @@ import { resolveStatusColor } from '../workspace/status-colors';
 import type { TableMutation } from './actions';
 import { AssigneeCell, assigneeLabel } from './assignee-cell';
 import { columnLabels, priorityLabels, typeLabels } from './config';
-import './table.css';
 
 type Props = {
   project: ProjectRef;

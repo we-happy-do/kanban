@@ -18,9 +18,6 @@ import { ActivitySection } from './activity-section';
 import { ChecklistSection } from './checklist-section';
 import { HierarchySection } from './hierarchy-section';
 import { SafeMarkdown } from './safe-markdown';
-import '@/ui/workspace/workspace.css';
-import '@/ui/shell/app-shell.css';
-import './item-detail.css';
 
 export type SaveItemAction = (
   itemId: Id,

@@ -7,7 +7,6 @@ import type { Iteration } from '@/server/work-items/types';
 import { formatIterationRange, type WorkspaceTab } from './model';
 import { IterationRolloverButton } from './iteration-rollover-dialog';
 import { WorkspacePopover } from './popover';
-import './workspace.css';
 
 export type ProjectHeaderProps = {
   project: ProjectRef;

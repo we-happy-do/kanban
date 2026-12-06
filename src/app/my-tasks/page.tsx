@@ -1,7 +1,5 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
-import '@/ui/workspace/workspace.css';
-import '@/ui/shell/app-shell.css';
 import { canAdministerWorkspace } from '@/server/accounts/admin';
 import { DomainError } from '@/server/contracts';
 import { loadItemDetailPayload } from '@/server/work-items/detail';

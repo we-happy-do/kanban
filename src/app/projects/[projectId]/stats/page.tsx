@@ -1,9 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
-import '@/ui/workspace/workspace.css';
-import '@/ui/shell/app-shell.css';
-import '@/ui/reporting/reporting.css';
 import { DomainError, idSchema, typeFilterSchema } from '@/server/contracts';
 import { getProject, requireProject } from '@/server/projects/access';
 import {
