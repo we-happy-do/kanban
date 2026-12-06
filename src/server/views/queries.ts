@@ -5,7 +5,6 @@ import {
   idSchema,
   itemTypeSchema,
   parse,
-  prioritySchema,
   type Actor,
   type Id,
   type Scope,
@@ -13,15 +12,26 @@ import {
 } from '../contracts';
 import { db } from '../db';
 import { requireProject } from '../projects/access';
-import { listCustomFields, loadItemFieldValues, MAX_ENABLED_CUSTOM_FIELDS } from '../work-items/custom-fields';
+import { listCustomFields, loadItemFieldValues } from '../work-items/custom-fields';
 import { loadHierarchySummaries, type ItemProgress } from '../work-items/hierarchy';
 import { requireScope } from '../work-items/settings';
 import { arrangeLeafHierarchy } from '../../ui/table/hierarchy';
+import { parseCustomFieldKey, resolveEffectiveViewConfig } from '../../ui/workspace/custom-field-view';
 import {
-  parseCustomFieldKey,
-  resolveEffectiveViewConfig,
-  type CustomFieldColumnKey,
-} from '../../ui/workspace/custom-field-view';
+  columnKeys,
+  configFromQuery,
+  defaultView,
+  filtersSchema,
+  groupKeys,
+  viewConfigSchema,
+  type BuiltinColumnKey,
+  type BuiltinGroupKey,
+  type ColumnKey,
+  type Filters,
+  type GroupKey,
+  type SortKey,
+  type ViewConfig,
+} from '../../ui/workspace/view-config-schema';
 import {
   scopeId,
   toWorkItem,
@@ -39,78 +49,20 @@ import {
   type QuickFilterKey,
 } from './quick-filters';
 
-export const columnKeys = [
-  'number',
-  'title',
-  'status',
-  'assignee',
-  'type',
-  'priority',
-  'startDate',
-  'dueDate',
-  'estimateDays',
-] as const;
-export type BuiltinColumnKey = (typeof columnKeys)[number];
-export type ColumnKey = BuiltinColumnKey | CustomFieldColumnKey;
-export const groupKeys = ['status', 'assignee', 'type', 'priority'] as const;
-export type BuiltinGroupKey = (typeof groupKeys)[number];
-export type GroupKey = BuiltinGroupKey | CustomFieldColumnKey;
-
-const customFieldKeySchema: z.ZodType<CustomFieldColumnKey> = z.string().transform((value, ctx) => {
-  const id = parseCustomFieldKey(value);
-  if (!id) {
-    ctx.addIssue({ code: 'custom', message: 'Invalid custom field key' });
-    return z.NEVER;
-  }
-  return `cf:${id}` as CustomFieldColumnKey;
-});
-const columnKeySchema: z.ZodType<ColumnKey> = z.union([z.enum(columnKeys), customFieldKeySchema]);
-const groupKeySchema: z.ZodType<GroupKey> = z.union([z.enum(groupKeys), customFieldKeySchema]);
-
-const filtersSchema = z.object({
-  statusIds: z.array(idSchema).max(200).optional(),
-  assignees: z
-    .array(z.union([idSchema, z.literal('unassigned')]))
-    .max(200)
-    .optional(),
-  types: z.array(itemTypeSchema).max(3).optional(),
-  priorities: z.array(prioritySchema).max(4).optional(),
-  customFields: z.record(idSchema, z.array(idSchema).max(200)).optional(),
-});
-const unique = (values: string[]) => new Set(values).size === values.length;
-export const viewConfigSchema = z.object({
-  filters: filtersSchema,
-  columns: z
-    .array(columnKeySchema)
-    .min(1)
-    .max(columnKeys.length + MAX_ENABLED_CUSTOM_FIELDS)
-    .refine(unique)
-    .refine((c) => c.includes('title')),
-  groupBy: z.array(groupKeySchema).max(3).refine(unique),
-  sort: z
-    .array(z.object({ key: z.enum(columnKeys), direction: z.enum(['asc', 'desc']) }))
-    .max(columnKeys.length)
-    .refine((xs) => unique(xs.map((x) => x.key))),
-  titlePinned: z.boolean(),
-});
-export type Filters = z.infer<typeof filtersSchema>;
-export type ViewConfig = z.infer<typeof viewConfigSchema>;
-export type SortKey = ViewConfig['sort'][number];
-export const defaultView: ViewConfig = {
-  filters: {},
-  columns: [...columnKeys],
-  groupBy: [],
-  sort: [{ key: 'number', direction: 'asc' }],
-  titlePinned: false,
+export {
+  columnKeys,
+  configFromQuery,
+  defaultView,
+  groupKeys,
+  viewConfigSchema,
+  type BuiltinColumnKey,
+  type BuiltinGroupKey,
+  type ColumnKey,
+  type Filters,
+  type GroupKey,
+  type SortKey,
+  type ViewConfig,
 };
-export function configFromQuery(raw?: string): ViewConfig | null {
-  if (typeof raw !== 'string' || !raw || raw.length > 16_384) return null;
-  try {
-    return viewConfigSchema.safeParse(JSON.parse(raw)).data ?? null;
-  } catch {
-    return null;
-  }
-}
 export const groupLimit = 1000;
 export const pageSize = 50;
 export const priorityRank = { low: 1, normal: 2, high: 3, urgent: 4 };

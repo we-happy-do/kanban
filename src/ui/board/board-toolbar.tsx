@@ -1,16 +1,18 @@
 'use client';
 
-import { Columns3, Layers, Search, Settings, SlidersHorizontal } from 'lucide-react';
+import { Columns3, Layers, Search, Settings, SlidersHorizontal, X } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useQueryStates } from 'nuqs';
+import { useState, type ReactNode } from 'react';
 import type { ProjectMember } from '@/server/projects/access';
 import type { Filters, ViewConfig } from '@/server/views/queries';
 import type { QuickFilterKey } from '@/server/views/quick-filters';
 import type { CustomFieldDef } from '@/server/work-items/types';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
 import { WorkspacePopover } from '@/ui/workspace/popover';
+import { SERVER_QUERY_OPTIONS, workspaceQueryParsers } from '@/ui/workspace/query-parsers';
 import { QuickFilterBar } from '@/ui/workspace/quick-filter-bar';
+import { syncHrefSearchQuery, useWorkspaceSearchSync } from '@/ui/workspace/use-workspace-search-sync';
 import { defaultCardFields, type CardFieldPrefs } from './model';
 
 export type BoardToolbarProps = {
@@ -89,7 +91,7 @@ export function BoardToolbar({
   onOpenStatusManager,
   createButton,
 }: BoardToolbarProps) {
-  const router = useRouter();
+  const [workspaceQuery, setWorkspaceQuery] = useQueryStates(workspaceQueryParsers, SERVER_QUERY_OPTIONS);
   const [prevFilters, setPrevFilters] = useState(config.filters);
   const [filterDraft, setFilterDraft] = useState<BoardFilterDraft>(() => cloneBoardFilters(config.filters));
 
@@ -98,15 +100,12 @@ export function BoardToolbar({
     setFilterDraft(cloneBoardFilters(config.filters));
   }
 
-  function submitSearch(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const url = new URL(href, window.location.origin);
-    const trimmed = String(new FormData(event.currentTarget).get('q') ?? '').trim();
-    if (trimmed) url.searchParams.set('q', trimmed);
-    else url.searchParams.delete('q');
-    url.searchParams.delete('cursor');
-    router.push(url.pathname + url.search);
-  }
+  const { searchInput, handleSearchChange, handleCompositionStart, handleCompositionEnd, submitSearch, clearSearch } =
+    useWorkspaceSearchSync({
+      search,
+      clientQuery: workspaceQuery.q,
+      setWorkspaceQuery,
+    });
 
   function applyBoardFilters(draft: BoardFilterDraft) {
     const nextFilters: Filters = {};
@@ -120,13 +119,11 @@ export function BoardToolbar({
     if (draft.types.length > 0) nextFilters.types = draft.types;
     if (draft.priorities.length > 0) nextFilters.priorities = draft.priorities;
 
-    const url = new URL(href, window.location.origin);
-    url.searchParams.set('config', JSON.stringify({ ...config, filters: nextFilters }));
-    url.searchParams.delete('cursor');
-    router.push(url.pathname + url.search);
+    void setWorkspaceQuery({ config: { ...config, filters: nextFilters }, cursor: null }, SERVER_QUERY_OPTIONS);
   }
 
   const boardCustomFields = customFields.filter((f) => f.enabled && f.showInBoard);
+  const effectiveHref = syncHrefSearchQuery(href, workspaceQuery.q);
 
   const activeFilterCount = countBoardFilters(config.filters);
   const assigneeOptions: [string, string][] = [
@@ -138,36 +135,42 @@ export function BoardToolbar({
     <div className="board-toolbar" role="toolbar" aria-label="看板工具栏">
       <div className="board-toolbar-left">
         <form onSubmit={submitSearch} className="board-search-form">
-          <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', maxWidth: '100%' }}>
+          <span className="relative inline-flex max-w-full items-center">
             <Search
               size={14}
               strokeWidth={1.75}
               aria-hidden="true"
-              style={{
-                position: 'absolute',
-                left: '9px',
-                color: 'var(--ws-text-muted)',
-                pointerEvents: 'none',
-              }}
+              className="pointer-events-none absolute left-[9px] text-muted-foreground"
             />
             <input
-              key={search}
               aria-label="搜索标题或编号"
               name="q"
               type="search"
               placeholder="搜索标题或编号"
-              defaultValue={search}
+              value={searchInput}
               maxLength={240}
-              className="board-search-input"
-              style={{ paddingLeft: '28px' }}
+              onChange={handleSearchChange}
+              onCompositionStart={handleCompositionStart}
+              onCompositionEnd={handleCompositionEnd}
+              className="board-search-input pr-7 pl-7"
             />
+            {searchInput.length > 0 && (
+              <button
+                type="button"
+                aria-label="清空搜索"
+                onClick={clearSearch}
+                className="absolute right-1.5 inline-flex h-5 w-5 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <X size={13} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            )}
           </span>
           <button type="submit" className="ws-btn">
             搜索
           </button>
         </form>
 
-        <QuickFilterBar active={quickFilters} href={href} includeOpen={false} />
+        <QuickFilterBar active={quickFilters} href={effectiveHref} includeOpen={false} />
 
         <WorkspacePopover
           label="筛选"

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useQueryStates } from 'nuqs';
 import { useMemo, useRef, useState } from 'react';
 import type { Id, Page, TypeFilter } from '@/server/contracts';
 import type {
@@ -27,6 +27,8 @@ import {
   STATUS_SLICE_COLORS,
 } from '@/ui/charts/chart-options';
 import { EChart, type EChartDatumClick } from '@/ui/charts/echart';
+import { formatItemDateRange, formatShortWeekRange, stepIsoDate, stepIsoMonth } from '@/ui/date/date-utils';
+import { serializeStatsQuery, SERVER_QUERY_OPTIONS, statsQueryParsers } from '@/ui/workspace/query-parsers';
 import { formatCompletionRate } from './summary';
 
 export type StatsQueryState = {
@@ -68,44 +70,6 @@ const FILTER_LABELS: Record<DrilldownFilter, string> = {
   unestimated: '未填预估人天',
 };
 
-function stepMonth(month: string, delta: -1 | 1): string {
-  const parts = month.split('-');
-  const year = Number(parts[0]);
-  const m = Number(parts[1]);
-  if (!Number.isInteger(year) || !Number.isInteger(m)) return month;
-  const total = year * 12 + (m - 1) + delta;
-  const nextYear = Math.floor(total / 12);
-  const nextMonth = (((total % 12) + 12) % 12) + 1;
-  return `${String(nextYear).padStart(4, '0')}-${String(nextMonth).padStart(2, '0')}`;
-}
-
-function stepDateIso(iso: string, deltaDays: number): string {
-  const parts = iso.split('-');
-  const y = Number(parts[0]);
-  const m = Number(parts[1]);
-  const d = Number(parts[2]);
-  if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return iso;
-  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
-  const yy = String(dt.getUTCFullYear()).padStart(4, '0');
-  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
-  const dd = String(dt.getUTCDate()).padStart(2, '0');
-  return `${yy}-${mm}-${dd}`;
-}
-
-function formatShortWeekRange(startIso: string, endIso: string): string {
-  const s = startIso.length >= 10 ? `${Number(startIso.slice(5, 7))}/${startIso.slice(8, 10)}` : startIso;
-  const e = endIso.length >= 10 ? `${Number(endIso.slice(5, 7))}/${endIso.slice(8, 10)}` : endIso;
-  return `${s}–${e}`;
-}
-
-function formatItemDateRange(startDate: string | null, dueDate: string | null): string | null {
-  const short = (d: string) => (d.length >= 10 ? d.slice(5) : d);
-  if (startDate && dueDate) return `${short(startDate)} ~ ${short(dueDate)}`;
-  if (dueDate) return `截止 ${short(dueDate)}`;
-  if (startDate) return `开始 ${short(startDate)}`;
-  return null;
-}
-
 function formatDeltaBadge(
   current: number,
   previous: number | null,
@@ -125,66 +89,17 @@ function formatDeltaBadge(
   return { text: `${prefix} ${pct}%`, tone: 'negative' };
 }
 
-function buildStatsHref(
-  basePath: string,
-  current: StatsQueryState,
-  patch: Partial<{
-    type: TypeFilter;
-    period: AnalyticsPeriod;
-    month: string | null;
-    week: string | null;
-    unit: AnalyticsUnit | null;
-    a: string | null;
-    filter: DrilldownFilter | null;
-    cursor: string | null;
-    item: Id | null;
-  }>,
-): string {
-  const nextPeriod = patch.period !== undefined ? patch.period : current.period;
-  const nextType = patch.type !== undefined ? patch.type : current.type;
-  const nextMonth = patch.month !== undefined ? patch.month : (current.month ?? null);
-  const nextWeek = patch.week !== undefined ? patch.week : (current.week ?? null);
-  const nextUnit = patch.unit !== undefined ? patch.unit : (current.explicitUnit ?? null);
-  const nextA = patch.a !== undefined ? patch.a : (current.assigneeParam ?? null);
-  const nextFilter = patch.filter !== undefined ? patch.filter : (current.filter ?? null);
-  const resetCursor =
-    patch.type !== undefined ||
-    patch.period !== undefined ||
-    patch.month !== undefined ||
-    patch.week !== undefined ||
-    patch.a !== undefined ||
-    patch.filter !== undefined;
-  const nextCursor = patch.cursor !== undefined ? patch.cursor : resetCursor ? null : (current.cursor ?? null);
-
-  const qs = new URLSearchParams();
-  qs.set('scope', current.scope);
-  qs.set('type', nextType);
-  if (nextPeriod !== 'iteration') {
-    qs.set('period', nextPeriod);
-  }
-  if (nextPeriod === 'month' && nextMonth) {
-    qs.set('month', nextMonth);
-  }
-  if (nextPeriod === 'week' && nextWeek) {
-    qs.set('week', nextWeek);
-  }
-  if (nextUnit) {
-    qs.set('unit', nextUnit);
-  }
-  if (nextA) {
-    qs.set('a', nextA);
-  }
-  if (nextFilter && (nextFilter !== 'all' || nextA)) {
-    if (nextFilter !== 'all') qs.set('filter', nextFilter);
-  }
-  if (nextCursor) {
-    qs.set('cursor', nextCursor);
-  }
-  if (patch.item) {
-    qs.set('item', patch.item);
-  }
-  return `${basePath}?${qs.toString()}`;
-}
+type StatsQueryPatch = Partial<{
+  type: TypeFilter;
+  period: AnalyticsPeriod;
+  month: string | null;
+  week: string | null;
+  unit: AnalyticsUnit | null;
+  a: string | null;
+  filter: DrilldownFilter | null;
+  cursor: string | null;
+  item: Id | null;
+}>;
 
 export function ProjectStatsDashboard({
   project,
@@ -196,11 +111,42 @@ export function ProjectStatsDashboard({
   drilldownActive,
   details,
 }: Props) {
-  const router = useRouter();
+  const [, setStatsQuery] = useQueryStates(statsQueryParsers, SERVER_QUERY_OPTIONS);
   const [progressTab, setProgressTab] = useState<'burndown' | 'burnup' | 'daily'>('burndown');
   const progressExportRef = useRef<(() => void) | null>(null);
 
   const basePath = `/projects/${project.id}/stats`;
+
+  const statsHref = (patch: StatsQueryPatch): string => {
+    const nextPeriod = patch.period !== undefined ? patch.period : queryState.period;
+    const nextType = patch.type !== undefined ? patch.type : queryState.type;
+    const nextMonth = patch.month !== undefined ? patch.month : (queryState.month ?? null);
+    const nextWeek = patch.week !== undefined ? patch.week : (queryState.week ?? null);
+    const nextUnit = patch.unit !== undefined ? patch.unit : (queryState.explicitUnit ?? null);
+    const nextA = patch.a !== undefined ? patch.a : (queryState.assigneeParam ?? null);
+    const nextFilter = patch.filter !== undefined ? patch.filter : (queryState.filter ?? null);
+    const resetCursor =
+      patch.type !== undefined ||
+      patch.period !== undefined ||
+      patch.month !== undefined ||
+      patch.week !== undefined ||
+      patch.a !== undefined ||
+      patch.filter !== undefined;
+    const nextCursor = patch.cursor !== undefined ? patch.cursor : resetCursor ? null : (queryState.cursor ?? null);
+
+    return serializeStatsQuery(basePath, {
+      scope: queryState.scope,
+      type: nextType,
+      period: nextPeriod !== 'iteration' ? nextPeriod : null,
+      month: nextPeriod === 'month' ? nextMonth : null,
+      week: nextPeriod === 'week' ? nextWeek : null,
+      unit: nextUnit,
+      a: nextA,
+      filter: nextFilter && nextFilter !== 'all' ? nextFilter : null,
+      cursor: nextCursor,
+      item: patch.item ?? null,
+    });
+  };
   const unit = analytics.effectiveUnit;
   const { kpis, alerts, period, range, iteration } = analytics;
   const statusById = useMemo(() => new Map(statuses.map((s) => [s.id, s])), [statuses]);
@@ -271,19 +217,19 @@ export function ProjectStatsDashboard({
     if (!data?.key) return;
     const nextFilter: DrilldownFilter =
       data.key === 'completed' ? 'completed' : data.key === 'overdue' ? 'overdue' : 'open';
-    router.push(buildStatsHref(basePath, queryState, { a: null, filter: nextFilter }), { scroll: false });
+    void setStatsQuery({ a: null, filter: nextFilter, cursor: null }, { ...SERVER_QUERY_OPTIONS, scroll: false });
   };
 
   const handleMemberBarClick = (params: EChartDatumClick) => {
     const data = params.data as { assigneeId?: Id | null } | undefined;
     if (!data || !('assigneeId' in data)) return;
     const key = data.assigneeId ?? 'unassigned';
-    router.push(buildStatsHref(basePath, queryState, { a: key, filter: 'all' }), { scroll: false });
+    void setStatsQuery({ a: key, filter: null, cursor: null }, { ...SERVER_QUERY_OPTIONS, scroll: false });
   };
 
   const statusFilterHref = (key: StatusBreakdownSlice['key']) => {
     const nextFilter: DrilldownFilter = key === 'completed' ? 'completed' : key === 'overdue' ? 'overdue' : 'open';
-    return buildStatsHref(basePath, queryState, { a: null, filter: nextFilter });
+    return statsHref({ a: null, filter: nextFilter });
   };
 
   const activeMonth = range.month ?? iteration.startsOn.slice(0, 7);
@@ -308,21 +254,21 @@ export function ProjectStatsDashboard({
           <div className="report-controls-left">
             <div className="report-segment" role="group" aria-label="统计周期">
               <Link
-                href={buildStatsHref(basePath, queryState, { period: 'week', month: null, week: null })}
+                href={statsHref({ period: 'week', month: null, week: null })}
                 className="report-segment-link"
                 aria-current={period === 'week' ? 'page' : undefined}
               >
                 本周
               </Link>
               <Link
-                href={buildStatsHref(basePath, queryState, { period: 'month', month: null, week: null })}
+                href={statsHref({ period: 'month', month: null, week: null })}
                 className="report-segment-link"
                 aria-current={period === 'month' ? 'page' : undefined}
               >
                 按月
               </Link>
               <Link
-                href={buildStatsHref(basePath, queryState, { period: 'iteration', month: null, week: null })}
+                href={statsHref({ period: 'iteration', month: null, week: null })}
                 className="report-segment-link"
                 aria-current={period === 'iteration' ? 'page' : undefined}
               >
@@ -333,7 +279,7 @@ export function ProjectStatsDashboard({
             {period === 'month' && (
               <div className="report-stepper" role="group" aria-label="月份切换">
                 <Link
-                  href={buildStatsHref(basePath, queryState, { period: 'month', month: stepMonth(activeMonth, -1) })}
+                  href={statsHref({ period: 'month', month: stepIsoMonth(activeMonth, -1) })}
                   className="report-stepper-link"
                   aria-label="上月"
                 >
@@ -341,7 +287,7 @@ export function ProjectStatsDashboard({
                 </Link>
                 <span className="report-stepper-label">{activeMonth}</span>
                 <Link
-                  href={buildStatsHref(basePath, queryState, { period: 'month', month: stepMonth(activeMonth, 1) })}
+                  href={statsHref({ period: 'month', month: stepIsoMonth(activeMonth, 1) })}
                   className="report-stepper-link"
                   aria-label="下月"
                 >
@@ -353,9 +299,9 @@ export function ProjectStatsDashboard({
             {period === 'week' && (
               <div className="report-stepper" role="group" aria-label="周次切换">
                 <Link
-                  href={buildStatsHref(basePath, queryState, {
+                  href={statsHref({
                     period: 'week',
-                    week: stepDateIso(activeWeekStart, -7),
+                    week: stepIsoDate(activeWeekStart, -7),
                   })}
                   className="report-stepper-link"
                   aria-label="上周"
@@ -364,9 +310,9 @@ export function ProjectStatsDashboard({
                 </Link>
                 <span className="report-stepper-label">{formatShortWeekRange(range.startDate, range.endDate)}</span>
                 <Link
-                  href={buildStatsHref(basePath, queryState, {
+                  href={statsHref({
                     period: 'week',
-                    week: stepDateIso(activeWeekStart, 7),
+                    week: stepIsoDate(activeWeekStart, 7),
                   })}
                   className="report-stepper-link"
                   aria-label="下周"
@@ -387,7 +333,7 @@ export function ProjectStatsDashboard({
                 className="app-select report-type-select"
                 onChange={(event) => {
                   const nextType = event.target.value as TypeFilter;
-                  router.push(buildStatsHref(basePath, queryState, { type: nextType }));
+                  void setStatsQuery({ scope: queryState.scope, type: nextType, cursor: null }, SERVER_QUERY_OPTIONS);
                 }}
               >
                 {STATS_TYPE_OPTIONS.map((opt) => (
@@ -402,14 +348,14 @@ export function ProjectStatsDashboard({
           <div className="report-controls-right">
             <div className="report-segment" role="group" aria-label="统计单位">
               <Link
-                href={buildStatsHref(basePath, queryState, { unit: 'days' })}
+                href={statsHref({ unit: 'days' })}
                 className="report-segment-link"
                 aria-current={unit === 'days' ? 'page' : undefined}
               >
                 按人天
               </Link>
               <Link
-                href={buildStatsHref(basePath, queryState, { unit: 'count' })}
+                href={statsHref({ unit: 'count' })}
                 className="report-segment-link"
                 aria-current={unit === 'count' ? 'page' : undefined}
               >
@@ -430,10 +376,7 @@ export function ProjectStatsDashboard({
             <div className="report-alert-items">
               <span className="report-alert-prefix">数据提醒：</span>
               {alerts.unestimatedCount > 0 && (
-                <Link
-                  href={buildStatsHref(basePath, queryState, { a: null, filter: 'unestimated' })}
-                  className="report-alert-link"
-                >
+                <Link href={statsHref({ a: null, filter: 'unestimated' })} className="report-alert-link">
                   未填预估人天 {alerts.unestimatedCount} 项
                 </Link>
               )}
@@ -443,19 +386,13 @@ export function ProjectStatsDashboard({
                 </span>
               )}
               {alerts.unscheduledCount > 0 && (
-                <Link
-                  href={buildStatsHref(basePath, queryState, { a: null, filter: 'unscheduled' })}
-                  className="report-alert-link"
-                >
+                <Link href={statsHref({ a: null, filter: 'unscheduled' })} className="report-alert-link">
                   未排日期 {alerts.unscheduledCount} 项
                   {alerts.unscheduledDays > 0 ? `（共 ${formatDaysValue(alerts.unscheduledDays)} 人天）` : ''}
                 </Link>
               )}
             </div>
-            <Link
-              href={buildStatsHref(basePath, queryState, { a: null, filter: defaultAlertFilter })}
-              className="report-alert-cta"
-            >
+            <Link href={statsHref({ a: null, filter: defaultAlertFilter })} className="report-alert-cta">
               点击补填 →
             </Link>
           </div>
@@ -507,10 +444,7 @@ export function ProjectStatsDashboard({
           <div className="report-kpi-top">
             <span className="report-kpi-label">未完成（含已逾期）</span>
             {kpis.overdueCount > 0 && (
-              <Link
-                href={buildStatsHref(basePath, queryState, { a: null, filter: 'overdue' })}
-                className="report-overdue-badge"
-              >
+              <Link href={statsHref({ a: null, filter: 'overdue' })} className="report-overdue-badge">
                 其中已逾期 {kpis.overdueCount} 项
               </Link>
             )}
@@ -814,26 +748,17 @@ export function ProjectStatsDashboard({
                           </span>
                         </td>
                         <td className="report-num-col">
-                          <Link
-                            href={buildStatsHref(basePath, queryState, { a: key, filter: 'completed' })}
-                            className="report-count-link"
-                          >
+                          <Link href={statsHref({ a: key, filter: 'completed' })} className="report-count-link">
                             {m.completed}
                           </Link>
                         </td>
                         <td className="report-num-col">
-                          <Link
-                            href={buildStatsHref(basePath, queryState, { a: key, filter: 'open' })}
-                            className="report-count-link"
-                          >
+                          <Link href={statsHref({ a: key, filter: 'open' })} className="report-count-link">
                             {m.open}
                           </Link>
                         </td>
                         <td className="report-num-col">
-                          <Link
-                            href={buildStatsHref(basePath, queryState, { a: key, filter: 'all' })}
-                            className="report-count-link"
-                          >
+                          <Link href={statsHref({ a: key, filter: 'all' })} className="report-count-link">
                             {m.total}
                           </Link>
                         </td>
@@ -869,7 +794,7 @@ export function ProjectStatsDashboard({
                   {selectedMember ? (
                     <div className="report-segment">
                       <Link
-                        href={buildStatsHref(basePath, queryState, {
+                        href={statsHref({
                           a: selectedMember.assigneeId ?? 'unassigned',
                           filter: 'all',
                         })}
@@ -879,7 +804,7 @@ export function ProjectStatsDashboard({
                         全部
                       </Link>
                       <Link
-                        href={buildStatsHref(basePath, queryState, {
+                        href={statsHref({
                           a: selectedMember.assigneeId ?? 'unassigned',
                           filter: 'completed',
                         })}
@@ -889,7 +814,7 @@ export function ProjectStatsDashboard({
                         已完成
                       </Link>
                       <Link
-                        href={buildStatsHref(basePath, queryState, {
+                        href={statsHref({
                           a: selectedMember.assigneeId ?? 'unassigned',
                           filter: 'open',
                         })}
@@ -900,10 +825,7 @@ export function ProjectStatsDashboard({
                       </Link>
                     </div>
                   ) : (
-                    <Link
-                      href={buildStatsHref(basePath, queryState, { a: null, filter: null })}
-                      className="report-clear-filter"
-                    >
+                    <Link href={statsHref({ a: null, filter: null })} className="report-clear-filter">
                       清除筛选
                     </Link>
                   )}
@@ -918,11 +840,7 @@ export function ProjectStatsDashboard({
                       return (
                         <li key={item.id} className="report-detail-item">
                           <div className="report-detail-item-main">
-                            <Link
-                              href={buildStatsHref(basePath, queryState, { item: item.id })}
-                              scroll={false}
-                              className="report-detail-link"
-                            >
+                            <Link href={statsHref({ item: item.id })} scroll={false} className="report-detail-link">
                               {project.code}-{item.number} · {item.title}
                             </Link>
                             <div className="report-detail-meta">
@@ -966,10 +884,7 @@ export function ProjectStatsDashboard({
               </div>
               {details.nextCursor && (
                 <div className="app-card-footer report-card-footer-end">
-                  <Link
-                    href={buildStatsHref(basePath, queryState, { cursor: details.nextCursor })}
-                    className="report-next-link"
-                  >
+                  <Link href={statsHref({ cursor: details.nextCursor })} className="report-next-link">
                     下一页明细
                   </Link>
                 </div>

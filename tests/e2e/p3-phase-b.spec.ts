@@ -79,7 +79,7 @@ test('详情支持安全预览、清单、评论提及与归档只读', async ({
   await expect(drawer.getByRole('heading', { name: '验收标题' })).toBeVisible();
   await expect(drawer.locator('li').filter({ hasText: '验收条目' })).toBeVisible();
   await expect(drawer.locator('pre')).toHaveText('示例代码');
-  await expect(drawer.getByText('<script>无效标签</script>', { exact: true })).toBeVisible();
+  await expect(drawer.getByText('<script>无效标签</script>')).toBeVisible();
   await expect(drawer.locator('.item-description-preview script')).toHaveCount(0);
   const safeLink = drawer.locator('.item-description-preview a');
   await expect(safeLink).toHaveCount(1);
@@ -163,6 +163,44 @@ test('详情支持安全预览、清单、评论提及与归档只读', async ({
   await expect(composer).toHaveCount(0);
   await expect(drawer.getByLabel('新检查项')).toHaveCount(0);
   await expect(drawer.getByRole('heading', { name: '验收标题' })).toBeVisible();
+});
+
+test('详情 Markdown 预览支持 GFM 表格、任务清单与代码块复制且移动端无横向溢出', async ({ page }) => {
+  const gfmDescription = [
+    '## 回调字段与验收标准',
+    '',
+    '| 字段名 | 类型 | 必填 | 校验规则 | 业务说明 |',
+    '| --- | --- | --- | --- | --- |',
+    '| `out_trade_no` | string | 是 | 全局唯一幂等主键 | 商户订单号，用于支付回调去重与对账补偿 |',
+    '| `notify_signature` | string | 是 | RSA2 验签通过 | 渠道异步通知签名，验签失败直接拒收 |',
+    '',
+    '- [x] 完成回调幂等表唯一索引 DDL 变更',
+    '- [ ] 补充并发重入压测单元测试用例',
+    '',
+    '```ts',
+    'const ok = true;',
+    '```',
+  ].join('\n');
+  const item = await createItem(actor, project.id, { title: 'GFM 预览验收', description: gfmDescription, scope });
+  await page.goto(`${web!.url}/projects/${project.id}?item=${item.id}`);
+  const drawer = page.getByRole('dialog');
+  await drawer.getByRole('button', { name: '预览', exact: true }).click();
+
+  const preview = drawer.locator('.item-description-preview');
+  await expect(preview.locator('.item-md-table-scroll table')).toBeVisible();
+  await expect(preview.locator('th', { hasText: '字段名' })).toBeVisible();
+  await expect(preview.locator('td code', { hasText: 'out_trade_no' })).toBeVisible();
+  const checkboxes = preview.locator('input[type="checkbox"]');
+  await expect(checkboxes).toHaveCount(2);
+  await expect(checkboxes.nth(0)).toBeChecked();
+  await expect(checkboxes.nth(0)).toBeDisabled();
+  await expect(checkboxes.nth(1)).not.toBeChecked();
+  await expect(preview.locator('.item-md-code-bar .item-md-code-copy')).toBeVisible();
+  await expect(preview.locator('pre')).toHaveText('const ok = true;');
+  await expect(preview.locator('pre button')).toHaveCount(0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await assertNoOverflow(page);
 });
 
 test('令牌显式授权后 API 与 MCP 可分页读取未删除评论', async ({ page, request }) => {
