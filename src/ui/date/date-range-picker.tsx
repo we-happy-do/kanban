@@ -1,7 +1,7 @@
 'use client';
 
 import { ArrowRight, Calendar as CalendarIcon } from 'lucide-react';
-import { useCallback, useMemo, useState, useSyncExternalStore, type RefObject } from 'react';
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import type { DateRange } from 'react-day-picker';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -66,6 +66,7 @@ export function DateRangePicker({
 }: DateRangePickerProps) {
   const isDesktop = useMediaQuery('(min-width: 640px)');
   const [open, setOpen] = useState(false);
+  const endTriggerWasOpenRef = useRef<boolean | null>(null);
   const [startDraft, setStartDraft] = useState<string | null>(null);
   const [endDraft, setEndDraft] = useState<string | null>(null);
   const [pendingRange, setPendingRange] = useState<{ startDate: string; endDate: string }>({
@@ -225,10 +226,10 @@ export function DateRangePicker({
             开始日期
           </label>
           <div className={inputShellClass}>
+            <input type="hidden" name="startDate" value={startDate} />
             <input
               ref={startInputRef}
               id={startId}
-              name="startDate"
               type="text"
               inputMode="numeric"
               autoComplete="off"
@@ -240,6 +241,7 @@ export function DateRangePicker({
               onBlur={commitStartDraft}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && startDraft !== null) {
+                  event.preventDefault();
                   commitStartDraft();
                 } else if (event.key === 'Escape') {
                   setStartDraft(null);
@@ -266,9 +268,9 @@ export function DateRangePicker({
             结束日期
           </label>
           <div className={inputShellClass}>
+            <input type="hidden" name="endDate" value={endDate} />
             <input
               id={endId}
-              name="endDate"
               type="text"
               inputMode="numeric"
               autoComplete="off"
@@ -280,6 +282,7 @@ export function DateRangePicker({
               onBlur={commitEndDraft}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && endDraft !== null) {
+                  event.preventDefault();
                   commitEndDraft();
                 } else if (event.key === 'Escape') {
                   setEndDraft(null);
@@ -292,7 +295,14 @@ export function DateRangePicker({
               type="button"
               disabled={disabled}
               aria-label="展开日期范围日历"
-              onClick={() => handleOpenChange(!open)}
+              onPointerDown={() => {
+                endTriggerWasOpenRef.current = open;
+              }}
+              onClick={() => {
+                const wasOpen = endTriggerWasOpenRef.current ?? open;
+                endTriggerWasOpenRef.current = null;
+                handleOpenChange(!wasOpen);
+              }}
               className={triggerBtnClass}
             >
               <CalendarIcon size={14} strokeWidth={1.75} aria-hidden="true" />

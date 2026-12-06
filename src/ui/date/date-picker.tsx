@@ -110,9 +110,9 @@ export function DatePicker({
           className,
         )}
       >
+        {name ? <input type="hidden" name={name} value={committedValue} /> : null}
         <input
           id={id}
-          name={name}
           type="text"
           inputMode="numeric"
           autoComplete="off"
@@ -125,6 +125,7 @@ export function DatePicker({
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
               if (draftText !== null) {
+                event.preventDefault();
                 commitDraft();
               }
             } else if (event.key === 'Escape') {
