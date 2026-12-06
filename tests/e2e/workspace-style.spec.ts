@@ -147,7 +147,7 @@ test.describe.serial('P1 workspace layout, narrow viewport, and permission matri
     expect(toolbarBox!.x + toolbarBox!.width).toBeLessThanOrEqual(390);
     expect(toolbarBox!.height).toBeGreaterThan(56);
 
-    // Filter popover stays within viewport bounds
+    // Filter popover stays within viewport bounds (x & y), including when scrolled
     await page.getByRole('button', { name: /^筛选/ }).click();
     const filterDialog = page.getByRole('dialog');
     await expect(filterDialog).toBeVisible();
@@ -155,9 +155,26 @@ test.describe.serial('P1 workspace layout, narrow viewport, and permission matri
     expect(filterBox).not.toBeNull();
     expect(filterBox!.x).toBeGreaterThanOrEqual(0);
     expect(filterBox!.x + filterBox!.width).toBeLessThanOrEqual(390);
+    expect(filterBox!.y).toBeGreaterThanOrEqual(0);
+    expect(filterBox!.y + filterBox!.height).toBeLessThanOrEqual(844);
     await checkNoPageOverflow();
     await page.keyboard.press('Escape');
     await expect(filterDialog).toHaveCount(0);
+
+    // Scrolled narrow viewport: popover still fits inside [0, 390] x [0, 844]
+    await page.evaluate(() => window.scrollTo(0, 120));
+    await page.getByRole('button', { name: /^筛选/ }).click();
+    await expect(filterDialog).toBeVisible();
+    const scrolledFilterBox = await filterDialog.boundingBox();
+    expect(scrolledFilterBox).not.toBeNull();
+    expect(scrolledFilterBox!.x).toBeGreaterThanOrEqual(0);
+    expect(scrolledFilterBox!.x + scrolledFilterBox!.width).toBeLessThanOrEqual(390);
+    expect(scrolledFilterBox!.y).toBeGreaterThanOrEqual(0);
+    expect(scrolledFilterBox!.y + scrolledFilterBox!.height).toBeLessThanOrEqual(844);
+    await checkNoPageOverflow();
+    await page.keyboard.press('Escape');
+    await expect(filterDialog).toHaveCount(0);
+    await page.evaluate(() => window.scrollTo(0, 0));
 
     // More popover stays within viewport bounds and enables frozen title column
     await page.getByRole('button', { name: '更多', exact: true }).click();
@@ -167,6 +184,8 @@ test.describe.serial('P1 workspace layout, narrow viewport, and permission matri
     expect(moreBox).not.toBeNull();
     expect(moreBox!.x).toBeGreaterThanOrEqual(0);
     expect(moreBox!.x + moreBox!.width).toBeLessThanOrEqual(390);
+    expect(moreBox!.y).toBeGreaterThanOrEqual(0);
+    expect(moreBox!.y + moreBox!.height).toBeLessThanOrEqual(844);
     await checkNoPageOverflow();
 
     await moreDialog.getByRole('checkbox', { name: '冻结标题列', exact: true }).check();
@@ -240,12 +259,20 @@ test.describe.serial('P1 workspace layout, narrow viewport, and permission matri
     await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
     await page.goto(`${projectUrl}?scope=${activeIterId}`);
 
-    // 1. Tabbing out of 筛选 dismisses it and discards unapplied draft
+    // 1. Tabbing out, Escape, and outside click dismiss 筛选 and discard unapplied draft;
+    //    open popover stays within [0, 1280] x [0, 800] even when scrolled
     const filterBtn = page.getByRole('button', { name: /^筛选/ });
     const groupBtn = page.getByRole('button', { name: /^分组/ });
     await filterBtn.click();
     const filterDialog = page.getByRole('dialog');
     await expect(filterDialog).toBeVisible();
+    const desktopFilterBox = await filterDialog.boundingBox();
+    expect(desktopFilterBox).not.toBeNull();
+    expect(desktopFilterBox!.x).toBeGreaterThanOrEqual(0);
+    expect(desktopFilterBox!.x + desktopFilterBox!.width).toBeLessThanOrEqual(1280);
+    expect(desktopFilterBox!.y).toBeGreaterThanOrEqual(0);
+    expect(desktopFilterBox!.y + desktopFilterBox!.height).toBeLessThanOrEqual(800);
+
     await filterDialog.getByRole('checkbox', { name: '缺陷', exact: true }).check();
     await filterDialog.getByRole('button', { name: '应用', exact: true }).focus();
     await page.keyboard.press('Tab');
@@ -255,9 +282,33 @@ test.describe.serial('P1 workspace layout, narrow viewport, and permission matri
     await expect(groupBtn).toHaveAttribute('aria-expanded', 'true');
     await expect(page.getByRole('dialog')).toHaveCount(1);
     await page.keyboard.press('Escape');
+
+    // Reopen after Tab-out: draft discarded; toggle again and dismiss via Escape
     await filterBtn.click();
     await expect(page.getByRole('dialog').getByRole('checkbox', { name: '缺陷', exact: true })).not.toBeChecked();
+    await page.getByRole('dialog').getByRole('checkbox', { name: '缺陷', exact: true }).check();
     await page.keyboard.press('Escape');
+    await expect(filterBtn).toHaveAttribute('aria-expanded', 'false');
+
+    // Reopen after Escape: draft discarded; toggle again and dismiss via outside click
+    await filterBtn.click();
+    await expect(page.getByRole('dialog').getByRole('checkbox', { name: '缺陷', exact: true })).not.toBeChecked();
+    await page.getByRole('dialog').getByRole('checkbox', { name: '缺陷', exact: true }).check();
+    await page.locator('.ws-header').click({ position: { x: 10, y: 10 } });
+    await expect(filterBtn).toHaveAttribute('aria-expanded', 'false');
+
+    // Reopen after outside click (and scrolled): draft discarded and bounding box stays in viewport
+    await page.evaluate(() => window.scrollTo(0, 120));
+    await filterBtn.click();
+    const scrolledDesktopBox = await page.getByRole('dialog').boundingBox();
+    expect(scrolledDesktopBox).not.toBeNull();
+    expect(scrolledDesktopBox!.x).toBeGreaterThanOrEqual(0);
+    expect(scrolledDesktopBox!.x + scrolledDesktopBox!.width).toBeLessThanOrEqual(1280);
+    expect(scrolledDesktopBox!.y).toBeGreaterThanOrEqual(0);
+    expect(scrolledDesktopBox!.y + scrolledDesktopBox!.height).toBeLessThanOrEqual(800);
+    await expect(page.getByRole('dialog').getByRole('checkbox', { name: '缺陷', exact: true })).not.toBeChecked();
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.scrollTo(0, 0));
 
     // 2. Clicking 导出 CSV inside 更多 closes popover and discards unapplied columnsDraft
     const moreBtn = page.getByRole('button', { name: '更多', exact: true });
