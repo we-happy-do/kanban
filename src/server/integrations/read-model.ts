@@ -11,6 +11,7 @@ import {
   type Id,
 } from '../contracts';
 import { getProject, listProjectMembers, listVisibleProjects, type ProjectRef } from '../projects/access';
+import { getIterationAnalytics } from '../reporting/analytics';
 import { getIterationChangeSummary, listChanges } from '../reporting/changes';
 import { getIterationMemberStats } from '../reporting/members';
 import { changeCategorySchema, categories } from '../reporting/types';
@@ -34,6 +35,8 @@ const project = z.object({ projectId: idSchema });
 const iteration = project.extend({ iterationId: idSchema, type: typeFilterSchema.optional() });
 const scoped = project.extend({ scope: scopeSchema });
 const cursor = z.string().min(1).max(8192).optional();
+const analyticsPeriodSchema = z.enum(['iteration', 'month', 'week']);
+const isoMonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 export const readInputs = {
   list_projects: z.strictObject({}),
   list_iterations: project,
@@ -46,6 +49,12 @@ export const readInputs = {
   }),
   list_item_comments: project.extend({ itemId: idSchema, cursor }),
   get_iteration_member_stats: iteration,
+  get_iteration_analytics: iteration.extend({
+    period: analyticsPeriodSchema.optional(),
+    month: isoMonthSchema.optional(),
+    week: z.iso.date().optional(),
+    tz: z.string().min(1).max(100).optional(),
+  }),
   list_changes: scoped.extend({
     ...dateRangeSchema.shape,
     type: typeFilterSchema.optional(),
@@ -258,6 +267,95 @@ export async function read(operation: ReadOperation, actor: Actor, raw: unknown)
           estimateDays: m.estimateDays,
         })),
         url: link(`/projects/${projectId}/stats?scope=${iterationId}&type=${stats.type}`),
+      };
+    }
+    case 'get_iteration_analytics': {
+      const { projectId, iterationId, period, month, week, type, tz } = parse(readInputs.get_iteration_analytics, raw);
+      const analytics = await getIterationAnalytics(actor, projectId, iterationId, {
+        period,
+        month,
+        week,
+        type,
+        tz,
+      });
+      const urlQuery = new URLSearchParams({
+        scope: iterationId,
+        period: analytics.period,
+        type: analytics.type,
+      });
+      if (analytics.period === 'month' && analytics.range.month) {
+        urlQuery.set('month', analytics.range.month);
+      } else if (analytics.period === 'week' && analytics.range.weekStart) {
+        urlQuery.set('week', analytics.range.weekStart);
+      }
+      return {
+        projectId: analytics.projectId,
+        iterationId: analytics.iteration.id,
+        period: analytics.period,
+        range: {
+          startDate: analytics.range.startDate,
+          endDate: analytics.range.endDate,
+          label: analytics.range.label,
+          month: analytics.range.month,
+          weekStart: analytics.range.weekStart,
+          previousRange: analytics.range.previousRange
+            ? {
+                startDate: analytics.range.previousRange.startDate,
+                endDate: analytics.range.previousRange.endDate,
+                label: analytics.range.previousRange.label,
+              }
+            : null,
+        },
+        type: analytics.type,
+        timezone: analytics.tz,
+        url: link(`/projects/${projectId}/stats?${urlQuery}`),
+        kpis: {
+          plannedDays: analytics.kpis.plannedDays,
+          completedDays: analytics.kpis.completedDays,
+          openDays: analytics.kpis.openDays,
+          overdueDays: analytics.kpis.overdueDays,
+          deliveredDays: analytics.kpis.deliveredDays,
+          previousDeliveredDays: analytics.kpis.previousDeliveredDays,
+          unscheduledCount: analytics.alerts.unscheduledCount,
+          unestimatedCount: analytics.alerts.unestimatedCount,
+        },
+        statusBreakdown: analytics.statusBreakdown.map((slice) => ({
+          key: slice.key,
+          label: slice.label,
+          count: slice.count,
+          days: slice.days,
+        })),
+        typeBreakdown: {
+          mode: analytics.typeBreakdown.mode,
+          slices: analytics.typeBreakdown.slices.map((slice) => ({
+            key: slice.key,
+            label: slice.label,
+            count: slice.count,
+            days: slice.days,
+          })),
+        },
+        burndown: analytics.burndown.map((point) => ({
+          date: point.date,
+          idealDays: point.idealDays,
+          remainingDays: point.remainingDays,
+          totalDays: point.totalDays,
+          completedDays: point.completedDays,
+          remainingCount: point.remainingCount,
+          totalCount: point.totalCount,
+          completedCount: point.completedCount,
+        })),
+        members: analytics.members.map((m) => ({
+          assigneeId: m.assigneeId,
+          displayName: m.displayName,
+          active: m.active,
+          assignedDays: m.assignedDays,
+          capacityDays: m.capacityDays,
+          loadRate: m.loadRate,
+          status: m.status,
+          completedCount: m.completed,
+          openCount: m.open,
+          totalCount: m.total,
+        })),
       };
     }
     case 'list_changes': {

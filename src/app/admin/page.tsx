@@ -49,6 +49,12 @@ export default async function AdminPage() {
             <Link href="/projects" className="ws-btn">
               我的项目
             </Link>
+            <Link href="/workload" className="ws-btn">
+              团队人力
+            </Link>
+            <Link href="/admin" className="ws-btn ws-btn-primary" aria-current="page">
+              工作区管理
+            </Link>
             <form action={signOut}>
               <button type="submit" className="ws-btn">
                 退出登录

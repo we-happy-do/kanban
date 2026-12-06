@@ -29,6 +29,7 @@ import {
   type LoadStatus,
   type MonthCapacityLookup,
 } from './capacity-math';
+import { loadCapacityResolver } from './capacity';
 import { computeSuppressedParentIds, countWeekdays, interpolateEstimateDays, round2 } from './interpolation';
 import { reportingPageSize, requireReportScope } from './queries';
 import {
@@ -278,6 +279,28 @@ function resolvePeriodRange(
   };
 }
 
+function coveredMonthsForPeriod(period: AnalyticsPeriod, range: AnalyticsRange, iteration: IterationMetaRow): string[] {
+  if (period === 'month' && range.month) {
+    return [range.month];
+  }
+  const startMonth = (period === 'week' ? range.startDate : iteration.startsOn).slice(0, 7);
+  const endMonth = (period === 'week' ? range.endDate : iteration.endsOn).slice(0, 7);
+  const [startYear, startM] = startMonth.split('-').map(Number);
+  const [endYear, endM] = endMonth.split('-').map(Number);
+  const months: string[] = [];
+  let year = startYear;
+  let month = startM;
+  while (year < endYear || (year === endYear && month <= endM)) {
+    months.push(`${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`);
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+  }
+  return months;
+}
+
 function computeCapacityForPeriod(
   period: AnalyticsPeriod,
   range: AnalyticsRange,
@@ -419,7 +442,6 @@ export async function getIterationAnalytics(
   const type: TypeFilter = input.type ?? 'task';
   const tz = resolveTimezone(input.tz);
   const today = todayInTimezone(tz, raw?.now ?? new Date());
-  const resolver = raw?.capacityResolver ?? defaultCapacityResolver;
 
   const { iteration, items } = await loadIterationAndItems(actor, projectId, iterationId, type);
   const range = resolvePeriodRange(period, iteration, today, input.month, input.week);
@@ -448,6 +470,11 @@ export async function getIterationAnalytics(
       [projectId, toUtc],
     ),
   ]);
+
+  const activeMemberIds = membersRes.rows.filter((m) => m.active).map((m) => m.userId);
+  const resolver =
+    raw?.capacityResolver ??
+    (await loadCapacityResolver(coveredMonthsForPeriod(period, range, iteration), activeMemberIds));
 
   const { suppressedParentIds, evaluated } = evaluateIterationItems(items, period, range, today);
 

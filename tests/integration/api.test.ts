@@ -264,3 +264,186 @@ test('api_and_mcp_list_items_project_custom_fields_with_historical_labels', asyn
   expect(found?.customFields).toEqual(expectedCustomFields);
   expect(JSON.stringify(listBody)).not.toMatch(/email|login|description|PRIVATE DESCRIPTION/);
 });
+
+test('get_iteration_analytics_endpoint_enforces_token_scope_validation_and_whitelist', async () => {
+  const { createAccount, setProjectMembership } = await import('../../src/server/accounts/admin');
+  const { saveIteration } = await import('../../src/server/work-items/settings');
+  const { actor, one, two } = fixture;
+  const projectId = one.project.id;
+
+  const iteration = await saveIteration(actor, projectId, {
+    name: '分析迭代 2026-04',
+    startsOn: '2026-04-01',
+    endsOn: '2026-04-30',
+  });
+  const scope = { kind: 'iteration' as const, iterationId: iteration.id };
+  const [openStatus, , doneStatus] = await listStatuses(actor, projectId);
+
+  const exitedMember = await createAccount(actor, {
+    login: 'analytics-exited-login',
+    displayName: '已退出分析成员',
+    email: 'analytics-exited@example.test',
+  });
+  await setProjectMembership(actor, projectId, exitedMember.userId, 'member');
+
+  await createItem(actor, projectId, {
+    title: '活跃成员任务',
+    scope,
+    statusId: doneStatus.id,
+    assigneeId: actor.userId,
+    startDate: '2026-04-06',
+    dueDate: '2026-04-10',
+    estimateDays: 4,
+    description: 'PRIVATE DESCRIPTION ACTIVE',
+  });
+  await createItem(actor, projectId, {
+    title: '已退出成员任务',
+    scope,
+    statusId: openStatus.id,
+    assigneeId: exitedMember.userId,
+    startDate: '2026-04-06',
+    dueDate: '2026-04-08',
+    estimateDays: 2,
+    description: 'PRIVATE DESCRIPTION EXITED',
+  });
+  await createItem(actor, projectId, {
+    title: '未分配任务',
+    scope,
+    statusId: openStatus.id,
+    assigneeId: null,
+    startDate: '2026-04-13',
+    dueDate: '2026-04-15',
+    estimateDays: 3,
+    description: 'PRIVATE DESCRIPTION UNASSIGNED',
+  });
+  await setProjectMembership(actor, projectId, exitedMember.userId, null);
+
+  // 1. period=iteration: previousDeliveredDays is null
+  const iterRes = await get(`/projects/${projectId}/iterations/${iteration.id}/analytics?period=iteration`);
+  expect(iterRes.status).toBe(200);
+  expect(iterRes.headers.get('cache-control')).toBe('no-store');
+  const iterBody = await iterRes.json();
+  expect(iterBody).toMatchObject({
+    projectId,
+    iterationId: iteration.id,
+    period: 'iteration',
+    type: 'task',
+    timezone: 'Asia/Shanghai',
+    range: {
+      startDate: '2026-04-01',
+      endDate: '2026-04-30',
+      label: '分析迭代 2026-04',
+      month: null,
+      weekStart: null,
+      previousRange: null,
+    },
+    url: expect.stringContaining(`/projects/${projectId}/stats?scope=${iteration.id}`),
+    kpis: {
+      plannedDays: 9,
+      completedDays: 4,
+      openDays: 5,
+      overdueDays: expect.any(Number),
+      deliveredDays: expect.any(Number),
+      previousDeliveredDays: null,
+      unscheduledCount: 0,
+      unestimatedCount: 0,
+    },
+  });
+  expect(Array.isArray(iterBody.statusBreakdown)).toBe(true);
+  expect(iterBody.typeBreakdown).toMatchObject({ mode: 'priority', slices: expect.any(Array) });
+  expect(Array.isArray(iterBody.burndown)).toBe(true);
+  expect(iterBody.burndown[0]).toEqual({
+    date: '2026-04-01',
+    idealDays: expect.any(Number),
+    remainingDays: expect.any(Number),
+    totalDays: expect.any(Number),
+    completedDays: expect.any(Number),
+    remainingCount: expect.any(Number),
+    totalCount: expect.any(Number),
+    completedCount: expect.any(Number),
+  });
+
+  // Verify unassigned & active: false member rows have null capacity/loadRate/status
+  const exitedRow = iterBody.members.find((m: Record<string, unknown>) => m.assigneeId === exitedMember.userId);
+  expect(exitedRow).toEqual({
+    assigneeId: exitedMember.userId,
+    displayName: '已退出分析成员',
+    active: false,
+    assignedDays: 2,
+    capacityDays: null,
+    loadRate: null,
+    status: null,
+    completedCount: 0,
+    openCount: 1,
+    totalCount: 1,
+  });
+  const unassignedRow = iterBody.members.find((m: Record<string, unknown>) => m.assigneeId === null);
+  expect(unassignedRow).toEqual({
+    assigneeId: null,
+    displayName: '未分配',
+    active: true,
+    assignedDays: 3,
+    capacityDays: null,
+    loadRate: null,
+    status: null,
+    completedCount: 0,
+    openCount: 1,
+    totalCount: 1,
+  });
+  const activeRow = iterBody.members.find((m: Record<string, unknown>) => m.assigneeId === actor.userId);
+  expect(activeRow).toMatchObject({
+    assigneeId: actor.userId,
+    displayName: '可见操作者',
+    active: true,
+    assignedDays: 4,
+    completedCount: 1,
+    openCount: 0,
+    totalCount: 1,
+  });
+  expect(typeof activeRow.capacityDays).toBe('number');
+  expect(typeof activeRow.loadRate).toBe('number');
+  expect(['available', 'healthy', 'overloaded']).toContain(activeRow.status);
+
+  // 2. period=month&month=2026-04&tz=Asia/Shanghai: numeric previousDeliveredDays
+  const monthRes = await get(
+    `/projects/${projectId}/iterations/${iteration.id}/analytics?period=month&month=2026-04&tz=Asia/Shanghai`,
+  );
+  expect(monthRes.status).toBe(200);
+  const monthBody = await monthRes.json();
+  expect(monthBody).toMatchObject({
+    projectId,
+    iterationId: iteration.id,
+    period: 'month',
+    timezone: 'Asia/Shanghai',
+    range: {
+      startDate: '2026-04-01',
+      endDate: '2026-04-30',
+      month: '2026-04',
+    },
+  });
+  expect(typeof monthBody.kpis.previousDeliveredDays).toBe('number');
+
+  // 3. Token scope isolation: another project's token or foreign iteration gets 404
+  const foreignTokenRes = await fetch(`${web.url}/api/v1/projects/${projectId}/iterations/${iteration.id}/analytics`, {
+    headers: { Authorization: `Bearer ${two.token.secret}` },
+  });
+  expect(foreignTokenRes.status).toBe(404);
+  expect(await foreignTokenRes.json()).toEqual({ error: 'not_found' });
+
+  const foreignIterRes = await get(`/projects/${projectId}/iterations/${two.iteration.id}/analytics`);
+  expect(foreignIterRes.status).toBe(404);
+  expect(await foreignIterRes.json()).toEqual({ error: 'not_found' });
+
+  // 4. Invalid tz, month, or week returns 400
+  for (const query of ['tz=Mars/Olympus', 'period=month&month=2026-13', 'period=week&week=2026-02-30']) {
+    const badRes = await get(`/projects/${projectId}/iterations/${iteration.id}/analytics?${query}`);
+    expect(badRes.status).toBe(400);
+    expect(await badRes.json()).toEqual({ error: 'invalid' });
+  }
+
+  // 5. Whitelist check: zero email, login, description, or token secrets
+  const serialized = JSON.stringify([iterBody, monthBody]);
+  expect(serialized).not.toMatch(/email|login|description|PRIVATE DESCRIPTION|analytics-exited/i);
+  expect(serialized).not.toContain(one.token.secret);
+  expect(serialized).not.toContain(two.token.secret);
+});

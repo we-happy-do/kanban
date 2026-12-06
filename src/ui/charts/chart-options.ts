@@ -5,6 +5,7 @@ import type {
   TypeBreakdownSlice,
 } from '@/server/reporting/analytics';
 import type { BurndownPoint, DailyTrendPoint } from '@/server/reporting/burndown';
+import type { WorkloadMemberRow } from '@/server/reporting/workload';
 import type { EChartsCoreOption } from './echarts-setup';
 
 export const CHART_COLORS = {
@@ -638,6 +639,260 @@ export function buildMemberStackedBarOption(params: {
         barMaxWidth: 20,
         itemStyle: { color: CHART_COLORS.unstarted, borderRadius: [0, 3, 3, 0] },
         data: unstartedSeries,
+      },
+    ],
+  };
+}
+
+export type WorkloadChartProject = {
+  id: string;
+  code: string;
+  name: string;
+  color?: string;
+};
+
+export function formatWorkloadEndLabel(row: WorkloadMemberRow): string {
+  const assigned = formatDaysValue(row.assignedDays);
+  if (row.capacityDays === null) {
+    return `${assigned} 天`;
+  }
+  const cap = formatDaysValue(row.capacityDays);
+  if (row.status === 'overloaded') {
+    if (row.loadRate === null) {
+      return `${assigned} / ${cap} 天 (超标)`;
+    }
+    return `${assigned} / ${cap} 天 (${Math.round(row.loadRate * 100)}% · 超标)`;
+  }
+  const pct = row.loadRate === null ? 0 : Math.round(row.loadRate * 100);
+  return `${assigned} / ${cap} 天 (${pct}%)`;
+}
+
+export function buildProjectStackedWorkloadOption(params: {
+  members: readonly WorkloadMemberRow[];
+  projects: readonly WorkloadChartProject[];
+  companyStandardDays: number;
+}): EChartsCoreOption {
+  const { members, projects, companyStandardDays } = params;
+  const categories = members.map((m) => {
+    if (m.assigneeId === null) return m.displayName;
+    if (!m.active) return `${m.displayName}（已退出）`;
+    if (m.hasPersonalOverride && m.capacityDays !== null) {
+      return `${m.displayName} (${formatDaysValue(m.capacityDays)}天)`;
+    }
+    return m.displayName;
+  });
+
+  const maxAssigned = members.reduce((max, m) => Math.max(max, m.assignedDays), 0);
+  const showBenchmark = Number.isFinite(companyStandardDays) && companyStandardDays > 0;
+  const xAxisMax = showBenchmark
+    ? Math.ceil(Math.max(maxAssigned, companyStandardDays) * 1.15)
+    : Math.max(5, Math.ceil(maxAssigned * 1.15));
+
+  const activeProjects = projects.filter((proj) => members.some((m) => (m.byProject[proj.id] ?? 0) > 0));
+  const seriesProjects = activeProjects.length > 0 ? activeProjects : projects.slice(0, 1);
+
+  const benchmarkMarkLine = showBenchmark
+    ? {
+        silent: true,
+        symbol: 'none',
+        lineStyle: { color: CHART_COLORS.danger, type: 'dashed' as const, width: 1.5 },
+        label: {
+          show: true,
+          position: 'end' as const,
+          formatter: `${formatDaysValue(companyStandardDays)} 天标准线`,
+          color: CHART_COLORS.danger,
+          backgroundColor: '#fef2f2',
+          borderColor: '#fecaca',
+          borderWidth: 1,
+          borderRadius: 4,
+          padding: [2, 6],
+          fontSize: 11,
+        },
+        data: [{ xAxis: companyStandardDays }],
+      }
+    : undefined;
+
+  const projectSeries = seriesProjects.map((proj, projIdx) => {
+    const color = proj.color ?? PROJECT_PALETTE[projIdx % PROJECT_PALETTE.length];
+    return {
+      name: `${proj.code} ${proj.name}`,
+      type: 'bar' as const,
+      stack: 'workload',
+      barMaxWidth: 22,
+      itemStyle: { color },
+      data: members.map((m) => ({
+        value: m.byProject[proj.id] ?? 0,
+        memberKey: m.assigneeId ?? 'unassigned',
+        projectId: proj.id,
+      })),
+    };
+  });
+
+  const summarySeries = {
+    name: '__summary__',
+    type: 'bar' as const,
+    stack: 'workload',
+    barMaxWidth: 22,
+    silent: false,
+    tooltip: { show: false },
+    itemStyle: { color: 'transparent' },
+    data: members.map((m) => ({
+      value: 0,
+      memberKey: m.assigneeId ?? 'unassigned',
+      label: {
+        show: true,
+        position: 'right' as const,
+        distance: 8,
+        formatter: formatWorkloadEndLabel(m),
+        color: m.status === 'overloaded' ? CHART_COLORS.danger : CHART_COLORS.textSecondary,
+        fontWeight: m.status === 'overloaded' ? 600 : 500,
+        fontSize: 11,
+      },
+    })),
+    ...(benchmarkMarkLine ? { markLine: benchmarkMarkLine } : {}),
+  };
+
+  return {
+    animation: false,
+    textStyle: { fontFamily: CHART_FONT, color: CHART_COLORS.textSecondary },
+    grid: { top: 36, right: 175, bottom: 26, left: 10, containLabel: true },
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      backgroundColor: CHART_COLORS.surface,
+      borderColor: CHART_COLORS.border,
+      borderWidth: 1,
+      textStyle: { color: CHART_COLORS.text, fontSize: 12 },
+      formatter: (raw: unknown) => {
+        const list = Array.isArray(raw) ? raw : [];
+        const first = list[0] as { dataIndex?: number } | undefined;
+        const idx = first?.dataIndex ?? -1;
+        const row = idx >= 0 ? members[idx] : undefined;
+        if (!row) return '';
+        const lines: string[] = [
+          `<strong>${escapeHtml(row.displayName)}${row.assigneeId !== null && !row.active ? '（已退出）' : ''}</strong>`,
+        ];
+        for (const proj of seriesProjects) {
+          const days = row.byProject[proj.id] ?? 0;
+          if (days > 0) {
+            lines.push(`${escapeHtml(proj.code)} ${escapeHtml(proj.name)}：${formatDaysValue(days)} 天`);
+          }
+        }
+        if (row.capacityDays !== null) {
+          const rateText =
+            row.loadRate === null
+              ? '超标'
+              : `${Math.round(row.loadRate * 100)}%${row.status === 'overloaded' ? ' · 超标' : ''}`;
+          lines.push(
+            `合计 / 容量：${formatDaysValue(row.assignedDays)} / ${formatDaysValue(row.capacityDays)} 天（${rateText}）`,
+          );
+          if (row.hasPersonalOverride && row.capacityNote) {
+            lines.push(`个人微调备注：${escapeHtml(row.capacityNote)}`);
+          }
+        } else {
+          lines.push(`当期已排：${formatDaysValue(row.assignedDays)} 天（${row.itemCount} 项）`);
+        }
+        return lines.join('<br/>');
+      },
+    },
+    legend: {
+      top: 0,
+      right: 8,
+      type: 'scroll',
+      itemWidth: 10,
+      itemHeight: 10,
+      data: projectSeries.map((s) => s.name),
+      textStyle: { fontSize: 12, color: CHART_COLORS.textSecondary },
+    },
+    xAxis: {
+      type: 'value',
+      min: 0,
+      max: xAxisMax,
+      splitLine: { lineStyle: { color: CHART_COLORS.gridLine } },
+      axisLabel: {
+        color: CHART_COLORS.textMuted,
+        fontSize: 11,
+        formatter: (value: number) => `${formatDaysValue(value)}天`,
+      },
+    },
+    yAxis: {
+      type: 'category',
+      inverse: true,
+      data: categories,
+      axisLine: { lineStyle: { color: CHART_COLORS.border } },
+      axisTick: { show: false },
+      axisLabel: {
+        color: CHART_COLORS.text,
+        fontSize: 12,
+        width: 120,
+        overflow: 'truncate',
+      },
+    },
+    series: [...projectSeries, summarySeries],
+  };
+}
+
+export type WorkloadDonutSlice = {
+  key: string;
+  label: string;
+  days: number;
+  share: number;
+  color: string;
+};
+
+export function buildWorkloadDonutOption(params: {
+  name: string;
+  slices: readonly WorkloadDonutSlice[];
+}): EChartsCoreOption {
+  const { name, slices } = params;
+  const values = slices
+    .filter((s) => s.days > 0)
+    .map((s) => ({
+      key: s.key,
+      name: s.label,
+      value: s.days,
+      days: s.days,
+      share: s.share,
+      itemStyle: { color: s.color },
+    }));
+  const total = values.reduce((sum, item) => sum + item.value, 0);
+
+  return {
+    animation: false,
+    textStyle: { fontFamily: CHART_FONT },
+    tooltip: {
+      trigger: 'item',
+      backgroundColor: CHART_COLORS.surface,
+      borderColor: CHART_COLORS.border,
+      borderWidth: 1,
+      textStyle: { color: CHART_COLORS.text, fontSize: 12 },
+      formatter: (raw: unknown) => {
+        const p = raw as { name?: string; data?: { days?: number; share?: number }; percent?: number };
+        if (total <= 0 || !p.data) return '暂无数据';
+        const pct = Number.isFinite(p.percent) ? `${p.percent}%` : `${Math.round((p.data.share ?? 0) * 100)}%`;
+        return `${escapeHtml(p.name ?? '')}<br/>${formatDaysValue(p.data.days)} 人天 (${pct})`;
+      },
+    },
+    series: [
+      {
+        name,
+        type: 'pie',
+        radius: ['60%', '84%'],
+        center: ['50%', '50%'],
+        avoidLabelOverlap: false,
+        label: { show: false },
+        labelLine: { show: false },
+        data:
+          total > 0
+            ? values
+            : [
+                {
+                  name: '暂无数据',
+                  value: 1,
+                  itemStyle: { color: CHART_COLORS.placeholder },
+                  tooltip: { show: false },
+                },
+              ],
       },
     ],
   };

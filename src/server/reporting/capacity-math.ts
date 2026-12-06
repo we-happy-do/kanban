@@ -42,6 +42,18 @@ export function computeMonthWeeks(month: string): MonthWeekBucket[] {
     weekEnd = addUtcDays(weekStart, 6);
   }
 
+  if (buckets.length > 0) {
+    // Absorb leading/trailing 0-workday weekend days into W1 / last week so
+    // the buckets cover the entire calendar month without adding empty 0-capacity columns.
+    if (buckets[0].clippedStart > monthStart) {
+      buckets[0].clippedStart = monthStart;
+    }
+    const last = buckets[buckets.length - 1];
+    if (last.clippedEnd < monthEnd) {
+      last.clippedEnd = monthEnd;
+    }
+  }
+
   return buckets;
 }
 

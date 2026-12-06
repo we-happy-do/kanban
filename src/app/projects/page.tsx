@@ -21,6 +21,12 @@ export default async function ProjectsPage() {
             <Link href="/my-tasks" className="ws-btn">
               我的工作台
             </Link>
+            <Link href="/projects" className="ws-btn ws-btn-primary" aria-current="page">
+              我的项目
+            </Link>
+            <Link href="/workload" className="ws-btn">
+              团队人力
+            </Link>
             {admin && (
               <Link href="/admin" className="ws-btn">
                 工作区管理

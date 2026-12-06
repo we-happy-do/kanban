@@ -9,6 +9,7 @@
 - 工作项范围显式传入 `{"kind":"backlog"}` 或 `{"kind":"iteration","iterationId":"…"}`。统计和完整摘要只接受迭代。越权 ID 和不存在的 ID 不作区分。
 - `GET /api/v1/projects/{projectId}/items` 与 MCP `list_items` 返回的工作项包含 `startDate`（计划开始日期 `YYYY-MM-DD` 或 `null`）、`dueDate`、`estimateDays`（预估人天 `0–999` 或 `null`）、`parentId`（父工作项 UUID 或 `null`）、`childProgress`（子工作项 `{ completed, total }` 或 `null`）、`checklistProgress`（检查清单 `{ completed, total }`）及 `customFields` 数组；其中 `customFields` 仅列出已填写的自定义字段（每项含 `fieldId`、`name`、`type`、`value`、`displayValue`，已软停用的历史选项仍保留显示名称）。
 - `GET /api/v1/projects/{projectId}/iterations/{iterationId}/member-stats` 与 MCP `get_iteration_member_stats` 在每个成员行额外返回 `open`（未完成事项数）与 `estimateDays`（`{ total, completed, open }`，单位人天；同迭代同筛选类型下若父项存在未归档子项，父项自身预估人天不重复计入汇总）。
+- `GET /api/v1/projects/{projectId}/iterations/{iterationId}/analytics` 与 MCP `get_iteration_analytics` 返回单迭代的周期统计分析，支持可选参数 `period`（`iteration | month | week`，默认 `iteration`）、`month`（`YYYY-MM`）、`week`（`YYYY-MM-DD`）、`type`（`task | requirement | defect | all`，默认 `task`）与 `tz`（IANA 时区，默认服务端 `APP_TIMEZONE` 即 `Asia/Shanghai`）。返回结构包含 `projectId`、`iterationId`、`period`、`range`、`type`、`timezone`、`url`、`kpis`（`plannedDays`、`completedDays`、`openDays`、`overdueDays`、`deliveredDays`、`previousDeliveredDays`、`unscheduledCount`、`unestimatedCount`）、`statusBreakdown`、`typeBreakdown`、`burndown`（逐日 `date`、`idealDays`、`remainingDays`、`totalDays`、`completedDays`、`remainingCount`、`totalCount`、`completedCount`）与 `members`（`assigneeId`、`displayName`、`active`、`assignedDays`、`capacityDays`、`loadRate`、`status`、`completedCount`、`openCount`、`totalCount`）。其中 `period=iteration` 时 `previousDeliveredDays` 为 `null`；「未分配」与已退出成员（`active: false`）行的 `capacityDays`、`loadRate`、`status` 固定为 `null`。非法 `tz` / `month` / `week` 返回 HTTP `400`（MCP 返回 `invalid`），跨项目访问返回 HTTP `404`（MCP 返回 `not_found`）。
 - 归档、状态和类型按事件发生时的快照查证；迁出用前值，其他用后值。查询时间使用 `[from,to)`，两端都要带时区。摘要默认 `task`，且 `created_completed` 是 `created` 的子集，不是流转完成。
 - 下钻时调用 `list_changes`，显式传入摘要返回的类型与时间、同一迭代范围和单个类别；将 `nextCursor` 原样传给下一次同参数调用。工作项来源链接供有网页访问权限的团队成员打开。
 
@@ -46,4 +47,4 @@ try {
 }
 ```
 
-其他工具：`list_projects`、`list_iterations`、`list_items`、`get_iteration_member_stats`、`list_changes`。工具不接受写入任务或任意 SQL；不返回账户邮箱、登录名、任务描述或凭据。
+其他工具：`list_projects`、`list_iterations`、`list_items`、`list_item_comments`、`get_iteration_member_stats`、`get_iteration_analytics`、`list_changes`。工具不接受写入任务或任意 SQL；不返回账户邮箱、登录名、任务描述或凭据。

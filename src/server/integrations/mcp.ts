@@ -11,6 +11,8 @@ const descriptions: Record<ReadOperation, string> = {
   list_item_comments:
     'List non-deleted comments for one work item, including archived items. Requires a token with comment access. Use nextCursor for subsequent pages.',
   get_iteration_member_stats: 'Read current member totals for one iteration, by type (default task).',
+  get_iteration_analytics:
+    'Read iteration analytics (KPIs, status/type breakdown, daily burndown, and member workload/capacity) for one iteration by period (iteration, month, or week), type (default task), and optional IANA timezone.',
   list_changes: 'List event sources in [from,to) with explicit offset, scope, optional type/category and cursor.',
   get_iteration_change_summary:
     'Count every event and distinct work item by category for one iteration and interval; default type task. Use list_changes with the same inputs and one category for source pages.',

@@ -112,6 +112,41 @@ paths:
         '400': { $ref: '#/components/responses/Invalid' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /projects/{projectId}/iterations/{iterationId}/analytics:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/IterationId' }]
+    get:
+      operationId: get_iteration_analytics
+      description: 读取单迭代的周期统计分析（KPI、状态/类型分布、逐日燃尽与成员负载）；单项目令牌严格隔离，不返回邮箱、登录名、描述或凭据。
+      parameters:
+        - { name: period, in: query, schema: { $ref: '#/components/schemas/AnalyticsPeriod' } }
+        - {
+            name: month,
+            in: query,
+            description: 自然月（YYYY-MM），period=month 时生效,
+            schema: { type: string, pattern: '^\d{4}-(0[1-9]|1[0-2])$' },
+          }
+        - {
+            name: week,
+            in: query,
+            description: 自然周内任意日期（YYYY-MM-DD，规范化至周一），period=week 时生效,
+            schema: { type: string, format: date },
+          }
+        - { $ref: '#/components/parameters/Type' }
+        - {
+            name: tz,
+            in: query,
+            description: IANA 时区标识，默认服务端 APP_TIMEZONE（Asia/Shanghai）,
+            schema: { type: string, minLength: 1, maxLength: 100 },
+          }
+      responses:
+        '200':
+          description: 迭代周期分析结果；period=iteration 时 previousDeliveredDays 为 null，未分配与已退出成员容量/负载率/状态为 null
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IterationAnalytics' }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /projects/{projectId}/changes:
     parameters: [{ $ref: '#/components/parameters/ProjectId' }]
     get:
@@ -406,3 +441,141 @@ components:
                   total: { type: number, minimum: 0 }
                   completed: { type: number, minimum: 0 }
                   open: { type: number, minimum: 0 }
+    AnalyticsPeriod: { type: string, enum: [iteration, month, week] }
+    AnalyticsRange:
+      type: object
+      additionalProperties: false
+      required: [startDate, endDate, label, month, weekStart, previousRange]
+      properties:
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        label: { type: string }
+        month: { type: [string, 'null'] }
+        weekStart: { type: [string, 'null'], format: date }
+        previousRange:
+          anyOf:
+            - type: object
+              additionalProperties: false
+              required: [startDate, endDate, label]
+              properties:
+                startDate: { type: string, format: date }
+                endDate: { type: string, format: date }
+                label: { type: string }
+            - type: 'null'
+    AnalyticsKpis:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          plannedDays,
+          completedDays,
+          openDays,
+          overdueDays,
+          deliveredDays,
+          previousDeliveredDays,
+          unscheduledCount,
+          unestimatedCount,
+        ]
+      properties:
+        plannedDays: { type: number, minimum: 0 }
+        completedDays: { type: number, minimum: 0 }
+        openDays: { type: number, minimum: 0 }
+        overdueDays: { type: number, minimum: 0 }
+        deliveredDays: { type: number, minimum: 0 }
+        previousDeliveredDays: { type: [number, 'null'], minimum: 0 }
+        unscheduledCount: { type: integer, minimum: 0 }
+        unestimatedCount: { type: integer, minimum: 0 }
+    AnalyticsBreakdownSlice:
+      type: object
+      additionalProperties: false
+      required: [key, label, count, days]
+      properties:
+        key: { type: string }
+        label: { type: string }
+        count: { type: integer, minimum: 0 }
+        days: { type: number, minimum: 0 }
+    AnalyticsBurndownPoint:
+      type: object
+      additionalProperties: false
+      required: [date, idealDays, remainingDays, totalDays, completedDays, remainingCount, totalCount, completedCount]
+      properties:
+        date: { type: string, format: date }
+        idealDays: { type: number, minimum: 0 }
+        remainingDays: { type: [number, 'null'], minimum: 0 }
+        totalDays: { type: [number, 'null'], minimum: 0 }
+        completedDays: { type: [number, 'null'], minimum: 0 }
+        remainingCount: { type: [integer, 'null'], minimum: 0 }
+        totalCount: { type: [integer, 'null'], minimum: 0 }
+        completedCount: { type: [integer, 'null'], minimum: 0 }
+    AnalyticsMemberRow:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          assigneeId,
+          displayName,
+          active,
+          assignedDays,
+          capacityDays,
+          loadRate,
+          status,
+          completedCount,
+          openCount,
+          totalCount,
+        ]
+      properties:
+        assigneeId: { type: [string, 'null'], format: uuid }
+        displayName: { type: string }
+        active: { type: boolean }
+        assignedDays: { type: number, minimum: 0 }
+        capacityDays: { type: [number, 'null'], minimum: 0 }
+        loadRate: { type: [number, 'null'], minimum: 0 }
+        status: { type: [string, 'null'], enum: [available, healthy, overloaded, null] }
+        completedCount: { type: integer, minimum: 0 }
+        openCount: { type: integer, minimum: 0 }
+        totalCount: { type: integer, minimum: 0 }
+    IterationAnalytics:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          projectId,
+          iterationId,
+          period,
+          range,
+          type,
+          timezone,
+          url,
+          kpis,
+          statusBreakdown,
+          typeBreakdown,
+          burndown,
+          members,
+        ]
+      properties:
+        projectId: { type: string, format: uuid }
+        iterationId: { type: string, format: uuid }
+        period: { $ref: '#/components/schemas/AnalyticsPeriod' }
+        range: { $ref: '#/components/schemas/AnalyticsRange' }
+        type: { $ref: '#/components/schemas/Type' }
+        timezone: { type: string }
+        url: { type: string, format: uri }
+        kpis: { $ref: '#/components/schemas/AnalyticsKpis' }
+        statusBreakdown:
+          type: array
+          items: { $ref: '#/components/schemas/AnalyticsBreakdownSlice' }
+        typeBreakdown:
+          type: object
+          additionalProperties: false
+          required: [mode, slices]
+          properties:
+            mode: { type: string, enum: [type, priority] }
+            slices:
+              type: array
+              items: { $ref: '#/components/schemas/AnalyticsBreakdownSlice' }
+        burndown:
+          type: array
+          items: { $ref: '#/components/schemas/AnalyticsBurndownPoint' }
+        members:
+          type: array
+          items: { $ref: '#/components/schemas/AnalyticsMemberRow' }
