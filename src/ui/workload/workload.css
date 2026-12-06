@@ -80,6 +80,9 @@
 }
 
 .wl-stepper-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   border: none;
   background: transparent;
   padding: 5px 8px;
@@ -97,6 +100,9 @@
 }
 
 .wl-stepper-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 0 8px;
   font-size: 12px;
   font-weight: 600;
@@ -324,6 +330,9 @@
 }
 
 .wl-kpi-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   color: var(--ws-danger-fg);
   font-weight: 600;
 }
@@ -418,6 +427,9 @@
 }
 
 .wl-alert-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   border: none;
   background: transparent;
   padding: 0;
@@ -887,6 +899,9 @@
 }
 
 .wl-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   border: 1px solid var(--ws-status-started-border);
   background: var(--ws-primary-soft);
   color: var(--ws-primary);
@@ -1052,6 +1067,9 @@
 }
 
 .wl-project-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   color: var(--ws-primary);
   font-weight: 500;
   text-decoration: none;
@@ -1158,6 +1176,9 @@
 }
 
 .wl-modal-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: none;
   background: transparent;
   width: 28px;

@@ -116,4 +116,15 @@ describe('CSS cascade layers, token elevation, and WCAG AA contrast', () => {
     expect(mutedOnHover).toBeGreaterThanOrEqual(4.5);
     expect(mutedOnBg).toBeGreaterThanOrEqual(4.5);
   });
+
+  it('copies_postcss_config_in_dockerfile_before_build_and_restores_dialog_centering', () => {
+    const dockerfile = fs.readFileSync(path.join(REPO_ROOT, 'Dockerfile'), 'utf8');
+    const buildStageMatch = dockerfile.match(/FROM\s+dependencies\s+AS\s+build([\s\S]*?)RUN\s+npm\s+run\s+build/);
+    expect(buildStageMatch, 'Expected build stage in Dockerfile').not.toBeNull();
+    const beforeBuild = buildStageMatch?.[1] ?? '';
+    expect(beforeBuild).toMatch(/COPY\s+[^\n]*postcss\.config\.mjs/);
+
+    const globalsCss = fs.readFileSync(path.join(REPO_ROOT, 'src/app/globals.css'), 'utf8');
+    expect(globalsCss).toMatch(/\bdialog\s*\{\s*margin:\s*auto;\s*\}/);
+  });
 });

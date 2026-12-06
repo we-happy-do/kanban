@@ -8,7 +8,7 @@ COPY .husky/install.mjs ./.husky/
 RUN npm ci
 
 FROM dependencies AS build
-COPY next.config.ts tsconfig.json ./
+COPY next.config.ts tsconfig.json postcss.config.mjs ./
 COPY src ./src
 RUN npm run build
 
