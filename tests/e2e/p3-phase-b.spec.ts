@@ -70,7 +70,7 @@ async function assertNoOverflow(page: Page) {
 test('详情支持安全预览、清单、评论提及与归档只读', async ({ page }) => {
   const item = await createItem(actor, project.id, { title: '协作验收', scope });
   const description =
-    '# 验收标题\n- 验收条目\n\n```\n示例代码\n```\n<script>无效标签</script>\n[坏链接](javascript:alert(1))';
+    '# 验收标题\n- 验收条目\n\n```\n示例代码\n```\n<script>无效标签</script>\n[参考文档](https://example.com/spec)\n[坏链接](javascript:alert(1))';
   await page.goto(`${web!.url}/projects/${project.id}?item=${item.id}`);
   const drawer = page.getByRole('dialog');
   await drawer.getByLabel('详情描述', { exact: true }).fill(description);
@@ -79,7 +79,12 @@ test('详情支持安全预览、清单、评论提及与归档只读', async ({
   await expect(drawer.locator('li').filter({ hasText: '验收条目' })).toBeVisible();
   await expect(drawer.locator('pre')).toHaveText('示例代码');
   await expect(drawer.getByText('<script>无效标签</script>', { exact: true })).toBeVisible();
-  await expect(drawer.locator('.item-description-preview script, .item-description-preview a')).toHaveCount(0);
+  await expect(drawer.locator('.item-description-preview script')).toHaveCount(0);
+  const safeLink = drawer.locator('.item-description-preview a');
+  await expect(safeLink).toHaveCount(1);
+  await expect(safeLink).toHaveText('参考文档');
+  await expect(safeLink).toHaveAttribute('href', 'https://example.com/spec');
+  await expect(safeLink).toHaveCSS('text-decoration-line', 'underline');
 
   const addCheck = async (title: string) => {
     await drawer.getByLabel('新检查项').fill(title);
