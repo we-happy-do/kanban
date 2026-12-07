@@ -9,27 +9,37 @@ export type UserSession = { userId: Id; mustChangePassword: boolean };
 type NewSession = UserSession & { secret: string; expires: Date };
 const MINUTE = 60_000;
 
-export function configuredAppUrl(value = process.env.APP_BASE_URL, environment = process.env.NODE_ENV): URL {
+export function configuredAppUrl(
+  value = process.env.APP_BASE_URL,
+  environment = process.env.NODE_ENV,
+  allowInsecureDevOrigin = process.env.ALLOW_INSECURE_DEV_ORIGIN === '1',
+): URL {
   if (!value) throw new Error('APP_BASE_URL is required');
   const url = new URL(value);
   if (url.username || url.password || url.pathname !== '/' || url.search || url.hash)
     throw new Error('APP_BASE_URL must be an origin');
   if (url.protocol === 'https:') return url;
-  if (
-    url.protocol === 'http:' &&
-    (environment === 'development' || environment === 'test') &&
-    ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-  )
-    return url;
+  if (url.protocol === 'http:') {
+    if (
+      (environment === 'development' || environment === 'test') &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    )
+      return url;
+    if (environment === 'development' && allowInsecureDevOrigin) return url;
+  }
   throw new Error('APP_BASE_URL requires HTTPS except for loopback development/test');
 }
 
-export function sessionCookieOptions(value = process.env.APP_BASE_URL, environment = process.env.NODE_ENV) {
+export function sessionCookieOptions(
+  value = process.env.APP_BASE_URL,
+  environment = process.env.NODE_ENV,
+  allowInsecureDevOrigin = process.env.ALLOW_INSECURE_DEV_ORIGIN === '1',
+) {
   return {
-    httpOnly: true,
+    httpOnly: true as const,
     sameSite: 'lax' as const,
-    path: '/',
-    secure: configuredAppUrl(value, environment).protocol === 'https:',
+    path: '/' as const,
+    secure: configuredAppUrl(value, environment, allowInsecureDevOrigin).protocol === 'https:',
   };
 }
 
