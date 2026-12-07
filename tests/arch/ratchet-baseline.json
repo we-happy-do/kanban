@@ -32,7 +32,7 @@
   "sourceFileMaxLines": {
     "src/ui/workload/workload-dashboard.tsx": 1017,
     "src/ui/table/work-table.tsx": 999,
-    "src/ui/board/board.tsx": 968,
+    "src/ui/board/board.tsx": 964,
     "src/server/reporting/workload.ts": 955,
     "src/server/reporting/analytics.ts": 936,
     "src/ui/reporting/project-stats-dashboard.tsx": 916,
@@ -40,7 +40,7 @@
     "src/ui/item-detail/item-detail-editor.tsx": 891,
     "src/ui/table/toolbar.tsx": 802,
     "src/ui/item-detail/activity-section.tsx": 579,
-    "src/server/views/queries.ts": 526,
+    "src/server/views/queries.ts": 507,
     "src/ui/settings/custom-fields-panel.tsx": 508
   },
   "bannedPackages": [
