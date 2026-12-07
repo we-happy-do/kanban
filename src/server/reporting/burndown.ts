@@ -1,4 +1,4 @@
-import type { Id, TypeFilter } from '../contracts';
+import type { Id, TypeFilter } from '@/shared/contracts';
 import type { EventKind, ItemSnapshot } from '../work-items/events';
 import { computeSuppressedParentIds, isWeekday, round2 } from './interpolation';
 import { enumerateDates, timestampToLocalDate } from './timezone';

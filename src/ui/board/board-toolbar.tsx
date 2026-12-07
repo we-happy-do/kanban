@@ -6,14 +6,14 @@ import { useQueryStates } from 'nuqs';
 import { useState, type ReactNode } from 'react';
 import type { ProjectMember } from '@/server/projects/access';
 import type { Filters, ViewConfig } from '@/server/views/queries';
-import type { QuickFilterKey } from '@/server/views/quick-filters';
-import type { CustomFieldDef } from '@/server/work-items/types';
+import type { QuickFilterKey } from '@/shared/quick-filters';
+import type { CustomFieldDef } from '@/shared/work-item-types';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
 import { WorkspacePopover } from '@/ui/workspace/popover';
 import { SERVER_QUERY_OPTIONS, workspaceQueryParsers } from '@/ui/workspace/query-parsers';
 import { QuickFilterBar } from '@/ui/workspace/quick-filter-bar';
 import { syncHrefSearchQuery, useWorkspaceSearchSync } from '@/ui/workspace/use-workspace-search-sync';
-import { defaultCardFields, type CardFieldPrefs } from './model';
+import { defaultCardFields, type CardFieldPrefs } from '@/shared/board-model';
 
 export type BoardToolbarProps = {
   href: string;

@@ -31,11 +31,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
-import type {
-  CreateItemInlineInput,
-  CreateItemInlineResult,
-  ManageProjectStatusInput,
-} from '@/app/projects/[projectId]/actions';
+import type { CreateItemInlineInput, CreateItemInlineResult, ManageProjectStatusInput } from '@/actions/project';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -44,14 +40,14 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import type { Id } from '@/server/contracts';
+import type { Id } from '@/shared/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { ViewConfig } from '@/server/views/queries';
-import type { QuickFilterKey } from '@/server/views/quick-filters';
-import type { CustomFieldDef, Status } from '@/server/work-items/types';
+import type { QuickFilterKey } from '@/shared/quick-filters';
+import type { CustomFieldDef, Status } from '@/shared/work-item-types';
 import { priorityLabels, typeLabels } from '../table/config';
-import { formatCustomFieldDisplay } from '../workspace/custom-field-view';
-import { allowedStatusOptions, pickQuickCreateType, type ProjectWorkflowConfig } from '../workspace/workflow-helpers';
+import { formatCustomFieldDisplay } from '@/shared/view-config';
+import { allowedStatusOptions, pickQuickCreateType, type ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 import { resolveStatusColor } from '../workspace/status-colors';
 import { StatusSelect } from '../workspace/status-select';
 import { notifySuccess } from '../workspace/toast';
@@ -68,7 +64,7 @@ import {
   type BoardResult,
   type CardFieldPrefs,
   type Cell,
-} from './model';
+} from '@/shared/board-model';
 import { StatusManagerDialog } from './status-manager-dialog';
 
 type ChangeStatus = (itemId: Id, version: number, statusId: Id) => Promise<{ ok: true } | { ok: false; error: string }>;

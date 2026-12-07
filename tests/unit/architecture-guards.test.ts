@@ -6,12 +6,17 @@ import { describe, expect, it } from 'vitest';
 import {
   REPO_ROOT,
   analyzeServerActionExports,
+  classifyImportKind,
+  collectExternalImports,
+  collectInternalDependencyEdges,
   countCssPropertiesDeclarations,
   countFileLines,
+  findCrossLayerCycles,
   hasUseServerDirective,
   listFiles,
   scanForbiddenComments,
   sha256File,
+  type Layer,
 } from '../support/ts-ast';
 
 interface RatchetBaseline {
@@ -66,6 +71,46 @@ describe('ESLint 指导性架构禁令', () => {
 
     const layoutMsgs = await lintSnippet("import './globals.css';\nexport const x = 1;\n", 'src/app/layout.tsx');
     expect(layoutMsgs.filter((m) => m.ruleId === 'no-restricted-imports')).toEqual([]);
+  });
+
+  it('blocks_cross_layer_and_forbidden_external_imports_with_chinese_guidance', async () => {
+    const cases: Array<{ filePath: string; code: string; expectedSubstring: string }> = [
+      {
+        filePath: 'src/shared/x.ts',
+        code: "import { db } from '@/server/db';\nexport const x = db;\n",
+        expectedSubstring: 'shared',
+      },
+      {
+        filePath: 'src/server/x.ts',
+        code: "import { redirect } from 'next/navigation';\nexport const x = redirect;\n",
+        expectedSubstring: 'server',
+      },
+      {
+        filePath: 'src/ui/x.tsx',
+        code: "import Page from '@/app/page';\nexport const x = Page;\n",
+        expectedSubstring: 'ui',
+      },
+      {
+        filePath: 'src/components/ui/x.tsx',
+        code: "import { Board } from '@/ui/board/board';\nexport const x = Board;\n",
+        expectedSubstring: 'components',
+      },
+      {
+        filePath: 'src/actions/x.ts',
+        code: "import { Board } from '@/ui/board/board';\nexport const x = Board;\n",
+        expectedSubstring: 'actions',
+      },
+    ];
+
+    for (const testCase of cases) {
+      const msgs = await lintSnippet(testCase.code, testCase.filePath);
+      const restricted = msgs.filter((m) => m.ruleId === 'no-restricted-imports');
+      expect(restricted.length, `${testCase.filePath} 应触发 no-restricted-imports`).toBeGreaterThan(0);
+      expect(
+        restricted.some((m) => /[\u4e00-\u9fff]/.test(m.message) && m.message.includes(testCase.expectedSubstring)),
+        `${testCase.filePath} 报错应包含中文指引与层级说明，实际为：${restricted.map((m) => m.message).join(' | ')}`,
+      ).toBe(true);
+    }
   });
 });
 
@@ -400,6 +445,170 @@ describe("'use server' AST 安全守卫", () => {
     }
 
     expect(checkedFiles).toBeGreaterThan(0);
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+
+  it('restricts_use_server_directives_exclusively_to_src_actions', () => {
+    const tsFiles = listFiles('src', (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'));
+    const violations: string[] = [];
+    let checkedFiles = 0;
+
+    for (const relPath of tsFiles) {
+      const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+      const scriptKind = relPath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+      const sourceFile = ts.createSourceFile(relPath, content, ts.ScriptTarget.Latest, true, scriptKind);
+      if (!hasUseServerDirective(sourceFile)) {
+        continue;
+      }
+
+      checkedFiles += 1;
+      if (!relPath.startsWith('src/actions/')) {
+        violations.push(
+          `${relPath}：检测到 'use server' 指令位于 src/actions/ 之外。所有 Server Action 必须集中在 src/actions/ 目录下统一维护与鉴权。`,
+        );
+      }
+    }
+
+    expect(checkedFiles).toBeGreaterThan(0);
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+});
+
+describe('6 层单向依赖 DAG 与无环守卫', () => {
+  it('classifies_type_only_vs_value_imports_accurately', () => {
+    const sample = [
+      "import type { A } from './x';",
+      "import { type A, type B } from './x';",
+      "import { type A, b } from './x';",
+      "import A from './x';",
+      "export type { A } from './x';",
+      "export { a } from './x';",
+    ].join('\n');
+
+    const sourceFile = ts.createSourceFile('sample.ts', sample, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const decls = sourceFile.statements.filter(
+      (stmt): stmt is ts.ImportDeclaration | ts.ExportDeclaration =>
+        ts.isImportDeclaration(stmt) || ts.isExportDeclaration(stmt),
+    );
+
+    expect(decls).toHaveLength(6);
+    expect(decls.map((decl) => classifyImportKind(decl))).toEqual(['type', 'type', 'value', 'value', 'type', 'value']);
+  });
+
+  it('enforces_unidirectional_six_layer_dag_and_zero_cross_layer_cycles', () => {
+    expect(
+      findCrossLayerCycles([
+        {
+          from: 'src/ui/a.ts',
+          to: 'src/server/b.ts',
+          fromLayer: 'ui',
+          toLayer: 'server',
+          specifier: '@/server/b',
+          isTypeOnly: false,
+          line: 1,
+        },
+        {
+          from: 'src/server/b.ts',
+          to: 'src/ui/a.ts',
+          fromLayer: 'server',
+          toLayer: 'ui',
+          specifier: '@/ui/a',
+          isTypeOnly: false,
+          line: 1,
+        },
+      ]),
+    ).toEqual([['server', 'ui', 'server']]);
+
+    const edges = collectInternalDependencyEdges(REPO_ROOT);
+    expect(edges.length).toBeGreaterThan(0);
+
+    const violations: string[] = [];
+
+    const allowedValueTargets: Record<Layer, ReadonlySet<Layer>> = {
+      lib: new Set<Layer>(),
+      shared: new Set<Layer>(),
+      components: new Set<Layer>(['lib']),
+      server: new Set<Layer>(['shared']),
+      actions: new Set<Layer>(['server', 'shared']),
+      ui: new Set<Layer>(['actions', 'components', 'shared', 'lib']),
+      app: new Set<Layer>(['lib', 'shared', 'components', 'server', 'actions', 'ui']),
+    };
+
+    for (const edge of edges) {
+      if (edge.fromLayer === edge.toLayer) {
+        continue;
+      }
+
+      if (edge.fromLayer === 'app' && edge.to === 'src/server/db.ts') {
+        violations.push(
+          `${edge.from}:${edge.line} -> ${edge.to}（${edge.specifier}）：禁止 app 层直接依赖 src/server/db.ts。请在 src/server/* 中封装领域查询或事务后调用。`,
+        );
+        continue;
+      }
+
+      if (edge.fromLayer === 'ui' && edge.toLayer === 'server') {
+        if (!edge.isTypeOnly) {
+          violations.push(
+            `${edge.from}:${edge.line} -> ${edge.to}（${edge.specifier}）：禁止 ui 层运行时值导入 server 层模块。如需共享类型请改用 import type，或将纯契约迁至 src/shared/；如需服务端行为请经 src/actions/ 调用。`,
+          );
+        }
+        continue;
+      }
+
+      const allowedTargets = allowedValueTargets[edge.fromLayer];
+      if (!allowedTargets.has(edge.toLayer)) {
+        const importKindLabel = edge.isTypeOnly ? '类型导入' : '值导入';
+        violations.push(
+          `${edge.from}:${edge.line} -> ${edge.to}（${edge.specifier}）：禁止跨层依赖 ${edge.fromLayer} -> ${edge.toLayer}（${importKindLabel}）。请遵守 6 层单向依赖矩阵，将共享纯逻辑下沉至 src/shared/ 或改走上层允许的调用链。`,
+        );
+      }
+    }
+
+    const forbiddenSharedExternal = (specifier: string) =>
+      specifier === 'next' ||
+      specifier.startsWith('next/') ||
+      specifier === 'react' ||
+      specifier === 'react-dom' ||
+      specifier.startsWith('react-dom/') ||
+      specifier === 'pg' ||
+      specifier.startsWith('pg/');
+
+    const forbiddenServerExternal = (specifier: string) =>
+      specifier === 'next' ||
+      specifier.startsWith('next/') ||
+      specifier === 'react' ||
+      specifier === 'react-dom' ||
+      specifier.startsWith('react-dom/');
+
+    for (const relPath of listFiles('src/shared', (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'))) {
+      const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+      for (const ext of collectExternalImports(relPath, content)) {
+        if (forbiddenSharedExternal(ext.specifier)) {
+          violations.push(
+            `${relPath}:${ext.line}：src/shared 必须保持框架与数据库无关，禁止导入外部包 "${ext.specifier}"。请移除该依赖或将框架相关逻辑移至上层目录。`,
+          );
+        }
+      }
+    }
+
+    for (const relPath of listFiles('src/server', (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'))) {
+      const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+      for (const ext of collectExternalImports(relPath, content)) {
+        if (forbiddenServerExternal(ext.specifier)) {
+          violations.push(
+            `${relPath}:${ext.line}：src/server 必须保持纯服务端领域层，禁止导入框架渲染/路由包 "${ext.specifier}"。请将 Next.js/React 相关调用保留在 src/actions/ 或 src/app/。`,
+          );
+        }
+      }
+    }
+
+    const runtimeCycles = findCrossLayerCycles(edges.filter((edge) => !edge.isTypeOnly));
+    for (const cycle of runtimeCycles) {
+      violations.push(
+        `检测到跨层运行时循环依赖：${cycle.join(' -> ')}。请拆分共享契约到 src/shared/ 或消除逆向引用以保持 6 层无环 DAG。`,
+      );
+    }
+
     expect(violations, violations.join('\n')).toEqual([]);
   });
 });

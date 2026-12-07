@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import { SignInForm } from './forms';
-import { currentSession } from './session';
+import { currentSession } from '@/actions/session';
 
 export default async function LoginPage() {
   const session = await currentSession();

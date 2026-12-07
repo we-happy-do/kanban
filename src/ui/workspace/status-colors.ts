@@ -1,4 +1,4 @@
-import type { StatusCategory, StatusColor } from '@/server/contracts';
+import type { StatusCategory, StatusColor } from '@/shared/contracts';
 
 export const categoryDefaultColors: Record<StatusCategory, StatusColor> = {
   unstarted: 'slate',

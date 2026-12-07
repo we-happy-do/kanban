@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { DomainError, idSchema, parse, scopeSchema, type Actor, type Id, type Scope } from '../contracts';
+import { DomainError, idSchema, parse, scopeSchema, type Actor, type Id, type Scope } from '@/shared/contracts';
 import { db, transaction } from '../db';
 import { lockProject, requireProject } from '../projects/access';
 import { requireScope } from '../work-items/settings';

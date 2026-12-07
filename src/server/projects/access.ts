@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
-import { type Actor, type Id, DomainError, idSchema, itemTypeSchema, parse } from '../contracts';
+import { type Actor, type Id, DomainError, idSchema, itemTypeSchema, parse } from '@/shared/contracts';
 import { db, transaction } from '../db';
 import { planTemplate, visibleTemplate, writeTemplate } from '../work-items/template-definition';
 

@@ -11,12 +11,13 @@ import {
   type Scope,
   type StatusCategory,
   type StatusColor,
-} from '../contracts';
+} from '@/shared/contracts';
+import type { ItemProgress } from '@/shared/work-item-types';
 import { digestScope, makeCursor, parseCursor } from '../cursor';
 import { db } from '../db';
 import { requireProject } from '../projects/access';
 
-export type ItemProgress = { completed: number; total: number };
+export type { ItemProgress };
 
 export type HierarchySummary = {
   parentId: Id | null;

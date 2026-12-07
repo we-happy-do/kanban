@@ -1,5 +1,5 @@
-import type { Id } from '@/server/contracts';
-import type { TableRow } from '@/server/views/queries';
+import type { Id } from './contracts';
+import type { TableRow } from './view-config';
 
 /**
  * Arranges a single leaf group's rows into a two-level parent/child visual order.

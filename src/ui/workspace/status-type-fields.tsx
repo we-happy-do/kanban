@@ -1,4 +1,4 @@
-import { itemTypeSchema, type ItemType } from '@/server/contracts';
+import { itemTypeSchema, type ItemType } from '@/shared/contracts';
 import { typeLabels } from '@/ui/table/config';
 
 export function StatusTypeFields({

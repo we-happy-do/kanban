@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { canAdministerWorkspace } from '@/server/accounts/admin';
-import { DomainError, idSchema, typeFilterSchema, type Id } from '@/server/contracts';
+import { DomainError, idSchema, typeFilterSchema, type Id } from '@/shared/contracts';
 import {
   getTeamWorkload,
   listWorkloadDrilldownItems,
@@ -13,14 +13,14 @@ import {
 import { loadItemDetailPayload } from '@/server/work-items/detail';
 import { AppTopBar } from '@/ui/shell/app-topbar';
 import { WorkloadDashboard, type WorkloadAlertFilter } from '@/ui/workload/workload-dashboard';
-import { signOut } from '../auth-actions';
-import { requirePageActor } from '../login/session';
+import { signOut } from '@/actions/auth';
+import { requirePageActor } from '@/actions/session';
 import {
   changeWorkloadItemArchiveAction,
   getWorkloadItemDetailAction,
   saveCapacityConfigAction,
   saveWorkloadItemAction,
-} from './actions';
+} from '@/actions/workload';
 
 type Query = {
   period?: string;

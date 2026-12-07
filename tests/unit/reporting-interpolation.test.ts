@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { DomainError } from '../../src/server/contracts';
+import { DomainError } from '@/shared/contracts';
 import { computeMonthWeeks } from '../../src/server/reporting/capacity-math';
 import {
   computeSuppressedParentIds,

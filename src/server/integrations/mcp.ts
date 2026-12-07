@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { DomainError, type Actor } from '../contracts';
+import { DomainError, type Actor } from '@/shared/contracts';
 import { read, readInputs, type ReadOperation } from './read-model';
 
 const descriptions: Record<ReadOperation, string> = {

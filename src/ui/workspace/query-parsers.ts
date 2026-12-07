@@ -1,9 +1,9 @@
 import { createParser, createSerializer, parseAsInteger, parseAsString, parseAsStringEnum } from 'nuqs';
-import type { Id, TypeFilter } from '@/server/contracts';
+import type { Id, TypeFilter } from '@/shared/contracts';
 import type { AnalyticsPeriod, AnalyticsUnit, DrilldownFilter } from '@/server/reporting/analytics';
 import type { WorkloadPeriod, WorkloadStatusScope } from '@/server/reporting/workload';
 import type { MyTasksCategory, MyTasksOrder } from '@/server/work-items/my-tasks';
-import { configFromQuery, type ViewConfig } from './view-config-schema';
+import { configFromQuery, type ViewConfig } from '@/shared/view-config';
 
 export type WorkloadAlertFilter = 'unscheduled' | 'unestimated';
 

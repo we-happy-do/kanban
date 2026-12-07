@@ -3,18 +3,18 @@
 import { Plus, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useId, useRef, useState, useTransition, type FormEvent } from 'react';
-import type { CreateItemInlineInput, CreateItemInlineResult } from '@/app/projects/[projectId]/actions';
+import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/project';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import type { Id, ItemType, Priority } from '@/server/contracts';
+import type { Id, ItemType, Priority } from '@/shared/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
-import type { Status } from '@/server/work-items/types';
+import type { Status } from '@/shared/work-item-types';
 import { DatePicker } from '@/ui/date/date-picker';
 import { ItemTypeSelect } from './item-type-select';
 import { MemberCombobox } from './member-combobox';
 import { PrioritySelect } from './priority-select';
 import { StatusSelect } from './status-select';
 import { notifySuccess } from './toast';
-import { allowedStatusOptions, type ProjectWorkflowConfig } from './workflow-helpers';
+import { allowedStatusOptions, type ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 
 export type CreatedItemSummary = {
   id: Id;

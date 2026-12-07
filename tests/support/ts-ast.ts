@@ -353,3 +353,241 @@ export function analyzeServerActionExports(filePath: string, content: string): S
     };
   });
 }
+
+export type Layer = 'lib' | 'shared' | 'components' | 'server' | 'actions' | 'ui' | 'app';
+
+export type ResolvedEdge = {
+  from: string;
+  to: string;
+  fromLayer: Layer;
+  toLayer: Layer;
+  specifier: string;
+  isTypeOnly: boolean;
+  line: number;
+};
+
+const LAYER_PREFIXES: ReadonlyArray<{ prefix: string; layer: Layer }> = [
+  { prefix: 'src/lib/', layer: 'lib' },
+  { prefix: 'src/shared/', layer: 'shared' },
+  { prefix: 'src/components/', layer: 'components' },
+  { prefix: 'src/server/', layer: 'server' },
+  { prefix: 'src/actions/', layer: 'actions' },
+  { prefix: 'src/ui/', layer: 'ui' },
+  { prefix: 'src/app/', layer: 'app' },
+];
+
+function getLayerForRelPath(relPath: string): Layer | null {
+  const normalized = relPath.split(path.sep).join('/');
+  for (const entry of LAYER_PREFIXES) {
+    if (normalized.startsWith(entry.prefix)) {
+      return entry.layer;
+    }
+  }
+  return null;
+}
+
+export function classifyImportKind(node: ts.ImportDeclaration | ts.ExportDeclaration): 'type' | 'value' {
+  if (ts.isImportDeclaration(node)) {
+    const clause = node.importClause;
+    if (!clause) {
+      return 'value';
+    }
+    if (clause.isTypeOnly) {
+      return 'type';
+    }
+    if (clause.name) {
+      return 'value';
+    }
+    if (clause.namedBindings && ts.isNamedImports(clause.namedBindings)) {
+      const elements = clause.namedBindings.elements;
+      if (elements.length > 0 && elements.every((el) => el.isTypeOnly)) {
+        return 'type';
+      }
+    }
+    return 'value';
+  }
+
+  if (node.isTypeOnly) {
+    return 'type';
+  }
+  if (node.exportClause && ts.isNamedExports(node.exportClause)) {
+    const elements = node.exportClause.elements;
+    if (elements.length > 0 && elements.every((el) => el.isTypeOnly)) {
+      return 'type';
+    }
+  }
+  return 'value';
+}
+
+function listFilesUnderRoot(repoRoot: string, subDir: string, predicate: (relPath: string) => boolean): string[] {
+  const rootDir = path.join(repoRoot, subDir);
+  if (!existsSync(rootDir)) {
+    return [];
+  }
+
+  const results: string[] = [];
+
+  function walk(currentDir: string) {
+    for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
+      const absPath = path.join(currentDir, entry.name);
+      if (entry.isDirectory()) {
+        walk(absPath);
+      } else if (entry.isFile()) {
+        const relPath = path.relative(repoRoot, absPath).split(path.sep).join('/');
+        if (predicate(relPath)) {
+          results.push(relPath);
+        }
+      }
+    }
+  }
+
+  walk(rootDir);
+  results.sort();
+  return results;
+}
+
+export function collectInternalDependencyEdges(repoRoot: string): ResolvedEdge[] {
+  const tsconfigPath = path.join(repoRoot, 'tsconfig.json');
+  const configFile = ts.readConfigFile(tsconfigPath, ts.sys.readFile);
+  if (configFile.error) {
+    throw new Error(`无法读取 ${tsconfigPath}: ${ts.flattenDiagnosticMessageText(configFile.error.messageText, '\n')}`);
+  }
+  const parsed = ts.parseJsonConfigFileContent(configFile.config, ts.sys, repoRoot);
+  const compilerOptions = parsed.options;
+  const resolutionCache = ts.createModuleResolutionCache(repoRoot, (fileName) => fileName, compilerOptions);
+
+  const tsFiles = listFilesUnderRoot(repoRoot, 'src', (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'));
+  const edges: ResolvedEdge[] = [];
+
+  for (const relPath of tsFiles) {
+    const fromLayer = getLayerForRelPath(relPath);
+    if (!fromLayer) {
+      continue;
+    }
+
+    const absPath = path.join(repoRoot, relPath);
+    const content = readFileSync(absPath, 'utf8');
+    const sourceFile = ts.createSourceFile(absPath, content, ts.ScriptTarget.Latest, true, getScriptKind(relPath));
+
+    for (const stmt of sourceFile.statements) {
+      let specifierNode: ts.StringLiteral | null = null;
+      if (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier)) {
+        specifierNode = stmt.moduleSpecifier;
+      } else if (ts.isExportDeclaration(stmt) && stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
+        specifierNode = stmt.moduleSpecifier;
+      }
+
+      if (!specifierNode) {
+        continue;
+      }
+
+      const specifier = specifierNode.text;
+      const resolved = ts.resolveModuleName(specifier, absPath, compilerOptions, ts.sys, resolutionCache);
+      const resolvedModule = resolved.resolvedModule;
+      if (!resolvedModule || resolvedModule.isExternalLibraryImport) {
+        continue;
+      }
+
+      const targetAbs = path.resolve(resolvedModule.resolvedFileName);
+      const targetRel = path.relative(repoRoot, targetAbs).split(path.sep).join('/');
+      const toLayer = getLayerForRelPath(targetRel);
+      if (!toLayer) {
+        continue;
+      }
+
+      const line = sourceFile.getLineAndCharacterOfPosition(stmt.getStart(sourceFile)).line + 1;
+      edges.push({
+        from: relPath,
+        to: targetRel,
+        fromLayer,
+        toLayer,
+        specifier,
+        isTypeOnly: classifyImportKind(stmt as ts.ImportDeclaration | ts.ExportDeclaration) === 'type',
+        line,
+      });
+    }
+  }
+
+  return edges;
+}
+
+export function collectExternalImports(
+  filePath: string,
+  content: string,
+): Array<{ specifier: string; isTypeOnly: boolean; line: number }> {
+  const sourceFile = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true, getScriptKind(filePath));
+  const imports: Array<{ specifier: string; isTypeOnly: boolean; line: number }> = [];
+
+  for (const stmt of sourceFile.statements) {
+    let specifierNode: ts.StringLiteral | null = null;
+    if (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier)) {
+      specifierNode = stmt.moduleSpecifier;
+    } else if (ts.isExportDeclaration(stmt) && stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
+      specifierNode = stmt.moduleSpecifier;
+    }
+
+    if (!specifierNode) {
+      continue;
+    }
+
+    const specifier = specifierNode.text;
+    if (specifier.startsWith('.') || specifier.startsWith('/') || specifier.startsWith('@/')) {
+      continue;
+    }
+
+    const line = sourceFile.getLineAndCharacterOfPosition(stmt.getStart(sourceFile)).line + 1;
+    imports.push({
+      specifier,
+      isTypeOnly: classifyImportKind(stmt as ts.ImportDeclaration | ts.ExportDeclaration) === 'type',
+      line,
+    });
+  }
+
+  return imports;
+}
+
+export function findCrossLayerCycles(edges: readonly ResolvedEdge[]): Layer[][] {
+  const adjacency = new Map<Layer, Set<Layer>>();
+
+  for (const edge of edges) {
+    if (edge.fromLayer === edge.toLayer) {
+      continue;
+    }
+    let neighbors = adjacency.get(edge.fromLayer);
+    if (!neighbors) {
+      neighbors = new Set<Layer>();
+      adjacency.set(edge.fromLayer, neighbors);
+    }
+    neighbors.add(edge.toLayer);
+  }
+
+  const nodes = Array.from(adjacency.keys()).sort();
+  const cycles: Layer[][] = [];
+
+  for (const start of nodes) {
+    const pathStack: Layer[] = [start];
+    const inPath = new Set<Layer>([start]);
+
+    function dfs(current: Layer) {
+      const neighbors = Array.from(adjacency.get(current) ?? []).sort();
+      for (const next of neighbors) {
+        if (next === start) {
+          cycles.push([...pathStack, start]);
+          continue;
+        }
+        if (next < start || inPath.has(next)) {
+          continue;
+        }
+        inPath.add(next);
+        pathStack.push(next);
+        dfs(next);
+        pathStack.pop();
+        inPath.delete(next);
+      }
+    }
+
+    dfs(start);
+  }
+
+  return cycles;
+}

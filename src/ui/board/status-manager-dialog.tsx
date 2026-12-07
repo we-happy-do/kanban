@@ -4,7 +4,7 @@ import { ArrowRight, Plus, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, useTransition, type FormEvent } from 'react';
-import type { ManageProjectStatusInput } from '@/app/projects/[projectId]/actions';
+import type { ManageProjectStatusInput } from '@/actions/project';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   itemTypeSchema,
@@ -13,11 +13,11 @@ import {
   type ItemType,
   type StatusCategory,
   type StatusColor,
-} from '@/server/contracts';
-import type { Status } from '@/server/work-items/types';
+} from '@/shared/contracts';
+import type { Status } from '@/shared/work-item-types';
 import { SortableHandle, SortableList, SortableRow } from '@/ui/workspace/sortable-list';
 import { resolveStatusColor, statusColorOptions } from '@/ui/workspace/status-colors';
-import type { ProjectWorkflowConfig } from '@/ui/workspace/workflow-helpers';
+import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 
 import { StatusTypeFields } from '../workspace/status-type-fields';
 

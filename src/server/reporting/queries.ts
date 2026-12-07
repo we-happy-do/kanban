@@ -1,4 +1,12 @@
-import { dateRangeSchema, DomainError, parse, type Actor, type DateRange, type Id, type Scope } from '../contracts';
+import {
+  dateRangeSchema,
+  DomainError,
+  parse,
+  type Actor,
+  type DateRange,
+  type Id,
+  type Scope,
+} from '@/shared/contracts';
 import { requireProject } from '../projects/access';
 import { requireScope } from '../work-items/settings';
 

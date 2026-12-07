@@ -14,7 +14,7 @@ import {
   parse,
   statusCategorySchema,
   statusColorSchema,
-} from '../contracts';
+} from '@/shared/contracts';
 import { db, transaction } from '../db';
 import { lockProject, requireProject } from '../projects/access';
 import type { Iteration, Status } from './types';

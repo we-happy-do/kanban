@@ -15,12 +15,12 @@ const pid = '11111111-1111-4111-8111-111111111111';
 const iterId = '22222222-2222-4222-8222-222222222222';
 
 test('formatIterationRange formats start and end dates with tilde separator', async () => {
-  const { formatIterationRange } = await import('../../src/ui/workspace/model');
+  const { formatIterationRange } = await import('@/shared/workspace-model');
   expect(formatIterationRange({ startsOn: '2026-11-01', endsOn: '2026-11-10' })).toBe('2026-11-01 ~ 2026-11-10');
 });
 
 test('countActiveFilters counts non-empty filter dimensions', async () => {
-  const { countActiveFilters } = await import('../../src/ui/workspace/model');
+  const { countActiveFilters } = await import('@/shared/workspace-model');
   expect(countActiveFilters({})).toBe(0);
   expect(countActiveFilters({ statusIds: [], assignees: [], types: [], priorities: [], customFields: {} })).toBe(0);
   expect(countActiveFilters({ statusIds: ['a', 'b'], types: ['task'] })).toBe(2);
@@ -37,7 +37,7 @@ test('countActiveFilters counts non-empty filter dimensions', async () => {
 });
 
 test('resolveScopeRedirect handles stats, changes, board, and table scope switches', async () => {
-  const { resolveScopeRedirect } = await import('../../src/ui/workspace/model');
+  const { resolveScopeRedirect } = await import('@/shared/workspace-model');
 
   expect(resolveScopeRedirect('stats', pid, 'backlog', { type: 'task' })).toBe(`/projects/${pid}?scope=backlog`);
 

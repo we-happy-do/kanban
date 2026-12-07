@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { DomainError, itemTypeSchema, statusCategorySchema } from '@/server/contracts';
+import { DomainError, itemTypeSchema, statusCategorySchema } from '@/shared/contracts';
 import { canAdministerWorkspace } from '@/server/accounts/admin';
 import { listProjectAuditEvents, listWorkflowTemplates } from '@/server/work-items/templates';
 import { getProjectWorkflowConfig } from '@/server/work-items/workflows';
@@ -14,8 +14,8 @@ import { getProject, listProjectMembers, requireProject } from '@/server/project
 import { listIterations, listStatuses } from '@/server/work-items/settings';
 import type { Iteration } from '@/server/work-items/types';
 import { resolveStatusColor, statusColorOptions } from '@/ui/workspace/status-colors';
-import { requirePageActor } from '../../../login/session';
-import { changeSettings } from '../actions';
+import { requirePageActor } from '@/actions/session';
+import { changeSettings } from '@/actions/project';
 
 const categoryNames = { unstarted: '未开始', started: '进行中', completed: '已完成' };
 

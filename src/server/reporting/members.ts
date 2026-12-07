@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { idSchema, parse, typeFilterSchema, type Actor, type Id, type Page, type TypeFilter } from '../contracts';
+import { idSchema, parse, typeFilterSchema, type Actor, type Id, type Page, type TypeFilter } from '@/shared/contracts';
 import { db } from '../db';
 import { toWorkItem, workItemFrom, workItemSelect, type WorkItem, type WorkItemRow } from '../work-items/types';
 import { digestScope, makeCursor, parseCursor } from '../cursor';

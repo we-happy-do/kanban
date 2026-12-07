@@ -5,8 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQueryStates } from 'nuqs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { SaveCapacityConfigInput } from '@/app/workload/actions';
-import type { ErrorCode, Id, ItemType, TypeFilter } from '@/server/contracts';
+import type { SaveCapacityConfigInput } from '@/actions/workload';
+import type { ErrorCode, Id, ItemType, TypeFilter } from '@/shared/contracts';
 import type {
   TeamWorkloadResult,
   WorkloadDrilldownItem,
@@ -14,7 +14,7 @@ import type {
   WorkloadStatusScope,
 } from '@/server/reporting/workload';
 import type { ItemDetailPayload } from '@/server/work-items/detail';
-import type { WorkItem, WorkItemEditPatch } from '@/server/work-items/types';
+import type { WorkItem, WorkItemEditPatch } from '@/shared/work-item-types';
 import {
   BREAKDOWN_SLICE_COLORS,
   buildProjectStackedWorkloadOption,

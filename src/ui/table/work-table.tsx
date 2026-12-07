@@ -4,16 +4,16 @@ import { ChevronDown, ChevronRight, Pencil } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from 'react';
-import type { CreateItemInlineInput, CreateItemInlineResult } from '@/app/projects/[projectId]/actions';
+import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/project';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
-import type { Id, ItemType, Scope } from '@/server/contracts';
+import type { Id, ItemType, Scope } from '@/shared/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { BulkUpdateOperation } from '@/server/work-items/commands';
-import type { CustomFieldDef, Iteration, Status } from '@/server/work-items/types';
+import type { CustomFieldDef, Iteration, Status } from '@/shared/work-item-types';
 import type { BuiltinColumnKey, ColumnKey, RowGroup, TableResult, TableRow, ViewConfig } from '@/server/views/queries';
 import { DatePicker } from '@/ui/date/date-picker';
-import { formatCustomFieldDisplay, parseCustomFieldKey } from '../workspace/custom-field-view';
+import { formatCustomFieldDisplay, parseCustomFieldKey } from '@/shared/view-config';
 import { ItemTypeSelect } from '../workspace/item-type-select';
 import { MemberCombobox } from '../workspace/member-combobox';
 import { PrioritySelect } from '../workspace/priority-select';
@@ -23,10 +23,10 @@ import {
   pickQuickCreateType,
   pickRemappedStatus,
   type ProjectWorkflowConfig,
-} from '../workspace/workflow-helpers';
+} from '@/shared/workflow-helpers';
 import { resolveStatusColor } from '../workspace/status-colors';
 import { notifySuccess } from '../workspace/toast';
-import type { TableMutation } from './actions';
+import type { TableMutation } from '@/actions/table';
 import { AssigneeCell, assigneeLabel } from './assignee-cell';
 import { columnLabels, priorityLabels, typeLabels } from './config';
 

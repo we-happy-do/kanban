@@ -2,7 +2,7 @@
 
 import { X } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
-import type { SaveCapacityConfigInput } from '@/app/workload/actions';
+import type { SaveCapacityConfigInput } from '@/actions/workload';
 import {
   Dialog,
   DialogContent,
@@ -11,7 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import type { Id } from '@/server/contracts';
+import type { Id } from '@/shared/contracts';
 import type { MonthCapacitySnapshot } from '@/server/reporting/capacity';
 
 export type CapacityModalMember = {

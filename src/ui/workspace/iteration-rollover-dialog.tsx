@@ -3,14 +3,14 @@
 import { Plus, RefreshCw, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useId, useState, useTransition, type FormEvent } from 'react';
-import { executeRolloverAction, loadRolloverPreviewAction } from '@/app/projects/[projectId]/rollover-actions';
+import { executeRolloverAction, loadRolloverPreviewAction } from '@/actions/project-rollover';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import type { Id } from '@/server/contracts';
+import type { Id } from '@/shared/contracts';
 import type { RolloverPreview, RolloverTarget } from '@/server/work-items/rollover';
 import { DatePicker } from '@/ui/date/date-picker';
 import { stepIsoDate } from '@/ui/date/date-utils';
 import { typeLabels } from '@/ui/table/config';
-import { formatIterationRange } from './model';
+import { formatIterationRange } from '@/shared/workspace-model';
 
 type TargetMode = 'iteration' | 'backlog' | 'new_iteration';
 

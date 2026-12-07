@@ -3,8 +3,8 @@
 import { useMemo } from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import type { Id, StatusCategory, StatusColor } from '@/server/contracts';
-import type { Status } from '@/server/work-items/types';
+import type { Id, StatusCategory, StatusColor } from '@/shared/contracts';
+import type { Status } from '@/shared/work-item-types';
 import { resolveStatusColor } from './status-colors';
 
 const EMPTY_VALUE = '__empty__';

@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { DomainError, type ErrorCode, type Id } from '@/server/contracts';
+import { DomainError, type ErrorCode, type Id } from '@/shared/contracts';
 import {
   getRolloverPreview,
   rolloverIteration,
@@ -9,7 +9,7 @@ import {
   type RolloverPreview,
   type RolloverResult,
 } from '@/server/work-items/rollover';
-import { requirePageActor, requireSameOrigin } from '../../login/session';
+import { withProtectedAction } from './session';
 
 const rolloverErrorText: Record<ErrorCode, string> = {
   forbidden: '仅项目管理员可执行迭代结转。',
@@ -30,33 +30,29 @@ export async function loadRolloverPreviewAction(
   projectId: Id,
   sourceIterationId: Id,
 ): Promise<{ ok: true; data: RolloverPreview } | { ok: false; error: string }> {
-  const actor = await requirePageActor();
-  try {
-    await requireSameOrigin();
-    const data = await getRolloverPreview(actor, projectId, sourceIterationId);
-    return { ok: true, data };
-  } catch (error) {
-    if (!(error instanceof DomainError)) throw error;
-    return { ok: false, error: mapRolloverError(error) };
-  }
+  return withProtectedAction(
+    async (actor) => {
+      const data = await getRolloverPreview(actor, projectId, sourceIterationId);
+      return { ok: true, data };
+    },
+    (error) => ({ ok: false, error: mapRolloverError(error) }),
+  );
 }
 
 export async function executeRolloverAction(
   projectId: Id,
   input: RolloverInput,
 ): Promise<{ ok: true; data: RolloverResult } | { ok: false; error: string }> {
-  const actor = await requirePageActor();
-  try {
-    await requireSameOrigin();
-    if (!input || typeof input !== 'object') throw new DomainError('invalid');
-    const data = await rolloverIteration(actor, projectId, input);
-    revalidatePath(`/projects/${projectId}`);
-    revalidatePath(`/projects/${projectId}/settings`);
-    revalidatePath(`/projects/${projectId}/stats`);
-    revalidatePath(`/projects/${projectId}/changes`);
-    return { ok: true, data };
-  } catch (error) {
-    if (!(error instanceof DomainError)) throw error;
-    return { ok: false, error: mapRolloverError(error) };
-  }
+  return withProtectedAction(
+    async (actor) => {
+      if (!input || typeof input !== 'object') throw new DomainError('invalid');
+      const data = await rolloverIteration(actor, projectId, input);
+      revalidatePath(`/projects/${projectId}`);
+      revalidatePath(`/projects/${projectId}/settings`);
+      revalidatePath(`/projects/${projectId}/stats`);
+      revalidatePath(`/projects/${projectId}/changes`);
+      return { ok: true, data };
+    },
+    (error) => ({ ok: false, error: mapRolloverError(error) }),
+  );
 }

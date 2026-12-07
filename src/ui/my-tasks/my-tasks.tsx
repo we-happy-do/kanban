@@ -5,15 +5,15 @@ import { useRouter } from 'next/navigation';
 import { useQueryStates } from 'nuqs';
 import { useCallback, useMemo, useState, useTransition, type FormEvent } from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
-import type { ErrorCode, Id } from '@/server/contracts';
+import type { ErrorCode, Id } from '@/shared/contracts';
 import type { ItemDetailPayload } from '@/server/work-items/detail';
 import type { MyTaskItem, MyTasksCategory, MyTasksOrder, MyTasksResult } from '@/server/work-items/my-tasks';
-import type { Status, WorkItem, WorkItemEditPatch } from '@/server/work-items/types';
+import type { Status, WorkItem, WorkItemEditPatch } from '@/shared/work-item-types';
 import { ItemDetailDrawer } from '@/ui/item-detail/item-detail-drawer';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
 import { DRAWER_QUERY_OPTIONS, myTasksQueryParsers, SERVER_QUERY_OPTIONS } from '@/ui/workspace/query-parsers';
 import { StatusSelect } from '@/ui/workspace/status-select';
-import { allowedStatusOptions } from '@/ui/workspace/workflow-helpers';
+import { allowedStatusOptions } from '@/shared/workflow-helpers';
 
 export type MyTasksFilters = {
   projectId: string;

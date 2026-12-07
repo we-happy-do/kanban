@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
-import { DomainError, parse, postgresText, type Actor, type Id } from '../contracts';
+import { DomainError, parse, postgresText, type Actor, type Id } from '@/shared/contracts';
 import { db, transaction } from '../db';
 import { lockProject, lockWorkspace, requireProject, requireWorkspaceAdmin } from '../projects/access';
 import { assertWorkflowInvariants, readProjectWorkflowConfig } from './workflows';
