@@ -254,6 +254,8 @@ function handleConfig(sub: string | undefined, ctx: RuntimeCtx): number {
   };
   if (Object.keys(patch).length === 0)
     throw new CliError(2, 'invalid_arguments', 'config set 请至少指定一个配置项（如 --mode、--port、--lan 等）。');
+  if (patch.lanIp !== undefined && patch.lan !== true)
+    throw new CliError(2, 'invalid_arguments', '--lan-ip 需与 --lan true 配合使用。');
   if (patch.lan === true && patch.lanIp === undefined) {
     const detected = detectLanIpv4Addresses()[0];
     if (detected) patch.lanIp = detected;

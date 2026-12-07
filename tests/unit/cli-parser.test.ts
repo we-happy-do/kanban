@@ -258,6 +258,46 @@ describe('cli-parser: config set & config show', () => {
       },
     });
   });
+
+  it('rejects config set --lan-ip without --lan true and does not write config file', async () => {
+    const dir = createTempDir();
+    const tmpPath = path.join(dir, 'config.json');
+    const col = createCollector();
+
+    const code = await runCli(
+      ['config', 'set', '--lan-ip', '192.168.1.50', '--config', tmpPath, '--json'],
+      col.context,
+    );
+
+    expect(code).toBe(2);
+    expect(col.stderrLines).toEqual([]);
+    expect(parseSingleJsonLine(col.stdoutLines)).toMatchObject({
+      ok: false,
+      code: 'invalid_arguments',
+      message: expect.stringContaining('--lan true'),
+    });
+    expect(existsSync(tmpPath)).toBe(false);
+  });
+
+  it('rejects config set --lan false with --lan-ip and does not write config file', async () => {
+    const dir = createTempDir();
+    const tmpPath = path.join(dir, 'config.json');
+    const col = createCollector();
+
+    const code = await runCli(
+      ['config', 'set', '--lan', 'false', '--lan-ip', '192.168.1.50', '--config', tmpPath, '--json'],
+      col.context,
+    );
+
+    expect(code).toBe(2);
+    expect(col.stderrLines).toEqual([]);
+    expect(parseSingleJsonLine(col.stdoutLines)).toMatchObject({
+      ok: false,
+      code: 'invalid_arguments',
+      message: expect.stringContaining('--lan true'),
+    });
+    expect(existsSync(tmpPath)).toBe(false);
+  });
 });
 
 describe('cli-parser: admin stdin/TTY guard, db isolation & deps install', () => {
