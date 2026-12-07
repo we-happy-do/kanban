@@ -1,10 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { authenticateToken, issueToken } from '../../src/server/integrations/tokens';
-import { addChecklistItem, listItemComments, updateChecklistItem } from '../../src/server/work-items/comments';
-import { archiveItem, createItem, getItem } from '../../src/server/work-items/commands';
+import {
+  addChecklistItem,
+  createComment,
+  listItemComments,
+  updateChecklistItem,
+} from '../../src/server/work-items/comments';
+import { archiveItem, createItem, editItem, getItem } from '../../src/server/work-items/commands';
 import { listStatuses } from '../../src/server/work-items/settings';
 import { seedPagedComments, seedReadProjects, startTestWeb } from '../support/fixtures';
+import { assertMatchesOpenApi } from '../support/openapi-validator';
 import { withTestDatabase } from '../support/setup-db';
 
 let clean: () => Promise<void>;
@@ -446,4 +452,83 @@ test('get_iteration_analytics_endpoint_enforces_token_scope_validation_and_white
   expect(serialized).not.toMatch(/email|login|description|PRIVATE DESCRIPTION|analytics-exited/i);
   expect(serialized).not.toContain(one.token.secret);
   expect(serialized).not.toContain(two.token.secret);
+});
+
+test('validates_all_8_v1_endpoints_against_openapi_schema', async () => {
+  const { actor, one } = fixture;
+  const projectId = one.project.id;
+  const iterationId = one.iteration.id;
+  const [openStatus, , doneStatus] = await listStatuses(actor, projectId);
+
+  const contractItem = await createItem(actor, projectId, {
+    title: 'OpenAPI 契约校验工作项',
+    type: 'task',
+    statusId: openStatus.id,
+    scope: one.scope,
+    assigneeId: actor.userId,
+    description: 'PRIVATE CONTRACT DESCRIPTION',
+  });
+  await editItem(actor, projectId, contractItem.id, contractItem.version, { statusId: doneStatus.id });
+  await createComment(actor, projectId, contractItem.id, { body: 'OpenAPI 契约测试评论' });
+
+  const commentToken = await issueToken(actor, projectId, {
+    name: 'OpenAPI 契约含评论令牌',
+    expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+    allowComments: true,
+  });
+
+  const from = new Date(Date.now() - 86_400_000).toISOString();
+  const to = new Date(Date.now() + 86_400_000).toISOString();
+  const rangeQuery = new URLSearchParams({ from, to });
+  const changesQuery = new URLSearchParams({ scope: iterationId, from, to });
+
+  const endpoints: Array<{
+    operationId: string;
+    path: string;
+    token?: string;
+    expectNonEmptyItems?: boolean;
+  }> = [
+    { operationId: 'list_projects', path: '/projects', expectNonEmptyItems: true },
+    { operationId: 'list_iterations', path: `/projects/${projectId}/iterations`, expectNonEmptyItems: true },
+    {
+      operationId: 'list_items',
+      path: `/projects/${projectId}/items?scope=${iterationId}`,
+      expectNonEmptyItems: true,
+    },
+    {
+      operationId: 'list_item_comments',
+      path: `/projects/${projectId}/items/${contractItem.id}/comments`,
+      token: commentToken.secret,
+      expectNonEmptyItems: true,
+    },
+    {
+      operationId: 'get_iteration_member_stats',
+      path: `/projects/${projectId}/iterations/${iterationId}/member-stats`,
+    },
+    {
+      operationId: 'get_iteration_analytics',
+      path: `/projects/${projectId}/iterations/${iterationId}/analytics?period=iteration`,
+    },
+    {
+      operationId: 'list_changes',
+      path: `/projects/${projectId}/changes?${changesQuery}`,
+      expectNonEmptyItems: true,
+    },
+    {
+      operationId: 'get_iteration_change_summary',
+      path: `/projects/${projectId}/iterations/${iterationId}/change-summary?${rangeQuery}`,
+    },
+  ];
+
+  for (const endpoint of endpoints) {
+    const res = await fetch(`${web.url}/api/v1${endpoint.path}`, {
+      headers: { Authorization: `Bearer ${endpoint.token ?? one.token.secret}` },
+    });
+    expect(res.status, `${endpoint.operationId} 应返回 200`).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    assertMatchesOpenApi(endpoint.operationId, body);
+    if (endpoint.expectNonEmptyItems) {
+      expect(Array.isArray(body.items) && body.items.length > 0, `${endpoint.operationId} 应返回非空 items`).toBe(true);
+    }
+  }
 });
