@@ -126,8 +126,8 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
               >
                 <span>{item.label}</span>
                 <span
-                  className={`rounded-full px-1.5 py-0.5 text-[11px] leading-none ${
-                    active ? 'bg-white/20 text-white' : 'bg-[var(--ws-bg)] text-[var(--ws-text-secondary)]'
+                  className={`rounded-full px-1.5 py-0.5 text-[11px] leading-none font-semibold ${
+                    active ? 'bg-white text-[var(--ws-primary)]' : 'bg-[var(--ws-bg)] text-[var(--ws-text-secondary)]'
                   }`}
                 >
                   {item.count}
@@ -137,7 +137,7 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
           })}
         </div>
 
-        <div className="relative min-w-0 flex-1 sm:max-w-xs">
+        <div className="relative w-full sm:w-auto sm:min-w-[220px] sm:max-w-xs sm:flex-1">
           <Search
             size={14}
             strokeWidth={1.75}
@@ -180,7 +180,10 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
                 key={project.id}
                 className={`project-card relative overflow-hidden before:hidden ${project.archivedAt ? 'opacity-85' : ''}`}
               >
-                <div className={`h-[3px] w-full ${resolveProjectColorBgClass(project.color)}`} aria-hidden="true" />
+                <div
+                  className={`absolute inset-x-0 top-0 h-[3px] ${resolveProjectColorBgClass(project.color)}`}
+                  aria-hidden="true"
+                />
                 <button
                   type="button"
                   disabled={busy}

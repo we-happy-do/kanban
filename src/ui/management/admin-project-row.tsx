@@ -77,7 +77,7 @@ export function AdminProjectRow({ project, administrators, supplementSlot }: Adm
   return (
     <li className={`mgmt-row flex-col items-stretch gap-3 ${isArchived ? 'mgmt-row-muted' : ''}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
+        <div className="w-full sm:min-w-0 sm:flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span
               className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${resolveProjectColorBgClass(project.color)}`}
