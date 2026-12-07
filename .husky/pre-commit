@@ -1,1 +1,2 @@
 lint-staged
+npm run test:unit -- tests/unit/architecture-guards.test.ts tests/unit/css-layers.test.ts
