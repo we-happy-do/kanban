@@ -10,9 +10,15 @@ const OPENAPI_PATH = path.join(REPO_ROOT, 'docs/api/openapi.yaml');
 const OPENAPI_SCHEMA_ID = 'openapi.yaml';
 const HTTP_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace']);
 
+interface OperationEntry {
+  pointer: string;
+  method: string;
+  path: string;
+}
+
 interface ValidatorRegistry {
   document: Record<string, unknown>;
-  pointers: Map<string, string>;
+  operations: Map<string, OperationEntry>;
   ajv: Ajv2020;
   validators: Map<string, ValidateFunction>;
 }
@@ -33,13 +39,13 @@ function formatAjvError(error: ErrorObject): string {
   return `路径 ${instancePath} [${error.keyword}]：${error.message ?? '不符合 Schema 约束'}${paramsText}`;
 }
 
-function collectOperationPointers(document: Record<string, unknown>): Map<string, string> {
+function collectOperations(document: Record<string, unknown>): Map<string, OperationEntry> {
   const paths = document.paths;
   if (!isRecord(paths)) {
     throw new Error('docs/api/openapi.yaml 缺少有效的 paths 定义。');
   }
 
-  const pointers = new Map<string, string>();
+  const operations = new Map<string, OperationEntry>();
   for (const [routePath, pathItem] of Object.entries(paths)) {
     if (!isRecord(pathItem)) continue;
 
@@ -51,7 +57,7 @@ function collectOperationPointers(document: Record<string, unknown>): Map<string
         throw new Error(`docs/api/openapi.yaml 中 ${method.toUpperCase()} ${routePath} 缺少有效的 operationId。`);
       }
 
-      if (pointers.has(operationId)) {
+      if (operations.has(operationId)) {
         throw new Error(`docs/api/openapi.yaml 存在重复的 operationId "${operationId}"。`);
       }
 
@@ -67,11 +73,11 @@ function collectOperationPointers(document: Record<string, unknown>): Map<string
       }
 
       const pointer = `${OPENAPI_SCHEMA_ID}#/paths/${escapeJsonPointer(routePath)}/${escapeJsonPointer(method)}/responses/200/content/application~1json/schema`;
-      pointers.set(operationId, pointer);
+      operations.set(operationId, { pointer, method: method.toUpperCase(), path: routePath });
     }
   }
 
-  return pointers;
+  return operations;
 }
 
 function getRegistry(): ValidatorRegistry {
@@ -85,14 +91,14 @@ function getRegistry(): ValidatorRegistry {
     throw new Error('docs/api/openapi.yaml 解析结果不是有效的对象文档。');
   }
 
-  const pointers = collectOperationPointers(parsed);
+  const operations = collectOperations(parsed);
   const ajv = new Ajv2020({ allErrors: true, strict: false });
   addFormats(ajv);
   ajv.addSchema({ $id: OPENAPI_SCHEMA_ID, ...parsed });
 
   cachedRegistry = {
     document: parsed,
-    pointers,
+    operations,
     ajv,
     validators: new Map<string, ValidateFunction>(),
   };
@@ -104,13 +110,40 @@ export function loadOpenApiDocument(): Record<string, unknown> {
 }
 
 export function listOpenApiOperationIds(): string[] {
-  return Array.from(getRegistry().pointers.keys());
+  return Array.from(getRegistry().operations.keys());
+}
+
+export function buildOpenApiRequest(
+  operationId: string,
+  pathParams: Record<string, string> = {},
+  query?: Record<string, string> | URLSearchParams,
+): { method: string; path: string } {
+  const entry = getRegistry().operations.get(operationId);
+  if (!entry) {
+    throw new Error(`未在 docs/api/openapi.yaml 中找到 operationId "${operationId}"。`);
+  }
+
+  const resolvedPath = entry.path.replace(/\{([^}]+)\}/g, (_match, paramName: string) => {
+    const value = pathParams[paramName];
+    if (value === undefined) {
+      throw new Error(`构造 OpenAPI 请求 "${operationId}" 缺少路径参数 "{${paramName}}"。`);
+    }
+    return encodeURIComponent(value);
+  });
+
+  if (!query) {
+    return { method: entry.method, path: resolvedPath };
+  }
+
+  const searchParams = query instanceof URLSearchParams ? query : new URLSearchParams(query);
+  const qs = searchParams.toString();
+  return { method: entry.method, path: qs ? `${resolvedPath}?${qs}` : resolvedPath };
 }
 
 export function validateOpenApiResponse(operationId: string, payload: unknown): { valid: boolean; errors: string[] } {
   const registry = getRegistry();
-  const pointer = registry.pointers.get(operationId);
-  if (!pointer) {
+  const entry = registry.operations.get(operationId);
+  if (!entry) {
     return {
       valid: false,
       errors: [`未在 docs/api/openapi.yaml 中找到 operationId "${operationId}"。`],
@@ -119,9 +152,9 @@ export function validateOpenApiResponse(operationId: string, payload: unknown): 
 
   let validate = registry.validators.get(operationId);
   if (!validate) {
-    validate = registry.ajv.getSchema(pointer);
+    validate = registry.ajv.getSchema(entry.pointer);
     if (!validate) {
-      throw new Error(`无法根据 JSON Pointer "${pointer}" 编译 operationId "${operationId}" 的响应 Schema。`);
+      throw new Error(`无法根据 JSON Pointer "${entry.pointer}" 编译 operationId "${operationId}" 的响应 Schema。`);
     }
     registry.validators.set(operationId, validate);
   }

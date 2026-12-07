@@ -14,6 +14,7 @@ import {
   countCssPropertiesDeclarations,
   countFileLines,
   findCrossLayerCycles,
+  findInlineUseServerDirectives,
   hasUseServerDirective,
   listFiles,
   scanForbiddenComments,
@@ -101,6 +102,11 @@ describe('ESLint 指导性架构禁令', () => {
         filePath: 'src/actions/x.ts',
         code: "import { Board } from '@/ui/board/board';\nexport const x = Board;\n",
         expectedSubstring: 'actions',
+      },
+      {
+        filePath: 'src/lib/demo.ts',
+        code: "import type { ReactNode } from 'react';\nexport type X = ReactNode;\n",
+        expectedSubstring: 'src/lib',
       },
     ];
 
@@ -490,6 +496,23 @@ describe("'use server' AST 安全守卫", () => {
   });
 
   it('restricts_use_server_directives_exclusively_to_src_actions', () => {
+    const inlineSample = ts.createSourceFile(
+      'src/app/inline-form.tsx',
+      [
+        'export function DemoForm() {',
+        '  async function submit() {',
+        "    'use server';",
+        '    return 1;',
+        '  }',
+        '  return submit;',
+        '}',
+      ].join('\n'),
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TSX,
+    );
+    expect(findInlineUseServerDirectives(inlineSample)).toEqual([3]);
+
     const tsFiles = listFiles('src', (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'));
     const violations: string[] = [];
     let checkedFiles = 0;
@@ -498,6 +521,13 @@ describe("'use server' AST 安全守卫", () => {
       const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
       const scriptKind = relPath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
       const sourceFile = ts.createSourceFile(relPath, content, ts.ScriptTarget.Latest, true, scriptKind);
+
+      for (const inlineLine of findInlineUseServerDirectives(sourceFile)) {
+        violations.push(
+          `${relPath}:${inlineLine}：禁止在函数体内使用内联 'use server' 指令。请将 Server Action 提取为 src/actions/*.ts 顶层导出，并通过 withProtectedAction / withProtectedForm 统一鉴权。`,
+        );
+      }
+
       if (!hasUseServerDirective(sourceFile)) {
         continue;
       }
@@ -609,6 +639,7 @@ describe('6 层单向依赖 DAG 与无环守卫', () => {
       specifier === 'next' ||
       specifier.startsWith('next/') ||
       specifier === 'react' ||
+      specifier.startsWith('react/') ||
       specifier === 'react-dom' ||
       specifier.startsWith('react-dom/') ||
       specifier === 'pg' ||
@@ -618,16 +649,19 @@ describe('6 层单向依赖 DAG 与无环守卫', () => {
       specifier === 'next' ||
       specifier.startsWith('next/') ||
       specifier === 'react' ||
+      specifier.startsWith('react/') ||
       specifier === 'react-dom' ||
       specifier.startsWith('react-dom/');
 
-    for (const relPath of listFiles('src/shared', (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'))) {
-      const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
-      for (const ext of collectExternalImports(relPath, content)) {
-        if (forbiddenSharedExternal(ext.specifier)) {
-          violations.push(
-            `${relPath}:${ext.line}：src/shared 必须保持框架与数据库无关，禁止导入外部包 "${ext.specifier}"。请移除该依赖或将框架相关逻辑移至上层目录。`,
-          );
+    for (const leafDir of ['src/shared', 'src/lib']) {
+      for (const relPath of listFiles(leafDir, (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'))) {
+        const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+        for (const ext of collectExternalImports(relPath, content)) {
+          if (forbiddenSharedExternal(ext.specifier)) {
+            violations.push(
+              `${relPath}:${ext.line}：${leafDir} 必须保持框架与数据库无关，禁止导入外部包 "${ext.specifier}"。请移除该依赖或将框架相关逻辑移至上层目录。`,
+            );
+          }
         }
       }
     }

@@ -575,7 +575,7 @@ describe('Group 5: query-parsers resilience invariants', () => {
     ] as const;
 
     fc.assert(
-      fc.property(fc.string(), (raw) => {
+      fc.property(fc.string({ unit: 'grapheme', maxLength: 100 }), (raw) => {
         for (const suite of parserSuites) {
           for (const [key, parser] of Object.entries(suite.parsers)) {
             let parsed: unknown;
@@ -592,5 +592,15 @@ describe('Group 5: query-parsers resilience invariants', () => {
       }),
       { numRuns: NUM_RUNS },
     );
+
+    const oversizedValidJson = JSON.stringify({
+      ...defaultView,
+      filters: {
+        ...defaultView.filters,
+        assignees: Array.from({ length: 600 }, () => '00000000-0000-4000-8000-000000000000'),
+      },
+    });
+    expect(oversizedValidJson.length).toBeGreaterThan(16_384);
+    expect(workspaceQueryParsers.config.parse(oversizedValidJson)).toBeNull();
   });
 });

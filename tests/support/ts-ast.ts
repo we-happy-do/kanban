@@ -223,6 +223,28 @@ export function hasUseServerDirective(sourceFile: ts.SourceFile): boolean {
   return false;
 }
 
+export function findInlineUseServerDirectives(sourceFile: ts.SourceFile): number[] {
+  const lines: number[] = [];
+
+  function visit(node: ts.Node) {
+    if (ts.isFunctionLike(node) && 'body' in node && node.body && ts.isBlock(node.body)) {
+      for (const stmt of node.body.statements) {
+        if (!ts.isExpressionStatement(stmt) || !ts.isStringLiteral(stmt.expression)) {
+          break;
+        }
+        if (stmt.expression.text === 'use server') {
+          lines.push(sourceFile.getLineAndCharacterOfPosition(stmt.getStart(sourceFile)).line + 1);
+          break;
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+
+  visit(sourceFile);
+  return lines;
+}
+
 function hasExportModifier(node: ts.Node): boolean {
   if (!ts.canHaveModifiers(node)) {
     return false;

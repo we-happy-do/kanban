@@ -10,7 +10,7 @@ import {
 import { archiveItem, createItem, editItem, getItem } from '../../src/server/work-items/commands';
 import { listStatuses } from '../../src/server/work-items/settings';
 import { seedPagedComments, seedReadProjects, startTestWeb } from '../support/fixtures';
-import { assertMatchesOpenApi } from '../support/openapi-validator';
+import { assertMatchesOpenApi, buildOpenApiRequest } from '../support/openapi-validator';
 import { withTestDatabase } from '../support/setup-db';
 
 let clean: () => Promise<void>;
@@ -484,47 +484,54 @@ test('validates_all_8_v1_endpoints_against_openapi_schema', async () => {
 
   const endpoints: Array<{
     operationId: string;
-    path: string;
+    params?: Record<string, string>;
+    query?: Record<string, string> | URLSearchParams;
     token?: string;
     expectNonEmptyItems?: boolean;
   }> = [
-    { operationId: 'list_projects', path: '/projects', expectNonEmptyItems: true },
-    { operationId: 'list_iterations', path: `/projects/${projectId}/iterations`, expectNonEmptyItems: true },
+    { operationId: 'list_projects', expectNonEmptyItems: true },
+    { operationId: 'list_iterations', params: { projectId }, expectNonEmptyItems: true },
     {
       operationId: 'list_items',
-      path: `/projects/${projectId}/items?scope=${iterationId}`,
+      params: { projectId },
+      query: { scope: iterationId },
       expectNonEmptyItems: true,
     },
     {
       operationId: 'list_item_comments',
-      path: `/projects/${projectId}/items/${contractItem.id}/comments`,
+      params: { projectId, itemId: contractItem.id },
       token: commentToken.secret,
       expectNonEmptyItems: true,
     },
     {
       operationId: 'get_iteration_member_stats',
-      path: `/projects/${projectId}/iterations/${iterationId}/member-stats`,
+      params: { projectId, iterationId },
     },
     {
       operationId: 'get_iteration_analytics',
-      path: `/projects/${projectId}/iterations/${iterationId}/analytics?period=iteration`,
+      params: { projectId, iterationId },
+      query: { period: 'iteration' },
     },
     {
       operationId: 'list_changes',
-      path: `/projects/${projectId}/changes?${changesQuery}`,
+      params: { projectId },
+      query: changesQuery,
       expectNonEmptyItems: true,
     },
     {
       operationId: 'get_iteration_change_summary',
-      path: `/projects/${projectId}/iterations/${iterationId}/change-summary?${rangeQuery}`,
+      params: { projectId, iterationId },
+      query: rangeQuery,
     },
   ];
 
   for (const endpoint of endpoints) {
-    const res = await fetch(`${web.url}/api/v1${endpoint.path}`, {
+    const req = buildOpenApiRequest(endpoint.operationId, endpoint.params, endpoint.query);
+    const res = await fetch(`${web.url}/api/v1${req.path}`, {
+      method: req.method,
       headers: { Authorization: `Bearer ${endpoint.token ?? one.token.secret}` },
     });
-    expect(res.status, `${endpoint.operationId} 应返回 200`).toBe(200);
+    expect(res.status, `${endpoint.operationId} (${req.method} ${req.path}) 应返回 200`).toBe(200);
     const body = (await res.json()) as Record<string, unknown>;
     assertMatchesOpenApi(endpoint.operationId, body);
     if (endpoint.expectNonEmptyItems) {

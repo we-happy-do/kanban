@@ -39,6 +39,7 @@ const sharedLayerPatterns = {
     'next',
     'next/*',
     'react',
+    'react/*',
     'react-dom',
     'react-dom/*',
     'pg',
@@ -49,13 +50,39 @@ const sharedLayerPatterns = {
 };
 
 const libLayerPatterns = {
-  group: ['@/server/*', '@/actions/*', '@/ui/*', '@/app/*', '@/components/*', '@/shared/*'],
+  group: [
+    '@/server/*',
+    '@/actions/*',
+    '@/ui/*',
+    '@/app/*',
+    '@/components/*',
+    '@/shared/*',
+    'next',
+    'next/*',
+    'react',
+    'react/*',
+    'react-dom',
+    'react-dom/*',
+    'pg',
+    'pg/*',
+  ],
   message:
-    'src/lib 层为底层基础工具层，禁止依赖其他业务或 UI 层目录；请保持工具函数无业务耦合，或将共享领域逻辑放入 src/shared/*。',
+    'src/lib 层为底层基础工具层，禁止依赖其他业务或 UI 层目录及 next/react/pg；请保持工具函数无框架/业务耦合，或将共享领域逻辑放入 src/shared/*。',
 };
 
 const serverLayerPatterns = {
-  group: ['@/ui/*', '@/app/*', '@/actions/*', '@/components/*', 'next', 'next/*', 'react', 'react-dom', 'react-dom/*'],
+  group: [
+    '@/ui/*',
+    '@/app/*',
+    '@/actions/*',
+    '@/components/*',
+    'next',
+    'next/*',
+    'react',
+    'react/*',
+    'react-dom',
+    'react-dom/*',
+  ],
   message:
     'src/server 层为纯服务端领域层，禁止依赖 ui/app/actions/components 或 next/react；请将路由、渲染与 Server Action 胶水保留在 src/actions/* 或 src/app/*。',
 };
