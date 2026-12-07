@@ -1,11 +1,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { ESLint } from 'eslint';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import {
   REPO_ROOT,
+  analyzeServerActionExports,
   countCssPropertiesDeclarations,
   countFileLines,
+  hasUseServerDirective,
   listFiles,
   scanForbiddenComments,
   sha256File,
@@ -255,6 +258,118 @@ describe('仓库架构守卫与存量棘轮', () => {
       }
     }
 
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+});
+
+describe("'use server' AST 安全守卫", () => {
+  it('analyzes_server_action_direct_helper_and_missing_guards', () => {
+    const serverActionSource = [
+      "'use server';",
+      '',
+      'async function mutate() {',
+      '  await requireSameOrigin();',
+      '  await requireBusinessActor();',
+      '}',
+      '',
+      'async function withActor() {',
+      '  return mutate();',
+      '}',
+      '',
+      'export async function directOk() {',
+      '  await requireSameOrigin();',
+      '  await requirePageActor();',
+      '}',
+      '',
+      'export async function wrappedOk() {',
+      '  return withActor();',
+      '}',
+      '',
+      'export const arrowMissingOrigin = async () => {',
+      '  await requirePageActor();',
+      '};',
+      '',
+      'export async function missingActor() {',
+      '  await requireSameOrigin();',
+      '}',
+    ].join('\n');
+
+    const serverSourceFile = ts.createSourceFile(
+      'synthetic-actions.ts',
+      serverActionSource,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TS,
+    );
+    expect(hasUseServerDirective(serverSourceFile)).toBe(true);
+
+    const results = analyzeServerActionExports('synthetic-actions.ts', serverActionSource);
+    const byName = new Map(results.map((item) => [item.name, item]));
+
+    expect(byName.get('directOk')).toEqual({
+      name: 'directOk',
+      callsSameOrigin: true,
+      callsActorGuard: true,
+    });
+    expect(byName.get('wrappedOk')).toEqual({
+      name: 'wrappedOk',
+      callsSameOrigin: true,
+      callsActorGuard: true,
+    });
+    expect(byName.get('arrowMissingOrigin')).toEqual({
+      name: 'arrowMissingOrigin',
+      callsSameOrigin: false,
+      callsActorGuard: true,
+    });
+    expect(byName.get('missingActor')).toEqual({
+      name: 'missingActor',
+      callsSameOrigin: true,
+      callsActorGuard: false,
+    });
+
+    const plainSourceFile = ts.createSourceFile(
+      'plain.ts',
+      'export async function helper() { return 1; }\n',
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TS,
+    );
+    expect(hasUseServerDirective(plainSourceFile)).toBe(false);
+  });
+
+  it('enforces_same_origin_and_actor_guards_on_all_use_server_exports', () => {
+    const baseline = loadRatchetBaseline();
+    const tsFiles = listFiles('src', (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'));
+    const violations: string[] = [];
+    let checkedFiles = 0;
+
+    for (const relPath of tsFiles) {
+      const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+      const scriptKind = relPath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+      const sourceFile = ts.createSourceFile(relPath, content, ts.ScriptTarget.Latest, true, scriptKind);
+      if (!hasUseServerDirective(sourceFile)) {
+        continue;
+      }
+
+      checkedFiles += 1;
+      const whitelistedActors = new Set(baseline.serverActionActorWhitelist[relPath] ?? []);
+      const exportedActions = analyzeServerActionExports(relPath, content);
+
+      for (const action of exportedActions) {
+        if (!action.callsSameOrigin) {
+          violations.push(
+            `${relPath} -> ${action.name}()：'use server' 导出函数缺少同源校验。必须在函数体或其局部调用链（≤3 层）中调用 requireSameOrigin()，或通过 withProtectedAction / withProtectedForm 包装。`,
+          );
+        }
+        if (!action.callsActorGuard && !whitelistedActors.has(action.name)) {
+          violations.push(
+            `${relPath} -> ${action.name}()：'use server' 导出函数缺少操作者鉴权。必须在函数体或其局部调用链（≤3 层）中调用 requireBusinessActor() / requirePageActor()，或通过 withProtectedAction / withProtectedForm 包装；若确属未登录/特殊认证入口，请经评审后登记到 tests/arch/ratchet-baseline.json 的 serverActionActorWhitelist。`,
+          );
+        }
+      }
+    }
+
+    expect(checkedFiles).toBeGreaterThan(0);
     expect(violations, violations.join('\n')).toEqual([]);
   });
 });
