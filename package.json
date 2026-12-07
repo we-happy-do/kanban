@@ -23,7 +23,8 @@
     "test": "npm run test:unit && npm run test:integration && npm run test:e2e",
     "test:unit": "vitest run --project unit --passWithNoTests",
     "test:integration": "vitest run --project integration",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "verify": "bash scripts/verify.sh"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
