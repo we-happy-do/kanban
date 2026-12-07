@@ -44,6 +44,7 @@ export default async function ItemPage({
             </span>
             <span className="ws-project-code">{project.code}</span>
             <span className="item-subbar-project">{project.name}</span>
+            {project.archivedAt && <span className="ws-badge ws-badge-archived">已归档</span>}
             <span className="app-subbar-sep" aria-hidden="true">
               /
             </span>

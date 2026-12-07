@@ -17,6 +17,7 @@ import { WorkTable } from '@/ui/table/work-table';
 import { tableMutation } from '@/actions/table';
 import { CreateItemDialog } from '@/ui/workspace/create-item-dialog';
 import { resolveEffectiveViewConfig } from '@/shared/view-config';
+import { ArchivedProjectBanner } from '@/ui/workspace/archived-project-banner';
 import { ProjectHeader } from '@/ui/workspace/project-header';
 import { requirePageActor } from '@/actions/session';
 import {
@@ -144,7 +145,8 @@ export default async function ProjectPage({ params, searchParams }: Props) {
     stats: scope.kind === 'iteration' ? `${path}/stats?scope=${scopeValue}` : undefined,
     changes: `${path}/changes?scope=${scopeValue}`,
   };
-  const canCreate = !selected?.archivedAt && !archived;
+  const projectArchived = Boolean(project.archivedAt);
+  const canCreate = !projectArchived && !selected?.archivedAt && !archived;
   const createItemAction = createItemInline.bind(null, projectId, scope);
   const todayIso = new Date().toISOString().slice(0, 10);
   const drawerDetail = requestedItemId
@@ -165,6 +167,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
         switchScope={setScopeAction.bind(null, projectId, at)}
       />
       <main className="ws-main">
+        {projectArchived && <ArchivedProjectBanner projectId={projectId} admin={admin} />}
         {unavailable && (
           <p role="alert" className="ws-alert">
             所选视图已删除或不可见，已恢复默认视图。
@@ -196,11 +199,12 @@ export default async function ProjectPage({ params, searchParams }: Props) {
             nextHref={result.nextCursor ? tabHref(true, swimlanes, result.nextCursor) : undefined}
             toggleHref={tabHref(true, !swimlanes)}
             changeStatus={updateBoardStatus.bind(null, projectId)}
-            manageStatus={admin ? manageProjectStatus.bind(null, projectId) : undefined}
-            canCreate={!selected?.archivedAt}
+            manageStatus={admin && !projectArchived ? manageProjectStatus.bind(null, projectId) : undefined}
+            readOnly={projectArchived}
+            canCreate={!projectArchived && !selected?.archivedAt}
             createItem={createItemAction}
             createButton={
-              !selected?.archivedAt ? (
+              !projectArchived && !selected?.archivedAt ? (
                 <CreateItemDialog
                   project={project}
                   statuses={statuses}
@@ -223,6 +227,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
               href={href}
               exportHref={exportHref}
               archived={archived}
+              readOnly={projectArchived}
               canCreate={canCreate}
               views={views}
               selectedView={selectedView}
@@ -247,6 +252,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
                 config: effectiveConfig,
                 result,
                 archived,
+                readOnly: projectArchived,
                 canCreate,
                 href,
                 workflow,

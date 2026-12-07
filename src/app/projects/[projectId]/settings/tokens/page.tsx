@@ -17,6 +17,8 @@ export default async function TokensPage({ params }: { params: Promise<{ project
     },
   );
 
+  const projectArchived = Boolean(project.archivedAt);
+
   return (
     <div className="ws-page">
       <header className="app-subbar">
@@ -29,6 +31,7 @@ export default async function TokensPage({ params }: { params: Promise<{ project
               /
             </span>
             <h1 className="app-subbar-title">{project.code} · AI 只读令牌</h1>
+            {projectArchived && <span className="app-chip app-chip-warn">已归档</span>}
           </div>
         </div>
       </header>
@@ -43,7 +46,13 @@ export default async function TokensPage({ params }: { params: Promise<{ project
             <h2 className="app-card-title">签发只读令牌</h2>
           </div>
           <div className="app-card-body">
-            <IssueToken projectId={projectId} />
+            {projectArchived ? (
+              <p className="m-0 text-sm text-[var(--ws-text-secondary)]">
+                项目已归档，无法签发新令牌，仅可撤销已有令牌。
+              </p>
+            ) : (
+              <IssueToken projectId={projectId} />
+            )}
           </div>
         </section>
 

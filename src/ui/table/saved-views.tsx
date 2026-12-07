@@ -8,6 +8,7 @@ type Props = {
   views: SavedView[];
   selected?: SavedView;
   admin: boolean;
+  readOnly?: boolean;
   create: (form: FormData) => Promise<void>;
   update: (form: FormData) => Promise<void>;
   remove: (form: FormData) => Promise<void>;
@@ -62,8 +63,20 @@ const rowActionsStyle: CSSProperties = {
   flexWrap: 'wrap',
 };
 
-export function SavedViews({ path, scope, q, views, selected, admin, create, update, remove, onDone }: Props) {
-  const editable = selected && (selected.kind === 'personal' || admin);
+export function SavedViews({
+  path,
+  scope,
+  q,
+  views,
+  selected,
+  admin,
+  readOnly = false,
+  create,
+  update,
+  remove,
+  onDone,
+}: Props) {
+  const editable = !readOnly && selected && (selected.kind === 'personal' || admin);
   const wrapAction = (action: (form: FormData) => Promise<void>) => async (form: FormData) => {
     try {
       await action(form);
@@ -99,28 +112,30 @@ export function SavedViews({ path, scope, q, views, selected, admin, create, upd
           </button>
         </div>
       </form>
-      <form action={wrapAction(create)} style={formStyle}>
-        <label style={labelStyle}>
-          视图名称
-          <input name="name" required maxLength={100} style={inputStyle} />
-        </label>
-        {admin ? (
+      {!readOnly && (
+        <form action={wrapAction(create)} style={formStyle}>
           <label style={labelStyle}>
-            视图可见性
-            <select name="kind" defaultValue="personal" style={inputStyle}>
-              <option value="personal">个人视图</option>
-              <option value="team">团队视图</option>
-            </select>
+            视图名称
+            <input name="name" required maxLength={100} style={inputStyle} />
           </label>
-        ) : (
-          <input type="hidden" name="kind" value="personal" />
-        )}
-        <div style={rowActionsStyle}>
-          <button type="submit" className="ws-btn ws-btn-primary" style={{ height: '28px', fontSize: '12px' }}>
-            保存新视图
-          </button>
-        </div>
-      </form>
+          {admin ? (
+            <label style={labelStyle}>
+              视图可见性
+              <select name="kind" defaultValue="personal" style={inputStyle}>
+                <option value="personal">个人视图</option>
+                <option value="team">团队视图</option>
+              </select>
+            </label>
+          ) : (
+            <input type="hidden" name="kind" value="personal" />
+          )}
+          <div style={rowActionsStyle}>
+            <button type="submit" className="ws-btn ws-btn-primary" style={{ height: '28px', fontSize: '12px' }}>
+              保存新视图
+            </button>
+          </div>
+        </form>
+      )}
       {editable && (
         <form action={wrapAction(update)} key={selected.id} style={formStyle}>
           <label style={labelStyle}>

@@ -16,7 +16,6 @@ import Link from 'next/link';
 import { useQueryStates } from 'nuqs';
 import { useState, useTransition } from 'react';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/project';
-import type { Id } from '@/shared/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { SavedView } from '@/server/views/preferences';
 import {
@@ -43,6 +42,7 @@ import { QuickFilterBar } from '@/ui/workspace/quick-filter-bar';
 import { SortableList, SortableRow } from '@/ui/workspace/sortable-list';
 import { columnLabels, priorityLabels, typeLabels } from './config';
 import { SavedViews } from './saved-views';
+import { cloneFilters, packFilters, toggleValue, type FilterDraft } from './toolbar-filters';
 
 export type TableToolbarProps = {
   project: ProjectRef;
@@ -54,6 +54,7 @@ export type TableToolbarProps = {
   href: string;
   exportHref: string;
   archived: boolean;
+  readOnly?: boolean;
   canCreate: boolean;
   views: SavedView[];
   selectedView?: SavedView;
@@ -68,14 +69,6 @@ export type TableToolbarProps = {
   createItem: (raw: CreateItemInlineInput) => Promise<CreateItemInlineResult>;
 };
 
-type FilterDraft = {
-  statusIds: string[];
-  assignees: string[];
-  types: NonNullable<Filters['types']>;
-  priorities: NonNullable<Filters['priorities']>;
-  customFields: Record<Id, Id[]>;
-};
-
 type ColumnsDraft = {
   columns: ColumnKey[];
   titlePinned: boolean;
@@ -83,41 +76,6 @@ type ColumnsDraft = {
 
 const builtinColumns = Object.keys(columnLabels) as BuiltinColumnKey[];
 const builtinGroupOptions: readonly BuiltinGroupKey[] = ['status', 'assignee', 'type', 'priority'];
-
-function cloneFilters(filters: Filters): FilterDraft {
-  const customFields: Record<Id, Id[]> = {};
-  if (filters.customFields) {
-    for (const [fieldId, optionIds] of Object.entries(filters.customFields)) {
-      if (optionIds.length > 0) customFields[fieldId] = [...optionIds];
-    }
-  }
-  return {
-    statusIds: [...(filters.statusIds ?? [])],
-    assignees: [...(filters.assignees ?? [])],
-    types: [...(filters.types ?? [])],
-    priorities: [...(filters.priorities ?? [])],
-    customFields,
-  };
-}
-
-function packFilters(draft: FilterDraft): Filters {
-  const next: Filters = {};
-  if (draft.statusIds.length > 0) next.statusIds = draft.statusIds;
-  if (draft.assignees.length > 0) next.assignees = draft.assignees;
-  if (draft.types.length > 0) next.types = draft.types;
-  if (draft.priorities.length > 0) next.priorities = draft.priorities;
-  const customFields: Record<Id, Id[]> = {};
-  for (const [fieldId, optionIds] of Object.entries(draft.customFields)) {
-    if (optionIds.length > 0) customFields[fieldId] = optionIds;
-  }
-  if (Object.keys(customFields).length > 0) next.customFields = customFields;
-  return next;
-}
-
-function toggleValue<T extends string>(list: T[], value: T, checked: boolean): T[] {
-  if (checked) return list.includes(value) ? list : [...list, value];
-  return list.filter((item) => item !== value);
-}
 
 function swap<T>(list: T[], from: number, to: number): T[] {
   const next = [...list];
@@ -153,6 +111,7 @@ export function TableToolbar({
   href,
   exportHref,
   archived,
+  readOnly = false,
   canCreate,
   views,
   selectedView,
@@ -250,6 +209,7 @@ export function TableToolbar({
                 views={views}
                 selected={selectedView}
                 admin={admin}
+                readOnly={readOnly}
                 create={createView}
                 update={updateView}
                 remove={removeView}

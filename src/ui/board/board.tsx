@@ -53,6 +53,13 @@ import { StatusSelect } from '../workspace/status-select';
 import { notifySuccess } from '../workspace/toast';
 import { BoardToolbar } from './board-toolbar';
 import {
+  boardFieldsChangeEvent,
+  detailHref,
+  emptyConfig,
+  getServerBoardFields,
+  subscribeBoardFields,
+} from './board-helpers';
+import {
   boardFieldsStorageKey,
   canDrop,
   formatDays,
@@ -76,37 +83,8 @@ type DragCardData = {
   statusCategory: Status['category'];
 };
 
-const emptyConfig: ViewConfig = {
-  columns: [],
-  filters: {},
-  groupBy: [],
-  sort: [],
-  titlePinned: true,
-};
-
-const boardFieldsChangeEvent = 'kanban-board-fields';
-
 const boardCollisionDetection: CollisionDetection = (args) =>
   args.pointerCoordinates ? pointerWithin(args) : rectIntersection(args);
-
-function subscribeBoardFields(onStoreChange: () => void) {
-  window.addEventListener('storage', onStoreChange);
-  window.addEventListener(boardFieldsChangeEvent, onStoreChange);
-  return () => {
-    window.removeEventListener('storage', onStoreChange);
-    window.removeEventListener(boardFieldsChangeEvent, onStoreChange);
-  };
-}
-
-const getServerBoardFields = () => null;
-
-function detailHref(baseHref: string | undefined, projectId: Id, itemId: Id): string {
-  if (!baseHref) return `/projects/${projectId}/items/${itemId}`;
-  const [path, query] = baseHref.split('?');
-  const next = new URLSearchParams(query);
-  next.set('item', itemId);
-  return `${path}?${next}`;
-}
 
 type Props = {
   pageKey?: string;
@@ -127,6 +105,7 @@ type Props = {
   toggleHref: string;
   changeStatus: ChangeStatus;
   manageStatus?: ManageStatus;
+  readOnly?: boolean;
   canCreate?: boolean;
   createItem?: CreateItemAction;
   createButton?: ReactNode;
@@ -153,6 +132,7 @@ export function Board({
   toggleHref,
   changeStatus,
   manageStatus,
+  readOnly = false,
   canCreate = false,
   createItem,
   createButton,
@@ -476,7 +456,8 @@ export function Board({
                           customFields={customFields}
                           source={{ statusId: column.status.id, laneId: lane.id }}
                           options={allowedStatusOptions(options, workflow, item.type, item.statusId)}
-                          busy={pending}
+                          busy={pending || readOnly}
+                          readOnly={readOnly}
                           move={move}
                         />
                       ))}
@@ -715,6 +696,7 @@ function Card({
   source,
   options,
   busy,
+  readOnly = false,
   move,
 }: {
   item: BoardCard;
@@ -727,6 +709,7 @@ function Card({
   source: Cell;
   options: BoardColumn['status'][];
   busy: boolean;
+  readOnly?: boolean;
   move: (item: BoardCard, source: Cell, target: Cell) => void;
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
@@ -759,17 +742,19 @@ function Card({
       ref={setNodeRef}
     >
       <div className="board-card-top">
-        <button
-          type="button"
-          className="board-drag"
-          data-testid={`drag-${item.id}`}
-          {...attributes}
-          {...listeners}
-          aria-label={`拖动 ${short}`}
-          disabled={busy}
-        >
-          <GripVertical size={14} strokeWidth={1.75} aria-hidden="true" />
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            className="board-drag"
+            data-testid={`drag-${item.id}`}
+            {...attributes}
+            {...listeners}
+            aria-label={`拖动 ${short}`}
+            disabled={busy}
+          >
+            <GripVertical size={14} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        )}
         <Link href={itemHref} scroll={false} className="board-card-link">
           {cardFields.number && <span className="board-card-number">{short} · </span>}
           {item.title}
@@ -852,17 +837,19 @@ function Card({
         </p>
       )}
 
-      <div className="board-card-status">
-        <span>流转状态</span>
-        <StatusSelect
-          compact
-          statuses={options}
-          value={source.statusId}
-          ariaLabel={`流转状态 ${short}`}
-          disabled={busy}
-          onValueChange={(statusId) => move(item, source, { ...source, statusId })}
-        />
-      </div>
+      {!readOnly && (
+        <div className="board-card-status">
+          <span>流转状态</span>
+          <StatusSelect
+            compact
+            statuses={options}
+            value={source.statusId}
+            ariaLabel={`流转状态 ${short}`}
+            disabled={busy}
+            onValueChange={(statusId) => move(item, source, { ...source, statusId })}
+          />
+        </div>
+      )}
     </article>
   );
 }

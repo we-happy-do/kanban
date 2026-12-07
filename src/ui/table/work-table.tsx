@@ -29,6 +29,7 @@ import { notifySuccess } from '../workspace/toast';
 import type { TableMutation } from '@/actions/table';
 import { AssigneeCell, assigneeLabel } from './assignee-cell';
 import { columnLabels, priorityLabels, typeLabels } from './config';
+import { withQueryParams as link } from './toolbar-filters';
 
 type Props = {
   project: ProjectRef;
@@ -41,21 +42,12 @@ type Props = {
   config: ViewConfig;
   result: TableResult;
   archived: boolean;
+  readOnly?: boolean;
   canCreate?: boolean;
   href: string;
   mutate: TableMutation;
   createItem?: (raw: CreateItemInlineInput) => Promise<CreateItemInlineResult>;
 };
-
-function link(href: string, changes: Record<string, string | null>) {
-  const [path, query] = href.split('?');
-  const next = new URLSearchParams(query);
-  for (const [name, value] of Object.entries(changes)) {
-    if (value === null) next.delete(name);
-    else next.set(name, value);
-  }
-  return `${path}?${next}`;
-}
 
 export function WorkTable({
   project,
@@ -68,11 +60,13 @@ export function WorkTable({
   config,
   result,
   archived,
+  readOnly = false,
   canCreate = false,
   href,
   mutate,
   createItem,
 }: Props) {
+  const locked = archived || readOnly;
   const router = useRouter();
   const [selected, select] = useState<Id[]>([]);
   const [collapsedParents, setCollapsedParents] = useState<Set<Id>>(() => new Set());
@@ -166,7 +160,7 @@ export function WorkTable({
     run({ kind: 'bulk-update', ids: picked, versions, operation });
   };
   const activeMembers = useMemo(() => members.filter((member) => member.active), [members]);
-  const allowQuickCreate = !archived && canCreate && !!createItem;
+  const allowQuickCreate = !locked && canCreate && !!createItem;
   const enabledStatuses = new Map(statuses.filter((s) => s.enabled).map((s) => [s.id, s]));
   const customFieldById = new Map(customFields.map((field) => [field.id, field]));
   const getColumnLabel = (c: ColumnKey): string => {
@@ -216,7 +210,7 @@ export function WorkTable({
       const def = customFieldById.get(customFieldId);
       if (!def) return null;
       const rawValue = row.customFields?.[customFieldId];
-      if (archived || !def.enabled) {
+      if (locked || !def.enabled) {
         const display = formatCustomFieldDisplay(def, rawValue);
         return <span className="work-cf-readonly">{display || '—'}</span>;
       }
@@ -344,7 +338,7 @@ export function WorkTable({
     }
     switch (column) {
       case 'title':
-        if (!archived && editingId === row.id) {
+        if (!locked && editingId === row.id) {
           return (
             <form
               className="work-title-form"
@@ -430,7 +424,7 @@ export function WorkTable({
                 </span>
               )}
             </div>
-            {!archived && (
+            {!locked && (
               <button
                 type="button"
                 className="work-title-edit-btn"
@@ -447,7 +441,7 @@ export function WorkTable({
       case 'number':
         return <span className="work-cell-number">{short}</span>;
       case 'status': {
-        if (archived) {
+        if (locked) {
           return (
             <span
               className="work-status-badge"
@@ -477,7 +471,7 @@ export function WorkTable({
         );
       }
       case 'assignee':
-        return archived ? (
+        return locked ? (
           assigneeLabel(row)
         ) : (
           <AssigneeCell
@@ -488,7 +482,7 @@ export function WorkTable({
           />
         );
       case 'type':
-        return archived ? (
+        return locked ? (
           typeLabels[row.type]
         ) : (
           <ItemTypeSelect
@@ -516,7 +510,7 @@ export function WorkTable({
           />
         );
       case 'priority':
-        return archived ? (
+        return locked ? (
           priorityLabels[row.priority]
         ) : (
           <PrioritySelect
@@ -531,7 +525,7 @@ export function WorkTable({
           />
         );
       case 'startDate':
-        return archived ? (
+        return locked ? (
           <span className="work-cell-date-text">{row.startDate ?? '—'}</span>
         ) : (
           <DatePicker
@@ -548,7 +542,7 @@ export function WorkTable({
           />
         );
       case 'dueDate':
-        return archived ? (
+        return locked ? (
           <span className="work-cell-date-text">{row.dueDate ?? '—'}</span>
         ) : (
           <DatePicker
@@ -565,7 +559,7 @@ export function WorkTable({
           />
         );
       case 'estimateDays': {
-        if (archived) {
+        if (locked) {
           return (
             <span className="work-cell-estimate-text">
               {row.estimateDays === null ? '—' : `${row.estimateDays} 天`}
@@ -640,7 +634,7 @@ export function WorkTable({
         <table className="work-table">
           <thead>
             <tr>
-              {!archived && (
+              {!locked && (
                 <th scope="col" className="work-col-check">
                   选择
                 </th>
@@ -664,7 +658,7 @@ export function WorkTable({
                   className={w.depth === 1 ? 'work-row-child' : undefined}
                   data-depth={w.depth}
                 >
-                  {!archived && (
+                  {!locked && (
                     <td className="work-col-check">
                       <input
                         type="checkbox"
@@ -682,7 +676,11 @@ export function WorkTable({
                     </td>
                   ))}
                   <td className="work-col-action">
-                    {archived && !enabledStatuses.get(w.statusId)?.applicableTypes.includes(w.type) ? (
+                    {readOnly ? (
+                      <Link href={detail(w.id)} scroll={false} className="work-row-link">
+                        查看
+                      </Link>
+                    ) : archived && !enabledStatuses.get(w.statusId)?.applicableTypes.includes(w.type) ? (
                       <Link href={detail(w.id)} scroll={false} className="work-row-link">
                         选择恢复状态
                       </Link>
@@ -789,7 +787,7 @@ export function WorkTable({
           )}
         </DialogContent>
       </Dialog>
-      {!archived && picked.length > 0 && (
+      {!locked && picked.length > 0 && (
         <div role="region" aria-label="批量操作" className="ws-bulk-bar">
           <span className="ws-bulk-count">已选 {picked.length} 项</span>
           <StatusSelect

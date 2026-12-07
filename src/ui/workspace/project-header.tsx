@@ -6,6 +6,7 @@ import type { Scope } from '@/shared/contracts';
 import type { ProjectRef } from '@/server/projects/access';
 import type { Iteration } from '@/shared/work-item-types';
 import { formatIterationRange, type WorkspaceTab } from '@/shared/workspace-model';
+import { resolveProjectColorBgClass } from '@/ui/projects/project-color-picker';
 import { IterationRolloverButton } from './iteration-rollover-dialog';
 import { WorkspacePopover } from './popover';
 
@@ -54,8 +55,13 @@ export function ProjectHeader({
               </span>
             </nav>
             <h1 className="ws-project-title">
+              <span
+                className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${resolveProjectColorBgClass(project.color)}`}
+                aria-hidden="true"
+              />
               <span className="ws-project-name">{project.name}</span>
               <span className="ws-project-code">{project.code}</span>
+              {project.archivedAt && <span className="ws-badge ws-badge-archived">已归档</span>}
             </h1>
             <WorkspacePopover
               key={currentScopeValue}
@@ -118,7 +124,7 @@ export function ProjectHeader({
             {selected?.archivedAt && <span className="ws-badge ws-badge-archived">已归档</span>}
           </div>
           <div className="ws-header-right">
-            {admin && selected && !selected.archivedAt && (
+            {admin && !project.archivedAt && selected && !selected.archivedAt && (
               <IterationRolloverButton
                 projectId={project.id}
                 projectCode={project.code}
