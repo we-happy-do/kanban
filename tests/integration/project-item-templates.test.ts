@@ -81,6 +81,10 @@ describe('project item description templates (P6 Phase B Task 1)', () => {
     });
     expect(plainTask.description).toBe('');
 
+    // Update existing defect template (ON CONFLICT DO UPDATE)
+    const updated = await saveProjectItemTemplate(root, project.id, 'defect', '## 更新后的缺陷模板\n- [ ] 检查日志');
+    expect(updated.defect).toBe('## 更新后的缺陷模板\n- [ ] 检查日志');
+
     // Archived project rejects template edits
     await setProjectArchived(root, project.id, true);
     await expect(saveProjectItemTemplate(root, project.id, 'task', 'blocked')).rejects.toMatchObject({
@@ -88,9 +92,17 @@ describe('project item description templates (P6 Phase B Task 1)', () => {
     });
     await setProjectArchived(root, project.id, false);
 
-    // Clearing template deletes row
-    const cleared = await saveProjectItemTemplate(root, project.id, 'defect', '   ');
+    // Clearing template with explicit empty string or whitespace deletes row
+    const cleared = await saveProjectItemTemplate(root, project.id, 'defect', '');
     expect(cleared.defect).toBe('');
+    const afterClear = await createItem(member, project.id, {
+      title: '清空模板后的缺陷',
+      type: 'defect',
+      scope: { kind: 'backlog' },
+    });
+    expect(afterClear.description).toBe('');
+    await saveProjectItemTemplate(root, project.id, 'task', '临时模板');
+    expect((await saveProjectItemTemplate(root, project.id, 'task', '   ')).task).toBe('');
 
     // Re-save template and verify deleteProject cleans up project_item_templates cleanly
     await saveProjectItemTemplate(root, project.id, 'requirement', recommendedItemTemplates.requirement);
