@@ -206,6 +206,14 @@ describe('仓库架构守卫与存量棘轮', () => {
   });
 
   it('enforces_static_css_properties_declaration_ratchet', () => {
+    const aliasAndAngleSample = [
+      "import type { CSSProperties as StyleObj } from 'react';",
+      'const a: StyleObj = { color: "red" };',
+      'const b = <StyleObj>{ display: "flex" };',
+      'export { a, b };',
+    ].join('\n');
+    expect(countCssPropertiesDeclarations('sample.ts', aliasAndAngleSample)).toBe(2);
+
     const baseline = loadRatchetBaseline();
     const tsFiles = listFiles('src', (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'));
     const violations: string[] = [];
@@ -360,10 +368,20 @@ describe("'use server' AST 安全守卫", () => {
       '  await requireSameOrigin();',
       '}',
       '',
-      'export default async () => {',
-      '  await requireSameOrigin();',
-      '  await requireBusinessActor();',
-      '};',
+      'export async function uninvokedGuard() {',
+      '  const neverCalled = async () => {',
+      '    await requireSameOrigin();',
+      '    await requirePageActor();',
+      '  };',
+      '  void neverCalled;',
+      '}',
+      '',
+      'async function unguardedLocal() {',
+      '  return 1;',
+      '}',
+      '',
+      'export const aliasExport = unguardedLocal;',
+      'export default unguardedLocal;',
     ].join('\n');
 
     const serverSourceFile = ts.createSourceFile(
@@ -398,11 +416,32 @@ describe("'use server' AST 安全守卫", () => {
       callsSameOrigin: true,
       callsActorGuard: false,
     });
+    expect(byName.get('uninvokedGuard')).toEqual({
+      name: 'uninvokedGuard',
+      callsSameOrigin: false,
+      callsActorGuard: false,
+    });
+    expect(byName.get('aliasExport')).toEqual({
+      name: 'aliasExport',
+      callsSameOrigin: false,
+      callsActorGuard: false,
+    });
     expect(byName.get('default')).toEqual({
       name: 'default',
-      callsSameOrigin: true,
-      callsActorGuard: true,
+      callsSameOrigin: false,
+      callsActorGuard: false,
     });
+
+    const defaultInlineSource = [
+      "'use server';",
+      'export default async () => {',
+      '  await requireSameOrigin();',
+      '  await requireBusinessActor();',
+      '};',
+    ].join('\n');
+    expect(analyzeServerActionExports('default-inline.ts', defaultInlineSource)).toEqual([
+      { name: 'default', callsSameOrigin: true, callsActorGuard: true },
+    ]);
 
     const plainSourceFile = ts.createSourceFile(
       'plain.ts',
@@ -600,6 +639,24 @@ describe('6 层单向依赖 DAG 与无环守卫', () => {
           violations.push(
             `${relPath}:${ext.line}：src/server 必须保持纯服务端领域层，禁止导入框架渲染/路由包 "${ext.specifier}"。请将 Next.js/React 相关调用保留在 src/actions/ 或 src/app/。`,
           );
+        }
+      }
+    }
+
+    expect(collectExternalImports('src/app/demo.ts', "export async function f() { return import('pg'); }")).toEqual([
+      { specifier: 'pg', isTypeOnly: false, line: 1 },
+    ]);
+
+    const nonServerDbDirs = ['src/app', 'src/ui', 'src/actions', 'src/components'];
+    for (const dir of nonServerDbDirs) {
+      for (const relPath of listFiles(dir, (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'))) {
+        const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+        for (const ext of collectExternalImports(relPath, content)) {
+          if (ext.specifier === 'pg' || ext.specifier.startsWith('pg/')) {
+            violations.push(
+              `${relPath}:${ext.line}：禁止在 ${dir}/ 中直接导入数据库驱动 "${ext.specifier}"（含动态 import）。请在 src/server/* 中封装数据库访问。`,
+            );
+          }
         }
       }
     }

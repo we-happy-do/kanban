@@ -113,19 +113,42 @@ export function scanForbiddenComments(filePath: string, content: string): Array<
   return hits;
 }
 
-function isCssPropertiesEntityName(name: ts.EntityName): boolean {
+function isCssPropertiesEntityName(name: ts.EntityName, localAliases: ReadonlySet<string>): boolean {
   if (ts.isIdentifier(name)) {
-    return name.text === 'CSSProperties';
+    return localAliases.has(name.text);
   }
   return ts.isIdentifier(name.right) && name.right.text === 'CSSProperties';
 }
 
-function typeNodeReferencesCssProperties(typeNode: ts.TypeNode): boolean {
+function collectCssPropertiesAliases(sourceFile: ts.SourceFile): Set<string> {
+  const aliases = new Set<string>(['CSSProperties']);
+  for (const stmt of sourceFile.statements) {
+    if (!ts.isImportDeclaration(stmt) || !ts.isStringLiteral(stmt.moduleSpecifier)) {
+      continue;
+    }
+    if (stmt.moduleSpecifier.text !== 'react') {
+      continue;
+    }
+    const named = stmt.importClause?.namedBindings;
+    if (!named || !ts.isNamedImports(named)) {
+      continue;
+    }
+    for (const el of named.elements) {
+      const importedName = el.propertyName ? el.propertyName.text : el.name.text;
+      if (importedName === 'CSSProperties') {
+        aliases.add(el.name.text);
+      }
+    }
+  }
+  return aliases;
+}
+
+function typeNodeReferencesCssProperties(typeNode: ts.TypeNode, localAliases: ReadonlySet<string>): boolean {
   let found = false;
 
   function visit(node: ts.Node) {
     if (found) return;
-    if (ts.isTypeReferenceNode(node) && isCssPropertiesEntityName(node.typeName)) {
+    if (ts.isTypeReferenceNode(node) && isCssPropertiesEntityName(node.typeName, localAliases)) {
       found = true;
       return;
     }
@@ -136,7 +159,7 @@ function typeNodeReferencesCssProperties(typeNode: ts.TypeNode): boolean {
   return found;
 }
 
-function initializerReferencesCssProperties(initializer: ts.Expression): boolean {
+function initializerReferencesCssProperties(initializer: ts.Expression, localAliases: ReadonlySet<string>): boolean {
   let found = false;
 
   function visit(node: ts.Node) {
@@ -144,7 +167,10 @@ function initializerReferencesCssProperties(initializer: ts.Expression): boolean
     if (ts.isFunctionLike(node) || ts.isClassLike(node)) {
       return;
     }
-    if ((ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) && typeNodeReferencesCssProperties(node.type)) {
+    if (
+      (ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isTypeAssertionExpression(node)) &&
+      typeNodeReferencesCssProperties(node.type, localAliases)
+    ) {
       found = true;
       return;
     }
@@ -158,12 +184,14 @@ function initializerReferencesCssProperties(initializer: ts.Expression): boolean
 export function countCssPropertiesDeclarations(filePath: string, content: string): number {
   const scriptKind = filePath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const sourceFile = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true, scriptKind);
+  const localAliases = collectCssPropertiesAliases(sourceFile);
   let count = 0;
 
   function visit(node: ts.Node) {
     if (ts.isVariableDeclaration(node)) {
-      const hasTypeRef = node.type !== undefined && typeNodeReferencesCssProperties(node.type);
-      const hasInitRef = node.initializer !== undefined && initializerReferencesCssProperties(node.initializer);
+      const hasTypeRef = node.type !== undefined && typeNodeReferencesCssProperties(node.type, localAliases);
+      const hasInitRef =
+        node.initializer !== undefined && initializerReferencesCssProperties(node.initializer, localAliases);
       if (hasTypeRef || hasInitRef) {
         count += 1;
       }
@@ -223,6 +251,9 @@ function collectDirectCalls(node: ts.Node): Set<string> {
   const calls = new Set<string>();
 
   function visit(current: ts.Node) {
+    if (current !== node && (ts.isFunctionLike(current) || ts.isClassLike(current))) {
+      return;
+    }
     if (ts.isCallExpression(current)) {
       const callee = current.expression;
       if (ts.isIdentifier(callee)) {
@@ -295,6 +326,39 @@ export function analyzeServerActionExports(filePath: string, content: string): S
   }
 
   for (const stmt of sourceFile.statements) {
+    if (ts.isExportAssignment(stmt) && !stmt.isExportEquals) {
+      const unwrapped = unwrapExpression(stmt.expression);
+      if (ts.isIdentifier(unwrapped) && !exportedNames.has('default')) {
+        const targetNode = localFunctions.get(unwrapped.text);
+        if (targetNode) {
+          exportedNames.add('default');
+          exportedEntries.push({ exportName: 'default', localName: unwrapped.text, node: targetNode });
+        }
+      }
+      continue;
+    }
+
+    if (ts.isVariableStatement(stmt) && hasExportModifier(stmt)) {
+      for (const decl of stmt.declarationList.declarations) {
+        if (!ts.isIdentifier(decl.name) || !decl.initializer) {
+          continue;
+        }
+        const exportName = decl.name.text;
+        if (exportedNames.has(exportName)) {
+          continue;
+        }
+        const unwrapped = unwrapExpression(decl.initializer);
+        if (ts.isIdentifier(unwrapped)) {
+          const targetNode = localFunctions.get(unwrapped.text);
+          if (targetNode) {
+            exportedNames.add(exportName);
+            exportedEntries.push({ exportName, localName: unwrapped.text, node: targetNode });
+          }
+        }
+      }
+      continue;
+    }
+
     if (
       ts.isExportDeclaration(stmt) &&
       !stmt.moduleSpecifier &&
@@ -446,6 +510,28 @@ function listFilesUnderRoot(repoRoot: string, subDir: string, predicate: (relPat
   return results;
 }
 
+function collectDynamicImportSpecifiers(sourceFile: ts.SourceFile): Array<{ specifier: string; line: number }> {
+  const results: Array<{ specifier: string; line: number }> = [];
+
+  function visit(node: ts.Node) {
+    if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments.length > 0
+    ) {
+      const firstArg = node.arguments[0];
+      if (ts.isStringLiteral(firstArg) || ts.isNoSubstitutionTemplateLiteral(firstArg)) {
+        const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+        results.push({ specifier: firstArg.text, line });
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+
+  visit(sourceFile);
+  return results;
+}
+
 export function collectInternalDependencyEdges(repoRoot: string): ResolvedEdge[] {
   const tsconfigPath = path.join(repoRoot, 'tsconfig.json');
   const configFile = ts.readConfigFile(tsconfigPath, ts.sys.readFile);
@@ -469,6 +555,7 @@ export function collectInternalDependencyEdges(repoRoot: string): ResolvedEdge[]
     const content = readFileSync(absPath, 'utf8');
     const sourceFile = ts.createSourceFile(absPath, content, ts.ScriptTarget.Latest, true, getScriptKind(relPath));
 
+    const candidates: Array<{ specifier: string; isTypeOnly: boolean; line: number }> = [];
     for (const stmt of sourceFile.statements) {
       let specifierNode: ts.StringLiteral | null = null;
       if (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier)) {
@@ -476,13 +563,22 @@ export function collectInternalDependencyEdges(repoRoot: string): ResolvedEdge[]
       } else if (ts.isExportDeclaration(stmt) && stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
         specifierNode = stmt.moduleSpecifier;
       }
-
       if (!specifierNode) {
         continue;
       }
+      candidates.push({
+        specifier: specifierNode.text,
+        isTypeOnly: classifyImportKind(stmt as ts.ImportDeclaration | ts.ExportDeclaration) === 'type',
+        line: sourceFile.getLineAndCharacterOfPosition(stmt.getStart(sourceFile)).line + 1,
+      });
+    }
 
-      const specifier = specifierNode.text;
-      const resolved = ts.resolveModuleName(specifier, absPath, compilerOptions, ts.sys, resolutionCache);
+    for (const dyn of collectDynamicImportSpecifiers(sourceFile)) {
+      candidates.push({ specifier: dyn.specifier, isTypeOnly: false, line: dyn.line });
+    }
+
+    for (const candidate of candidates) {
+      const resolved = ts.resolveModuleName(candidate.specifier, absPath, compilerOptions, ts.sys, resolutionCache);
       const resolvedModule = resolved.resolvedModule;
       if (!resolvedModule || resolvedModule.isExternalLibraryImport) {
         continue;
@@ -495,15 +591,14 @@ export function collectInternalDependencyEdges(repoRoot: string): ResolvedEdge[]
         continue;
       }
 
-      const line = sourceFile.getLineAndCharacterOfPosition(stmt.getStart(sourceFile)).line + 1;
       edges.push({
         from: relPath,
         to: targetRel,
         fromLayer,
         toLayer,
-        specifier,
-        isTypeOnly: classifyImportKind(stmt as ts.ImportDeclaration | ts.ExportDeclaration) === 'type',
-        line,
+        specifier: candidate.specifier,
+        isTypeOnly: candidate.isTypeOnly,
+        line: candidate.line,
       });
     }
   }
@@ -540,6 +635,17 @@ export function collectExternalImports(
       specifier,
       isTypeOnly: classifyImportKind(stmt as ts.ImportDeclaration | ts.ExportDeclaration) === 'type',
       line,
+    });
+  }
+
+  for (const dyn of collectDynamicImportSpecifiers(sourceFile)) {
+    if (dyn.specifier.startsWith('.') || dyn.specifier.startsWith('/') || dyn.specifier.startsWith('@/')) {
+      continue;
+    }
+    imports.push({
+      specifier: dyn.specifier,
+      isTypeOnly: false,
+      line: dyn.line,
     });
   }
 

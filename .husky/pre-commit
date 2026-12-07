@@ -1,2 +1,8 @@
+staged_modified_migrations=$(git diff --cached --diff-filter=MD --name-only -- db/migrations/)
+if [ -n "$staged_modified_migrations" ]; then
+  echo "禁止修改或删除已提交的迁移文件（暂存区检测到变更）：" >&2
+  echo "$staged_modified_migrations" >&2
+  exit 1
+fi
 lint-staged
 npm run test:unit -- tests/unit/architecture-guards.test.ts tests/unit/css-layers.test.ts
