@@ -30,6 +30,7 @@ import {
   type SortKey,
   type ViewConfig,
 } from '@/shared/view-config';
+import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import type { QuickFilterKey } from '@/shared/quick-filters';
 import type { CustomFieldDef, Status } from '@/shared/work-item-types';
 import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
@@ -63,6 +64,7 @@ export type TableToolbarProps = {
   workflow?: ProjectWorkflowConfig;
   members: ProjectMember[];
   customFields?: CustomFieldDef[];
+  itemTemplates?: ProjectItemTemplatesMap;
   createView: (form: FormData) => Promise<void>;
   updateView: (form: FormData) => Promise<void>;
   removeView: (form: FormData) => Promise<void>;
@@ -120,6 +122,7 @@ export function TableToolbar({
   workflow,
   members,
   customFields = [],
+  itemTemplates,
   createView,
   updateView,
   removeView,
@@ -737,6 +740,7 @@ export function TableToolbar({
               statuses={statuses}
               workflow={workflow}
               members={members}
+              itemTemplates={itemTemplates}
               createAction={createItem}
             />
           )}

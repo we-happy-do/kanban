@@ -5,7 +5,9 @@ import { canAdministerWorkspace } from '@/server/accounts/admin';
 import { listProjectAuditEvents, listWorkflowTemplates } from '@/server/work-items/templates';
 import { getProjectWorkflowConfig } from '@/server/work-items/workflows';
 import { listCustomFields } from '@/server/work-items/custom-fields';
+import { listProjectItemTemplates } from '@/server/projects/item-templates';
 import { CustomFieldsPanel } from '@/ui/settings/custom-fields-panel';
+import { ItemTemplatesPanel } from '@/ui/settings/item-templates-panel';
 import { ProjectDangerPanel } from '@/ui/settings/project-danger-panel';
 import { ProjectGeneralPanel } from '@/ui/settings/project-general-panel';
 import { WorkflowSettingsPanel } from '@/ui/settings/workflow-settings-panel';
@@ -47,6 +49,7 @@ export default async function SettingsPage({
     audits,
     workspaceAdmin,
     customFields,
+    itemTemplates,
   ] = await Promise.all([
     getProject(actor, projectId),
     listIterations(actor, projectId),
@@ -58,6 +61,7 @@ export default async function SettingsPage({
     listProjectAuditEvents(actor, projectId),
     canAdministerWorkspace(actor),
     listCustomFields(actor, projectId),
+    listProjectItemTemplates(actor, projectId),
   ]);
   const selectedType = itemTypeSchema.safeParse(statusType).data;
   const action = (operation: string, id?: string) => changeSettings.bind(null, projectId, operation, id, selectedType);
@@ -377,6 +381,7 @@ export default async function SettingsPage({
             </section>
             <WorkflowSettingsPanel {...{ projectId, statuses, workflow, templates, audits, workspaceAdmin }} />
             <CustomFieldsPanel projectId={projectId} fields={customFields} />
+            <ItemTemplatesPanel projectId={projectId} initialTemplates={itemTemplates} disabled={projectArchived} />
           </fieldset>
 
           <ProjectDangerPanel project={project} workspaceAdmin={workspaceAdmin} />

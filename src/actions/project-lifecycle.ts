@@ -1,10 +1,12 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { type ErrorCode, type Id } from '@/shared/contracts';
+import { type ErrorCode, type Id, type ItemType } from '@/shared/contracts';
+import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import { updateWorkspaceProjectAdmin } from '@/server/accounts/admin';
 import type { ProjectRef } from '@/server/projects/access';
 import { setProjectFavorite } from '@/server/projects/favorites';
+import { saveProjectItemTemplate } from '@/server/projects/item-templates';
 import {
   deleteProject,
   getProjectDeletionSummary,
@@ -118,6 +120,22 @@ export async function updateWorkspaceProjectAdminAction(
       revalidatePath(`/projects/${projectId}`);
       revalidatePath(`/projects/${projectId}/settings`);
       return { ok: true };
+    },
+    (error) => ({ ok: false, error: formatDomainError(error) }),
+  );
+}
+
+export async function saveProjectItemTemplateAction(
+  projectId: Id,
+  itemType: ItemType,
+  templateMarkdown: string,
+): Promise<{ ok: true; templates: ProjectItemTemplatesMap } | { ok: false; error: string }> {
+  return withProtectedAction(
+    async (actor) => {
+      const templates = await saveProjectItemTemplate(actor, projectId, itemType, templateMarkdown);
+      revalidatePath(`/projects/${projectId}`);
+      revalidatePath(`/projects/${projectId}/settings`);
+      return { ok: true, templates };
     },
     (error) => ({ ok: false, error: formatDomainError(error) }),
   );

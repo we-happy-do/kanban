@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
 import { DomainError } from '@/shared/contracts';
 import { getProject, listProjectMembers, requireProject } from '@/server/projects/access';
+import { listProjectItemTemplates } from '@/server/projects/item-templates';
 import { listCustomFields } from '@/server/work-items/custom-fields';
 import { getProjectWorkflowConfig } from '@/server/work-items/workflows';
 import { loadItemDetailPayload } from '@/server/work-items/detail';
@@ -83,25 +84,27 @@ export default async function ProjectPage({ params, searchParams }: Props) {
     boardTab
       ? queryBoard(actor, projectId, scope, { ...boardInput, cursor: anchor })
       : queryTable(actor, projectId, scope, { ...tableInput, cursor: anchor });
-  const [project, iterations, statuses, members, customFields, result, admin, workflow] = await Promise.all([
-    getProject(actor, projectId),
-    listIterations(actor, projectId),
-    listStatuses(actor, projectId),
-    listProjectMembers(actor, projectId),
-    listCustomFields(actor, projectId),
-    loadView(cursor).catch((problem) => {
-      if (cursor && problem instanceof DomainError && problem.code === 'invalid') return loadView();
-      throw problem;
-    }),
-    requireProject(actor, projectId, 'admin').then(
-      () => true,
-      (problem) => {
-        if (problem instanceof DomainError && problem.code === 'forbidden') return false;
+  const [project, iterations, statuses, members, customFields, result, admin, workflow, itemTemplates] =
+    await Promise.all([
+      getProject(actor, projectId),
+      listIterations(actor, projectId),
+      listStatuses(actor, projectId),
+      listProjectMembers(actor, projectId),
+      listCustomFields(actor, projectId),
+      loadView(cursor).catch((problem) => {
+        if (cursor && problem instanceof DomainError && problem.code === 'invalid') return loadView();
         throw problem;
-      },
-    ),
-    getProjectWorkflowConfig(actor, projectId),
-  ]).catch(notVisible);
+      }),
+      requireProject(actor, projectId, 'admin').then(
+        () => true,
+        (problem) => {
+          if (problem instanceof DomainError && problem.code === 'forbidden') return false;
+          throw problem;
+        },
+      ),
+      getProjectWorkflowConfig(actor, projectId),
+      listProjectItemTemplates(actor, projectId),
+    ]).catch(notVisible);
   const effectiveConfig = resolveEffectiveViewConfig(config, customFields, isDefaultView);
   const selected = scope.kind === 'iteration' ? iterations.find((i) => i.id === scope.iterationId) : undefined;
   const path = `/projects/${projectId}`;
@@ -210,6 +213,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
                   statuses={statuses}
                   workflow={workflow}
                   members={members}
+                  itemTemplates={itemTemplates}
                   createAction={createItemAction}
                 />
               ) : undefined
@@ -236,6 +240,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
               workflow={workflow}
               members={members}
               customFields={customFields}
+              itemTemplates={itemTemplates}
               createView={change.bind(null, 'create')}
               updateView={change.bind(null, 'update')}
               removeView={change.bind(null, 'delete')}

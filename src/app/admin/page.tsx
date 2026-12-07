@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { canAdministerWorkspace, listWorkspaceAccounts, listWorkspaceProjects } from '@/server/accounts/admin';
 import { listWorkflowTemplates } from '@/server/work-items/templates';
+import { AdminCreateProjectForm } from '@/ui/management/admin-create-project-form';
 import { AdminProjectRow } from '@/ui/management/admin-project-row';
 import { AppTopBar } from '@/ui/shell/app-topbar';
 import { requirePageActor } from '@/actions/session';
@@ -140,31 +141,18 @@ export default async function AdminPage() {
             </div>
             <div className="app-card-body">
               <div className="mgmt-create-strip">
-                <AdminForm operation="create-project" label="创建项目" className="app-inline-form" variant="primary">
-                  <label className="app-field mgmt-field-compact">
-                    <span className="app-label">代号</span>
-                    <input className="app-input" name="code" pattern="[A-Z0-9]{1,12}" required />
-                  </label>
-                  <label className="app-field mgmt-field-grow">
-                    <span className="app-label">项目名称</span>
-                    <input className="app-input" name="name" maxLength={120} required />
-                  </label>
-                  {select('首位管理员', true)}
-                  <label className="app-field mgmt-field-grow">
-                    <span className="app-label">初始流程模板</span>
-                    <select
-                      className="app-select"
-                      name="templateId"
-                      defaultValue={templates.find((t) => t.isBuiltin && t.name === '精简三态（默认）')?.id}
-                    >
-                      {templates.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </AdminForm>
+                <AdminCreateProjectForm
+                  readyAccounts={people
+                    .filter((a) => a.ready)
+                    .map((a) => ({ id: a.id, login: a.login, displayName: a.displayName, ready: a.ready }))}
+                  templates={templates.map((t) => ({ id: t.id, name: t.name, isBuiltin: t.isBuiltin }))}
+                  sourceProjects={projects.map((p) => ({
+                    id: p.id,
+                    code: p.code,
+                    name: p.name,
+                    archivedAt: p.archivedAt,
+                  }))}
+                />
               </div>
               <ul className="mgmt-list">
                 {projects.length === 0 ? (
