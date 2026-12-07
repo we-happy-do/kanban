@@ -22,7 +22,7 @@ test('boardQuickFilters strips open without dropping other quick filters', async
 });
 
 test('resolveScopeRedirect preserves qf on table and board scope switches', async () => {
-  const { resolveScopeRedirect } = await import('../../src/ui/workspace/model');
+  const { resolveScopeRedirect } = await import('@/shared/workspace-model');
   const tableUrl = new URL(
     resolveScopeRedirect('table', pid, iterId, { q: 'bug', qf: 'mine,open', view: 'v1' }),
     'http://localhost',

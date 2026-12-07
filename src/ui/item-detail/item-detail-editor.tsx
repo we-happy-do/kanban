@@ -18,7 +18,7 @@ import { ItemTypeSelect } from '@/ui/workspace/item-type-select';
 import { MemberCombobox } from '@/ui/workspace/member-combobox';
 import { PrioritySelect } from '@/ui/workspace/priority-select';
 import { StatusSelect } from '@/ui/workspace/status-select';
-import { allowedStatusOptions, pickRemappedStatus } from '@/ui/workspace/workflow-helpers';
+import { allowedStatusOptions, pickRemappedStatus } from '@/shared/workflow-helpers';
 import { resolveStatusColor } from '@/ui/workspace/status-colors';
 import { notifySuccess } from '@/ui/workspace/toast';
 import { ActivitySection } from './activity-section';

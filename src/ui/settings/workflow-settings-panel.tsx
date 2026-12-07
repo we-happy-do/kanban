@@ -18,7 +18,7 @@ import type { Status } from '@/shared/work-item-types';
 import { LocalTime } from '@/ui/reporting/local-time';
 import { typeLabels } from '@/ui/table/config';
 import { notifySuccess } from '@/ui/workspace/toast';
-import { allowedStatusOptions, type ProjectWorkflowConfig } from '@/ui/workspace/workflow-helpers';
+import { allowedStatusOptions, type ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 
 type Props = {
   projectId: Id;

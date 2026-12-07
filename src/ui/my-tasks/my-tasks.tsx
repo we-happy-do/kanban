@@ -13,7 +13,7 @@ import { ItemDetailDrawer } from '@/ui/item-detail/item-detail-drawer';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
 import { DRAWER_QUERY_OPTIONS, myTasksQueryParsers, SERVER_QUERY_OPTIONS } from '@/ui/workspace/query-parsers';
 import { StatusSelect } from '@/ui/workspace/status-select';
-import { allowedStatusOptions } from '@/ui/workspace/workflow-helpers';
+import { allowedStatusOptions } from '@/shared/workflow-helpers';
 
 export type MyTasksFilters = {
   projectId: string;

@@ -13,7 +13,7 @@ import { WorkspacePopover } from '@/ui/workspace/popover';
 import { SERVER_QUERY_OPTIONS, workspaceQueryParsers } from '@/ui/workspace/query-parsers';
 import { QuickFilterBar } from '@/ui/workspace/quick-filter-bar';
 import { syncHrefSearchQuery, useWorkspaceSearchSync } from '@/ui/workspace/use-workspace-search-sync';
-import { defaultCardFields, type CardFieldPrefs } from './model';
+import { defaultCardFields, type CardFieldPrefs } from '@/shared/board-model';
 
 export type BoardToolbarProps = {
   href: string;

@@ -1,28 +1,20 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import {
-  DomainError,
-  idSchema,
-  itemTypeSchema,
-  parse,
-  type Actor,
-  type Id,
-  type Scope,
-  type StatusColor,
-} from '@/shared/contracts';
+import { DomainError, idSchema, itemTypeSchema, parse, type Actor, type Id, type Scope } from '@/shared/contracts';
 import { db } from '../db';
 import { requireProject } from '../projects/access';
 import { listCustomFields, loadItemFieldValues } from '../work-items/custom-fields';
-import { loadHierarchySummaries, type ItemProgress } from '../work-items/hierarchy';
+import { loadHierarchySummaries } from '../work-items/hierarchy';
 import { requireScope } from '../work-items/settings';
-import { arrangeLeafHierarchy } from '../../ui/table/hierarchy';
-import { parseCustomFieldKey, resolveEffectiveViewConfig } from '../../ui/workspace/custom-field-view';
+import { arrangeLeafHierarchy } from '@/shared/table-hierarchy';
 import {
   columnKeys,
   configFromQuery,
   defaultView,
   filtersSchema,
   groupKeys,
+  parseCustomFieldKey,
+  resolveEffectiveViewConfig,
   viewConfigSchema,
   type BuiltinColumnKey,
   type BuiltinGroupKey,
@@ -30,8 +22,9 @@ import {
   type Filters,
   type GroupKey,
   type SortKey,
+  type TableRow,
   type ViewConfig,
-} from '../../ui/workspace/view-config-schema';
+} from '@/shared/view-config';
 import {
   scopeId,
   toWorkItem,
@@ -39,7 +32,6 @@ import {
   workItemSelect,
   type CustomFieldDef,
   type CustomFieldValue,
-  type WorkItem,
   type WorkItemRow,
 } from '../work-items/types';
 import {
@@ -61,24 +53,13 @@ export {
   type Filters,
   type GroupKey,
   type SortKey,
+  type TableRow,
   type ViewConfig,
 };
 export const groupLimit = 1000;
 export const pageSize = 50;
 export const priorityRank = { low: 1, normal: 2, high: 3, urgent: 4 };
 
-export type TableRow = WorkItem & {
-  statusName: string;
-  statusColor: StatusColor | null;
-  statusPosition: number;
-  assigneeName: string | null;
-  assigneeActive: boolean | null;
-  parentNumber: number | null;
-  parentArchived: boolean;
-  childProgress: ItemProgress | null;
-  customFields: Record<Id, CustomFieldValue>;
-  depth: 0 | 1;
-};
 type TableRowDb = WorkItemRow &
   Pick<TableRow, 'statusName' | 'statusColor' | 'statusPosition' | 'assigneeName' | 'assigneeActive'>;
 type Groupable = Pick<

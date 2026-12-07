@@ -14,7 +14,7 @@ import { MemberCombobox } from './member-combobox';
 import { PrioritySelect } from './priority-select';
 import { StatusSelect } from './status-select';
 import { notifySuccess } from './toast';
-import { allowedStatusOptions, type ProjectWorkflowConfig } from './workflow-helpers';
+import { allowedStatusOptions, type ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 
 export type CreatedItemSummary = {
   id: Id;

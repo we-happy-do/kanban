@@ -30,11 +30,11 @@ import type {
 } from '@/server/views/queries';
 import type { QuickFilterKey } from '@/shared/quick-filters';
 import type { CustomFieldDef, Status } from '@/shared/work-item-types';
-import type { ProjectWorkflowConfig } from '../workspace/workflow-helpers';
+import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 import { CreateItemDialog } from '@/ui/workspace/create-item-dialog';
-import { customFieldColumnKey, parseCustomFieldKey } from '@/ui/workspace/custom-field-view';
+import { customFieldColumnKey, parseCustomFieldKey } from '@/shared/view-config';
 import { syncHrefSearchQuery, useWorkspaceSearchSync } from '@/ui/workspace/use-workspace-search-sync';
-import { countActiveFilters } from '@/ui/workspace/model';
+import { countActiveFilters } from '@/shared/workspace-model';
 import { WorkspacePopover } from '@/ui/workspace/popover';
 import { SERVER_QUERY_OPTIONS, workspaceQueryParsers } from '@/ui/workspace/query-parsers';
 import { QuickFilterBar } from '@/ui/workspace/quick-filter-bar';

@@ -13,7 +13,7 @@ import type { BulkUpdateOperation } from '@/server/work-items/commands';
 import type { CustomFieldDef, Iteration, Status } from '@/shared/work-item-types';
 import type { BuiltinColumnKey, ColumnKey, RowGroup, TableResult, TableRow, ViewConfig } from '@/server/views/queries';
 import { DatePicker } from '@/ui/date/date-picker';
-import { formatCustomFieldDisplay, parseCustomFieldKey } from '../workspace/custom-field-view';
+import { formatCustomFieldDisplay, parseCustomFieldKey } from '@/shared/view-config';
 import { ItemTypeSelect } from '../workspace/item-type-select';
 import { MemberCombobox } from '../workspace/member-combobox';
 import { PrioritySelect } from '../workspace/priority-select';
@@ -23,7 +23,7 @@ import {
   pickQuickCreateType,
   pickRemappedStatus,
   type ProjectWorkflowConfig,
-} from '../workspace/workflow-helpers';
+} from '@/shared/workflow-helpers';
 import { resolveStatusColor } from '../workspace/status-colors';
 import { notifySuccess } from '../workspace/toast';
 import type { TableMutation } from './actions';

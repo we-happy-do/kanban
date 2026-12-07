@@ -76,7 +76,7 @@ const baseConfig: ViewConfig = {
 };
 
 test('parseCustomFieldKey parses valid cf:<uuid> keys and rejects others', async () => {
-  const { parseCustomFieldKey } = await import('../../src/ui/workspace/custom-field-view');
+  const { parseCustomFieldKey } = await import('@/shared/view-config');
   expect(parseCustomFieldKey(`cf:${fSingle}`)).toBe(fSingle);
   expect(parseCustomFieldKey(`cf:${fSingle.toUpperCase()}`)).toBe(fSingle);
   expect(parseCustomFieldKey('title')).toBeNull();
@@ -85,7 +85,7 @@ test('parseCustomFieldKey parses valid cf:<uuid> keys and rejects others', async
 });
 
 test('resolveEffectiveViewConfig appends enabled showInTable fields on defaultView and preserves saved view columns', async () => {
-  const { resolveEffectiveViewConfig } = await import('../../src/ui/workspace/custom-field-view');
+  const { resolveEffectiveViewConfig } = await import('@/shared/view-config');
 
   const resolvedDefault = resolveEffectiveViewConfig(baseConfig, defs, true);
   expect(resolvedDefault.columns).toEqual(['number', 'title', 'status', `cf:${fSingle}`, `cf:${fMulti}`]);
@@ -99,7 +99,7 @@ test('resolveEffectiveViewConfig appends enabled showInTable fields on defaultVi
 });
 
 test('resolveEffectiveViewConfig strips disabled, missing, and incompatible custom field references', async () => {
-  const { resolveEffectiveViewConfig } = await import('../../src/ui/workspace/custom-field-view');
+  const { resolveEffectiveViewConfig } = await import('@/shared/view-config');
 
   const dirty: ViewConfig = {
     filters: {
@@ -140,7 +140,7 @@ test('resolveEffectiveViewConfig strips disabled, missing, and incompatible cust
 });
 
 test('formatCustomFieldDisplay resolves soft-disabled option labels and joins multi-select with顿号', async () => {
-  const { formatCustomFieldDisplay } = await import('../../src/ui/workspace/custom-field-view');
+  const { formatCustomFieldDisplay } = await import('@/shared/view-config');
   const singleDef = defs.find((d) => d.id === fSingle)!;
   const multiDef = defs.find((d) => d.id === fMulti)!;
   const numberDef = defs.find((d) => d.id === fNumber)!;

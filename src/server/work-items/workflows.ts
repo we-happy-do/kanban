@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
-import type { ProjectWorkflowConfig } from '../../ui/workspace/workflow-helpers';
+import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 import {
   DomainError,
   idSchema,

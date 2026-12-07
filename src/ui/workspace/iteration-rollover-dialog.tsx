@@ -10,7 +10,7 @@ import type { RolloverPreview, RolloverTarget } from '@/server/work-items/rollov
 import { DatePicker } from '@/ui/date/date-picker';
 import { stepIsoDate } from '@/ui/date/date-utils';
 import { typeLabels } from '@/ui/table/config';
-import { formatIterationRange } from './model';
+import { formatIterationRange } from '@/shared/workspace-model';
 
 type TargetMode = 'iteration' | 'backlog' | 'new_iteration';
 

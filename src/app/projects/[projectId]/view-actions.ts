@@ -4,7 +4,7 @@ import { redirect, notFound } from 'next/navigation';
 import { DomainError, type Id } from '@/shared/contracts';
 import { deleteView, rememberScope, saveView, urlScope, type SavedView } from '@/server/views/preferences';
 import type { ViewConfig } from '@/server/views/queries';
-import { resolveScopeRedirect, type WorkspaceTab } from '@/ui/workspace/model';
+import { resolveScopeRedirect, type WorkspaceTab } from '@/shared/workspace-model';
 import { requirePageActor, requireSameOrigin } from '../../login/session';
 
 type Location = {

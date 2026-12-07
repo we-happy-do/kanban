@@ -29,7 +29,7 @@ import {
   type CustomFieldValue,
   type WorkItem,
 } from '../work-items/types';
-import { formatCustomFieldDisplay } from '../../ui/workspace/custom-field-view';
+import { formatCustomFieldDisplay } from '@/shared/view-config';
 
 const project = z.object({ projectId: idSchema });
 const iteration = project.extend({ iterationId: idSchema, type: typeFilterSchema.optional() });

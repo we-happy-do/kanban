@@ -16,7 +16,7 @@ import { TableToolbar } from '@/ui/table/toolbar';
 import { WorkTable } from '@/ui/table/work-table';
 import { tableMutation } from '@/ui/table/actions';
 import { CreateItemDialog } from '@/ui/workspace/create-item-dialog';
-import { resolveEffectiveViewConfig } from '@/ui/workspace/custom-field-view';
+import { resolveEffectiveViewConfig } from '@/shared/view-config';
 import { ProjectHeader } from '@/ui/workspace/project-header';
 import { requirePageActor } from '../../login/session';
 import {
