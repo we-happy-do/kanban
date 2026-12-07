@@ -19,6 +19,7 @@
     "admin:bootstrap": "tsx scripts/bootstrap-admin.ts",
     "admin:reset-password": "tsx scripts/reset-admin-password.ts",
     "admin:tui": "tsx scripts/setup-admin-tui.ts",
+    "cli": "tsx scripts/cli.ts",
     "db:migrate": "node-pg-migrate up --migrations-dir db/migrations --migration-file-language sql",
     "test": "npm run test:unit && npm run test:integration && npm run test:e2e",
     "test:unit": "vitest run --project unit --passWithNoTests",
