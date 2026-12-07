@@ -19,20 +19,22 @@ import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/pr
 import type { Id } from '@/shared/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { SavedView } from '@/server/views/preferences';
-import type {
-  BuiltinColumnKey,
-  BuiltinGroupKey,
-  ColumnKey,
-  Filters,
-  GroupKey,
-  SortKey,
-  ViewConfig,
-} from '@/server/views/queries';
+import {
+  customFieldColumnKey,
+  parseCustomFieldKey,
+  serializeViewConfigKey,
+  type BuiltinColumnKey,
+  type BuiltinGroupKey,
+  type ColumnKey,
+  type Filters,
+  type GroupKey,
+  type SortKey,
+  type ViewConfig,
+} from '@/shared/view-config';
 import type { QuickFilterKey } from '@/shared/quick-filters';
 import type { CustomFieldDef, Status } from '@/shared/work-item-types';
 import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 import { CreateItemDialog } from '@/ui/workspace/create-item-dialog';
-import { customFieldColumnKey, parseCustomFieldKey } from '@/shared/view-config';
 import { syncHrefSearchQuery, useWorkspaceSearchSync } from '@/ui/workspace/use-workspace-search-sync';
 import { countActiveFilters } from '@/shared/workspace-model';
 import { WorkspacePopover } from '@/ui/workspace/popover';
@@ -189,24 +191,20 @@ export function TableToolbar({
     if (fieldId) return customFieldById.get(fieldId)?.name ?? key;
     return columnLabels[key as BuiltinColumnKey];
   };
-  const [prevConfig, setPrevConfig] = useState(config);
+  const cloneColumns = (c: ViewConfig): ColumnsDraft => ({ columns: [...c.columns], titlePinned: c.titlePinned });
+  const configKey = serializeViewConfigKey(config);
+  const [prevConfigKey, setPrevConfigKey] = useState(configKey);
   const [filterDraft, setFilterDraft] = useState<FilterDraft>(() => cloneFilters(config.filters));
   const [groupDraft, setGroupDraft] = useState<GroupKey[]>(() => [...config.groupBy]);
   const [sortDraft, setSortDraft] = useState<SortKey[]>(() => config.sort.map((s) => ({ ...s })));
-  const [columnsDraft, setColumnsDraft] = useState<ColumnsDraft>(() => ({
-    columns: [...config.columns],
-    titlePinned: config.titlePinned,
-  }));
+  const [columnsDraft, setColumnsDraft] = useState<ColumnsDraft>(() => cloneColumns(config));
 
-  if (prevConfig !== config) {
-    setPrevConfig(config);
+  if (prevConfigKey !== configKey) {
+    setPrevConfigKey(configKey);
     setFilterDraft(cloneFilters(config.filters));
     setGroupDraft([...config.groupBy]);
     setSortDraft(config.sort.map((s) => ({ ...s })));
-    setColumnsDraft({
-      columns: [...config.columns],
-      titlePinned: config.titlePinned,
-    });
+    setColumnsDraft(cloneColumns(config));
   }
 
   const { searchInput, handleSearchChange, handleCompositionStart, handleCompositionEnd, submitSearch, clearSearch } =

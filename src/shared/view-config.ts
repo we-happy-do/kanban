@@ -218,3 +218,29 @@ export function formatCustomFieldDisplay(def: CustomFieldDef, value: CustomField
     .filter((label): label is string => Boolean(label));
   return labels.join('、');
 }
+
+export function serializeFiltersKey(filters: Filters): string {
+  const customEntries = filters.customFields
+    ? Object.entries(filters.customFields)
+        .filter(([, values]) => values.length > 0)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([fieldId, values]) => [fieldId, [...values]] as const)
+    : [];
+  return JSON.stringify({
+    statusIds: filters.statusIds ?? [],
+    assignees: filters.assignees ?? [],
+    types: filters.types ?? [],
+    priorities: filters.priorities ?? [],
+    customFields: customEntries,
+  });
+}
+
+export function serializeViewConfigKey(config: ViewConfig): string {
+  return JSON.stringify({
+    filters: serializeFiltersKey(config.filters),
+    groupBy: config.groupBy,
+    sort: config.sort,
+    columns: config.columns,
+    titlePinned: config.titlePinned,
+  });
+}

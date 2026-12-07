@@ -152,3 +152,37 @@ test('formatCustomFieldDisplay resolves soft-disabled option labels and joins mu
   expect(formatCustomFieldDisplay(numberDef, 0)).toBe('0');
   expect(formatCustomFieldDisplay(numberDef, 12.5)).toBe('12.5');
 });
+
+test('serializeViewConfigKey and serializeFiltersKey stay stable across fresh object references with equal content', async () => {
+  const { serializeFiltersKey, serializeViewConfigKey } = await import('@/shared/view-config');
+
+  const configA: ViewConfig = {
+    ...baseConfig,
+    filters: {
+      statusIds: [],
+      customFields: { [fSingle]: [opt1], [fMulti]: [opt2] },
+    },
+  };
+  const configB: ViewConfig = {
+    ...baseConfig,
+    columns: [...baseConfig.columns],
+    groupBy: [...baseConfig.groupBy],
+    sort: baseConfig.sort.map((s) => ({ ...s })),
+    filters: {
+      customFields: { [fMulti]: [opt2], [fSingle]: [opt1] },
+    },
+  };
+
+  expect(configA).not.toBe(configB);
+  expect(serializeFiltersKey(configA.filters)).toBe(serializeFiltersKey(configB.filters));
+  expect(serializeViewConfigKey(configA)).toBe(serializeViewConfigKey(configB));
+
+  const configChanged: ViewConfig = {
+    ...configB,
+    filters: {
+      customFields: { [fSingle]: [opt2] },
+    },
+  };
+  expect(serializeFiltersKey(configA.filters)).not.toBe(serializeFiltersKey(configChanged.filters));
+  expect(serializeViewConfigKey(configA)).not.toBe(serializeViewConfigKey(configChanged));
+});

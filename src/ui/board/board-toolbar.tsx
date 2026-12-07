@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useQueryStates } from 'nuqs';
 import { useState, type ReactNode } from 'react';
 import type { ProjectMember } from '@/server/projects/access';
-import type { Filters, ViewConfig } from '@/server/views/queries';
+import { serializeFiltersKey, type Filters, type ViewConfig } from '@/shared/view-config';
 import type { QuickFilterKey } from '@/shared/quick-filters';
 import type { CustomFieldDef } from '@/shared/work-item-types';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
@@ -92,11 +92,12 @@ export function BoardToolbar({
   createButton,
 }: BoardToolbarProps) {
   const [workspaceQuery, setWorkspaceQuery] = useQueryStates(workspaceQueryParsers, SERVER_QUERY_OPTIONS);
-  const [prevFilters, setPrevFilters] = useState(config.filters);
+  const filtersKey = serializeFiltersKey(config.filters);
+  const [prevFiltersKey, setPrevFiltersKey] = useState(filtersKey);
   const [filterDraft, setFilterDraft] = useState<BoardFilterDraft>(() => cloneBoardFilters(config.filters));
 
-  if (prevFilters !== config.filters) {
-    setPrevFilters(config.filters);
+  if (prevFiltersKey !== filtersKey) {
+    setPrevFiltersKey(filtersKey);
     setFilterDraft(cloneBoardFilters(config.filters));
   }
 
