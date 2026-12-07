@@ -3,7 +3,7 @@
 import { Plus, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useId, useRef, useState, useTransition, type FormEvent } from 'react';
-import type { CreateItemInlineInput, CreateItemInlineResult } from '@/app/projects/[projectId]/actions';
+import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/project';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { Id, ItemType, Priority } from '@/shared/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';

@@ -10,7 +10,7 @@ import {
   setTypeDefaultAction,
   updateTemplateAction,
   type WorkflowActionResult,
-} from '@/app/projects/[projectId]/settings/workflow-actions';
+} from '@/actions/project-workflows';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { itemTypeSchema, type Id, type ItemType } from '@/shared/contracts';
 import type { ProjectAuditEvent, TemplateApplyPreview, WorkflowTemplate } from '@/server/work-items/templates';

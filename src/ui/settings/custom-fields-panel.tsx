@@ -6,7 +6,7 @@ import {
   reorderCustomFieldsAction,
   saveCustomFieldAction,
   type CustomFieldActionResult,
-} from '@/app/projects/[projectId]/settings/custom-field-actions';
+} from '@/actions/project-custom-fields';
 import type { Id, StatusColor } from '@/shared/contracts';
 import type { CustomFieldDef, CustomFieldType } from '@/shared/work-item-types';
 import { SortableHandle, SortableList, SortableRow } from '@/ui/workspace/sortable-list';

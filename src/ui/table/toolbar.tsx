@@ -15,7 +15,7 @@ import {
 import Link from 'next/link';
 import { useQueryStates } from 'nuqs';
 import { useState, useTransition } from 'react';
-import type { CreateItemInlineInput, CreateItemInlineResult } from '@/app/projects/[projectId]/actions';
+import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/project';
 import type { Id } from '@/shared/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { SavedView } from '@/server/views/preferences';

@@ -14,11 +14,11 @@ import { ItemDetailDrawer } from '@/ui/item-detail/item-detail-drawer';
 import { listViews, resolveScope, urlScope, viewSelection } from '@/server/views/preferences';
 import { TableToolbar } from '@/ui/table/toolbar';
 import { WorkTable } from '@/ui/table/work-table';
-import { tableMutation } from '@/ui/table/actions';
+import { tableMutation } from '@/actions/table';
 import { CreateItemDialog } from '@/ui/workspace/create-item-dialog';
 import { resolveEffectiveViewConfig } from '@/shared/view-config';
 import { ProjectHeader } from '@/ui/workspace/project-header';
-import { requirePageActor } from '../../login/session';
+import { requirePageActor } from '@/actions/session';
 import {
   changeArchiveInlineAction,
   createItemInline,
@@ -26,8 +26,8 @@ import {
   manageProjectStatus,
   saveItemInlineAction,
   updateBoardStatus,
-} from './actions';
-import { changeSavedView, setScopeAction } from './view-actions';
+} from '@/actions/project';
+import { changeSavedView, setScopeAction } from '@/actions/project-views';
 
 type Query = {
   scope?: string;

@@ -3,8 +3,8 @@ import { notFound } from 'next/navigation';
 import { canAdministerWorkspace, listWorkspaceAccounts, listWorkspaceProjects } from '@/server/accounts/admin';
 import { listWorkflowTemplates } from '@/server/work-items/templates';
 import { AppTopBar } from '@/ui/shell/app-topbar';
-import { requirePageActor } from '../login/session';
-import { signOut } from '../auth-actions';
+import { requirePageActor } from '@/actions/session';
+import { signOut } from '@/actions/auth';
 import { AdminForm } from './form';
 
 export default async function AdminPage() {

@@ -3,7 +3,7 @@
 import { Plus, RefreshCw, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useId, useState, useTransition, type FormEvent } from 'react';
-import { executeRolloverAction, loadRolloverPreviewAction } from '@/app/projects/[projectId]/rollover-actions';
+import { executeRolloverAction, loadRolloverPreviewAction } from '@/actions/project-rollover';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { Id } from '@/shared/contracts';
 import type { RolloverPreview, RolloverTarget } from '@/server/work-items/rollover';

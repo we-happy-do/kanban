@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { requirePageActor } from '@/app/login/session';
+import { requirePageActor } from '@/actions/session';
 import { DomainError } from '@/shared/contracts';
 import { listTokens } from '@/server/integrations/tokens';
 import { getProject } from '@/server/projects/access';

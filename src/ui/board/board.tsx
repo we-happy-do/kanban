@@ -31,11 +31,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
-import type {
-  CreateItemInlineInput,
-  CreateItemInlineResult,
-  ManageProjectStatusInput,
-} from '@/app/projects/[projectId]/actions';
+import type { CreateItemInlineInput, CreateItemInlineResult, ManageProjectStatusInput } from '@/actions/project';
 import {
   DropdownMenu,
   DropdownMenuContent,

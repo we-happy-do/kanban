@@ -1,7 +1,7 @@
 'use client';
 
 import { type ReactNode, useActionState } from 'react';
-import { administerWorkspace } from './actions';
+import { administerWorkspace } from '@/actions/admin';
 
 export type AdminFormProps = {
   operation: string;

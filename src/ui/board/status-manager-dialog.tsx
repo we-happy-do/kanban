@@ -4,7 +4,7 @@ import { ArrowRight, Plus, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, useTransition, type FormEvent } from 'react';
-import type { ManageProjectStatusInput } from '@/app/projects/[projectId]/actions';
+import type { ManageProjectStatusInput } from '@/actions/project';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   itemTypeSchema,

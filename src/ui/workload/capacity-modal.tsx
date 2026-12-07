@@ -2,7 +2,7 @@
 
 import { X } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
-import type { SaveCapacityConfigInput } from '@/app/workload/actions';
+import type { SaveCapacityConfigInput } from '@/actions/workload';
 import {
   Dialog,
   DialogContent,

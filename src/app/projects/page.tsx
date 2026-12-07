@@ -2,8 +2,8 @@ import Link from 'next/link';
 import { canAdministerWorkspace } from '@/server/accounts/admin';
 import { listVisibleProjects } from '@/server/projects/access';
 import { AppTopBar } from '@/ui/shell/app-topbar';
-import { signOut } from '../auth-actions';
-import { requirePageActor } from '../login/session';
+import { signOut } from '@/actions/auth';
+import { requirePageActor } from '@/actions/session';
 
 export default async function ProjectsPage() {
   const actor = await requirePageActor();

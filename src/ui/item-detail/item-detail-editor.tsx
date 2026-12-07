@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useId, useState, useTransition, type FormEvent } from 'react';
-import type { ItemDetailPayload } from '@/app/projects/[projectId]/actions';
+import type { ItemDetailPayload } from '@/actions/project';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import type { Id, ItemType, Priority } from '@/shared/contracts';
 import type {

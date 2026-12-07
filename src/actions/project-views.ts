@@ -1,11 +1,10 @@
 'use server';
 
-import { redirect, notFound } from 'next/navigation';
 import { DomainError, type Id } from '@/shared/contracts';
 import { deleteView, rememberScope, saveView, urlScope, type SavedView } from '@/server/views/preferences';
 import type { ViewConfig } from '@/server/views/queries';
 import { resolveScopeRedirect, type WorkspaceTab } from '@/shared/workspace-model';
-import { requirePageActor, requireSameOrigin } from '../../login/session';
+import { withProtectedForm } from './session';
 
 type Location = {
   scope: string;
@@ -44,19 +43,20 @@ function location(projectId: Id, at: Location, error?: string) {
 }
 
 export async function setScopeAction(projectId: Id, at: Location, form: FormData) {
-  const actor = await requirePageActor();
   const value = text(form, 'scope');
-  try {
-    await requireSameOrigin();
-    const scope = urlScope(value);
-    if (!scope) throw new DomainError('not_found');
-    await rememberScope(actor, projectId, scope);
-  } catch (error) {
-    if (!(error instanceof DomainError)) throw error;
-    if (error.code === 'not_found') notFound();
-    redirect(location(projectId, at, error.code));
-  }
-  redirect(resolveScopeRedirect(at.tab ?? 'table', projectId, value, at));
+  await withProtectedForm(
+    async (actor) => {
+      const scope = urlScope(value);
+      if (!scope) throw new DomainError('not_found');
+      await rememberScope(actor, projectId, scope);
+      return resolveScopeRedirect(at.tab ?? 'table', projectId, value, at);
+    },
+    {
+      fallbackPath: location(projectId, at),
+      notFoundOnMissing: true,
+      errorPath: (code) => location(projectId, at, code),
+    },
+  );
 }
 
 export async function changeSavedView(
@@ -67,27 +67,28 @@ export async function changeSavedView(
   operation: 'create' | 'update' | 'delete',
   form: FormData,
 ) {
-  const actor = await requirePageActor();
-  let view = selected?.id;
-  try {
-    await requireSameOrigin();
-    if (operation === 'delete' && view) await deleteView(actor, projectId, view);
-    else if (operation === 'update' && selected)
-      view = (
-        await saveView(actor, projectId, { id: selected.id, kind: selected.kind, name: text(form, 'name'), config })
-      ).id;
-    else if (operation === 'create')
-      view = (
-        await saveView(actor, projectId, {
-          kind: text(form, 'kind') as SavedView['kind'],
-          name: text(form, 'name'),
-          config,
-        })
-      ).id;
-    else throw new DomainError('invalid');
-  } catch (error) {
-    if (!(error instanceof DomainError)) throw error;
-    redirect(location(projectId, at, error.code));
-  }
-  redirect(location(projectId, { ...at, view, override: undefined }));
+  await withProtectedForm(
+    async (actor) => {
+      let view = selected?.id;
+      if (operation === 'delete' && view) await deleteView(actor, projectId, view);
+      else if (operation === 'update' && selected)
+        view = (
+          await saveView(actor, projectId, { id: selected.id, kind: selected.kind, name: text(form, 'name'), config })
+        ).id;
+      else if (operation === 'create')
+        view = (
+          await saveView(actor, projectId, {
+            kind: text(form, 'kind') as SavedView['kind'],
+            name: text(form, 'name'),
+            config,
+          })
+        ).id;
+      else throw new DomainError('invalid');
+      return location(projectId, { ...at, view, override: undefined });
+    },
+    {
+      fallbackPath: location(projectId, at),
+      errorPath: (code) => location(projectId, at, code),
+    },
+  );
 }

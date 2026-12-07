@@ -2,7 +2,7 @@
 
 import { Eye, EyeOff } from 'lucide-react';
 import { useActionState, useId, useState } from 'react';
-import { changePasswordAction, signIn } from '../auth-actions';
+import { changePasswordAction, signIn } from '@/actions/auth';
 
 function PasswordInput({
   id,

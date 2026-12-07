@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { changePassword, login, logout, SESSION_COOKIE, sessionCookieOptions } from '@/server/accounts/auth';
 import { canAdministerWorkspace } from '@/server/accounts/admin';
 import { DomainError } from '@/shared/contracts';
-import { requireSameOrigin, sessionCookie } from './login/session';
+import { requireSameOrigin, sessionCookie } from './session';
 
 export type LoginState = { error?: string };
 

@@ -1,8 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { requirePageActor, requireSameOrigin } from '@/app/login/session';
-import { DomainError, type Actor, type ErrorCode, type Id } from '@/shared/contracts';
+import type { Actor, ErrorCode, Id } from '@/shared/contracts';
 import {
   addChecklistItem,
   createComment,
@@ -15,6 +14,7 @@ import {
   updateChecklistItem,
   updateComment,
 } from '@/server/work-items/comments';
+import { withProtectedAction } from './session';
 
 export type CollaborationResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -27,14 +27,10 @@ const errors: Record<ErrorCode, string> = {
 };
 
 async function withActor<T>(run: (actor: Actor) => Promise<T>): Promise<CollaborationResult<T>> {
-  const actor = await requirePageActor();
-  try {
-    await requireSameOrigin();
-    return { ok: true, data: await run(actor) };
-  } catch (error) {
-    if (!(error instanceof DomainError)) throw error;
-    return { ok: false, error: errors[error.code] };
-  }
+  return withProtectedAction(
+    async (actor) => ({ ok: true, data: await run(actor) }),
+    (error) => ({ ok: false, error: errors[error.code] }),
+  );
 }
 
 async function mutate<T>(projectId: Id, itemId: Id, run: (actor: Actor) => Promise<T>) {

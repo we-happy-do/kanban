@@ -16,9 +16,9 @@ import { resolveScope, urlScope } from '@/server/views/preferences';
 import { ItemDetailDrawer } from '@/ui/item-detail/item-detail-drawer';
 import { ProjectStatsDashboard } from '@/ui/reporting/project-stats-dashboard';
 import { ProjectHeader } from '@/ui/workspace/project-header';
-import { requirePageActor } from '../../../login/session';
-import { changeArchiveInlineAction, getItemDetailAction, saveItemInlineAction } from '../actions';
-import { setScopeAction } from '../view-actions';
+import { requirePageActor } from '@/actions/session';
+import { changeArchiveInlineAction, getItemDetailAction, saveItemInlineAction } from '@/actions/project';
+import { setScopeAction } from '@/actions/project-views';
 
 type Search = {
   scope?: string;

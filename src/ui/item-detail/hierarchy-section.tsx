@@ -4,7 +4,7 @@ import { Plus, Search } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useId, useRef, useState, useTransition, type FormEvent } from 'react';
-import { createChildItemAction, searchParentCandidatesAction } from '@/app/projects/[projectId]/actions';
+import { createChildItemAction, searchParentCandidatesAction } from '@/actions/project';
 import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList } from '@/components/ui/combobox';
 import type { ChildItemSummary, ParentCandidate } from '@/server/work-items/hierarchy';
 import type { Id, Scope } from '@/shared/contracts';

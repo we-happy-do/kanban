@@ -3,7 +3,7 @@ import { DomainError } from '@/shared/contracts';
 import { exportTableCsv } from '@/server/views/csv';
 import { listViews, resolveScope, urlScope, viewSelection } from '@/server/views/preferences';
 import { parseQuickFilters } from '@/server/views/quick-filters';
-import { sessionCookie } from '../../../login/session';
+import { sessionCookie } from '@/actions/session';
 
 export async function GET(request: Request, { params }: { params: Promise<{ projectId: string }> }) {
   try {

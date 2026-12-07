@@ -12,7 +12,7 @@ import {
   loadMoreCommentsAction,
   updateCommentAction,
   type CollaborationResult,
-} from './collaboration-actions';
+} from '@/actions/collaboration';
 
 type CommentInput = { body: string; mentionedUserIds: Id[] };
 type Mention = Pick<ProjectMember, 'id' | 'displayName'>;

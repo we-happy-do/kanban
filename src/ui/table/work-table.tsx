@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight, Pencil } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from 'react';
-import type { CreateItemInlineInput, CreateItemInlineResult } from '@/app/projects/[projectId]/actions';
+import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/project';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import type { Id, ItemType, Scope } from '@/shared/contracts';
@@ -26,7 +26,7 @@ import {
 } from '@/shared/workflow-helpers';
 import { resolveStatusColor } from '../workspace/status-colors';
 import { notifySuccess } from '../workspace/toast';
-import type { TableMutation } from './actions';
+import type { TableMutation } from '@/actions/table';
 import { AssigneeCell, assigneeLabel } from './assignee-cell';
 import { columnLabels, priorityLabels, typeLabels } from './config';
 

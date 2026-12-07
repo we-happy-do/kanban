@@ -12,8 +12,8 @@ import { ChangesFilterBar } from '@/ui/reporting/changes-filter-bar';
 import { LocalTime } from '@/ui/reporting/local-time';
 import { changeCategoryTone } from '@/ui/reporting/summary';
 import { ProjectHeader } from '@/ui/workspace/project-header';
-import { requirePageActor } from '../../../login/session';
-import { setScopeAction } from '../view-actions';
+import { requirePageActor } from '@/actions/session';
+import { setScopeAction } from '@/actions/project-views';
 
 type Search = { scope?: string; type?: string; from?: string; to?: string; category?: string; cursor?: string };
 

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQueryStates } from 'nuqs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { SaveCapacityConfigInput } from '@/app/workload/actions';
+import type { SaveCapacityConfigInput } from '@/actions/workload';
 import type { ErrorCode, Id, ItemType, TypeFilter } from '@/shared/contracts';
 import type {
   TeamWorkloadResult,

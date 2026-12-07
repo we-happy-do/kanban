@@ -4,7 +4,7 @@ import { ExternalLink, X } from 'lucide-react';
 import Link from 'next/link';
 import { useQueryStates } from 'nuqs';
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
-import type { ItemDetailPayload } from '@/app/projects/[projectId]/actions';
+import type { ItemDetailPayload } from '@/actions/project';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
 import type { ErrorCode, Id } from '@/shared/contracts';
 import type { WorkItem } from '@/shared/work-item-types';

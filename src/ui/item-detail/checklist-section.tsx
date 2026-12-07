@@ -11,7 +11,7 @@ import {
   reorderChecklistsAction,
   updateChecklistAction,
   type CollaborationResult,
-} from './collaboration-actions';
+} from '@/actions/collaboration';
 
 type Props = {
   projectId: Id;

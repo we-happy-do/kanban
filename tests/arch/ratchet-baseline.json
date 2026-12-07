@@ -64,6 +64,6 @@
     "@tanstack/react-table"
   ],
   "serverActionActorWhitelist": {
-    "src/app/auth-actions.ts": ["signIn", "changePasswordAction", "signOut"]
+    "src/actions/auth.ts": ["signIn", "changePasswordAction", "signOut"]
   }
 }
