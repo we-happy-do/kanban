@@ -14,8 +14,19 @@ const projectColorBgClasses: Record<ProjectColor, string> = {
   rose: 'bg-rose-600',
 };
 
+export const projectColorTokens: Record<ProjectColor, { label: string; swatchClass: string }> = {
+  slate: { label: '石板灰', swatchClass: projectColorBgClasses.slate },
+  blue: { label: '晴空蓝', swatchClass: projectColorBgClasses.blue },
+  indigo: { label: '靛蓝', swatchClass: projectColorBgClasses.indigo },
+  violet: { label: '紫罗兰', swatchClass: projectColorBgClasses.violet },
+  emerald: { label: '翠绿', swatchClass: projectColorBgClasses.emerald },
+  amber: { label: '琥珀黄', swatchClass: projectColorBgClasses.amber },
+  orange: { label: '暖橙', swatchClass: projectColorBgClasses.orange },
+  rose: { label: '玫红', swatchClass: projectColorBgClasses.rose },
+};
+
 export function resolveProjectColorBgClass(color: ProjectColor | null | undefined): string {
-  return color ? projectColorBgClasses[color] : 'bg-[var(--ws-primary)]';
+  return color ? projectColorTokens[color].swatchClass : 'bg-[var(--ws-primary)]';
 }
 
 export type ProjectColorPickerProps = {

@@ -127,7 +127,9 @@ export function EditProjectDialog({
                 <label className="app-field" htmlFor={`${baseId}-desc`}>
                   <span className="flex items-center justify-between">
                     <span className="app-label">项目简介（可选）</span>
-                    <span className="text-xs text-[var(--ws-text-secondary)]">{description.length}/500</span>
+                    <span className="text-xs text-[var(--ws-text-secondary)]" aria-hidden="true">
+                      {description.length}/500
+                    </span>
                   </span>
                   <textarea
                     id={`${baseId}-desc`}

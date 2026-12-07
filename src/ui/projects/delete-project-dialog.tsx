@@ -87,8 +87,9 @@ export function DeleteProjectDialog({
         onDeleted?.();
         if (redirectTo) {
           router.push(redirectTo);
+        } else {
+          router.refresh();
         }
-        router.refresh();
       } catch {
         setError('删除项目失败，请刷新后重试。');
       }
