@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { text } from 'node:stream/consumers';
 import { bootstrapAdmin } from '../src/server/accounts/admin';
 
 async function main() {
@@ -8,7 +8,7 @@ async function main() {
     return 1;
   }
   try {
-    const password = (await readFile('/dev/stdin', 'utf8')).replace(/\r?\n$/, '');
+    const password = (await text(process.stdin)).replace(/\r?\n$/, '');
     await bootstrapAdmin({ login, displayName, password });
     process.stdout.write('Workspace administrator initialized.\n');
     return 0;

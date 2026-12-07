@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { text } from 'node:stream/consumers';
 import { transaction } from '../src/server/db';
 import { hashPassword, loginSchema, passwordSchema } from '../src/server/accounts/passwords';
 
@@ -10,7 +10,7 @@ async function main() {
   }
   try {
     const login = loginSchema.parse(rawLogin);
-    const password = passwordSchema.parse((await readFile('/dev/stdin', 'utf8')).replace(/\r?\n$/, ''));
+    const password = passwordSchema.parse((await text(process.stdin)).replace(/\r?\n$/, ''));
     const hash = await hashPassword(password);
     const updated = await transaction(async (client) => {
       const res = await client.query<{ id: string }>(

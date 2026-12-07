@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { text } from 'node:stream/consumers';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { note } from '@clack/prompts';
@@ -381,7 +381,7 @@ export async function runCli(argv: readonly string[], context: CliContext = {}):
   const repoRoot = path.resolve(context.repoRoot ?? path.resolve(import.meta.dirname, '..'));
   const env = context.env ?? process.env;
   const isTTY = context.isTTY ?? Boolean(process.stdin.isTTY);
-  const readStdinText = context.stdinText ?? (() => readFile('/dev/stdin', 'utf8'));
+  const readStdinText = context.stdinText ?? (() => text(process.stdin));
   const out = context.stdout ?? ((line: string) => void process.stdout.write(`${line}\n`));
   const err = context.stderr ?? ((line: string) => void process.stderr.write(`${line}\n`));
   const jsonMode = argv.includes('--json');
@@ -428,7 +428,6 @@ export async function runCli(argv: readonly string[], context: CliContext = {}):
 }
 
 function isMainModule(): boolean {
-  if (process.env.VITEST) return false;
   const entry = process.argv[1];
   if (!entry) return false;
   try {
