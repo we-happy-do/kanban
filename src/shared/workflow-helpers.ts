@@ -1,5 +1,5 @@
-import type { Id, ItemType, StatusCategory } from '../../server/contracts';
-import type { Status } from '../../server/work-items/types';
+import type { Id, ItemType, StatusCategory } from './contracts';
+import type { Status } from './work-item-types';
 
 export type ProjectWorkflowConfig = {
   typeDefaults: Record<ItemType, Id>;

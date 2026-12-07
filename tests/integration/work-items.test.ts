@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { Client } from 'pg';
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { Actor, Id, Scope } from '../../src/server/contracts';
+import type { Actor, Id, Scope } from '@/shared/contracts';
 import { withTestDatabase } from '../support/setup-db';
 import { bootstrapAdmin, createAccount, disableAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { changePassword, login } from '../../src/server/accounts/auth';

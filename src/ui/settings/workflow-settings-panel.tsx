@@ -10,15 +10,15 @@ import {
   setTypeDefaultAction,
   updateTemplateAction,
   type WorkflowActionResult,
-} from '@/app/projects/[projectId]/settings/workflow-actions';
+} from '@/actions/project-workflows';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { itemTypeSchema, type Id, type ItemType } from '@/server/contracts';
+import { itemTypeSchema, type Id, type ItemType } from '@/shared/contracts';
 import type { ProjectAuditEvent, TemplateApplyPreview, WorkflowTemplate } from '@/server/work-items/templates';
-import type { Status } from '@/server/work-items/types';
+import type { Status } from '@/shared/work-item-types';
 import { LocalTime } from '@/ui/reporting/local-time';
 import { typeLabels } from '@/ui/table/config';
 import { notifySuccess } from '@/ui/workspace/toast';
-import { allowedStatusOptions, type ProjectWorkflowConfig } from '@/ui/workspace/workflow-helpers';
+import { allowedStatusOptions, type ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 
 type Props = {
   projectId: Id;

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
-import type { Actor } from '../../src/server/contracts';
+import type { Actor } from '@/shared/contracts';
 import { db } from '../../src/server/db';
 import { listChanges } from '../../src/server/reporting/changes';
 import { createProject, type ProjectRef } from '../../src/server/projects/access';

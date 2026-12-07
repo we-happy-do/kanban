@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import { ChangePasswordForm } from '../login/forms';
-import { currentSession } from '../login/session';
-import { signOut } from '../auth-actions';
+import { currentSession } from '@/actions/session';
+import { signOut } from '@/actions/auth';
 
 export default async function ChangePasswordPage() {
   const session = await currentSession();

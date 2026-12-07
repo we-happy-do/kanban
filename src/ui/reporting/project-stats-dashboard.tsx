@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useQueryStates } from 'nuqs';
 import { useMemo, useRef, useState } from 'react';
-import type { Id, Page, TypeFilter } from '@/server/contracts';
+import type { Id, Page, TypeFilter } from '@/shared/contracts';
 import type {
   AnalyticsDrilldownItem,
   AnalyticsMemberRow,
@@ -13,7 +13,7 @@ import type {
   IterationAnalytics,
   StatusBreakdownSlice,
 } from '@/server/reporting/analytics';
-import type { Status } from '@/server/work-items/types';
+import type { Status } from '@/shared/work-item-types';
 import {
   BREAKDOWN_SLICE_COLORS,
   buildBreakdownDonutOption,

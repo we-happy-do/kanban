@@ -1,6 +1,6 @@
 import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
-import { DomainError } from '@/server/contracts';
+import { DomainError } from '@/shared/contracts';
 import { getProject, listProjectMembers, requireProject } from '@/server/projects/access';
 import { listCustomFields } from '@/server/work-items/custom-fields';
 import { getProjectWorkflowConfig } from '@/server/work-items/workflows';
@@ -14,11 +14,11 @@ import { ItemDetailDrawer } from '@/ui/item-detail/item-detail-drawer';
 import { listViews, resolveScope, urlScope, viewSelection } from '@/server/views/preferences';
 import { TableToolbar } from '@/ui/table/toolbar';
 import { WorkTable } from '@/ui/table/work-table';
-import { tableMutation } from '@/ui/table/actions';
+import { tableMutation } from '@/actions/table';
 import { CreateItemDialog } from '@/ui/workspace/create-item-dialog';
-import { resolveEffectiveViewConfig } from '@/ui/workspace/custom-field-view';
+import { resolveEffectiveViewConfig } from '@/shared/view-config';
 import { ProjectHeader } from '@/ui/workspace/project-header';
-import { requirePageActor } from '../../login/session';
+import { requirePageActor } from '@/actions/session';
 import {
   changeArchiveInlineAction,
   createItemInline,
@@ -26,8 +26,8 @@ import {
   manageProjectStatus,
   saveItemInlineAction,
   updateBoardStatus,
-} from './actions';
-import { changeSavedView, setScopeAction } from './view-actions';
+} from '@/actions/project';
+import { changeSavedView, setScopeAction } from '@/actions/project-views';
 
 type Query = {
   scope?: string;

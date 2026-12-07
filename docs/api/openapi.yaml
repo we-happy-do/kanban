@@ -18,6 +18,7 @@ paths:
             application/json:
               schema:
                 type: object
+                additionalProperties: false
                 required: [items]
                 properties:
                   items: { type: array, items: { $ref: '#/components/schemas/Project' } }
@@ -33,6 +34,7 @@ paths:
             application/json:
               schema:
                 type: object
+                additionalProperties: false
                 required: [projectId, items]
                 properties:
                   projectId: { type: string, format: uuid }
@@ -71,6 +73,7 @@ paths:
                   - type: object
                     properties:
                       items: { type: array, items: { $ref: '#/components/schemas/WorkItem' } }
+                unevaluatedProperties: false
         '400': { $ref: '#/components/responses/Invalid' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -171,6 +174,7 @@ paths:
                     properties:
                       category: { anyOf: [{ $ref: '#/components/schemas/Category' }, { type: 'null' }] }
                       items: { type: array, items: { $ref: '#/components/schemas/Change' } }
+                unevaluatedProperties: false
         '400': { $ref: '#/components/responses/Invalid' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -205,6 +209,7 @@ paths:
                         type: object
                         description: 以类别为键的授权事件接口 URL，凭据不包含在链接中
                         additionalProperties: { type: string, format: uri }
+                unevaluatedProperties: false
         '400': { $ref: '#/components/responses/Invalid' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -248,6 +253,7 @@ components:
     Category: { type: string, enum: [completed, reopened, moved_in, moved_out, created, created_completed] }
     Project:
       type: object
+      additionalProperties: false
       required: [id, code, name, url]
       properties:
         id: { type: string, format: uuid }
@@ -256,6 +262,7 @@ components:
         url: { type: string, format: uri }
     Iteration:
       type: object
+      additionalProperties: false
       required: [id, name, startsOn, endsOn, archivedAt, url]
       properties:
         id: { type: string, format: uuid }
@@ -266,6 +273,7 @@ components:
         url: { type: string, format: uri }
     IterationScope:
       type: object
+      additionalProperties: false
       required: [kind, iterationId]
       properties:
         kind: { const: iteration }
@@ -273,7 +281,7 @@ components:
     Scope:
       oneOf:
         - { $ref: '#/components/schemas/IterationScope' }
-        - { type: object, required: [kind], properties: { kind: { const: backlog } } }
+        - { type: object, additionalProperties: false, required: [kind], properties: { kind: { const: backlog } } }
     Page:
       type: object
       required: [projectId, scope, items, nextCursor]
@@ -291,6 +299,7 @@ components:
         type: { $ref: '#/components/schemas/Type' }
     Person:
       type: object
+      additionalProperties: false
       required: [id, displayName]
       properties:
         id: { type: string, format: uuid }
@@ -384,8 +393,10 @@ components:
               items: { $ref: '#/components/schemas/CustomFieldEntry' }
             createdAt: { type: string, format: date-time }
             url: { type: string, format: uri }
+      unevaluatedProperties: false
     Change:
       type: object
+      additionalProperties: false
       required: [id, itemId, kind, category, createdCompleted, occurredAt, changeId, item, actor, before, after]
       properties:
         id: { type: string, format: uuid }
@@ -397,6 +408,7 @@ components:
         occurredAt: { type: string, format: date-time }
         item:
           type: object
+          additionalProperties: false
           required: [id, shortNumber, title, url]
           properties:
             id: { type: string, format: uuid }
@@ -404,16 +416,26 @@ components:
             title: { type: string }
             url: { type: string, format: uri }
         actor: { $ref: '#/components/schemas/Person' }
-        before: { anyOf: [{ $ref: '#/components/schemas/Snapshot' }, { type: 'null' }] }
-        after: { $ref: '#/components/schemas/Snapshot' }
+        before:
+          anyOf:
+            - allOf:
+                - { $ref: '#/components/schemas/Snapshot' }
+              unevaluatedProperties: false
+            - type: 'null'
+        after:
+          allOf:
+            - { $ref: '#/components/schemas/Snapshot' }
+          unevaluatedProperties: false
     Count:
       type: object
+      additionalProperties: false
       required: [eventCount, distinctItemCount]
       properties:
         eventCount: { type: integer, minimum: 0 }
         distinctItemCount: { type: integer, minimum: 0 }
     MemberStats:
       type: object
+      additionalProperties: false
       required: [projectId, scope, type, members, url]
       properties:
         projectId: { type: string, format: uuid }
@@ -424,6 +446,7 @@ components:
           type: array
           items:
             type: object
+            additionalProperties: false
             required: [assigneeId, displayName, active, total, completed, open, rate, estimateDays]
             properties:
               assigneeId: { type: [string, 'null'], format: uuid }

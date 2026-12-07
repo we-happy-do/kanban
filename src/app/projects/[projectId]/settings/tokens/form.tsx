@@ -1,7 +1,7 @@
 'use client';
 
 import { useActionState, useState } from 'react';
-import { issueProjectToken, revokeProjectToken } from './actions';
+import { issueProjectToken, revokeProjectToken } from '@/actions/project-tokens';
 
 export function IssueToken({ projectId }: { projectId: string }) {
   const [state, action, pending] = useActionState(issueProjectToken.bind(null, projectId), {});

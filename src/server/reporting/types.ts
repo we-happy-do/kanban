@@ -1,10 +1,8 @@
-import { z } from 'zod';
-import type { DateRange, Id, TypeFilter } from '../contracts';
+import type { DateRange, Id, TypeFilter } from '@/shared/contracts';
+import { categories, changeCategorySchema, type ChangeCategory } from '@/shared/reporting-types';
 import type { ItemEvent } from '../work-items/events';
 
-export const categories = ['completed', 'reopened', 'moved_in', 'moved_out', 'created', 'created_completed'] as const;
-export const changeCategorySchema = z.enum(categories);
-export type ChangeCategory = (typeof categories)[number];
+export { categories, changeCategorySchema, type ChangeCategory };
 export type MemberEstimateDays = {
   total: number;
   completed: number;

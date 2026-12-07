@@ -76,7 +76,7 @@ const baseConfig: ViewConfig = {
 };
 
 test('parseCustomFieldKey parses valid cf:<uuid> keys and rejects others', async () => {
-  const { parseCustomFieldKey } = await import('../../src/ui/workspace/custom-field-view');
+  const { parseCustomFieldKey } = await import('@/shared/view-config');
   expect(parseCustomFieldKey(`cf:${fSingle}`)).toBe(fSingle);
   expect(parseCustomFieldKey(`cf:${fSingle.toUpperCase()}`)).toBe(fSingle);
   expect(parseCustomFieldKey('title')).toBeNull();
@@ -85,7 +85,7 @@ test('parseCustomFieldKey parses valid cf:<uuid> keys and rejects others', async
 });
 
 test('resolveEffectiveViewConfig appends enabled showInTable fields on defaultView and preserves saved view columns', async () => {
-  const { resolveEffectiveViewConfig } = await import('../../src/ui/workspace/custom-field-view');
+  const { resolveEffectiveViewConfig } = await import('@/shared/view-config');
 
   const resolvedDefault = resolveEffectiveViewConfig(baseConfig, defs, true);
   expect(resolvedDefault.columns).toEqual(['number', 'title', 'status', `cf:${fSingle}`, `cf:${fMulti}`]);
@@ -99,7 +99,7 @@ test('resolveEffectiveViewConfig appends enabled showInTable fields on defaultVi
 });
 
 test('resolveEffectiveViewConfig strips disabled, missing, and incompatible custom field references', async () => {
-  const { resolveEffectiveViewConfig } = await import('../../src/ui/workspace/custom-field-view');
+  const { resolveEffectiveViewConfig } = await import('@/shared/view-config');
 
   const dirty: ViewConfig = {
     filters: {
@@ -140,7 +140,7 @@ test('resolveEffectiveViewConfig strips disabled, missing, and incompatible cust
 });
 
 test('formatCustomFieldDisplay resolves soft-disabled option labels and joins multi-select with顿号', async () => {
-  const { formatCustomFieldDisplay } = await import('../../src/ui/workspace/custom-field-view');
+  const { formatCustomFieldDisplay } = await import('@/shared/view-config');
   const singleDef = defs.find((d) => d.id === fSingle)!;
   const multiDef = defs.find((d) => d.id === fMulti)!;
   const numberDef = defs.find((d) => d.id === fNumber)!;
@@ -151,4 +151,38 @@ test('formatCustomFieldDisplay resolves soft-disabled option labels and joins mu
   expect(formatCustomFieldDisplay(multiDef, [opt1, optDisabled, opt2])).toBe('前端、历史标签、后端');
   expect(formatCustomFieldDisplay(numberDef, 0)).toBe('0');
   expect(formatCustomFieldDisplay(numberDef, 12.5)).toBe('12.5');
+});
+
+test('serializeViewConfigKey and serializeFiltersKey stay stable across fresh object references with equal content', async () => {
+  const { serializeFiltersKey, serializeViewConfigKey } = await import('@/shared/view-config');
+
+  const configA: ViewConfig = {
+    ...baseConfig,
+    filters: {
+      statusIds: [],
+      customFields: { [fSingle]: [opt1], [fMulti]: [opt2] },
+    },
+  };
+  const configB: ViewConfig = {
+    ...baseConfig,
+    columns: [...baseConfig.columns],
+    groupBy: [...baseConfig.groupBy],
+    sort: baseConfig.sort.map((s) => ({ ...s })),
+    filters: {
+      customFields: { [fMulti]: [opt2], [fSingle]: [opt1] },
+    },
+  };
+
+  expect(configA).not.toBe(configB);
+  expect(serializeFiltersKey(configA.filters)).toBe(serializeFiltersKey(configB.filters));
+  expect(serializeViewConfigKey(configA)).toBe(serializeViewConfigKey(configB));
+
+  const configChanged: ViewConfig = {
+    ...configB,
+    filters: {
+      customFields: { [fSingle]: [opt2] },
+    },
+  };
+  expect(serializeFiltersKey(configA.filters)).not.toBe(serializeFiltersKey(configChanged.filters));
+  expect(serializeViewConfigKey(configA)).not.toBe(serializeViewConfigKey(configChanged));
 });

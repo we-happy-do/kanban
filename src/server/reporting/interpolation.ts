@@ -1,4 +1,4 @@
-import type { Id } from '../contracts';
+import type { Id } from '@/shared/contracts';
 import { parseIsoDateToUtcMs } from './timezone';
 
 const MS_PER_DAY = 86_400_000;

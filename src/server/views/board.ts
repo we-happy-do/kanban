@@ -1,15 +1,15 @@
 import { z } from 'zod';
-import { idSchema, prioritySchema, type Actor, type Id, type Scope } from '../contracts';
+import { idSchema, prioritySchema, type Actor, type Id, type Scope } from '@/shared/contracts';
 import { digestScope, makeCursor, parseCursor } from '../cursor';
 import { db } from '../db';
 import { loadItemFieldValues } from '../work-items/custom-fields';
 import { loadHierarchySummaries } from '../work-items/hierarchy';
 import { listStatuses } from '../work-items/settings';
 import { scopeId } from '../work-items/types';
-import { boardFilters, buildBoard, type BoardCard, type BoardResult } from '../../ui/board/model';
+import { boardFilters, buildBoard, type BoardCard, type BoardResult } from '@/shared/board-model';
 import { matchingSql, priorityRank, prioritySql, tableRowFrom, type Filters } from './queries';
 import { boardQuickFilters, type QuickFilterKey } from './quick-filters';
-export { canDrop } from '../../ui/board/model';
+export { canDrop } from '@/shared/board-model';
 
 const pageSize = 100;
 const postgresYear = (date: string) => !date.startsWith('0000-');

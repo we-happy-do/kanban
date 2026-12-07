@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { formatQuickFilters, type QuickFilterKey } from '@/server/views/quick-filters';
+import { formatQuickFilters, type QuickFilterKey } from '@/shared/quick-filters';
 
 const quickFilterOptions: readonly { key: QuickFilterKey; label: string }[] = [
   { key: 'mine', label: '我负责的' },

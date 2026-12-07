@@ -3,8 +3,8 @@
 import { Globe, Search } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
-import type { TypeFilter } from '@/server/contracts';
-import { categories, type ChangeCategory } from '@/server/reporting/types';
+import type { TypeFilter } from '@/shared/contracts';
+import { categories, type ChangeCategory } from '@/shared/reporting-types';
 import { DateRangePicker, type DateRangePreset } from '@/ui/date/date-range-picker';
 import { categoryLabels, typeLabels } from './labels';
 import {

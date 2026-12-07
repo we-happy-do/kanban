@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
-import type { Actor } from '../../src/server/contracts';
+import type { Actor } from '@/shared/contracts';
 import { issueToken } from '../../src/server/integrations/tokens';
 import { createProject } from '../../src/server/projects/access';
 import { listChanges } from '../../src/server/reporting/changes';

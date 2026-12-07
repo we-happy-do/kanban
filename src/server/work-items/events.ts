@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import { type Actor, type Id, DomainError, idSchema, parse } from '../contracts';
+import { type Actor, type Id, DomainError, idSchema, parse } from '@/shared/contracts';
 import { db } from '../db';
 import { requireProject } from '../projects/access';
 import type { WorkItem } from './types';

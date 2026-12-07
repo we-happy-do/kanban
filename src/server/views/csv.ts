@@ -1,11 +1,7 @@
-import { parse, type Actor, type Id, type Scope } from '../contracts';
+import { parse, type Actor, type Id, type Scope } from '@/shared/contracts';
 import { getProject } from '../projects/access';
 import { listCustomFields } from '../work-items/custom-fields';
-import {
-  formatCustomFieldDisplay,
-  parseCustomFieldKey,
-  resolveEffectiveViewConfig,
-} from '../../ui/workspace/custom-field-view';
+import { formatCustomFieldDisplay, parseCustomFieldKey, resolveEffectiveViewConfig } from '@/shared/view-config';
 import {
   allMatchingRows,
   viewConfigSchema,

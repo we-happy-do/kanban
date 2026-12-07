@@ -1,7 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
-import { DomainError, idSchema, parse, statusColorSchema, type Actor, type Id, type StatusColor } from '../contracts';
+import {
+  DomainError,
+  idSchema,
+  parse,
+  statusColorSchema,
+  type Actor,
+  type Id,
+  type StatusColor,
+} from '@/shared/contracts';
 import { db, transaction } from '../db';
 import { lockProject, requireProject } from '../projects/access';
 import {

@@ -1,6 +1,6 @@
-import type { Id, ItemType } from '@/server/contracts';
-import type { Filters, TableRow } from '@/server/views/queries';
-import type { Status } from '@/server/work-items/types';
+import type { Id, ItemType } from './contracts';
+import type { Filters, TableRow } from './view-config';
+import type { Status } from './work-item-types';
 
 export type Cell = { statusId: Id; laneId: string };
 export const canDrop = (source: Cell, target: Cell) =>

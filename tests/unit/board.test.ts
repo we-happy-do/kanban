@@ -45,7 +45,7 @@ const row = (id: string, extra: Partial<TableRow> = {}): TableRow => ({
 });
 
 test('ignores_only_status_filter_and_preserves_empty_active_columns', async () => {
-  const { boardFilters, buildBoard } = await import('../../src/ui/board/model');
+  const { boardFilters, buildBoard } = await import('@/shared/board-model');
   const cfFilter = { '22222222-2222-4222-8222-222222222221': ['33333333-3333-4333-8333-333333333331'] };
   expect(
     boardFilters({
@@ -65,7 +65,7 @@ test('ignores_only_status_filter_and_preserves_empty_active_columns', async () =
 });
 
 test('orders_cards_with_null_due_last_and_id_tiebreak', async () => {
-  const { buildBoard } = await import('../../src/ui/board/model');
+  const { buildBoard } = await import('@/shared/board-model');
   const items = [
     row('z'),
     row('b', { dueDate: '2026-01-01' }),
@@ -83,7 +83,7 @@ test('orders_cards_with_null_due_last_and_id_tiebreak', async () => {
 });
 
 test('rejects_same_column_and_cross_lane_drops', async () => {
-  const { canDrop } = await import('../../src/ui/board/model');
+  const { canDrop } = await import('@/shared/board-model');
   const source = { statusId: 'open', laneId: 'alice' };
   expect(canDrop(source, { statusId: 'open', laneId: 'alice' })).toBe(false);
   expect(canDrop(source, { statusId: 'done', laneId: 'bob' })).toBe(false);
@@ -100,8 +100,7 @@ test('resolves_custom_status_color_and_category_defaults', async () => {
 });
 
 test('carries_card_type_status_color_and_card_field_prefs', async () => {
-  const { buildBoard, defaultCardFields, parseCardFieldPrefs, isCardOverdue } =
-    await import('../../src/ui/board/model');
+  const { buildBoard, defaultCardFields, parseCardFieldPrefs, isCardOverdue } = await import('@/shared/board-model');
   const board = buildBoard(
     [{ ...status('review', 1), color: 'violet' }],
     [row('card-1', { statusId: 'review', type: 'defect' })],
@@ -138,7 +137,7 @@ test('carries_card_type_status_color_and_card_field_prefs', async () => {
 });
 
 test('parseCardFieldPrefs_defaults_childProgress_true_for_legacy_storage', async () => {
-  const { parseCardFieldPrefs } = await import('../../src/ui/board/model');
+  const { parseCardFieldPrefs } = await import('@/shared/board-model');
   const legacy = JSON.stringify({
     number: true,
     type: false,
@@ -175,7 +174,7 @@ test('parseCardFieldPrefs_defaults_childProgress_true_for_legacy_storage', async
 });
 
 test('parseCardFieldPrefs_defaults_estimateDays_true_and_startDate_false_for_legacy_storage', async () => {
-  const { parseCardFieldPrefs } = await import('../../src/ui/board/model');
+  const { parseCardFieldPrefs } = await import('@/shared/board-model');
   const legacyWithoutSchedule = JSON.stringify({
     number: true,
     type: true,
@@ -199,7 +198,7 @@ test('parseCardFieldPrefs_defaults_estimateDays_true_and_startDate_false_for_leg
 });
 
 test('filters_board_columns_when_single_type_filter_is_active', async () => {
-  const { buildBoard } = await import('../../src/ui/board/model');
+  const { buildBoard } = await import('@/shared/board-model');
   const statuses: Status[] = [
     { ...status('task', 1), applicableTypes: ['task'] },
     { ...status('requirement', 2), applicableTypes: ['requirement'] },

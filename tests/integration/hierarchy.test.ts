@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import type { Actor, Id, Scope } from '../../src/server/contracts';
+import type { Actor, Id, Scope } from '@/shared/contracts';
 import { bootstrapAdmin } from '../../src/server/accounts/admin';
 import { createProject } from '../../src/server/projects/access';
 import { withTestDatabase } from '../support/setup-db';

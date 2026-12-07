@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import type { Actor, Id, ItemType } from '../../src/server/contracts';
+import type { Actor, Id, ItemType } from '@/shared/contracts';
 import { db } from '../../src/server/db';
 import { changePassword, login } from '../../src/server/accounts/auth';
 import {

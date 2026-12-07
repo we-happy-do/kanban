@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { TableRow } from '../../src/server/views/queries';
-import { arrangeLeafHierarchy } from '../../src/ui/table/hierarchy';
+import { arrangeLeafHierarchy } from '@/shared/table-hierarchy';
 
 const makeRow = (id: string, number: number, extra: Partial<TableRow> = {}): TableRow => ({
   id,

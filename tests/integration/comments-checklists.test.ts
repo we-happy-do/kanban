@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { bootstrapAdmin, createAccount, disableAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { changePassword, login } from '../../src/server/accounts/auth';
-import type { Actor, Id } from '../../src/server/contracts';
+import type { Actor, Id } from '@/shared/contracts';
 import { digestScope, makeCursor } from '../../src/server/cursor';
 import { db, transaction } from '../../src/server/db';
 import { createProject } from '../../src/server/projects/access';

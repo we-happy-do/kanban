@@ -1,4 +1,5 @@
-import type { ChangeCategory, MemberRow } from '@/server/reporting/types';
+import type { MemberRow } from '@/server/reporting/types';
+import type { ChangeCategory } from '@/shared/reporting-types';
 import type { EventKind } from '@/server/work-items/events';
 
 export type MemberSummary = {

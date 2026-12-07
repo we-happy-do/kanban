@@ -10,7 +10,7 @@ import {
   type Page,
   type Priority,
   type TypeFilter,
-} from '../contracts';
+} from '@/shared/contracts';
 import { digestScope, makeCursor, parseCursor } from '../cursor';
 import { db } from '../db';
 import { eventSelect, type EventRow, type ItemSnapshot } from '../work-items/events';

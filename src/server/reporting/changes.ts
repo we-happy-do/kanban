@@ -9,7 +9,7 @@ import {
   type Page,
   type Scope,
   type TypeFilter,
-} from '../contracts';
+} from '@/shared/contracts';
 import { db } from '../db';
 import { eventSelect, toEvent, type EventRow } from '../work-items/events';
 import { scopeId } from '../work-items/types';

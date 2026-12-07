@@ -10,10 +10,10 @@ import {
   type Scope,
   type StatusCategory,
   type StatusColor,
-} from '../contracts';
+} from '@/shared/contracts';
 import { db, transaction } from '../db';
 import { listVisibleProjects, lockProject, type ProjectRef } from '../projects/access';
-import type { ProjectWorkflowConfig } from '../../ui/workspace/workflow-helpers';
+import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 import { appendEvents } from './events';
 import { listStatuses } from './settings';
 import {

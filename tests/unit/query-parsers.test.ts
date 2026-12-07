@@ -6,7 +6,7 @@ import {
   workloadQueryParsers,
   workspaceQueryParsers,
 } from '../../src/ui/workspace/query-parsers';
-import type { ViewConfig } from '../../src/ui/workspace/view-config-schema';
+import type { ViewConfig } from '@/shared/view-config';
 
 describe('query-parsers', () => {
   it('round_trips_view_config_and_rejects_corrupted_json', () => {

@@ -2,7 +2,7 @@
 
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import type { Priority } from '@/server/contracts';
+import type { Priority } from '@/shared/contracts';
 import { priorityLabels } from '@/ui/table/config';
 
 const priorityOrder: readonly Priority[] = ['low', 'normal', 'high', 'urgent'];

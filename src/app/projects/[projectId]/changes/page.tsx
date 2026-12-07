@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { DomainError, typeFilterSchema } from '@/server/contracts';
+import { DomainError, typeFilterSchema } from '@/shared/contracts';
 import { getProject, requireProject } from '@/server/projects/access';
 import { getIterationChangeSummary, listChanges } from '@/server/reporting/changes';
 import { recentRange } from '@/server/reporting/queries';
@@ -12,8 +12,8 @@ import { ChangesFilterBar } from '@/ui/reporting/changes-filter-bar';
 import { LocalTime } from '@/ui/reporting/local-time';
 import { changeCategoryTone } from '@/ui/reporting/summary';
 import { ProjectHeader } from '@/ui/workspace/project-header';
-import { requirePageActor } from '../../../login/session';
-import { setScopeAction } from '../view-actions';
+import { requirePageActor } from '@/actions/session';
+import { setScopeAction } from '@/actions/project-views';
 
 type Search = { scope?: string; type?: string; from?: string; to?: string; category?: string; cursor?: string };
 

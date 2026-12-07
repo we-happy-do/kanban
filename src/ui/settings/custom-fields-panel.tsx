@@ -6,9 +6,9 @@ import {
   reorderCustomFieldsAction,
   saveCustomFieldAction,
   type CustomFieldActionResult,
-} from '@/app/projects/[projectId]/settings/custom-field-actions';
-import type { Id, StatusColor } from '@/server/contracts';
-import type { CustomFieldDef, CustomFieldType } from '@/server/work-items/types';
+} from '@/actions/project-custom-fields';
+import type { Id, StatusColor } from '@/shared/contracts';
+import type { CustomFieldDef, CustomFieldType } from '@/shared/work-item-types';
 import { SortableHandle, SortableList, SortableRow } from '@/ui/workspace/sortable-list';
 import { statusColorOptions } from '@/ui/workspace/status-colors';
 import { notifySuccess } from '@/ui/workspace/toast';

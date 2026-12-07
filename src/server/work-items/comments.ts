@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
-import { DomainError, idSchema, parse, postgresText, type Actor, type Id, type Page } from '../contracts';
+import { DomainError, idSchema, parse, postgresText, type Actor, type Id, type Page } from '@/shared/contracts';
 import { digestScope, makeCursor, parseCursor } from '../cursor';
 import { db, transaction } from '../db';
 import { listProjectMembers, lockProject, requireProject } from '../projects/access';

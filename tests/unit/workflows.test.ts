@@ -5,7 +5,7 @@ import {
   pickQuickCreateType,
   pickRemappedStatus,
   type ProjectWorkflowConfig,
-} from '../../src/ui/workspace/workflow-helpers';
+} from '@/shared/workflow-helpers';
 
 const status = (
   id: string,

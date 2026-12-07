@@ -2,7 +2,7 @@
 
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import type { ItemType } from '@/server/contracts';
+import type { ItemType } from '@/shared/contracts';
 import { typeLabels } from '@/ui/table/config';
 
 const itemTypeOrder: readonly ItemType[] = ['task', 'requirement', 'defect'];

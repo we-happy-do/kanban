@@ -8,7 +8,7 @@ import {
   type ItemType,
   type Scope,
   type StatusColor,
-} from '../contracts';
+} from '@/shared/contracts';
 import { db, transaction } from '../db';
 import { lockProject, requireProject } from '../projects/access';
 import { moveItemsInTx } from './commands';

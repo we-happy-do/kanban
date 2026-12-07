@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
-import type { ProjectWorkflowConfig } from '../../ui/workspace/workflow-helpers';
+import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 import {
   DomainError,
   idSchema,
@@ -10,7 +10,7 @@ import {
   type Actor,
   type Id,
   type ItemType,
-} from '../contracts';
+} from '@/shared/contracts';
 import { db, transaction } from '../db';
 import { lockProject, requireProject } from '../projects/access';
 

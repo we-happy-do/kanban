@@ -1,4 +1,4 @@
-import { DomainError } from '../contracts';
+import { DomainError } from '@/shared/contracts';
 
 export const DEFAULT_APP_TIMEZONE = 'Asia/Shanghai';
 

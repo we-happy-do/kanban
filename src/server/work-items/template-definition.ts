@@ -11,7 +11,7 @@ import {
   type Id,
   type ItemType,
   type StatusCategory,
-} from '../contracts';
+} from '@/shared/contracts';
 import type { db } from '../db';
 
 const name = z.string().trim().min(1).max(120);
