@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buildServerChildEnv, parseServerMode, prepareServerLaunch } from '../../scripts/dev-server';
 import {
   deriveAllowedDevOrigins,
   loadServerConfigFile,
@@ -196,6 +197,7 @@ describe('configuredAppUrl and sessionCookieOptions LAN dev switch', () => {
   const originalEnv = { ...process.env };
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     process.env = { ...originalEnv };
   });
 
@@ -225,7 +227,6 @@ describe('configuredAppUrl and sessionCookieOptions LAN dev switch', () => {
 
     expect(configuredAppUrl().origin).toBe('http://10.65.77.123:3000');
     expect(sessionCookieOptions().secure).toBe(false);
-    vi.unstubAllEnvs();
   });
 });
 
@@ -260,5 +261,178 @@ describe('next.config.ts allowedDevOrigins integration', () => {
       output: 'standalone',
       agentRules: false,
     });
+  });
+});
+
+describe('dev-server launcher helpers', () => {
+  it('validates server mode and rejects unsupported modes', () => {
+    expect(parseServerMode('dev')).toBe('dev');
+    expect(parseServerMode('start')).toBe('start');
+    expect(() => parseServerMode(undefined)).toThrow(/dev|start/);
+    expect(() => parseServerMode('')).toThrow(/dev|start/);
+    expect(() => parseServerMode('build')).toThrow(/dev|start/);
+  });
+
+  it('normalizes dev child env and strips dev origin overrides in start mode', () => {
+    const resolved = {
+      hostname: '0.0.0.0',
+      port: 3000,
+      appBaseUrl: 'http://10.65.77.123:3000',
+      allowInsecureDevOrigin: true,
+      allowedDevOrigins: ['10.65.77.123', '10.65.77.124'],
+      hasExplicitAppBaseUrl: true,
+    };
+
+    expect(buildServerChildEnv('dev', resolved, { PATH: '/usr/bin' })).toEqual({
+      PATH: '/usr/bin',
+      APP_BASE_URL: 'http://10.65.77.123:3000',
+      ALLOW_INSECURE_DEV_ORIGIN: '1',
+      ALLOWED_DEV_ORIGINS: '10.65.77.123,10.65.77.124',
+    });
+
+    expect(
+      buildServerChildEnv(
+        'dev',
+        { ...resolved, allowInsecureDevOrigin: false, allowedDevOrigins: [] },
+        { PATH: '/usr/bin' },
+      ),
+    ).toEqual({
+      PATH: '/usr/bin',
+      APP_BASE_URL: 'http://10.65.77.123:3000',
+      ALLOW_INSECURE_DEV_ORIGIN: '0',
+      ALLOWED_DEV_ORIGINS: '',
+    });
+
+    expect(
+      buildServerChildEnv('start', resolved, {
+        PATH: '/usr/bin',
+        ALLOW_INSECURE_DEV_ORIGIN: '1',
+        ALLOWED_DEV_ORIGINS: '10.65.77.123',
+      }),
+    ).toEqual({
+      PATH: '/usr/bin',
+    });
+
+    expect(
+      buildServerChildEnv('start', resolved, {
+        PATH: '/usr/bin',
+        APP_BASE_URL: 'https://kanban.example.com',
+        ALLOW_INSECURE_DEV_ORIGIN: '1',
+        ALLOWED_DEV_ORIGINS: '10.65.77.123',
+      }),
+    ).toEqual({
+      PATH: '/usr/bin',
+      APP_BASE_URL: 'https://kanban.example.com',
+    });
+  });
+
+  it('treats default config.json as optional and rejects missing explicit --config', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'dev-server-launch-'));
+    try {
+      const withoutConfig = prepareServerLaunch({
+        modeRaw: 'dev',
+        argv: ['--port', '4100', '--turbopack'],
+        cwd: dir,
+        env: {},
+      });
+      expect(withoutConfig.resolved).toEqual({
+        hostname: '127.0.0.1',
+        port: 4100,
+        appBaseUrl: 'http://127.0.0.1:4100',
+        allowInsecureDevOrigin: false,
+        allowedDevOrigins: [],
+        hasExplicitAppBaseUrl: false,
+      });
+      expect(withoutConfig.nextArgs).toEqual([
+        path.join('node_modules', 'next', 'dist', 'bin', 'next'),
+        'dev',
+        '--hostname',
+        '127.0.0.1',
+        '--port',
+        '4100',
+        '--turbopack',
+      ]);
+      expect(withoutConfig.loginNotice).toBe('打开 http://127.0.0.1:4100/login 登录。');
+      expect(withoutConfig.lanHint).toBeUndefined();
+
+      expect(() =>
+        prepareServerLaunch({
+          modeRaw: 'dev',
+          argv: ['--config', './missing.json'],
+          cwd: dir,
+          env: {},
+        }),
+      ).toThrow(/missing\.json/);
+
+      writeFileSync(
+        path.join(dir, 'config.json'),
+        JSON.stringify({
+          hostname: '0.0.0.0',
+          port: 3000,
+          appBaseUrl: 'http://10.65.77.123:3000',
+          allowInsecureDevOrigin: true,
+          allowedDevOrigins: ['10.65.77.124'],
+        }),
+        'utf8',
+      );
+
+      const withDefaultConfig = prepareServerLaunch({
+        modeRaw: 'dev',
+        argv: ['--port', '4200'],
+        cwd: dir,
+        env: {},
+      });
+      expect(withDefaultConfig.resolved).toEqual({
+        hostname: '0.0.0.0',
+        port: 4200,
+        appBaseUrl: 'http://10.65.77.123:3000',
+        allowInsecureDevOrigin: true,
+        allowedDevOrigins: ['10.65.77.123', '10.65.77.124'],
+        hasExplicitAppBaseUrl: true,
+      });
+      expect(withDefaultConfig.lanHint).toBeUndefined();
+      expect(withDefaultConfig.loginNotice).toBe('打开 http://10.65.77.123:3000/login 登录。');
+
+      const startLaunch = prepareServerLaunch({
+        modeRaw: 'start',
+        argv: [],
+        cwd: dir,
+        env: {
+          ALLOW_INSECURE_DEV_ORIGIN: '1',
+          ALLOWED_DEV_ORIGINS: '10.65.77.123',
+        },
+      });
+      expect(startLaunch.env).toEqual({});
+      expect(startLaunch.lanHint).toBeUndefined();
+      expect(startLaunch.loginNotice).toBeUndefined();
+      expect(startLaunch.nextArgs).toEqual([
+        path.join('node_modules', 'next', 'dist', 'bin', 'next'),
+        'start',
+        '--hostname',
+        '0.0.0.0',
+        '--port',
+        '3000',
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('emits a LAN hint in dev mode when binding wildcard without explicit appBaseUrl', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'dev-server-wildcard-'));
+    try {
+      for (const host of ['0.0.0.0', '::', '[::]']) {
+        const launch = prepareServerLaunch({
+          modeRaw: 'dev',
+          argv: ['--hostname', host],
+          cwd: dir,
+          env: {},
+        });
+        expect(launch.lanHint).toMatch(/appBaseUrl/);
+        expect(launch.lanHint).toMatch(/ALLOW_INSECURE_DEV_ORIGIN=1/);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

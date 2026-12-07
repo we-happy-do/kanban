@@ -7,9 +7,9 @@
     "node": "24.x"
   },
   "scripts": {
-    "dev": "next dev",
+    "dev": "tsx scripts/dev-server.ts dev",
     "build": "next build",
-    "start": "next start",
+    "start": "tsx scripts/dev-server.ts start",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",

@@ -21,6 +21,19 @@ npm run dev -- --hostname 127.0.0.1
 
 打开 `http://127.0.0.1:3000/login`。密码通过权限受限、单行文本的私密输入提供，不要放在命令行参数中。
 
+### 端口、主机与局域网开发访问
+
+`npm run dev`、`npm run start` 以及 `setup.sh` / `setup.fish` 均支持 `--port <port>`（`-p`）与 `--hostname <host>`（`-H`），默认监听 `127.0.0.1:3000`；`npm run dev` / `npm run start` 还支持 `--config <path>` 指定配置文件。配置优先级为：`CLI 参数 > 环境变量 > config.json > 默认值`。
+
+如需在局域网内通过 HTTP 访问本地开发服务器，可复制 [config.example.json](config.example.json) 为本地 `config.json`（已在 `.gitignore` 中忽略）：
+
+```sh
+cp config.example.json config.json
+npm run dev
+```
+
+按本机局域网 IP 修改其中的 `hostname`、`port`、`appBaseUrl`、`allowInsecureDevOrigin: true` 与 `allowedDevOrigins`；`npm run start` 会自动剥离 `ALLOW_INSECURE_DEV_ORIGIN` 与 `ALLOWED_DEV_ORIGINS`，生产环境非环回地址仍强制要求 `https://`。
+
 ## 格式化与校验
 
 `npm run format` 格式化受支持的文件。`npm ci` 会安装提交钩子，用 Prettier 格式化暂存的受支持文件，并用 ESLint 检查暂存的 JavaScript 和 TypeScript 文件。
