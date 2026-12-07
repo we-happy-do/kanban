@@ -14,6 +14,7 @@ import {
 } from '@/shared/contracts';
 import { db, transaction } from '../db';
 import { planTemplate, visibleTemplate, writeTemplate } from '../work-items/template-definition';
+import { cloneProjectConfigurationInTx, projectCloneOptionsSchema, type ProjectCloneOptions } from './clone';
 
 export type ProjectRef = {
   id: Id;
@@ -34,17 +35,23 @@ export type Permission = 'read' | 'write' | 'admin';
 export type ProjectRole = 'admin' | 'member';
 export type ProjectMember = { id: Id; displayName: string; role: ProjectRole; active: boolean };
 type Queryer = Pick<typeof db, 'query'>;
-const projectInput = z.object({
-  code: z
-    .string()
-    .trim()
-    .regex(/^[A-Z0-9]{1,12}$/),
-  name: postgresText.trim().min(1).max(120),
-  description: postgresText.trim().max(500).optional(),
-  color: projectColorSchema.nullable().optional(),
-  adminUserId: idSchema,
-  templateId: idSchema.optional(),
-});
+const projectInput = z
+  .object({
+    code: z
+      .string()
+      .trim()
+      .regex(/^[A-Z0-9]{1,12}$/),
+    name: postgresText.trim().min(1).max(120),
+    description: postgresText.trim().max(500).optional(),
+    color: projectColorSchema.nullable().optional(),
+    adminUserId: idSchema,
+    templateId: idSchema.optional(),
+    cloneFromProjectId: idSchema.optional(),
+    cloneOptions: projectCloneOptionsSchema.optional(),
+  })
+  .refine((data) => !(data.templateId && data.cloneFromProjectId), {
+    message: '流程模板与克隆项目不能同时指定',
+  });
 
 export async function requireProject(
   actor: Actor,
@@ -165,6 +172,8 @@ export async function createProject(
     color?: ProjectColor | null;
     adminUserId: Id;
     templateId?: Id;
+    cloneFromProjectId?: Id;
+    cloneOptions?: ProjectCloneOptions;
   },
 ): Promise<ProjectRef> {
   const input = parse(projectInput, raw);
@@ -191,7 +200,9 @@ export async function createProject(
       input.adminUserId,
     ]);
     await client.query('insert into project_counters(project_id) values ($1)', [id]);
-    if (input.templateId) {
+    if (input.cloneFromProjectId) {
+      await cloneProjectConfigurationInTx(client, input.cloneFromProjectId, id, input.cloneOptions);
+    } else if (input.templateId) {
       const template = await visibleTemplate(client, null, input.templateId);
       await writeTemplate(client, id, template.definition, planTemplate(template, []));
     } else {
