@@ -195,6 +195,59 @@ export async function supplementProjectAdmin(actor: Actor, projectId: Id, userId
   });
 }
 
+export async function updateWorkspaceProjectAdmin(
+  actor: Actor,
+  projectId: Id,
+  userId: Id,
+  targetRole: 'member' | null,
+): Promise<void> {
+  if (!idSchema.safeParse(projectId).success) throw new DomainError('not_found');
+  const parsedUserId = parse(idSchema, userId);
+  await transaction(async (client) => {
+    await lockWorkspace(client);
+    await requireWorkspaceAdmin(actor, client);
+    const {
+      rows: [project],
+    } = await client.query<{ id: Id; archived_at: Date | null }>(
+      'select id, archived_at from projects where id=$1 for update',
+      [projectId],
+    );
+    if (!project) throw new DomainError('not_found');
+
+    const { rowCount: isCurrentAdmin } = await client.query(
+      `select 1 from project_members
+       where project_id=$1 and user_id=$2 and role='admin' and exited_at is null`,
+      [projectId, parsedUserId],
+    );
+    if (!isCurrentAdmin) throw new DomainError('not_found');
+
+    if (targetRole === 'member') {
+      await client.query(
+        `update project_members set role='member'
+         where project_id=$1 and user_id=$2 and exited_at is null`,
+        [projectId, parsedUserId],
+      );
+    } else {
+      await client.query(
+        `update project_members set exited_at=clock_timestamp()
+         where project_id=$1 and user_id=$2 and exited_at is null`,
+        [projectId, parsedUserId],
+      );
+    }
+
+    if (project.archived_at === null) {
+      try {
+        await ensureProjectAdmin(client, projectId);
+      } catch (error) {
+        if (error instanceof DomainError && error.code === 'conflict') {
+          throw new DomainError('conflict', '活跃项目至少保留一位已设置密码的有效管理员，请先补位后再操作');
+        }
+        throw error;
+      }
+    }
+  });
+}
+
 export async function addProjectMember(actor: Actor, projectId: Id, rawLogin: string) {
   const login = parse(loginSchema, rawLogin);
   return transaction(async (client) => {
