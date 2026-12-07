@@ -220,6 +220,7 @@ export async function deleteProject(
     await client.query('delete from saved_views where project_id=$1', [projectId]);
     await client.query('delete from range_preferences where project_id=$1', [projectId]);
     await client.query('delete from project_favorites where project_id=$1', [projectId]);
+    await client.query('delete from project_item_templates where project_id=$1', [projectId]);
     await client.query('delete from statuses where project_id=$1', [projectId]);
     await client.query('delete from iterations where project_id=$1', [projectId]);
     await client.query('delete from project_counters where project_id=$1', [projectId]);

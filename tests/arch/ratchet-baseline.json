@@ -10,7 +10,8 @@
     "008_hierarchy_fields.sql": "1dec0826c611f5534d02be514957a591316f2c7ea4c242f9ba042c2be421af89",
     "009_schedule_estimates.sql": "c7c42c7a161eee68496fc8e9129f129db49c330f30a3703c6c8b39fa9bc7fa5c",
     "010_workload_capacity.sql": "b8805bff54f16ab869166c2bf210f4236b17468fdc901fca7ca473b0a0c08bc4",
-    "011_project_lifecycle.sql": "1229ddcb070b0e4ce7a17754227861887f651467f1cf108b9657a948ed177443"
+    "011_project_lifecycle.sql": "1229ddcb070b0e4ce7a17754227861887f651467f1cf108b9657a948ed177443",
+    "012_project_item_templates.sql": "41483aba1126ab86bf6b0c9e5a685e994295453d2415a5953959aa6394aab50b"
   },
   "legacyCssMaxLines": {
     "src/ui/workspace/workspace.css": 1026,

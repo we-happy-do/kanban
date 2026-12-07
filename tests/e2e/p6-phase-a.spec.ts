@@ -31,7 +31,6 @@ test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控�
 
   let alphaId = '';
   let betaId = '';
-  let gammaId = '';
   let alphaActiveIterId = '';
   let alphaHistIterId = '';
   let alphaItemId = '';
@@ -73,7 +72,6 @@ test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控�
       });
 
       const gamma = await createProject(root, { code: 'GAM', name: '伽马临时演练', adminUserId: root.userId });
-      gammaId = gamma.id;
 
       const histIter = await saveIteration(root, alpha.id, {
         name: '历史迭代 S0',
