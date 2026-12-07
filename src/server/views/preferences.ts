@@ -36,6 +36,15 @@ export async function rememberScope(actor: Actor, projectId: Id, raw: Scope) {
   if (actor.kind !== 'user') throw new DomainError('forbidden');
   const scope = parse(scopeSchema, raw);
   await transaction(async (client) => {
+    await requireProject(actor, projectId, 'read', client);
+    const {
+      rows: [project],
+    } = await client.query<{ archived_at: Date | null }>('select archived_at from projects where id=$1', [projectId]);
+    if (!project) throw new DomainError('not_found');
+    if (project.archived_at) {
+      await requireScope(projectId, scope, { sql: client });
+      return;
+    }
     await lockProject(client, actor, projectId, 'write');
     await requireScope(projectId, scope, { sql: client });
     await client.query(

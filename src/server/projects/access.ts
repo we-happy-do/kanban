@@ -1,11 +1,35 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
-import { type Actor, type Id, DomainError, idSchema, itemTypeSchema, parse } from '@/shared/contracts';
+import {
+  type Actor,
+  type Id,
+  type ProjectColor,
+  DomainError,
+  idSchema,
+  itemTypeSchema,
+  parse,
+  postgresText,
+  projectColorSchema,
+} from '@/shared/contracts';
 import { db, transaction } from '../db';
 import { planTemplate, visibleTemplate, writeTemplate } from '../work-items/template-definition';
 
-export type ProjectRef = { id: Id; code: string; name: string };
+export type ProjectRef = {
+  id: Id;
+  code: string;
+  name: string;
+  description: string;
+  color: ProjectColor | null;
+  archivedAt: string | null;
+};
+export type ProjectDbRow = Omit<ProjectRef, 'archivedAt'> & { archivedAt: Date | null };
+export const projectColumns = 'id,code,name,description,color,archived_at as "archivedAt"';
+export const projectColumnsWithAlias = (alias: string) =>
+  `${alias}.id,${alias}.code,${alias}.name,${alias}.description,${alias}.color,${alias}.archived_at as "archivedAt"`;
+export function mapProjectRow(row: ProjectDbRow): ProjectRef {
+  return { ...row, archivedAt: row.archivedAt?.toISOString() ?? null };
+}
 export type Permission = 'read' | 'write' | 'admin';
 export type ProjectRole = 'admin' | 'member';
 export type ProjectMember = { id: Id; displayName: string; role: ProjectRole; active: boolean };
@@ -15,7 +39,9 @@ const projectInput = z.object({
     .string()
     .trim()
     .regex(/^[A-Z0-9]{1,12}$/),
-  name: z.string().trim().min(1).max(120),
+  name: postgresText.trim().min(1).max(120),
+  description: postgresText.trim().max(500).optional(),
+  color: projectColorSchema.nullable().optional(),
   adminUserId: idSchema,
   templateId: idSchema.optional(),
 });
@@ -43,31 +69,60 @@ export async function requireProject(
   if (permission === 'admin' && member.role !== 'admin') throw new DomainError('forbidden');
 }
 
-export async function lockProject(client: PoolClient, actor: Actor, projectId: Id, permission: 'write' | 'admin') {
+export async function lockProject(
+  client: PoolClient,
+  actor: Actor,
+  projectId: Id,
+  permission: 'write' | 'admin',
+  options?: { allowArchived?: boolean },
+): Promise<void> {
   await requireProject(actor, projectId, permission, client);
-  await client.query('select id from projects where id=$1 for update', [projectId]);
+  const {
+    rows: [row],
+  } = await client.query<{ archived_at: Date | null }>('select archived_at from projects where id=$1 for update', [
+    projectId,
+  ]);
+  if (!row) throw new DomainError('not_found');
+  if (row.archived_at && !options?.allowArchived) {
+    throw new DomainError('conflict', '项目已归档，当前为只读状态');
+  }
   await requireProject(actor, projectId, permission, client);
 }
 
-export async function listVisibleProjects(actor: Actor): Promise<ProjectRef[]> {
-  const query =
-    actor.kind === 'token'
-      ? db.query<ProjectRef>('select id,code,name from projects where id=$1 order by code', [actor.projectId])
-      : db.query<ProjectRef>(
-          `select p.id,p.code,p.name from projects p join project_members m on m.project_id=p.id join accounts a on a.id=m.user_id
-      where m.user_id=$1 and m.exited_at is null and a.disabled_at is null and a.password_hash is not null order by p.code`,
-          [actor.userId],
-        );
-  return (await query).rows;
+export async function listVisibleProjects(
+  actor: Actor,
+  options?: { includeArchived?: boolean },
+): Promise<ProjectRef[]> {
+  if (actor.kind === 'token') {
+    const { rows } = await db.query<ProjectDbRow>(`select ${projectColumns} from projects where id=$1 order by code`, [
+      actor.projectId,
+    ]);
+    return rows.map(mapProjectRow);
+  }
+  const includeArchived = options?.includeArchived ?? false;
+  const { rows } = await db.query<ProjectDbRow>(
+    `select ${projectColumnsWithAlias('p')}
+     from projects p
+     join project_members m on m.project_id=p.id
+     join accounts a on a.id=m.user_id
+     where m.user_id=$1
+       and m.exited_at is null
+       and a.disabled_at is null
+       and a.password_hash is not null
+       ${includeArchived ? '' : 'and p.archived_at is null'}
+     order by p.archived_at is not null asc, p.code asc`,
+    [actor.userId],
+  );
+  return rows.map(mapProjectRow);
 }
 
 export async function getProject(actor: Actor, projectId: Id): Promise<ProjectRef> {
   await requireProject(actor, projectId, 'read');
   const {
     rows: [project],
-  } = await db.query<ProjectRef>('select id,code,name from projects where id=$1', [projectId]);
+  } = await db.query<ProjectDbRow>(`select ${projectColumns} from projects where id=$1`, [projectId]);
   if (!project) throw new DomainError('not_found');
-  return project;
+  return mapProjectRow(project);
 }
 
 export async function listProjectMembers(actor: Actor, projectId: Id): Promise<ProjectMember[]> {
@@ -103,7 +158,14 @@ export async function requireActiveAccount(client: PoolClient, userId: Id) {
 
 export async function createProject(
   actor: Actor,
-  raw: { code: string; name: string; adminUserId: Id; templateId?: Id },
+  raw: {
+    code: string;
+    name: string;
+    description?: string;
+    color?: ProjectColor | null;
+    adminUserId: Id;
+    templateId?: Id;
+  },
 ): Promise<ProjectRef> {
   const input = parse(projectInput, raw);
   return transaction(async (client) => {
@@ -118,10 +180,10 @@ export async function createProject(
     const id = randomUUID();
     const {
       rows: [project],
-    } = await client.query<ProjectRef>(
-      `insert into projects(id,code,name) values ($1,$2,$3)
-      on conflict (code) do nothing returning id,code,name`,
-      [id, input.code, input.name],
+    } = await client.query<ProjectDbRow>(
+      `insert into projects(id,code,name,description,color) values ($1,$2,$3,$4,$5)
+      on conflict (code) do nothing returning ${projectColumns}`,
+      [id, input.code, input.name, input.description ?? '', input.color ?? null],
     );
     if (!project) throw new DomainError('conflict');
     await client.query(`insert into project_members(project_id,user_id,role) values ($1,$2,'admin')`, [
@@ -145,6 +207,6 @@ export async function createProject(
         [id, defaultId, itemTypeSchema.options],
       );
     }
-    return project;
+    return mapProjectRow(project);
   });
 }

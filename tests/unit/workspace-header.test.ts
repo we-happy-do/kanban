@@ -84,7 +84,7 @@ test('renders_header_tabs_and_scope_trigger_with_decorative_svg_icons_and_preser
   const { ProjectHeader } = await import('../../src/ui/workspace/project-header');
   const html = renderToStaticMarkup(
     createElement(ProjectHeader, {
-      project: { id: pid, name: '核心平台', code: 'CORE' },
+      project: { id: pid, name: '核心平台', code: 'CORE', description: '', color: null, archivedAt: null },
       scope: { kind: 'iteration', iterationId: iterId },
       iterations: [
         {

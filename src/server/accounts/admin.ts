@@ -4,10 +4,13 @@ import { z } from 'zod';
 import { type Actor, type Id, DomainError, idSchema, parse } from '@/shared/contracts';
 import { db, transaction } from '../db';
 import {
+  type ProjectDbRow,
   type ProjectRef,
   type ProjectRole,
   lockProject,
   lockWorkspace,
+  mapProjectRow,
+  projectColumnsWithAlias,
   requireActiveAccount,
   requireWorkspaceAdmin,
 } from '../projects/access';
@@ -103,12 +106,14 @@ export async function listWorkspaceProjects(
   actor: Actor,
 ): Promise<Array<ProjectRef & { administrators: Array<{ id: Id; displayName: string }> }>> {
   await requireWorkspaceAdmin(actor);
-  return (
-    await db.query<ProjectRef & { administrators: Array<{ id: Id; displayName: string }> }>(`select p.id,p.code,p.name,
+  const { rows } = await db.query<
+    ProjectDbRow & { administrators: Array<{ id: Id; displayName: string }> }
+  >(`select ${projectColumnsWithAlias('p')},
     coalesce((select json_agg(json_build_object('id',a.id,'displayName',a.display_name) order by a.display_name,a.id)
       from project_members m join accounts a on a.id=m.user_id where m.project_id=p.id and m.role='admin'
-      and m.exited_at is null and a.disabled_at is null),'[]') as administrators from projects p order by code`)
-  ).rows;
+      and m.exited_at is null and a.disabled_at is null),'[]') as administrators
+    from projects p order by p.archived_at is not null asc, p.code asc`);
+  return rows.map((row) => ({ ...mapProjectRow(row), administrators: row.administrators }));
 }
 
 async function ensureWorkspaceAdmin(client: PoolClient) {
@@ -122,7 +127,7 @@ async function ensureWorkspaceAdmin(client: PoolClient) {
     throw new DomainError('conflict');
 }
 
-async function ensureProjectAdmin(client: PoolClient, projectId: Id) {
+export async function ensureProjectAdmin(client: PoolClient, projectId: Id) {
   if (
     !(
       await client.query(
@@ -149,7 +154,7 @@ async function lockAccountProjects(client: PoolClient, userId: Id) {
   return (
     await client.query<{ id: Id }>(
       `select p.id from projects p join project_members m on m.project_id=p.id
-    where m.user_id=$1 and m.exited_at is null order by p.id for update of p`,
+    where m.user_id=$1 and m.exited_at is null and p.archived_at is null order by p.id for update of p`,
       [userId],
     )
   ).rows;

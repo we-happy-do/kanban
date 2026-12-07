@@ -259,6 +259,7 @@ components:
         id: { type: string, format: uuid }
         code: { type: string }
         name: { type: string }
+        archivedAt: { type: [string, 'null'], format: date-time }
         url: { type: string, format: uri }
     Iteration:
       type: object
