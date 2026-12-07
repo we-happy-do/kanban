@@ -1,13 +1,16 @@
 import Link from 'next/link';
 import { canAdministerWorkspace } from '@/server/accounts/admin';
-import { listVisibleProjects } from '@/server/projects/access';
+import { listProjectCards } from '@/server/projects/favorites';
+import { ProjectsHome } from '@/ui/projects/projects-home';
 import { AppTopBar } from '@/ui/shell/app-topbar';
 import { signOut } from '@/actions/auth';
 import { requirePageActor } from '@/actions/session';
 
 export default async function ProjectsPage() {
   const actor = await requirePageActor();
-  const [projects, admin] = await Promise.all([listVisibleProjects(actor), canAdministerWorkspace(actor)]);
+  const [projects, admin] = await Promise.all([listProjectCards(actor), canAdministerWorkspace(actor)]);
+  const activeCount = projects.filter((p) => !p.archivedAt).length;
+  const archivedCount = projects.length - activeCount;
 
   return (
     <div className="ws-page">
@@ -42,27 +45,15 @@ export default async function ProjectsPage() {
           <h1 className="projects-title">我的项目</h1>
           <p className="projects-subtitle">
             {projects.length > 0
-              ? `共 ${projects.length} 个可访问项目 · 选择项目进入工作台`
+              ? archivedCount > 0
+                ? `共 ${activeCount} 个活跃项目、${archivedCount} 个已归档项目 · 选择项目进入工作台`
+                : `共 ${projects.length} 个可访问项目 · 选择项目进入工作台`
               : '当前账号暂无已分配的项目'}
           </p>
         </div>
 
         {projects.length > 0 ? (
-          <ul className="projects-grid">
-            {projects.map((p) => (
-              <li key={p.id} className="project-card">
-                <Link href={`/projects/${p.id}`} className="project-card-link">
-                  <div>
-                    <div className="project-card-meta">
-                      <span className="ws-project-code">{p.code}</span>
-                    </div>
-                    <h2 className="project-card-title">{p.name}</h2>
-                  </div>
-                  <span className="project-card-cta">进入工作台 →</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <ProjectsHome projects={projects} />
         ) : (
           <div className="app-card projects-empty">
             <p className="projects-empty-text">暂无项目。请联系管理员。</p>
