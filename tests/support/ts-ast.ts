@@ -7,7 +7,7 @@ import ts from 'typescript';
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 const FORBIDDEN_COMMENT_PATTERN =
-  /(?:\beslint-disable(?:-next-line|-line)?\b|@(?:ts-ignore|ts-expect-error|ts-nocheck)\b)/g;
+  /(?:\beslint-disable(?:-next-line|-line)?\b|(?<!\w)@(?:ts-ignore|ts-expect-error|ts-nocheck)\b)/g;
 
 export function listFiles(dir: string, predicate: (relPath: string) => boolean): string[] {
   const rootDir = path.isAbsolute(dir) ? dir : path.join(REPO_ROOT, dir);
@@ -49,36 +49,65 @@ export function sha256File(absPath: string): string {
   return createHash('sha256').update(readFileSync(absPath)).digest('hex');
 }
 
-function getLineNumberAtOffset(content: string, offset: number): number {
-  let line = 1;
-  for (let i = 0; i < offset; i += 1) {
-    if (content.charCodeAt(i) === 10) {
-      line += 1;
-    }
+function getScriptKind(filePath: string): ts.ScriptKind {
+  if (filePath.endsWith('.tsx')) {
+    return ts.ScriptKind.TSX;
   }
-  return line;
+  if (filePath.endsWith('.jsx')) {
+    return ts.ScriptKind.JSX;
+  }
+  if (filePath.endsWith('.js') || filePath.endsWith('.mjs') || filePath.endsWith('.cjs')) {
+    return ts.ScriptKind.JS;
+  }
+  return ts.ScriptKind.TS;
 }
 
 export function scanForbiddenComments(filePath: string, content: string): Array<{ line: number; token: string }> {
-  const languageVariant =
-    filePath.endsWith('.tsx') || filePath.endsWith('.jsx') ? ts.LanguageVariant.JSX : ts.LanguageVariant.Standard;
-  const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, languageVariant, content);
-  const hits: Array<{ line: number; token: string }> = [];
+  const scriptKind = getScriptKind(filePath);
+  const sourceFile = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true, scriptKind);
+  const commentRangesByKey = new Map<string, ts.CommentRange>();
+  const jsxTextSpans: Array<{ pos: number; end: number }> = [];
 
-  let token = scanner.scan();
-  while (token !== ts.SyntaxKind.EndOfFileToken) {
-    if (token === ts.SyntaxKind.SingleLineCommentTrivia || token === ts.SyntaxKind.MultiLineCommentTrivia) {
-      const commentStart = scanner.getTokenPos();
-      const commentText = scanner.getTokenText();
-      for (const match of commentText.matchAll(FORBIDDEN_COMMENT_PATTERN)) {
-        const matchOffset = commentStart + (match.index ?? 0);
-        hits.push({
-          line: getLineNumberAtOffset(content, matchOffset),
-          token: match[0],
-        });
+  function recordRanges(ranges: ts.CommentRange[] | undefined) {
+    if (!ranges) {
+      return;
+    }
+    for (const range of ranges) {
+      const key = `${range.pos}:${range.end}`;
+      if (!commentRangesByKey.has(key)) {
+        commentRangesByKey.set(key, range);
       }
     }
-    token = scanner.scan();
+  }
+
+  function visit(node: ts.Node) {
+    if (node.kind === ts.SyntaxKind.JsxText) {
+      jsxTextSpans.push({ pos: node.pos, end: node.end });
+    } else {
+      recordRanges(ts.getLeadingCommentRanges(content, node.pos));
+      recordRanges(ts.getTrailingCommentRanges(content, node.end));
+    }
+    for (const child of node.getChildren(sourceFile)) {
+      visit(child);
+    }
+  }
+
+  visit(sourceFile);
+
+  const commentRanges = Array.from(commentRangesByKey.values())
+    .filter((range) => !jsxTextSpans.some((span) => range.pos >= span.pos && range.end <= span.end))
+    .sort((a, b) => a.pos - b.pos);
+
+  const hits: Array<{ line: number; token: string }> = [];
+  for (const range of commentRanges) {
+    const commentText = content.slice(range.pos, range.end);
+    for (const match of commentText.matchAll(FORBIDDEN_COMMENT_PATTERN)) {
+      const matchOffset = range.pos + (match.index ?? 0);
+      hits.push({
+        line: sourceFile.getLineAndCharacterOfPosition(matchOffset).line + 1,
+        token: match[0],
+      });
+    }
   }
 
   return hits;
@@ -182,9 +211,12 @@ function unwrapExpression(expr: ts.Expression): ts.Expression {
   return current;
 }
 
-function isFunctionValue(expr: ts.Expression): boolean {
+function unwrapFunctionExpression(expr: ts.Expression): ts.ArrowFunction | ts.FunctionExpression | null {
   const unwrapped = unwrapExpression(expr);
-  return ts.isArrowFunction(unwrapped) || ts.isFunctionExpression(unwrapped);
+  if (ts.isArrowFunction(unwrapped) || ts.isFunctionExpression(unwrapped)) {
+    return unwrapped;
+  }
+  return null;
 }
 
 function collectDirectCalls(node: ts.Node): Set<string> {
@@ -216,6 +248,9 @@ export function analyzeServerActionExports(filePath: string, content: string): S
 
   for (const stmt of sourceFile.statements) {
     if (ts.isFunctionDeclaration(stmt)) {
+      if (!stmt.body) {
+        continue;
+      }
       if (stmt.name) {
         const name = stmt.name.text;
         localFunctions.set(name, stmt);
@@ -230,17 +265,26 @@ export function analyzeServerActionExports(filePath: string, content: string): S
       continue;
     }
 
+    if (ts.isExportAssignment(stmt) && !stmt.isExportEquals) {
+      const fnNode = unwrapFunctionExpression(stmt.expression);
+      if (fnNode && !exportedNames.has('default')) {
+        exportedNames.add('default');
+        exportedEntries.push({ exportName: 'default', localName: 'default', node: fnNode });
+      }
+      continue;
+    }
+
     if (ts.isVariableStatement(stmt)) {
       const isExported = hasExportModifier(stmt);
       for (const decl of stmt.declarationList.declarations) {
         if (!ts.isIdentifier(decl.name) || !decl.initializer) {
           continue;
         }
-        if (!isFunctionValue(decl.initializer)) {
+        const fnNode = unwrapFunctionExpression(decl.initializer);
+        if (!fnNode) {
           continue;
         }
         const name = decl.name.text;
-        const fnNode = unwrapExpression(decl.initializer);
         localFunctions.set(name, fnNode);
         if (isExported && !exportedNames.has(name)) {
           exportedNames.add(name);

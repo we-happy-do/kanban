@@ -197,18 +197,36 @@ describe('仓库架构守卫与存量棘轮', () => {
   });
 
   it('forbids_lint_and_type_suppression_comments_in_src', () => {
-    // 纯函数自测：验证注释检出、字符串字面量不误报，以及 countFileLines 对 LF/CRLF/无尾换行的准确性
+    // 纯函数自测：验证注释检出、多插值模板字符串/JSX 后注释不漏检、邮箱与字符串字面量不误报，以及 countFileLines 准确性
     const sample = [
       'const safe = "eslint-disable @ts-ignore";',
+      '// contact foo@ts-ignore.com',
       '// eslint-disable-next-line @typescript-eslint/no-explicit-any',
       'const a = 1;',
       '/* @ts-ignore 临时绕过 */',
       'export const b = a + 1;',
     ].join('\n');
     expect(scanForbiddenComments('sample.ts', sample)).toEqual([
-      { line: 2, token: 'eslint-disable-next-line' },
-      { line: 4, token: '@ts-ignore' },
+      { line: 3, token: 'eslint-disable-next-line' },
+      { line: 5, token: '@ts-ignore' },
     ]);
+
+    const tsxSample = [
+      'export function Demo({ a, b }: { a: string; b: string }) {',
+      '  const t = `${a} ${b}`;',
+      "  const view = <div>It's // @ts-ignore {t}</div>;",
+      '  // @ts-ignore',
+      '  return view;',
+      '}',
+    ].join('\n');
+    expect(scanForbiddenComments('sample.tsx', tsxSample)).toEqual([{ line: 4, token: '@ts-ignore' }]);
+
+    const workTablePath = 'src/ui/table/work-table.tsx';
+    const workTableContent = readFileSync(path.join(REPO_ROOT, workTablePath), 'utf8');
+    const workTableWithIgnore = `${workTableContent}\n// @ts-ignore\n`;
+    const workTableHits = scanForbiddenComments(workTablePath, workTableWithIgnore);
+    expect(workTableHits).toEqual([{ line: countFileLines(workTableWithIgnore), token: '@ts-ignore' }]);
+
     expect(countFileLines('')).toBe(0);
     expect(countFileLines('a')).toBe(1);
     expect(countFileLines('a\n')).toBe(1);
@@ -239,7 +257,7 @@ describe('仓库架构守卫与存量棘轮', () => {
       devDependencies?: Record<string, string>;
     };
     const bannedSet = new Set(baseline.bannedPackages);
-    const bannedPrefixes = ['@mui/', '@chakra-ui/', '@emotion/'];
+    const bannedPrefixes = ['@mui/', '@chakra-ui/', '@arco-design/', '@emotion/'];
     const violations: string[] = [];
 
     const sections: Array<['dependencies' | 'devDependencies', Record<string, string> | undefined]> = [
@@ -276,7 +294,9 @@ describe("'use server' AST 安全守卫", () => {
       '  return mutate();',
       '}',
       '',
-      'export async function directOk() {',
+      'export async function directOk(id: string): Promise<void>;',
+      'export async function directOk(id?: string): Promise<void> {',
+      '  void id;',
       '  await requireSameOrigin();',
       '  await requirePageActor();',
       '}',
@@ -292,6 +312,11 @@ describe("'use server' AST 安全守卫", () => {
       'export async function missingActor() {',
       '  await requireSameOrigin();',
       '}',
+      '',
+      'export default async () => {',
+      '  await requireSameOrigin();',
+      '  await requireBusinessActor();',
+      '};',
     ].join('\n');
 
     const serverSourceFile = ts.createSourceFile(
@@ -325,6 +350,11 @@ describe("'use server' AST 安全守卫", () => {
       name: 'missingActor',
       callsSameOrigin: true,
       callsActorGuard: false,
+    });
+    expect(byName.get('default')).toEqual({
+      name: 'default',
+      callsSameOrigin: true,
+      callsActorGuard: true,
     });
 
     const plainSourceFile = ts.createSourceFile(
