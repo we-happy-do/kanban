@@ -14,6 +14,7 @@
     "format:check": "prettier --check .",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test:unit",
     "prepare": "node .husky/install.mjs",
     "admin:bootstrap": "tsx scripts/bootstrap-admin.ts",
     "admin:reset-password": "tsx scripts/reset-admin-password.ts",

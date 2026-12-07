@@ -1,0 +1,405 @@
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { ESLint } from 'eslint';
+import ts from 'typescript';
+import { describe, expect, it } from 'vitest';
+import {
+  REPO_ROOT,
+  analyzeServerActionExports,
+  countCssPropertiesDeclarations,
+  countFileLines,
+  hasUseServerDirective,
+  listFiles,
+  scanForbiddenComments,
+  sha256File,
+} from '../support/ts-ast';
+
+interface RatchetBaseline {
+  migrations: Record<string, string>;
+  legacyCssMaxLines: Record<string, number>;
+  cssPropertiesMaxDeclarations: Record<string, number>;
+  defaultMaxSourceLines: number;
+  sourceFileMaxLines: Record<string, number>;
+  bannedPackages: string[];
+  serverActionActorWhitelist: Record<string, string[]>;
+}
+
+function loadRatchetBaseline(): RatchetBaseline {
+  const baselinePath = path.join(REPO_ROOT, 'tests/arch/ratchet-baseline.json');
+  return JSON.parse(readFileSync(baselinePath, 'utf8')) as RatchetBaseline;
+}
+
+describe('ESLint 指导性架构禁令', () => {
+  const eslint = new ESLint();
+
+  async function lintSnippet(code: string, filePath: string) {
+    const [result] = await eslint.lintText(code, { filePath });
+    return result.messages;
+  }
+
+  it('blocks_banned_ui_and_css_in_js_libraries_across_src', async () => {
+    const msgs = await lintSnippet("import { Button } from 'antd';\nexport const x = Button;\n", 'src/ui/demo.tsx');
+    expect(msgs.some((m) => m.ruleId === 'no-restricted-imports' && m.message.includes('src/components/ui/*'))).toBe(
+      true,
+    );
+
+    const styledMsgs = await lintSnippet(
+      "import styled from 'styled-components';\nexport const s = styled;\n",
+      'src/server/demo.ts',
+    );
+    expect(styledMsgs.some((m) => m.ruleId === 'no-restricted-imports')).toBe(true);
+  });
+
+  it('blocks_db_and_pg_imports_in_app_ui_components_even_with_css_rule_active', async () => {
+    const appMsgs = await lintSnippet("import { db } from '@/server/db';\nexport const q = db;\n", 'src/app/demo.ts');
+    expect(appMsgs.some((m) => m.ruleId === 'no-restricted-imports' && m.message.includes('src/server/*'))).toBe(true);
+
+    const uiPgMsgs = await lintSnippet("import { Pool } from 'pg';\nexport const p = Pool;\n", 'src/ui/demo.ts');
+    expect(uiPgMsgs.some((m) => m.ruleId === 'no-restricted-imports' && m.message.includes('src/server/*'))).toBe(true);
+  });
+
+  it('blocks_scattered_css_imports_outside_app_layout', async () => {
+    const uiCssMsgs = await lintSnippet("import './demo.css';\nexport const x = 1;\n", 'src/ui/demo.tsx');
+    expect(uiCssMsgs.some((m) => m.ruleId === 'no-restricted-imports' && m.message.includes('@layer legacy'))).toBe(
+      true,
+    );
+
+    const layoutMsgs = await lintSnippet("import './globals.css';\nexport const x = 1;\n", 'src/app/layout.tsx');
+    expect(layoutMsgs.filter((m) => m.ruleId === 'no-restricted-imports')).toEqual([]);
+  });
+});
+
+describe('仓库架构守卫与存量棘轮', () => {
+  it('locks_committed_migrations_sequence_and_sha256', () => {
+    const baseline = loadRatchetBaseline();
+    const migrationFiles = listFiles('db/migrations', (rel) => rel.endsWith('.sql'));
+    const violations: string[] = [];
+
+    const namePattern = /^(\d{3})_[a-z0-9_]+\.sql$/;
+    const actualByName = new Map<string, string>();
+
+    migrationFiles.forEach((relPath, index) => {
+      const fileName = path.posix.basename(relPath);
+      const match = namePattern.exec(fileName);
+      if (!match) {
+        violations.push(
+          `${relPath}：迁移文件名不符合 ^\\d{3}_[a-z0-9_]+\\.sql$ 规范。请使用三位连续编号与小写蛇形命名（如 011_add_feature.sql）。`,
+        );
+        return;
+      }
+
+      const expectedSeq = String(index + 1).padStart(3, '0');
+      if (match[1] !== expectedSeq) {
+        violations.push(
+          `${relPath}：迁移编号必须从 001 严格连续递增，期望编号 ${expectedSeq}，实际为 ${match[1]}。禁止跳号或删改历史迁移。`,
+        );
+      }
+
+      actualByName.set(fileName, relPath);
+    });
+
+    for (const [fileName, expectedSha] of Object.entries(baseline.migrations)) {
+      const relPath = actualByName.get(fileName);
+      const absPath = path.join(REPO_ROOT, 'db/migrations', fileName);
+      if (!relPath || !existsSync(absPath)) {
+        violations.push(
+          `db/migrations/${fileName}：已登记的历史迁移文件缺失。生产升级只增不改，禁止删除或重命名已提交迁移。`,
+        );
+        continue;
+      }
+
+      const actualSha = sha256File(absPath);
+      if (actualSha !== expectedSha) {
+        violations.push(
+          `db/migrations/${fileName}：已提交迁移文件内容被篡改（期望 SHA-256 ${expectedSha}，实际 ${actualSha}）。请还原该文件，并通过新增下一序号迁移文件演进表结构。`,
+        );
+      }
+    }
+
+    for (const [fileName, relPath] of actualByName.entries()) {
+      if (!(fileName in baseline.migrations)) {
+        const actualSha = sha256File(path.join(REPO_ROOT, relPath));
+        violations.push(
+          `${relPath}：检测到未登记的新迁移文件。请确认其为只增迁移后，将 "${fileName}": "${actualSha}" 登记到 tests/arch/ratchet-baseline.json 的 migrations 字段中。`,
+        );
+      }
+    }
+
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+
+  it('enforces_legacy_css_file_allowlist_and_line_ratchet', () => {
+    const baseline = loadRatchetBaseline();
+    const cssFiles = listFiles('src', (rel) => rel.endsWith('.css'));
+    const allowedLegacy = baseline.legacyCssMaxLines;
+    const violations: string[] = [];
+
+    for (const relPath of cssFiles) {
+      if (relPath === 'src/app/globals.css') {
+        continue;
+      }
+      if (!(relPath in allowedLegacy)) {
+        violations.push(
+          `${relPath}：禁止新增遗留全局 CSS 文件。请改用 Tailwind CSS v4 工具类与 src/components/ui/* 原语，并严格沿用 --ws-* 视觉令牌。`,
+        );
+        continue;
+      }
+
+      const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+      const lineCount = countFileLines(content);
+      const maxLines = allowedLegacy[relPath];
+      if (lineCount > maxLines) {
+        violations.push(
+          `${relPath}：遗留 CSS 行数超出棘轮上限（当前 ${lineCount} 行 > 上限 ${maxLines} 行）。遗留样式只允许缩减不允许膨胀，新样式请改用 Tailwind v4 工具类或 src/components/ui/*。`,
+        );
+      }
+    }
+
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+
+  it('enforces_static_css_properties_declaration_ratchet', () => {
+    const baseline = loadRatchetBaseline();
+    const tsFiles = listFiles('src', (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'));
+    const violations: string[] = [];
+
+    for (const relPath of tsFiles) {
+      const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+      const count = countCssPropertiesDeclarations(relPath, content);
+      const maxCount = baseline.cssPropertiesMaxDeclarations[relPath] ?? 0;
+      if (count > maxCount) {
+        violations.push(
+          `${relPath}：CSSProperties 变量声明数量超出棘轮上限（当前 ${count} 处 > 上限 ${maxCount} 处）。请改用 Tailwind CSS v4 工具类、--ws-* 令牌或 src/components/ui/* 原语，禁止新增静态内联样式对象。`,
+        );
+      }
+    }
+
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+
+  it('enforces_source_file_line_ratchet', () => {
+    const baseline = loadRatchetBaseline();
+    const tsFiles = listFiles('src', (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'));
+    const violations: string[] = [];
+
+    for (const relPath of tsFiles) {
+      const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+      const lineCount = countFileLines(content);
+      const maxLines = baseline.sourceFileMaxLines[relPath] ?? baseline.defaultMaxSourceLines;
+      if (lineCount > maxLines) {
+        violations.push(
+          `${relPath}：源码文件行数超出棘轮上限（当前 ${lineCount} 行 > 上限 ${maxLines} 行）。请按职责拆分为更小的模块或子组件，保持单文件不超过 ${baseline.defaultMaxSourceLines} 行。`,
+        );
+      }
+    }
+
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+
+  it('forbids_lint_and_type_suppression_comments_in_src', () => {
+    // 纯函数自测：验证注释检出、多插值模板字符串/JSX 后注释不漏检、邮箱与字符串字面量不误报，以及 countFileLines 准确性
+    const sample = [
+      'const safe = "eslint-disable @ts-ignore";',
+      '// contact foo@ts-ignore.com',
+      '// eslint-disable-next-line @typescript-eslint/no-explicit-any',
+      'const a = 1;',
+      '/* @ts-ignore 临时绕过 */',
+      'export const b = a + 1;',
+    ].join('\n');
+    expect(scanForbiddenComments('sample.ts', sample)).toEqual([
+      { line: 3, token: 'eslint-disable-next-line' },
+      { line: 5, token: '@ts-ignore' },
+    ]);
+
+    const tsxSample = [
+      'export function Demo({ a, b }: { a: string; b: string }) {',
+      '  const t = `${a} ${b}`;',
+      "  const view = <div>It's // @ts-ignore {t}</div>;",
+      '  // @ts-ignore',
+      '  return view;',
+      '}',
+    ].join('\n');
+    expect(scanForbiddenComments('sample.tsx', tsxSample)).toEqual([{ line: 4, token: '@ts-ignore' }]);
+
+    const workTablePath = 'src/ui/table/work-table.tsx';
+    const workTableContent = readFileSync(path.join(REPO_ROOT, workTablePath), 'utf8');
+    const workTableWithIgnore = `${workTableContent}\n// @ts-ignore\n`;
+    const workTableHits = scanForbiddenComments(workTablePath, workTableWithIgnore);
+    expect(workTableHits).toEqual([{ line: countFileLines(workTableWithIgnore), token: '@ts-ignore' }]);
+
+    expect(countFileLines('')).toBe(0);
+    expect(countFileLines('a')).toBe(1);
+    expect(countFileLines('a\n')).toBe(1);
+    expect(countFileLines('a\nb')).toBe(2);
+    expect(countFileLines('a\nb\n')).toBe(2);
+    expect(countFileLines('a\r\nb\r\n')).toBe(2);
+
+    const tsFiles = listFiles('src', (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'));
+    const violations: string[] = [];
+
+    for (const relPath of tsFiles) {
+      const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+      const hits = scanForbiddenComments(relPath, content);
+      for (const hit of hits) {
+        violations.push(
+          `${relPath}:${hit.line}：禁止在 src/ 中使用屏蔽注释 "${hit.token}"。请修复根本的类型或 Lint 问题，而非跳过静态检查。`,
+        );
+      }
+    }
+
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+
+  it('blocks_banned_packages_in_package_json', () => {
+    const baseline = loadRatchetBaseline();
+    const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    const bannedSet = new Set(baseline.bannedPackages);
+    const bannedPrefixes = ['@mui/', '@chakra-ui/', '@arco-design/', '@emotion/'];
+    const violations: string[] = [];
+
+    const sections: Array<['dependencies' | 'devDependencies', Record<string, string> | undefined]> = [
+      ['dependencies', pkg.dependencies],
+      ['devDependencies', pkg.devDependencies],
+    ];
+
+    for (const [section, deps] of sections) {
+      if (!deps) continue;
+      for (const pkgName of Object.keys(deps)) {
+        if (bannedSet.has(pkgName) || bannedPrefixes.some((prefix) => pkgName.startsWith(prefix))) {
+          violations.push(
+            `package.json (${section})：禁止引入受限依赖 "${pkgName}"。请使用项目既定底座（Tailwind v4、src/components/ui/*、pg、原语工具包），遵循 AGENTS.md 技术选型边界。`,
+          );
+        }
+      }
+    }
+
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+});
+
+describe("'use server' AST 安全守卫", () => {
+  it('analyzes_server_action_direct_helper_and_missing_guards', () => {
+    const serverActionSource = [
+      "'use server';",
+      '',
+      'async function mutate() {',
+      '  await requireSameOrigin();',
+      '  await requireBusinessActor();',
+      '}',
+      '',
+      'async function withActor() {',
+      '  return mutate();',
+      '}',
+      '',
+      'export async function directOk(id: string): Promise<void>;',
+      'export async function directOk(id?: string): Promise<void> {',
+      '  void id;',
+      '  await requireSameOrigin();',
+      '  await requirePageActor();',
+      '}',
+      '',
+      'export async function wrappedOk() {',
+      '  return withActor();',
+      '}',
+      '',
+      'export const arrowMissingOrigin = async () => {',
+      '  await requirePageActor();',
+      '};',
+      '',
+      'export async function missingActor() {',
+      '  await requireSameOrigin();',
+      '}',
+      '',
+      'export default async () => {',
+      '  await requireSameOrigin();',
+      '  await requireBusinessActor();',
+      '};',
+    ].join('\n');
+
+    const serverSourceFile = ts.createSourceFile(
+      'synthetic-actions.ts',
+      serverActionSource,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TS,
+    );
+    expect(hasUseServerDirective(serverSourceFile)).toBe(true);
+
+    const results = analyzeServerActionExports('synthetic-actions.ts', serverActionSource);
+    const byName = new Map(results.map((item) => [item.name, item]));
+
+    expect(byName.get('directOk')).toEqual({
+      name: 'directOk',
+      callsSameOrigin: true,
+      callsActorGuard: true,
+    });
+    expect(byName.get('wrappedOk')).toEqual({
+      name: 'wrappedOk',
+      callsSameOrigin: true,
+      callsActorGuard: true,
+    });
+    expect(byName.get('arrowMissingOrigin')).toEqual({
+      name: 'arrowMissingOrigin',
+      callsSameOrigin: false,
+      callsActorGuard: true,
+    });
+    expect(byName.get('missingActor')).toEqual({
+      name: 'missingActor',
+      callsSameOrigin: true,
+      callsActorGuard: false,
+    });
+    expect(byName.get('default')).toEqual({
+      name: 'default',
+      callsSameOrigin: true,
+      callsActorGuard: true,
+    });
+
+    const plainSourceFile = ts.createSourceFile(
+      'plain.ts',
+      'export async function helper() { return 1; }\n',
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TS,
+    );
+    expect(hasUseServerDirective(plainSourceFile)).toBe(false);
+  });
+
+  it('enforces_same_origin_and_actor_guards_on_all_use_server_exports', () => {
+    const baseline = loadRatchetBaseline();
+    const tsFiles = listFiles('src', (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'));
+    const violations: string[] = [];
+    let checkedFiles = 0;
+
+    for (const relPath of tsFiles) {
+      const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+      const scriptKind = relPath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+      const sourceFile = ts.createSourceFile(relPath, content, ts.ScriptTarget.Latest, true, scriptKind);
+      if (!hasUseServerDirective(sourceFile)) {
+        continue;
+      }
+
+      checkedFiles += 1;
+      const whitelistedActors = new Set(baseline.serverActionActorWhitelist[relPath] ?? []);
+      const exportedActions = analyzeServerActionExports(relPath, content);
+
+      for (const action of exportedActions) {
+        if (!action.callsSameOrigin) {
+          violations.push(
+            `${relPath} -> ${action.name}()：'use server' 导出函数缺少同源校验。必须在函数体或其局部调用链（≤3 层）中调用 requireSameOrigin()，或通过 withProtectedAction / withProtectedForm 包装。`,
+          );
+        }
+        if (!action.callsActorGuard && !whitelistedActors.has(action.name)) {
+          violations.push(
+            `${relPath} -> ${action.name}()：'use server' 导出函数缺少操作者鉴权。必须在函数体或其局部调用链（≤3 层）中调用 requireBusinessActor() / requirePageActor()，或通过 withProtectedAction / withProtectedForm 包装；若确属未登录/特殊认证入口，请经评审后登记到 tests/arch/ratchet-baseline.json 的 serverActionActorWhitelist。`,
+          );
+        }
+      }
+    }
+
+    expect(checkedFiles).toBeGreaterThan(0);
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+});

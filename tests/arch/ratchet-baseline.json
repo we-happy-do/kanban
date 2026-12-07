@@ -1,0 +1,69 @@
+{
+  "migrations": {
+    "001_initial.sql": "bb041cdba2e35f63ede0c95529a0a3895f031906c1e76346da2a2ed8759f4d3d",
+    "002_accounts_projects.sql": "d59bfc842146fbaeda4c13f0f2c7391c449f8e1fd61a6e789641934c362deb6c",
+    "003_work_items.sql": "9f0bf8e3c516f43f335110a51b8cc81d3e41d164730a96d12d02b8de2a02bd25",
+    "004_views_preferences.sql": "a97379ddb1eec7344e7b067d3c3115101a0e45e1aaef241f56803fde55e30b43",
+    "005_tokens.sql": "2fb6857ff6752c232a668bdab4502fea5b7f21139b0d1c91184e1fd32fb18ddf",
+    "006_status_colors.sql": "609d2108968987e4b44774fbb5ee5469feb3a476230ee3d2e49c443a31ffd670",
+    "007_collaboration_workflows.sql": "6b800ddd0f1fd72ff8126086d4a5ff28891615c81148980d91fe1a3ad3ae2a2d",
+    "008_hierarchy_fields.sql": "1dec0826c611f5534d02be514957a591316f2c7ea4c242f9ba042c2be421af89",
+    "009_schedule_estimates.sql": "c7c42c7a161eee68496fc8e9129f129db49c330f30a3703c6c8b39fa9bc7fa5c",
+    "010_workload_capacity.sql": "b8805bff54f16ab869166c2bf210f4236b17468fdc901fca7ca473b0a0c08bc4"
+  },
+  "legacyCssMaxLines": {
+    "src/ui/workspace/workspace.css": 1026,
+    "src/ui/shell/app-shell.css": 601,
+    "src/ui/table/table.css": 711,
+    "src/ui/board/board.css": 839,
+    "src/ui/item-detail/item-detail.css": 1076,
+    "src/ui/reporting/reporting.css": 1004,
+    "src/ui/management/management.css": 457,
+    "src/ui/my-tasks/my-tasks.css": 488,
+    "src/ui/charts/charts.css": 69,
+    "src/ui/workload/workload.css": 1452
+  },
+  "cssPropertiesMaxDeclarations": {
+    "src/ui/table/saved-views.tsx": 6,
+    "src/ui/workspace/toast.ts": 3,
+    "src/ui/workspace/sortable-list.tsx": 1
+  },
+  "defaultMaxSourceLines": 500,
+  "sourceFileMaxLines": {
+    "src/ui/workload/workload-dashboard.tsx": 1017,
+    "src/ui/table/work-table.tsx": 999,
+    "src/ui/board/board.tsx": 968,
+    "src/server/reporting/workload.ts": 955,
+    "src/server/reporting/analytics.ts": 936,
+    "src/ui/reporting/project-stats-dashboard.tsx": 916,
+    "src/ui/charts/chart-options.ts": 899,
+    "src/ui/item-detail/item-detail-editor.tsx": 891,
+    "src/ui/table/toolbar.tsx": 802,
+    "src/ui/item-detail/activity-section.tsx": 579,
+    "src/server/views/queries.ts": 526,
+    "src/ui/settings/custom-fields-panel.tsx": 508
+  },
+  "bannedPackages": [
+    "antd",
+    "@mui/material",
+    "@mui/icons-material",
+    "@chakra-ui/react",
+    "@arco-design/web-react",
+    "@douyinfe/semi-ui",
+    "styled-components",
+    "@emotion/react",
+    "@emotion/styled",
+    "prisma",
+    "@prisma/client",
+    "typeorm",
+    "drizzle-orm",
+    "redux",
+    "@reduxjs/toolkit",
+    "zustand",
+    "framer-motion",
+    "@tanstack/react-table"
+  ],
+  "serverActionActorWhitelist": {
+    "src/app/auth-actions.ts": ["signIn", "changePasswordAction", "signOut"]
+  }
+}
