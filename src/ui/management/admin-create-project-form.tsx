@@ -125,7 +125,7 @@ export function AdminCreateProjectForm({ readyAccounts, templates, sourceProject
       </div>
 
       {initMode === 'clone' && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-bg-subtle)] px-3 py-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-surface-subtle)] px-3 py-2">
           <span className="text-xs font-medium text-[var(--ws-text-secondary)]">
             复制配置项（仅复制结构，不含工作项与成员）：
           </span>

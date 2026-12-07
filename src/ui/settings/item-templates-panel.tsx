@@ -32,17 +32,21 @@ export function ItemTemplatesPanel({ projectId, initialTemplates, disabled = fal
     if (disabled || pending) return;
     setError(null);
     startTransition(async () => {
-      const res = await saveProjectItemTemplateAction(projectId, activeType, currentValue);
-      if (!res.ok) {
-        setError(res.error);
-        return;
+      try {
+        const res = await saveProjectItemTemplateAction(projectId, activeType, currentValue);
+        if (!res.ok) {
+          setError(res.error);
+          return;
+        }
+        setSaved(res.templates);
+        setDrafts((prev) => ({ ...prev, [activeType]: res.templates[activeType] }));
+        notifySuccess(
+          res.templates[activeType] ? `已保存「${currentLabel}」默认描述模板` : `已清空「${currentLabel}」默认描述模板`,
+        );
+        router.refresh();
+      } catch {
+        setError('保存失败，请稍后重试。');
       }
-      setSaved(res.templates);
-      setDrafts((prev) => ({ ...prev, [activeType]: res.templates[activeType] }));
-      notifySuccess(
-        res.templates[activeType] ? `已保存「${currentLabel}」默认描述模板` : `已清空「${currentLabel}」默认描述模板`,
-      );
-      router.refresh();
     });
   }
 
@@ -74,7 +78,11 @@ export function ItemTemplatesPanel({ projectId, initialTemplates, disabled = fal
                 onClick={() => setActiveType(type)}
               >
                 {typeLabels[type]}
-                {hasSaved && <span className="ml-1 text-[11px] opacity-80">· 已配置</span>}
+                {hasSaved && (
+                  <span className={active ? 'ml-1 text-[11px]' : 'ml-1 text-[11px] text-[var(--ws-text-secondary)]'}>
+                    · 已配置
+                  </span>
+                )}
               </button>
             );
           })}
