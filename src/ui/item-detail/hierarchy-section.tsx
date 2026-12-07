@@ -6,9 +6,9 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useId, useRef, useState, useTransition, type FormEvent } from 'react';
 import { createChildItemAction, searchParentCandidatesAction } from '@/app/projects/[projectId]/actions';
 import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList } from '@/components/ui/combobox';
-import type { Id, Scope } from '@/server/contracts';
-import type { ChildItemSummary, ItemProgress, ParentCandidate } from '@/server/work-items/hierarchy';
-import type { Iteration, WorkItem } from '@/server/work-items/types';
+import type { ChildItemSummary, ParentCandidate } from '@/server/work-items/hierarchy';
+import type { Id, Scope } from '@/shared/contracts';
+import type { ItemProgress, Iteration, WorkItem } from '@/shared/work-item-types';
 import { resolveStatusColor } from '@/ui/workspace/status-colors';
 import type { SaveItemAction } from './item-detail-editor';
 

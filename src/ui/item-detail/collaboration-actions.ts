@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { requirePageActor, requireSameOrigin } from '@/app/login/session';
-import { DomainError, type Actor, type ErrorCode, type Id } from '@/server/contracts';
+import { DomainError, type Actor, type ErrorCode, type Id } from '@/shared/contracts';
 import {
   addChecklistItem,
   createComment,

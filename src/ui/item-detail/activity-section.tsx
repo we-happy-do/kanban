@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, useTransition } from 'react';
-import type { Id, Page } from '@/server/contracts';
+import type { Id, Page } from '@/shared/contracts';
 import type { ProjectMember } from '@/server/projects/access';
 import type { RichItemEvent, WorkItemComment } from '@/server/work-items/comments';
 import { LocalTime } from '@/ui/reporting/local-time';

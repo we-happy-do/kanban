@@ -1,4 +1,4 @@
-import { parse, type Actor, type Id, type Scope } from '../contracts';
+import { parse, type Actor, type Id, type Scope } from '@/shared/contracts';
 import { getProject } from '../projects/access';
 import { listCustomFields } from '../work-items/custom-fields';
 import {

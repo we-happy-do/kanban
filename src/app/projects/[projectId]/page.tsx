@@ -1,6 +1,6 @@
 import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
-import { DomainError } from '@/server/contracts';
+import { DomainError } from '@/shared/contracts';
 import { getProject, listProjectMembers, requireProject } from '@/server/projects/access';
 import { listCustomFields } from '@/server/work-items/custom-fields';
 import { getProjectWorkflowConfig } from '@/server/work-items/workflows';

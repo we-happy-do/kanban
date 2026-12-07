@@ -1,4 +1,4 @@
-import { DomainError } from '@/server/contracts';
+import { DomainError } from '@/shared/contracts';
 import { read } from '@/server/integrations/read-model';
 import { requireProject } from '@/server/projects/access';
 import { requireBearer } from '@/server/integrations/tokens';

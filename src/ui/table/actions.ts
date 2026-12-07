@@ -1,7 +1,7 @@
 'use server';
 
 import { z } from 'zod';
-import { DomainError, idSchema, parse, scopeSchema, type Id, type Scope } from '@/server/contracts';
+import { DomainError, idSchema, parse, scopeSchema, type Id, type Scope } from '@/shared/contracts';
 import {
   archiveItem,
   bulkUpdateItems,
@@ -12,7 +12,7 @@ import {
   restoreItem,
   type BulkUpdateOperation,
 } from '@/server/work-items/commands';
-import { customFieldPatchSchema, fieldsSchema, versionSchema, type CustomFieldPatch } from '@/server/work-items/types';
+import { customFieldPatchSchema, fieldsSchema, versionSchema, type CustomFieldPatch } from '@/shared/work-item-types';
 import { requirePageActor, requireSameOrigin } from '@/app/login/session';
 
 const errorText = {

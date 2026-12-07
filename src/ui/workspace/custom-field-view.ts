@@ -1,6 +1,6 @@
-import type { Id } from '@/server/contracts';
+import type { Id } from '@/shared/contracts';
 import type { ColumnKey, Filters, GroupKey, ViewConfig } from '@/server/views/queries';
-import type { CustomFieldDef, CustomFieldValue } from '@/server/work-items/types';
+import type { CustomFieldDef, CustomFieldValue } from '@/shared/work-item-types';
 
 export type CustomFieldColumnKey = `cf:${Id}`;
 

@@ -1,5 +1,5 @@
 import { createParser, createSerializer, parseAsInteger, parseAsString, parseAsStringEnum } from 'nuqs';
-import type { Id, TypeFilter } from '@/server/contracts';
+import type { Id, TypeFilter } from '@/shared/contracts';
 import type { AnalyticsPeriod, AnalyticsUnit, DrilldownFilter } from '@/server/reporting/analytics';
 import type { WorkloadPeriod, WorkloadStatusScope } from '@/server/reporting/workload';
 import type { MyTasksCategory, MyTasksOrder } from '@/server/work-items/my-tasks';

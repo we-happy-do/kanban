@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { DomainError, typeFilterSchema } from '@/server/contracts';
+import { DomainError, typeFilterSchema } from '@/shared/contracts';
 import { getProject, requireProject } from '@/server/projects/access';
 import { getIterationChangeSummary, listChanges } from '@/server/reporting/changes';
 import { recentRange } from '@/server/reporting/queries';

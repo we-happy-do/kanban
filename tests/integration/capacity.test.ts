@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { withTestDatabase } from '../support/setup-db';
 import { bootstrapAdmin, createAccount, disableAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { changePassword, login } from '../../src/server/accounts/auth';
-import { DomainError, type Actor } from '../../src/server/contracts';
+import { DomainError, type Actor } from '@/shared/contracts';
 import { issueToken } from '../../src/server/integrations/tokens';
 import { createProject } from '../../src/server/projects/access';
 import { createItem } from '../../src/server/work-items/commands';

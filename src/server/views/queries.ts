@@ -9,7 +9,7 @@ import {
   type Id,
   type Scope,
   type StatusColor,
-} from '../contracts';
+} from '@/shared/contracts';
 import { db } from '../db';
 import { requireProject } from '../projects/access';
 import { listCustomFields, loadItemFieldValues } from '../work-items/custom-fields';

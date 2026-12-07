@@ -1,5 +1,5 @@
 import 'server-only';
-import type { Actor, Id } from '../contracts';
+import type { Actor, Id } from '@/shared/contracts';
 import { getProject, listProjectMembers } from '../projects/access';
 import { getItem } from './commands';
 import { listItemChecklists, listItemComments, listRichItemEvents } from './comments';

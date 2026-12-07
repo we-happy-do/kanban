@@ -16,7 +16,7 @@ import {
   type Scope,
   type StatusCategory,
   type StatusColor,
-} from '@/server/contracts';
+} from '@/shared/contracts';
 import { addProjectMember, setProjectMembership } from '@/server/accounts/admin';
 import { requireProject } from '@/server/projects/access';
 import { loadItemDetailPayload, type ItemDetailPayload } from '@/server/work-items/detail';

@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { DomainError, type ErrorCode, type Id } from '@/server/contracts';
+import { DomainError, type ErrorCode, type Id } from '@/shared/contracts';
 import { saveCapacityConfig, type SaveCapacityConfigInput } from '@/server/reporting/capacity';
 import { archiveItem, editItem, restoreItem } from '@/server/work-items/commands';
 import { loadItemDetailPayload, type ItemDetailPayload } from '@/server/work-items/detail';

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { DomainError, idSchema, parse, type Actor, type Id } from '../contracts';
+import { DomainError, idSchema, parse, type Actor, type Id } from '@/shared/contracts';
 import { db, transaction } from '../db';
 import { digest, opaque, validSecret } from '../accounts/passwords';
 import { lockProject, requireProject } from '../projects/access';

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { requirePageActor, requireSameOrigin } from '@/app/login/session';
-import { DomainError, type Id } from '@/server/contracts';
+import { DomainError, type Id } from '@/shared/contracts';
 import { issueToken, revokeToken } from '@/server/integrations/tokens';
 
 export type TokenState = { secret?: string; error?: string; revoked?: boolean };

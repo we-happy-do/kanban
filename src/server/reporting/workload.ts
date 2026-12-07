@@ -11,7 +11,7 @@ import {
   type StatusCategory,
   type StatusColor,
   type TypeFilter,
-} from '../contracts';
+} from '@/shared/contracts';
 import { db } from '../db';
 import { listVisibleProjects, type ProjectRef } from '../projects/access';
 import { getMonthCapacitySnapshot, loadCapacityResolver, type MonthCapacitySnapshot } from './capacity';

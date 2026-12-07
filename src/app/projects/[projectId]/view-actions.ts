@@ -1,7 +1,7 @@
 'use server';
 
 import { redirect, notFound } from 'next/navigation';
-import { DomainError, type Id } from '@/server/contracts';
+import { DomainError, type Id } from '@/shared/contracts';
 import { deleteView, rememberScope, saveView, urlScope, type SavedView } from '@/server/views/preferences';
 import type { ViewConfig } from '@/server/views/queries';
 import { resolveScopeRedirect, type WorkspaceTab } from '@/ui/workspace/model';

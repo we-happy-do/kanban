@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { requirePageActor, requireSameOrigin } from '@/app/login/session';
-import { DomainError, type Id, type ItemType } from '@/server/contracts';
+import { DomainError, type Id, type ItemType } from '@/shared/contracts';
 import {
   applyWorkflowTemplate,
   deleteWorkflowTemplate,

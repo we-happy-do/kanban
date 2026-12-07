@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
-import { DomainError, idSchema, parse, postgresText, type Actor, type Id } from '../contracts';
+import { DomainError, idSchema, parse, postgresText, type Actor, type Id } from '@/shared/contracts';
 import { db, transaction } from '../db';
 import { lockWorkspace, requireActiveAccount, requireWorkspaceAdmin } from '../projects/access';
 import type { CapacityResolver } from './analytics';

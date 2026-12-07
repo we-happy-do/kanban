@@ -9,7 +9,7 @@ import {
   supplementProjectAdmin,
 } from '@/server/accounts/admin';
 import { createProject } from '@/server/projects/access';
-import { DomainError } from '@/server/contracts';
+import { DomainError } from '@/shared/contracts';
 import { requirePageActor, requireSameOrigin } from '../login/session';
 
 export type AdminState = { error?: string; credential?: string; success?: boolean };

@@ -1,5 +1,5 @@
-import type { TypeFilter } from '@/server/contracts';
-import type { ChangeCategory } from '@/server/reporting/types';
+import type { TypeFilter } from '@/shared/contracts';
+import type { ChangeCategory } from '@/shared/reporting-types';
 import type { EventKind } from '@/server/work-items/events';
 export const typeLabels: Record<TypeFilter, string> = {
   task: '任务',

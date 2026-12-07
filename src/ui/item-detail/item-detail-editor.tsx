@@ -4,14 +4,14 @@ import { useRouter } from 'next/navigation';
 import { useId, useState, useTransition, type FormEvent } from 'react';
 import type { ItemDetailPayload } from '@/app/projects/[projectId]/actions';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
-import type { Id, ItemType, Priority } from '@/server/contracts';
+import type { Id, ItemType, Priority } from '@/shared/contracts';
 import type {
   CustomFieldDef,
   CustomFieldPatch,
   CustomFieldValue,
   WorkItem,
   WorkItemEditPatch,
-} from '@/server/work-items/types';
+} from '@/shared/work-item-types';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
 import { DatePicker } from '@/ui/date/date-picker';
 import { ItemTypeSelect } from '@/ui/workspace/item-type-select';

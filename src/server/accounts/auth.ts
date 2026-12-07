@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { db, transaction } from '../db';
-import { DomainError, parse, type Actor, type Id } from '../contracts';
+import { DomainError, parse, type Actor, type Id } from '@/shared/contracts';
 import { digest, hashPassword, loginSchema, opaque, passwordSchema, validSecret, verifyPassword } from './passwords';
 
 export const SESSION_COOKIE = 'kanban_session';

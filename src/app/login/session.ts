@@ -1,7 +1,7 @@
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { authenticate, configuredAppUrl, requireBusinessActor, SESSION_COOKIE } from '@/server/accounts/auth';
-import { DomainError } from '@/server/contracts';
+import { DomainError } from '@/shared/contracts';
 
 export async function sessionCookie() {
   return (await cookies()).get(SESSION_COOKIE)?.value ?? '';

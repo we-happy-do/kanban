@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { idSchema, itemTypeSchema, prioritySchema } from '../../server/contracts';
+import { idSchema, itemTypeSchema, prioritySchema } from '@/shared/contracts';
 import { parseCustomFieldKey, type CustomFieldColumnKey } from './custom-field-view';
 
 export const MAX_ENABLED_CUSTOM_FIELDS = 15;

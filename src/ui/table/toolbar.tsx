@@ -16,7 +16,7 @@ import Link from 'next/link';
 import { useQueryStates } from 'nuqs';
 import { useState, useTransition } from 'react';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/app/projects/[projectId]/actions';
-import type { Id } from '@/server/contracts';
+import type { Id } from '@/shared/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { SavedView } from '@/server/views/preferences';
 import type {
@@ -28,8 +28,8 @@ import type {
   SortKey,
   ViewConfig,
 } from '@/server/views/queries';
-import type { QuickFilterKey } from '@/server/views/quick-filters';
-import type { CustomFieldDef, Status } from '@/server/work-items/types';
+import type { QuickFilterKey } from '@/shared/quick-filters';
+import type { CustomFieldDef, Status } from '@/shared/work-item-types';
 import type { ProjectWorkflowConfig } from '../workspace/workflow-helpers';
 import { CreateItemDialog } from '@/ui/workspace/create-item-dialog';
 import { customFieldColumnKey, parseCustomFieldKey } from '@/ui/workspace/custom-field-view';

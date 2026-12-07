@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { canAdministerWorkspace } from '@/server/accounts/admin';
-import { DomainError } from '@/server/contracts';
+import { DomainError } from '@/shared/contracts';
 import { loadItemDetailPayload } from '@/server/work-items/detail';
 import { listMyWorkItems, type MyTasksCategory, type MyTasksOrder } from '@/server/work-items/my-tasks';
 import { MyTasksWorkbench } from '@/ui/my-tasks/my-tasks';

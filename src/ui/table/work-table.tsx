@@ -7,10 +7,10 @@ import { useMemo, useRef, useState, useTransition, type FormEvent, type ReactNod
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/app/projects/[projectId]/actions';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
-import type { Id, ItemType, Scope } from '@/server/contracts';
+import type { Id, ItemType, Scope } from '@/shared/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { BulkUpdateOperation } from '@/server/work-items/commands';
-import type { CustomFieldDef, Iteration, Status } from '@/server/work-items/types';
+import type { CustomFieldDef, Iteration, Status } from '@/shared/work-item-types';
 import type { BuiltinColumnKey, ColumnKey, RowGroup, TableResult, TableRow, ViewConfig } from '@/server/views/queries';
 import { DatePicker } from '@/ui/date/date-picker';
 import { formatCustomFieldDisplay, parseCustomFieldKey } from '../workspace/custom-field-view';

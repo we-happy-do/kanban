@@ -11,7 +11,7 @@ import {
   ComboboxTrigger,
 } from '@/components/ui/combobox';
 import { cn } from '@/lib/utils';
-import type { Id } from '@/server/contracts';
+import type { Id } from '@/shared/contracts';
 import type { ProjectMember } from '@/server/projects/access';
 
 export const UNASSIGNED_MEMBER_VALUE = '__unassigned__';

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { DomainError, itemTypeSchema, statusCategorySchema } from '@/server/contracts';
+import { DomainError, itemTypeSchema, statusCategorySchema } from '@/shared/contracts';
 import { canAdministerWorkspace } from '@/server/accounts/admin';
 import { listProjectAuditEvents, listWorkflowTemplates } from '@/server/work-items/templates';
 import { getProjectWorkflowConfig } from '@/server/work-items/workflows';

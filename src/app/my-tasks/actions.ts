@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { DomainError, idSchema, parse, type ErrorCode, type Id } from '@/server/contracts';
+import { DomainError, idSchema, parse, type ErrorCode, type Id } from '@/shared/contracts';
 import { archiveItem, editItem, restoreItem } from '@/server/work-items/commands';
 import { loadItemDetailPayload, type ItemDetailPayload } from '@/server/work-items/detail';
 import { updateMyTaskStatus } from '@/server/work-items/my-tasks';

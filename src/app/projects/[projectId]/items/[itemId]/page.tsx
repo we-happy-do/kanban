@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { DomainError } from '@/server/contracts';
+import { DomainError } from '@/shared/contracts';
 import { loadItemDetailPayload } from '@/server/work-items/detail';
 import { ItemDetailEditor } from '@/ui/item-detail/item-detail-editor';
 import { requirePageActor } from '../../../../login/session';

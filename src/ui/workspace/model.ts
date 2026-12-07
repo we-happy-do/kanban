@@ -1,6 +1,6 @@
-import type { Id } from '@/server/contracts';
+import type { Id } from '@/shared/contracts';
 import type { Filters, ViewConfig } from '@/server/views/queries';
-import type { Iteration } from '@/server/work-items/types';
+import type { Iteration } from '@/shared/work-item-types';
 
 export type WorkspaceTab = 'table' | 'board' | 'stats' | 'changes';
 

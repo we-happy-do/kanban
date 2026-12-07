@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { canAdministerWorkspace } from '@/server/accounts/admin';
-import { DomainError, idSchema, typeFilterSchema, type Id } from '@/server/contracts';
+import { DomainError, idSchema, typeFilterSchema, type Id } from '@/shared/contracts';
 import {
   getTeamWorkload,
   listWorkloadDrilldownItems,

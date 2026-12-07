@@ -1,5 +1,5 @@
 import { configuredAppUrl } from '@/server/accounts/auth';
-import { DomainError } from '@/server/contracts';
+import { DomainError } from '@/shared/contracts';
 import { executeMcp } from '@/server/integrations/mcp';
 import { requireBearer } from '@/server/integrations/tokens';
 

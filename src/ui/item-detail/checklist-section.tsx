@@ -2,7 +2,7 @@
 
 import { Plus, Trash2 } from 'lucide-react';
 import { useId, useOptimistic, useState, useTransition } from 'react';
-import type { Id } from '@/server/contracts';
+import type { Id } from '@/shared/contracts';
 import type { WorkItemChecklistItem } from '@/server/work-items/comments';
 import { SortableList, SortableRow } from '@/ui/workspace/sortable-list';
 import {

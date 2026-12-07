@@ -2,9 +2,9 @@
 
 import { BarChart3, History, Kanban, Settings, Table2 } from 'lucide-react';
 import Link from 'next/link';
-import type { Scope } from '@/server/contracts';
+import type { Scope } from '@/shared/contracts';
 import type { ProjectRef } from '@/server/projects/access';
-import type { Iteration } from '@/server/work-items/types';
+import type { Iteration } from '@/shared/work-item-types';
 import { formatIterationRange, type WorkspaceTab } from './model';
 import { IterationRolloverButton } from './iteration-rollover-dialog';
 import { WorkspacePopover } from './popover';

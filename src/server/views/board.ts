@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { idSchema, prioritySchema, type Actor, type Id, type Scope } from '../contracts';
+import { idSchema, prioritySchema, type Actor, type Id, type Scope } from '@/shared/contracts';
 import { digestScope, makeCursor, parseCursor } from '../cursor';
 import { db } from '../db';
 import { loadItemFieldValues } from '../work-items/custom-fields';

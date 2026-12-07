@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { DomainError, type ErrorCode, type Id } from '@/server/contracts';
+import { DomainError, type ErrorCode, type Id } from '@/shared/contracts';
 import {
   getRolloverPreview,
   rolloverIteration,

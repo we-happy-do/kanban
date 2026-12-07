@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
-import { DomainError, idSchema, typeFilterSchema } from '@/server/contracts';
+import { DomainError, idSchema, typeFilterSchema } from '@/shared/contracts';
 import { getProject, requireProject } from '@/server/projects/access';
 import {
   getIterationAnalytics,

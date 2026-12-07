@@ -11,7 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import type { Id } from '@/server/contracts';
+import type { Id } from '@/shared/contracts';
 import type { MonthCapacitySnapshot } from '@/server/reporting/capacity';
 
 export type CapacityModalMember = {

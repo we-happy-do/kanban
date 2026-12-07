@@ -13,8 +13,8 @@ import {
   type ItemType,
   type StatusCategory,
   type StatusColor,
-} from '@/server/contracts';
-import type { Status } from '@/server/work-items/types';
+} from '@/shared/contracts';
+import type { Status } from '@/shared/work-item-types';
 import { SortableHandle, SortableList, SortableRow } from '@/ui/workspace/sortable-list';
 import { resolveStatusColor, statusColorOptions } from '@/ui/workspace/status-colors';
 import type { ProjectWorkflowConfig } from '@/ui/workspace/workflow-helpers';

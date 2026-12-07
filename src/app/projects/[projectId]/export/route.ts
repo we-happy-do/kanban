@@ -1,5 +1,5 @@
 import { requireBusinessActor } from '@/server/accounts/auth';
-import { DomainError } from '@/server/contracts';
+import { DomainError } from '@/shared/contracts';
 import { exportTableCsv } from '@/server/views/csv';
 import { listViews, resolveScope, urlScope, viewSelection } from '@/server/views/preferences';
 import { parseQuickFilters } from '@/server/views/quick-filters';

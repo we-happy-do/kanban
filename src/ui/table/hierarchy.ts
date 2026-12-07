@@ -1,4 +1,4 @@
-import type { Id } from '@/server/contracts';
+import type { Id } from '@/shared/contracts';
 import type { TableRow } from '@/server/views/queries';
 
 /**

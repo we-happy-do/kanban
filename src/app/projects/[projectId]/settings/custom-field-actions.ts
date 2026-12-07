@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { requirePageActor, requireSameOrigin } from '@/app/login/session';
-import { DomainError, type Id, type StatusColor } from '@/server/contracts';
+import { DomainError, type Id, type StatusColor } from '@/shared/contracts';
 import { reorderCustomField, reorderCustomFields, saveCustomField } from '@/server/work-items/custom-fields';
 import type { CustomFieldDef, CustomFieldType } from '@/server/work-items/types';
 

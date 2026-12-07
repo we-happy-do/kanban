@@ -9,7 +9,7 @@ import {
   typeFilterSchema,
   type Actor,
   type Id,
-} from '../contracts';
+} from '@/shared/contracts';
 import { getProject, listProjectMembers, listVisibleProjects, type ProjectRef } from '../projects/access';
 import { getIterationAnalytics } from '../reporting/analytics';
 import { getIterationChangeSummary, listChanges } from '../reporting/changes';
