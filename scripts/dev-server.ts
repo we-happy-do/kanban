@@ -47,6 +47,11 @@ export function buildServerChildEnv(
 
   delete childEnv.ALLOW_INSECURE_DEV_ORIGIN;
   delete childEnv.ALLOWED_DEV_ORIGINS;
+  if (resolved.allowInsecureLanHttp) {
+    childEnv.ALLOW_INSECURE_LAN_HTTP = '1';
+  } else {
+    delete childEnv.ALLOW_INSECURE_LAN_HTTP;
+  }
   if (childEnv.APP_BASE_URL === undefined || childEnv.APP_BASE_URL.trim() === '') {
     delete childEnv.APP_BASE_URL;
   }

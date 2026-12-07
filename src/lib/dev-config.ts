@@ -1,23 +1,43 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { z } from 'zod';
 
+export type ServerRunMode = 'dev' | 'prod';
+
 export type ServerConfigFile = {
+  mode?: ServerRunMode;
   hostname?: string;
   port?: number;
   appBaseUrl?: string;
   allowInsecureDevOrigin?: boolean;
+  allowInsecureLanHttp?: boolean;
   allowedDevOrigins?: string[];
 };
 
 export type ResolvedServerConfig = {
+  mode: ServerRunMode;
   hostname: string;
   port: number;
   appBaseUrl: string;
   allowInsecureDevOrigin: boolean;
+  allowInsecureLanHttp: boolean;
   allowedDevOrigins: string[];
   hasExplicitAppBaseUrl: boolean;
 };
 
+export type ConfigSetPatch = {
+  mode?: ServerRunMode;
+  hostname?: string;
+  port?: number;
+  appBaseUrl?: string | null;
+  lan?: boolean;
+  lanIp?: string;
+  allowInsecureDevOrigin?: boolean;
+  allowInsecureLanHttp?: boolean;
+  allowedDevOrigins?: string[];
+};
+
+const DEFAULT_MODE: ServerRunMode = 'dev';
 const DEFAULT_HOSTNAME = '127.0.0.1';
 const DEFAULT_PORT = 3000;
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
@@ -25,6 +45,7 @@ const WILDCARD_HOSTS = new Set(['0.0.0.0', '::', '[::]']);
 
 const serverConfigFileSchema = z
   .object({
+    mode: z.enum(['dev', 'prod'], { message: 'config.json 中的 mode 必须是 dev 或 prod' }).optional(),
     hostname: z.string().trim().min(1, 'config.json 中的 hostname 不能为空').optional(),
     port: z
       .number({ message: 'config.json 中的 port 必须是数字' })
@@ -34,6 +55,7 @@ const serverConfigFileSchema = z
       .optional(),
     appBaseUrl: z.string().trim().min(1, 'config.json 中的 appBaseUrl 不能为空').optional(),
     allowInsecureDevOrigin: z.boolean({ message: 'config.json 中的 allowInsecureDevOrigin 必须是布尔值' }).optional(),
+    allowInsecureLanHttp: z.boolean({ message: 'config.json 中的 allowInsecureLanHttp 必须是布尔值' }).optional(),
     allowedDevOrigins: z.array(z.string()).optional(),
   })
   .strict();
@@ -94,10 +116,62 @@ function parseEnvBoolean(raw: string, label: string): boolean {
   throw new Error(`${label} 必须是 1/0 或 true/false，收到: ${raw}`);
 }
 
+function parseServerRunMode(raw: string, label: string): ServerRunMode {
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === 'dev' || normalized === 'prod') return normalized;
+  throw new Error(`${label} 必须是 dev 或 prod，收到: ${raw}`);
+}
+
+function formatOriginHost(host: string): string {
+  return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+}
+
 function deriveAppBaseUrl(hostname: string, port: number): string {
   const baseHost = WILDCARD_HOSTS.has(hostname) ? DEFAULT_HOSTNAME : hostname;
-  const formattedHost = baseHost.includes(':') && !baseHost.startsWith('[') ? `[${baseHost}]` : baseHost;
-  return new URL(`http://${formattedHost}:${port}`).origin;
+  return new URL(`http://${formatOriginHost(baseHost)}:${port}`).origin;
+}
+
+function stripUndefinedConfigKeys(config: ServerConfigFile): ServerConfigFile {
+  const cleaned: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(config)) {
+    if (value !== undefined) {
+      cleaned[key] = value;
+    }
+  }
+  return cleaned as ServerConfigFile;
+}
+
+function normalizeAndValidateServerConfigFile(rawConfig: ServerConfigFile): ServerConfigFile {
+  const parsed = serverConfigFileSchema.parse(stripUndefinedConfigKeys(rawConfig));
+  const next: ServerConfigFile = { ...parsed };
+  if (next.hostname !== undefined) {
+    next.hostname = parseHostname(next.hostname, 'config.json 中的 hostname');
+  }
+  if (next.port !== undefined) {
+    next.port = parsePortNumber(next.port, 'config.json 中的 port');
+  }
+  if (next.appBaseUrl !== undefined) {
+    next.appBaseUrl = parsePureOrigin(next.appBaseUrl, 'config.json 中的 appBaseUrl');
+  }
+  return stripUndefinedConfigKeys(next);
+}
+
+function getOriginPort(url: URL): number {
+  if (url.port) return Number(url.port);
+  return url.protocol === 'https:' ? 443 : 80;
+}
+
+function extractLanFallbackHost(appBaseUrl: string | undefined): string | undefined {
+  if (!appBaseUrl) return undefined;
+  try {
+    const host = new URL(appBaseUrl).hostname;
+    if (!host || LOOPBACK_HOSTS.has(host.toLowerCase()) || WILDCARD_HOSTS.has(host.toLowerCase())) {
+      return undefined;
+    }
+    return host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
+  } catch {
+    return undefined;
+  }
 }
 
 function extractOriginHost(entry: string): string | null {
@@ -223,7 +297,14 @@ export function loadServerConfigFile(configPath: string): unknown {
 export function resolveServerConfig(input: {
   file?: unknown;
   env?: Record<string, string | undefined>;
-  cli?: { hostname?: string; port?: number };
+  cli?: {
+    hostname?: string;
+    port?: number;
+    mode?: ServerRunMode;
+    appBaseUrl?: string;
+    allowInsecureLanHttp?: boolean;
+    allowInsecureDevOrigin?: boolean;
+  };
 }): ResolvedServerConfig {
   let parsedFile: ServerConfigFile = {};
   if (input.file !== undefined) {
@@ -237,6 +318,13 @@ export function resolveServerConfig(input: {
 
   const env = input.env ?? {};
   const cli = input.cli ?? {};
+
+  const envMode =
+    env.APP_MODE !== undefined && env.APP_MODE.trim() !== ''
+      ? parseServerRunMode(env.APP_MODE, '环境变量 APP_MODE')
+      : undefined;
+  const cliMode = cli.mode !== undefined ? parseServerRunMode(cli.mode, 'CLI 参数 mode') : undefined;
+  const mode = cliMode ?? envMode ?? parsedFile.mode ?? DEFAULT_MODE;
 
   const fileHostname =
     parsedFile.hostname !== undefined ? parseHostname(parsedFile.hostname, 'config.json 中的 hostname') : undefined;
@@ -262,7 +350,9 @@ export function resolveServerConfig(input: {
     env.APP_BASE_URL !== undefined && env.APP_BASE_URL.trim() !== ''
       ? parsePureOrigin(env.APP_BASE_URL, '环境变量 APP_BASE_URL')
       : undefined;
-  const explicitAppBaseUrl = envAppBaseUrl ?? fileAppBaseUrl;
+  const cliAppBaseUrl =
+    cli.appBaseUrl !== undefined ? parsePureOrigin(cli.appBaseUrl, 'CLI 参数 appBaseUrl') : undefined;
+  const explicitAppBaseUrl = cliAppBaseUrl ?? envAppBaseUrl ?? fileAppBaseUrl;
   const hasExplicitAppBaseUrl = explicitAppBaseUrl !== undefined;
   const appBaseUrl = explicitAppBaseUrl ?? deriveAppBaseUrl(hostname, port);
 
@@ -270,17 +360,111 @@ export function resolveServerConfig(input: {
     env.ALLOW_INSECURE_DEV_ORIGIN !== undefined && env.ALLOW_INSECURE_DEV_ORIGIN.trim() !== ''
       ? parseEnvBoolean(env.ALLOW_INSECURE_DEV_ORIGIN, '环境变量 ALLOW_INSECURE_DEV_ORIGIN')
       : undefined;
-  const allowInsecureDevOrigin = envAllowInsecure ?? parsedFile.allowInsecureDevOrigin ?? false;
+  const allowInsecureDevOrigin =
+    cli.allowInsecureDevOrigin ?? envAllowInsecure ?? parsedFile.allowInsecureDevOrigin ?? false;
+
+  const envAllowInsecureLanHttp =
+    env.ALLOW_INSECURE_LAN_HTTP !== undefined && env.ALLOW_INSECURE_LAN_HTTP.trim() !== ''
+      ? parseEnvBoolean(env.ALLOW_INSECURE_LAN_HTTP, '环境变量 ALLOW_INSECURE_LAN_HTTP')
+      : undefined;
+  const allowInsecureLanHttp =
+    cli.allowInsecureLanHttp ?? envAllowInsecureLanHttp ?? parsedFile.allowInsecureLanHttp ?? false;
 
   const extraOrigins = env.ALLOWED_DEV_ORIGINS !== undefined ? env.ALLOWED_DEV_ORIGINS : parsedFile.allowedDevOrigins;
   const allowedDevOrigins = deriveAllowedDevOrigins(appBaseUrl, extraOrigins);
 
   return {
+    mode,
     hostname,
     port,
     appBaseUrl,
     allowInsecureDevOrigin,
+    allowInsecureLanHttp,
     allowedDevOrigins,
     hasExplicitAppBaseUrl,
   };
+}
+
+export function updateServerConfigPatch(current: ServerConfigFile, patch: ConfigSetPatch): ServerConfigFile {
+  const base = normalizeAndValidateServerConfigFile(current);
+  const next: ServerConfigFile = { ...base };
+  const prevPort = base.port ?? DEFAULT_PORT;
+  const nextPort = patch.port !== undefined ? parsePortNumber(patch.port, 'port') : base.port;
+  const effectivePort = nextPort ?? DEFAULT_PORT;
+  if (nextPort !== undefined) {
+    next.port = nextPort;
+  }
+  if (patch.mode !== undefined) {
+    next.mode = parseServerRunMode(patch.mode, 'mode');
+  }
+
+  if (patch.lan === true) {
+    const rawLanIp = patch.lanIp ?? extractLanFallbackHost(base.appBaseUrl);
+    if (!rawLanIp) {
+      throw new Error('开启局域网模式需要提供 lanIp');
+    }
+    const parsedLanIp = parseHostname(rawLanIp, 'lanIp');
+    if (WILDCARD_HOSTS.has(parsedLanIp.toLowerCase())) {
+      throw new Error(`lanIp 不能为通配地址: ${parsedLanIp}`);
+    }
+    const lanOrigin = parsePureOrigin(`http://${formatOriginHost(parsedLanIp)}:${effectivePort}`, 'lanIp');
+    next.hostname = '0.0.0.0';
+    next.appBaseUrl = lanOrigin;
+    next.allowInsecureDevOrigin = true;
+    next.allowInsecureLanHttp = true;
+    next.allowedDevOrigins = deriveAllowedDevOrigins(lanOrigin);
+  } else if (patch.lan === false) {
+    next.hostname = DEFAULT_HOSTNAME;
+    delete next.appBaseUrl;
+    next.allowInsecureDevOrigin = false;
+    next.allowInsecureLanHttp = true;
+    next.allowedDevOrigins = [];
+  } else if (patch.port !== undefined && patch.appBaseUrl === undefined && base.appBaseUrl !== undefined) {
+    const prevUrl = new URL(base.appBaseUrl);
+    if (getOriginPort(prevUrl) === prevPort) {
+      prevUrl.port = String(effectivePort);
+      next.appBaseUrl = prevUrl.origin;
+    }
+  }
+
+  if (patch.hostname !== undefined) {
+    next.hostname = parseHostname(patch.hostname, 'hostname');
+  }
+  if (patch.appBaseUrl === null) {
+    delete next.appBaseUrl;
+  } else if (patch.appBaseUrl !== undefined) {
+    next.appBaseUrl = parsePureOrigin(patch.appBaseUrl, 'appBaseUrl');
+  }
+  if (patch.allowInsecureDevOrigin !== undefined) {
+    next.allowInsecureDevOrigin = patch.allowInsecureDevOrigin;
+  }
+  if (patch.allowInsecureLanHttp !== undefined) {
+    next.allowInsecureLanHttp = patch.allowInsecureLanHttp;
+  }
+  if (patch.allowedDevOrigins !== undefined) {
+    next.allowedDevOrigins = [...patch.allowedDevOrigins];
+  }
+
+  return normalizeAndValidateServerConfigFile(next);
+}
+
+export function saveServerConfigFile(configPath: string, nextConfig: ServerConfigFile): ServerConfigFile {
+  const validated = normalizeAndValidateServerConfigFile(nextConfig);
+  const dir = path.dirname(configPath);
+  mkdirSync(dir, { recursive: true });
+  const tmpPath = `${configPath}.tmp-${process.pid}-${Date.now()}`;
+  try {
+    writeFileSync(tmpPath, `${JSON.stringify(validated, null, 2)}\n`, 'utf8');
+    renameSync(tmpPath, configPath);
+  } catch (error) {
+    try {
+      if (existsSync(tmpPath)) {
+        unlinkSync(tmpPath);
+      }
+    } catch {
+      // ignore temp file cleanup error
+    }
+    throw error;
+  }
+  return validated;
 }

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -8,8 +8,11 @@ import {
   loadServerConfigFile,
   parseCliServerArgs,
   resolveServerConfig,
+  saveServerConfigFile,
+  updateServerConfigPatch,
+  type ServerConfigFile,
 } from '@/lib/dev-config';
-import { configuredAppUrl, sessionCookieOptions } from '@/server/accounts/auth';
+import { configuredAppUrl, isPrivateLanOrLoopbackHost, sessionCookieOptions } from '@/server/accounts/auth';
 
 describe('dev-config', () => {
   const originalEnv = { ...process.env };
@@ -21,10 +24,12 @@ describe('dev-config', () => {
 
   it('resolves defaults when no file, env, or cli options are provided', () => {
     expect(resolveServerConfig({})).toEqual({
+      mode: 'dev',
       hostname: '127.0.0.1',
       port: 3000,
       appBaseUrl: 'http://127.0.0.1:3000',
       allowInsecureDevOrigin: false,
+      allowInsecureLanHttp: false,
       allowedDevOrigins: [],
       hasExplicitAppBaseUrl: false,
     });
@@ -42,10 +47,12 @@ describe('dev-config', () => {
     });
 
     expect(withExplicitUrl).toEqual({
+      mode: 'dev',
       hostname: '0.0.0.0',
       port: 4100,
       appBaseUrl: 'http://10.65.77.123:3000',
       allowInsecureDevOrigin: true,
+      allowInsecureLanHttp: false,
       allowedDevOrigins: ['10.65.77.123'],
       hasExplicitAppBaseUrl: true,
     });
@@ -72,10 +79,12 @@ describe('dev-config', () => {
     });
 
     expect(withEnvOverride).toEqual({
+      mode: 'dev',
       hostname: '0.0.0.0',
       port: 4200,
       appBaseUrl: 'https://kanban.example.test',
       allowInsecureDevOrigin: false,
+      allowInsecureLanHttp: false,
       allowedDevOrigins: ['kanban.example.test', '10.65.77.125'],
       hasExplicitAppBaseUrl: true,
     });
@@ -85,10 +94,12 @@ describe('dev-config', () => {
     });
 
     expect(derivedFromPortOnly).toEqual({
+      mode: 'dev',
       hostname: '127.0.0.1',
       port: 4100,
       appBaseUrl: 'http://127.0.0.1:4100',
       allowInsecureDevOrigin: false,
+      allowInsecureLanHttp: false,
       allowedDevOrigins: [],
       hasExplicitAppBaseUrl: false,
     });
@@ -128,9 +139,133 @@ describe('dev-config', () => {
       /origin/,
     );
     expect(() => resolveServerConfig({ env: { APP_BASE_URL: 'ftp://10.65.77.123:3000' } })).toThrow();
+    expect(
+      resolveServerConfig({
+        file: { mode: 'prod', allowInsecureLanHttp: true },
+        env: { APP_MODE: 'dev', ALLOW_INSECURE_LAN_HTTP: '0' },
+        cli: {
+          mode: 'prod',
+          appBaseUrl: 'http://10.65.77.123:3100',
+          allowInsecureLanHttp: true,
+          allowInsecureDevOrigin: true,
+        },
+      }),
+    ).toEqual({
+      mode: 'prod',
+      hostname: '127.0.0.1',
+      port: 3000,
+      appBaseUrl: 'http://10.65.77.123:3100',
+      allowInsecureDevOrigin: true,
+      allowInsecureLanHttp: true,
+      allowedDevOrigins: ['10.65.77.123'],
+      hasExplicitAppBaseUrl: true,
+    });
+
+    expect(
+      resolveServerConfig({
+        file: { mode: 'prod', allowInsecureLanHttp: true },
+      }),
+    ).toMatchObject({
+      mode: 'prod',
+      allowInsecureLanHttp: true,
+    });
+
+    expect(
+      resolveServerConfig({
+        file: { mode: 'prod', allowInsecureLanHttp: true },
+        env: { APP_MODE: 'dev', ALLOW_INSECURE_LAN_HTTP: '0' },
+      }),
+    ).toMatchObject({
+      mode: 'dev',
+      allowInsecureLanHttp: false,
+    });
+
+    expect(() => resolveServerConfig({ file: { mode: 'staging' } })).toThrow(/mode/);
+    expect(() => resolveServerConfig({ env: { APP_MODE: 'staging' } })).toThrow(/APP_MODE/);
+    expect(() => resolveServerConfig({ env: { ALLOW_INSECURE_LAN_HTTP: 'maybe' } })).toThrow(/ALLOW_INSECURE_LAN_HTTP/);
     expect(() => resolveServerConfig({ env: { ALLOW_INSECURE_DEV_ORIGIN: 'maybe' } })).toThrow(
       /ALLOW_INSECURE_DEV_ORIGIN/,
     );
+  });
+
+  it('updates config patches for LAN, port sync, and local loopback modes', () => {
+    const lanConfig = updateServerConfigPatch({}, { lan: true, lanIp: '10.65.77.123', port: 3001 });
+    expect(lanConfig).toEqual({
+      hostname: '0.0.0.0',
+      port: 3001,
+      appBaseUrl: 'http://10.65.77.123:3001',
+      allowInsecureDevOrigin: true,
+      allowInsecureLanHttp: true,
+      allowedDevOrigins: ['10.65.77.123'],
+    });
+
+    const syncedPort = updateServerConfigPatch(lanConfig, { port: 4000 });
+    expect(syncedPort).toEqual({
+      hostname: '0.0.0.0',
+      port: 4000,
+      appBaseUrl: 'http://10.65.77.123:4000',
+      allowInsecureDevOrigin: true,
+      allowInsecureLanHttp: true,
+      allowedDevOrigins: ['10.65.77.123'],
+    });
+
+    const syncedFromDefaultPort = updateServerConfigPatch({ appBaseUrl: 'http://10.65.77.123:3000' }, { port: 4000 });
+    expect(syncedFromDefaultPort.appBaseUrl).toBe('http://10.65.77.123:4000');
+
+    const proxyPreserved = updateServerConfigPatch(
+      { port: 3000, appBaseUrl: 'https://kanban.example.com' },
+      { port: 4000 },
+    );
+    expect(proxyPreserved.appBaseUrl).toBe('https://kanban.example.com');
+
+    const backToLocal = updateServerConfigPatch(syncedPort, { lan: false });
+    expect(backToLocal).toEqual({
+      hostname: '127.0.0.1',
+      port: 4000,
+      allowInsecureDevOrigin: false,
+      allowInsecureLanHttp: true,
+      allowedDevOrigins: [],
+    });
+    expect('appBaseUrl' in backToLocal).toBe(false);
+  });
+
+  it('atomically saves config.json and rejects invalid schemas or origins', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'dev-config-save-'));
+    try {
+      const configPath = path.join(dir, 'config.json');
+      const input: ServerConfigFile = {
+        mode: 'prod',
+        hostname: '0.0.0.0',
+        port: 3100,
+        appBaseUrl: 'http://10.65.77.123:3100',
+        allowInsecureDevOrigin: undefined,
+        allowInsecureLanHttp: true,
+        allowedDevOrigins: ['10.65.77.123'],
+      };
+      const saved = saveServerConfigFile(configPath, input);
+      expect(saved).toEqual({
+        mode: 'prod',
+        hostname: '0.0.0.0',
+        port: 3100,
+        appBaseUrl: 'http://10.65.77.123:3100',
+        allowInsecureLanHttp: true,
+        allowedDevOrigins: ['10.65.77.123'],
+      });
+      expect('allowInsecureDevOrigin' in saved).toBe(false);
+
+      const rawText = readFileSync(configPath, 'utf8');
+      expect(rawText.endsWith('\n')).toBe(true);
+      expect(loadServerConfigFile(configPath)).toEqual(saved);
+      expect(readdirSync(dir)).toEqual(['config.json']);
+
+      expect(() => saveServerConfigFile(configPath, { appBaseUrl: 'http://10.65.77.123:3100/sub' })).toThrow(/origin/);
+      expect(() => saveServerConfigFile(configPath, { port: 70000 })).toThrow();
+      expect(() => saveServerConfigFile(configPath, { hostname: '  ' })).toThrow();
+      expect(() => saveServerConfigFile(configPath, { unknownKey: true } as unknown as ServerConfigFile)).toThrow();
+      expect(readdirSync(dir)).toEqual(['config.json']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('parses CLI server args and preserves passthrough flags', () => {
@@ -228,6 +363,88 @@ describe('configuredAppUrl and sessionCookieOptions LAN dev switch', () => {
     expect(configuredAppUrl().origin).toBe('http://10.65.77.123:3000');
     expect(sessionCookieOptions().secure).toBe(false);
   });
+
+  it('validates private LAN and loopback hosts strictly', () => {
+    for (const allowed of [
+      'localhost',
+      'LOCALHOST',
+      'localhost.',
+      '127.0.0.1',
+      '127.1.2.3',
+      '::1',
+      '[::1]',
+      '0:0:0:0:0:0:0:1',
+      '10.0.0.1',
+      '10.65.77.123',
+      '172.16.0.1',
+      '172.31.255.254',
+      '192.168.1.10',
+      'fc00::1',
+      '[fc00::1]',
+      'fd12:3456::1',
+      '[fd12:3456::1]',
+      'kanban.local',
+      'kanban-host.local.',
+    ]) {
+      expect(isPrivateLanOrLoopbackHost(allowed), `expected ${allowed} to be allowed`).toBe(true);
+    }
+
+    for (const rejected of [
+      '',
+      '   ',
+      '8.8.8.8',
+      '0.0.0.0',
+      '172.15.255.255',
+      '172.32.0.1',
+      '192.169.0.1',
+      '10.0.0.256',
+      '010.0.0.1',
+      '192.168.1.1.evil.com',
+      'evil.local.com',
+      '.local',
+      'kanban..local',
+      'fc::1',
+      'fe80::1',
+      'fe80::1%eth0',
+      '[::ffff:8.8.8.8]',
+      '[::ffff:127.0.0.1]',
+      '[127.0.0.1]',
+      '::',
+      'kanban.example.com',
+    ]) {
+      expect(isPrivateLanOrLoopbackHost(rejected), `expected ${rejected} to be rejected`).toBe(false);
+    }
+  });
+
+  it('allows private LAN/loopback http in production only when allowInsecureLanHttp is enabled', () => {
+    expect(configuredAppUrl('http://10.65.77.123:3000', 'production', false, true).origin).toBe(
+      'http://10.65.77.123:3000',
+    );
+    expect(configuredAppUrl('http://127.0.0.1:3030', 'production', false, true).origin).toBe('http://127.0.0.1:3030');
+    expect(configuredAppUrl('http://[fd12:3456::1]:3000', 'production', false, true).origin).toBe(
+      'http://[fd12:3456::1]:3000',
+    );
+    expect(configuredAppUrl('http://kanban.local:3000', 'production', false, true).origin).toBe(
+      'http://kanban.local:3000',
+    );
+    expect(sessionCookieOptions('http://10.65.77.123:3000', 'production', false, true)).toEqual({
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/',
+      secure: false,
+    });
+
+    expect(() => configuredAppUrl('http://10.65.77.123:3000', 'production', false, false)).toThrow();
+    expect(() => configuredAppUrl('http://8.8.8.8:3000', 'production', false, true)).toThrow();
+    expect(() => configuredAppUrl('http://kanban.example.com', 'production', false, true)).toThrow();
+    expect(() => configuredAppUrl('http://[::ffff:8.8.8.8]:3000', 'production', false, true)).toThrow();
+
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('APP_BASE_URL', 'http://10.65.77.123:3000');
+    vi.stubEnv('ALLOW_INSECURE_LAN_HTTP', '1');
+    expect(configuredAppUrl().origin).toBe('http://10.65.77.123:3000');
+    expect(sessionCookieOptions().secure).toBe(false);
+  });
 });
 
 describe('next.config.ts allowedDevOrigins integration', () => {
@@ -275,10 +492,12 @@ describe('dev-server launcher helpers', () => {
 
   it('normalizes dev child env and strips dev origin overrides in start mode', () => {
     const resolved = {
+      mode: 'dev' as const,
       hostname: '0.0.0.0',
       port: 3000,
       appBaseUrl: 'http://10.65.77.123:3000',
       allowInsecureDevOrigin: true,
+      allowInsecureLanHttp: false,
       allowedDevOrigins: ['10.65.77.123', '10.65.77.124'],
       hasExplicitAppBaseUrl: true,
     };
@@ -319,10 +538,28 @@ describe('dev-server launcher helpers', () => {
         APP_BASE_URL: 'https://kanban.example.com',
         ALLOW_INSECURE_DEV_ORIGIN: '1',
         ALLOWED_DEV_ORIGINS: '10.65.77.123',
+        ALLOW_INSECURE_LAN_HTTP: '1',
       }),
     ).toEqual({
       PATH: '/usr/bin',
       APP_BASE_URL: 'https://kanban.example.com',
+    });
+
+    expect(
+      buildServerChildEnv(
+        'start',
+        { ...resolved, allowInsecureLanHttp: true },
+        {
+          PATH: '/usr/bin',
+          APP_BASE_URL: 'http://10.65.77.123:3000',
+          ALLOW_INSECURE_DEV_ORIGIN: '1',
+          ALLOWED_DEV_ORIGINS: '10.65.77.123',
+        },
+      ),
+    ).toEqual({
+      PATH: '/usr/bin',
+      APP_BASE_URL: 'http://10.65.77.123:3000',
+      ALLOW_INSECURE_LAN_HTTP: '1',
     });
   });
 
@@ -336,10 +573,12 @@ describe('dev-server launcher helpers', () => {
         env: {},
       });
       expect(withoutConfig.resolved).toEqual({
+        mode: 'dev',
         hostname: '127.0.0.1',
         port: 4100,
         appBaseUrl: 'http://127.0.0.1:4100',
         allowInsecureDevOrigin: false,
+        allowInsecureLanHttp: false,
         allowedDevOrigins: [],
         hasExplicitAppBaseUrl: false,
       });
@@ -383,10 +622,12 @@ describe('dev-server launcher helpers', () => {
         env: {},
       });
       expect(withDefaultConfig.resolved).toEqual({
+        mode: 'dev',
         hostname: '0.0.0.0',
         port: 4200,
         appBaseUrl: 'http://10.65.77.123:3000',
         allowInsecureDevOrigin: true,
+        allowInsecureLanHttp: false,
         allowedDevOrigins: ['10.65.77.123', '10.65.77.124'],
         hasExplicitAppBaseUrl: true,
       });

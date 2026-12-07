@@ -151,4 +151,13 @@ test('session_cookie_uses_configured_transport', () => {
   expect(auth.sessionCookieOptions('http://127.0.0.1:3030', 'test').secure).toBe(false);
   expect(() => auth.sessionCookieOptions('http://kanban.example.test', 'development')).toThrow();
   expect(() => auth.sessionCookieOptions('http://127.0.0.1:3030', 'production')).toThrow();
+  expect(auth.sessionCookieOptions('http://10.65.77.123:3000', 'production', false, true)).toEqual({
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    secure: false,
+  });
+  expect(auth.sessionCookieOptions('http://127.0.0.1:3030', 'production', false, true).secure).toBe(false);
+  expect(() => auth.sessionCookieOptions('http://kanban.example.test', 'production', false, true)).toThrow();
+  expect(() => auth.sessionCookieOptions('http://8.8.8.8:3000', 'production', false, true)).toThrow();
 });

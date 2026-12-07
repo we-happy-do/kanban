@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
+import { isIPv6 } from 'node:net';
 import type { PoolClient } from 'pg';
 import { db, transaction } from '../db';
 import { DomainError, parse, type Actor, type Id } from '@/shared/contracts';
@@ -9,10 +10,71 @@ export type UserSession = { userId: Id; mustChangePassword: boolean };
 type NewSession = UserSession & { secret: string; expires: Date };
 const MINUTE = 60_000;
 
+function isIpv4PrivateOrLoopback(host: string): boolean {
+  const parts = host.split('.');
+  if (parts.length !== 4) return false;
+  const octets: number[] = [];
+  for (const part of parts) {
+    if (!/^(0|[1-9]\d{0,2})$/.test(part)) return false;
+    const value = Number(part);
+    if (value < 0 || value > 255) return false;
+    octets.push(value);
+  }
+  const [a, b] = octets;
+  if (a === 127 || a === 10) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  return false;
+}
+
+function isIpv6Loopback(host: string): boolean {
+  if (host.includes('.') || !isIPv6(host)) return false;
+  const parts = host.split('::');
+  if (parts.length > 2) return false;
+  const left = parts[0] ? parts[0].split(':') : [];
+  const right = parts[1] ? parts[1].split(':') : [];
+  const missing = parts.length === 2 ? 8 - (left.length + right.length) : 0;
+  if (missing < 0) return false;
+  const groups = [...left, ...Array<string>(missing).fill('0'), ...right];
+  if (groups.length !== 8) return false;
+  return groups.slice(0, 7).every((group) => /^0{1,4}$/.test(group)) && /^0{0,3}1$/.test(groups[7]);
+}
+
+function isIpv6Ula(host: string): boolean {
+  return !host.includes('.') && isIPv6(host) && /^f[cd][0-9a-f]{2}:/.test(host);
+}
+
+function isMdnsLocalHostname(host: string): boolean {
+  if (!host.endsWith('.local') || host.length <= '.local'.length || host.length > 253) return false;
+  const labelPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+  return host.split('.').every((label) => labelPattern.test(label));
+}
+
+export function isPrivateLanOrLoopbackHost(rawHostname: string): boolean {
+  let host = rawHostname.trim().toLowerCase();
+  if (!host || /\s/.test(host) || host.includes('%') || host.endsWith('..')) return false;
+  const hasLeft = host.startsWith('[');
+  const hasRight = host.endsWith(']');
+  if (hasLeft !== hasRight) return false;
+  const bracketed = hasLeft && hasRight;
+  if (bracketed) {
+    host = host.slice(1, -1);
+  } else if (host.endsWith('.')) {
+    host = host.slice(0, -1);
+  }
+  if (!host || host.includes('[') || host.includes(']')) return false;
+  if (bracketed) {
+    return isIpv6Loopback(host) || isIpv6Ula(host);
+  }
+  if (host === 'localhost') return true;
+  return isIpv4PrivateOrLoopback(host) || isIpv6Loopback(host) || isIpv6Ula(host) || isMdnsLocalHostname(host);
+}
+
 export function configuredAppUrl(
   value = process.env.APP_BASE_URL,
   environment = process.env.NODE_ENV,
   allowInsecureDevOrigin = process.env.ALLOW_INSECURE_DEV_ORIGIN === '1',
+  allowInsecureLanHttp = process.env.ALLOW_INSECURE_LAN_HTTP === '1',
 ): URL {
   if (!value) throw new Error('APP_BASE_URL is required');
   const url = new URL(value);
@@ -26,6 +88,7 @@ export function configuredAppUrl(
     )
       return url;
     if (environment === 'development' && allowInsecureDevOrigin) return url;
+    if (environment === 'production' && allowInsecureLanHttp && isPrivateLanOrLoopbackHost(url.hostname)) return url;
   }
   throw new Error('APP_BASE_URL requires HTTPS except for loopback development/test');
 }
@@ -34,12 +97,13 @@ export function sessionCookieOptions(
   value = process.env.APP_BASE_URL,
   environment = process.env.NODE_ENV,
   allowInsecureDevOrigin = process.env.ALLOW_INSECURE_DEV_ORIGIN === '1',
+  allowInsecureLanHttp = process.env.ALLOW_INSECURE_LAN_HTTP === '1',
 ) {
   return {
     httpOnly: true as const,
     sameSite: 'lax' as const,
     path: '/' as const,
-    secure: configuredAppUrl(value, environment, allowInsecureDevOrigin).protocol === 'https:',
+    secure: configuredAppUrl(value, environment, allowInsecureDevOrigin, allowInsecureLanHttp).protocol === 'https:',
   };
 }
 
