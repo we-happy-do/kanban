@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { EVIDENCE_ROUTES, type PageEvidence } from '../tests/e2e/evidence.capture';
+import { EVIDENCE_ROUTES, validateEvidenceRouteSlugs, type PageEvidence } from '../tests/e2e/evidence-routes';
 import { testDatabaseUrl } from '../tests/support/setup-db';
 
 export type VerifyEvidenceOptions = {
@@ -34,8 +34,6 @@ export type VerifyEvidenceRunners = {
   captureVisual?: (outDir: string, options?: { slugs?: readonly string[] }) => Promise<PageEvidence[]>;
   assertTestDb?: () => void;
 };
-
-const VALID_ROUTE_SLUGS = new Set(EVIDENCE_ROUTES.map((r) => r.slug));
 
 const CORE_INTEGRATION_SUITES = [
   'tests/integration/permission-matrix.test.ts',
@@ -97,12 +95,7 @@ export function parseVerifyEvidenceArgs(argv: readonly string[]): VerifyEvidence
       if (slugs.length === 0) {
         throw new Error('参数 --routes 至少需要指定一个有效路由 slug');
       }
-      const invalid = slugs.filter((slug) => !VALID_ROUTE_SLUGS.has(slug));
-      if (invalid.length > 0) {
-        throw new Error(
-          `参数 --routes 包含未知路由：${invalid.join(', ')}（可选：${EVIDENCE_ROUTES.map((r) => r.slug).join(', ')}）`,
-        );
-      }
+      validateEvidenceRouteSlugs(slugs);
       routes = slugs;
       i = nextIndex;
       continue;
@@ -112,6 +105,9 @@ export function parseVerifyEvidenceArgs(argv: readonly string[]): VerifyEvidence
 
   if (skipScreenshots && screenshotsOnly) {
     throw new Error('--skip-screenshots 与 --screenshots-only 不能同时使用');
+  }
+  if (skipScreenshots && routes) {
+    throw new Error('--skip-screenshots 与 --routes 不能同时使用');
   }
 
   return {
@@ -208,11 +204,22 @@ export async function runVerifyEvidenceCli(
       detail: intStatus === 0 ? '权限/SQL预算/状态机/OpenAPI/MCP 通过' : `退出码 ${intStatus}`,
     });
 
-    const invStatus = runCommand('npm', ['run', 'cli', '--', 'test', 'check-invariants', '--json'], repoRoot);
+    const seedStatus = runCommand(
+      'npm',
+      ['run', 'cli', '--', 'test', 'seed', '--scenario', 'complex-workspace'],
+      repoRoot,
+    );
+    const invStatus =
+      seedStatus === 0 ? runCommand('npm', ['run', 'cli', '--', 'test', 'check-invariants'], repoRoot) : 1;
     gates.push({
       name: 'DB 全局不变量',
-      passed: invStatus === 0,
-      detail: invStatus === 0 ? '0 违规' : `退出码 ${invStatus}`,
+      passed: seedStatus === 0 && invStatus === 0,
+      detail:
+        seedStatus !== 0
+          ? `complex-workspace 造数失败（退出码 ${seedStatus}）`
+          : invStatus === 0
+            ? 'complex-workspace 造数与巡检 0 违规'
+            : `巡检失败（退出码 ${invStatus}）`,
     });
   }
 
