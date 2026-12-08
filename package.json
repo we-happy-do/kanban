@@ -26,7 +26,8 @@
     "test:integration": "vitest run --project integration",
     "test:e2e": "playwright test",
     "test:mutate": "tsx scripts/mutate-diff.ts",
-    "verify": "bash scripts/verify.sh"
+    "verify": "bash scripts/verify.sh",
+    "verify:evidence": "tsx scripts/verify-evidence.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

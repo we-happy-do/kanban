@@ -1,0 +1,279 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  parseVerifyEvidenceArgs,
+  renderEvidenceMarkdown,
+  resolveImpactedCapabilities,
+  type CapabilityMap,
+  type EvidenceSummary,
+} from '../../scripts/verify-evidence';
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '../..');
+
+function loadRealCapabilityMap(): CapabilityMap {
+  const raw = readFileSync(path.join(REPO_ROOT, 'tests/capability-map.json'), 'utf8');
+  return JSON.parse(raw) as CapabilityMap;
+}
+
+describe('verify-evidence', () => {
+  it('maps_changed_files_to_impacted_capabilities', () => {
+    const capabilityMap = loadRealCapabilityMap();
+
+    const impacted = resolveImpactedCapabilities(
+      ['src/server/reporting/workload.ts', './src/actions/project-lifecycle.ts'],
+      capabilityMap,
+    );
+
+    expect([...impacted].sort()).toEqual(['analytics-workload', 'project-lifecycle']);
+
+    expect(resolveImpactedCapabilities(['docs/verification-workflow.md'], capabilityMap)).toEqual([]);
+    expect(resolveImpactedCapabilities(['tests/integration/mcp.test.ts'], capabilityMap)).toEqual(['readonly-api-mcp']);
+  });
+
+  it('renders_human_readable_chinese_evidence_markdown', () => {
+    const summary: EvidenceSummary = {
+      generatedAt: '2026-12-08T14:00:00.000Z',
+      gitRef: 'feat/high-trust-verification (abc1234)',
+      sinceRef: 'main',
+      overallPassed: true,
+      changedFiles: ['src/server/reporting/workload.ts', 'src/actions/project-lifecycle.ts'],
+      impactedCapabilities: [
+        {
+          id: 'project-lifecycle',
+          name: '项目全生命周期与配置',
+          description: '项目创建、配置克隆、收藏置顶、归档与物理删除。',
+          unitTests: ['tests/unit/workspace-header.test.ts'],
+          integrationTests: ['tests/integration/project-lifecycle.test.ts'],
+          e2eTests: ['tests/e2e/p6-phase-a.spec.ts'],
+          routes: ['/projects', '/projects/[projectId]/settings'],
+          seedScenario: 'archived-project',
+        },
+        {
+          id: 'analytics-workload',
+          name: '项目统计图表、变更历史与团队工作量',
+          description: '迭代燃尽图、变更活动流与团队工时热力图。',
+          unitTests: ['tests/unit/reporting-capacity.test.ts'],
+          integrationTests: ['tests/integration/workload.test.ts'],
+          e2eTests: ['tests/e2e/p4-phase-2.spec.ts'],
+          routes: ['/projects/[projectId]/stats', '/workload'],
+          seedScenario: 'complex-workspace',
+        },
+      ],
+      check: {
+        passed: true,
+        durationMs: 4200,
+        unitTestFiles: 28,
+        unitTestsPassed: 120,
+      },
+      integrationSuites: [
+        {
+          file: 'tests/integration/permission-matrix.test.ts',
+          passed: true,
+          totalTests: 6,
+          passedTests: 6,
+          durationMs: 1800,
+        },
+        {
+          file: 'tests/integration/query-budgets.test.ts',
+          passed: true,
+          totalTests: 1,
+          passedTests: 1,
+          durationMs: 900,
+        },
+        {
+          file: 'tests/integration/stateful-model.property.test.ts',
+          passed: true,
+          totalTests: 1,
+          passedTests: 1,
+          durationMs: 2500,
+        },
+        {
+          file: 'tests/integration/api.test.ts',
+          passed: true,
+          totalTests: 6,
+          passedTests: 6,
+          durationMs: 2100,
+        },
+        {
+          file: 'tests/integration/mcp.test.ts',
+          passed: true,
+          totalTests: 4,
+          passedTests: 4,
+          durationMs: 1700,
+        },
+      ],
+      dbInvariants: {
+        passed: true,
+        violationCount: 0,
+        violations: [],
+      },
+      permissionMatrix: {
+        passed: true,
+        registeredActions: 57,
+        actionFiles: 13,
+        testCasesPassed: 6,
+        testCasesTotal: 6,
+      },
+      openApi: {
+        passed: true,
+        validatedEndpoints: 8,
+        totalEndpoints: 8,
+        mcpPassed: true,
+      },
+      sqlBudgets: [
+        { operation: 'listProjectCards', actualQueries: 1, maxQueries: 1, passed: true },
+        { operation: 'queryTable', actualQueries: 8, maxQueries: 9, passed: true },
+        { operation: 'queryBoard', actualQueries: 10, maxQueries: 11, passed: true },
+        { operation: 'getIterationAnalytics', actualQueries: 9, maxQueries: 10, passed: true },
+        { operation: 'getTeamWorkload', actualQueries: 10, maxQueries: 11, passed: true },
+        { operation: 'readListItems', actualQueries: 7, maxQueries: 8, passed: true },
+      ],
+      mutation: {
+        executed: true,
+        passed: true,
+        score: 88.5,
+        threshold: 75,
+        survivedCount: 2,
+      },
+      visual: {
+        executed: true,
+        passed: true,
+        totalCaptures: 4,
+        seriousA11yTotal: 0,
+        maxOverflowPx: 0,
+        pages: [
+          {
+            route: '/projects',
+            label: '项目总览',
+            viewport: '1280x800',
+            overflowPx: 0,
+            seriousA11yViolations: 0,
+            screenshotRelPath: 'screenshots/02-projects-1280x800.png',
+          },
+          {
+            route: '/projects',
+            label: '项目总览',
+            viewport: '390x844',
+            overflowPx: 0,
+            seriousA11yViolations: 0,
+            screenshotRelPath: 'screenshots/02-projects-390x844.png',
+          },
+          {
+            route: '/workload',
+            label: '团队人力总览',
+            viewport: '1280x800',
+            overflowPx: 0,
+            seriousA11yViolations: 0,
+            screenshotRelPath: 'screenshots/07-workload-1280x800.png',
+          },
+          {
+            route: '/workload',
+            label: '团队人力总览',
+            viewport: '390x844',
+            overflowPx: 0,
+            seriousA11yViolations: 0,
+            screenshotRelPath: 'screenshots/07-workload-390x844.png',
+          },
+        ],
+      },
+    };
+
+    const markdown = renderEvidenceMarkdown(summary);
+
+    expect(markdown).toContain('状态总览');
+    expect(markdown).toContain('通过');
+    expect(markdown).toContain('analytics-workload');
+    expect(markdown).toContain('project-lifecycle');
+    expect(markdown).toContain('项目全生命周期与配置');
+    expect(markdown).toContain('0 项违规');
+    expect(markdown).toContain('57');
+    expect(markdown).toContain('8/8');
+    expect(markdown).toContain('listProjectCards');
+    expect(markdown).toContain('queryTable');
+    expect(markdown).toContain('readListItems');
+    expect(markdown).toContain('1280x800');
+    expect(markdown).toContain('390x844');
+    expect(markdown).toContain('screenshots/02-projects-1280x800.png');
+    expect(markdown).toContain('screenshots/07-workload-390x844.png');
+    expect(markdown).toContain('88.5%');
+  });
+
+  it('parses_verify_evidence_cli_flags', () => {
+    expect(parseVerifyEvidenceArgs([])).toEqual({
+      skipScreenshots: false,
+      withMutate: false,
+    });
+    expect(parseVerifyEvidenceArgs(['--since', 'main', '--skip-screenshots', '--with-mutate'])).toEqual({
+      since: 'main',
+      skipScreenshots: true,
+      withMutate: true,
+    });
+    expect(parseVerifyEvidenceArgs(['--since=origin/main'])).toEqual({
+      since: 'origin/main',
+      skipScreenshots: false,
+      withMutate: false,
+    });
+    expect(() => parseVerifyEvidenceArgs(['--since'])).toThrow(/--since/);
+    expect(() => parseVerifyEvidenceArgs(['--bad-flag'])).toThrow(/未知参数/);
+  });
+
+  it('renders_failure_status_and_violation_details_when_gates_fail', () => {
+    const failedSummary: EvidenceSummary = {
+      generatedAt: '2026-12-08T14:00:00.000Z',
+      gitRef: 'feat/demo (deadbeef)',
+      overallPassed: false,
+      changedFiles: ['src/server/work-items/commands.ts'],
+      impactedCapabilities: [],
+      check: { passed: true, durationMs: 1000 },
+      integrationSuites: [
+        {
+          file: 'tests/integration/permission-matrix.test.ts',
+          passed: false,
+          totalTests: 6,
+          passedTests: 5,
+          durationMs: 1000,
+        },
+      ],
+      dbInvariants: {
+        passed: false,
+        violationCount: 1,
+        violations: [{ rule: 'workspace_admin_floor', detail: '缺少有效管理员', sampleIds: ['u1'] }],
+      },
+      permissionMatrix: {
+        passed: false,
+        registeredActions: 57,
+        actionFiles: 13,
+        testCasesPassed: 5,
+        testCasesTotal: 6,
+      },
+      openApi: { passed: true, validatedEndpoints: 8, totalEndpoints: 8, mcpPassed: true },
+      sqlBudgets: [{ operation: 'queryTable', actualQueries: 12, maxQueries: 9, passed: false }],
+      mutation: { executed: false, passed: true },
+      visual: {
+        executed: true,
+        passed: false,
+        totalCaptures: 1,
+        seriousA11yTotal: 2,
+        maxOverflowPx: 14,
+        pages: [
+          {
+            route: '/projects',
+            label: '项目总览',
+            viewport: '390x844',
+            overflowPx: 14,
+            seriousA11yViolations: 2,
+            screenshotRelPath: 'screenshots/02-projects-390x844.png',
+          },
+        ],
+      },
+    };
+
+    const markdown = renderEvidenceMarkdown(failedSummary);
+    expect(markdown).toContain('失败');
+    expect(markdown).toContain('workspace_admin_floor');
+    expect(markdown).toContain('1 项违规');
+    expect(markdown).toContain('-3');
+    expect(markdown).toContain('WCAG 2 A/AA 严重/致命违规总计 **2** 项');
+  });
+});
