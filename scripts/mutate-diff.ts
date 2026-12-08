@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { testDatabaseUrl } from '../tests/support/setup-db';
@@ -258,10 +258,38 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export function formatMutationSummary(report: unknown, threshold: number): MutationSummaryResult {
+export function filterMutationReport(
+  report: unknown,
+  targetFiles?: readonly string[],
+): Record<string, unknown> & { files: Record<string, unknown> } {
   if (!isRecord(report) || !isRecord(report.files)) {
     throw new Error('变异测试报告格式无效：缺少 files 字段');
   }
+
+  if (targetFiles === undefined) {
+    return { ...report, files: report.files };
+  }
+
+  const allowedTargets = new Set(targetFiles.map(normalizeRepoRelPath).filter(Boolean));
+  const filteredFiles: Record<string, unknown> = {};
+  for (const filePath of Object.keys(report.files).sort()) {
+    if (allowedTargets.has(normalizeRepoRelPath(filePath))) {
+      filteredFiles[filePath] = report.files[filePath];
+    }
+  }
+
+  return {
+    ...report,
+    files: filteredFiles,
+  };
+}
+
+export function formatMutationSummary(
+  report: unknown,
+  threshold: number,
+  targetFiles?: readonly string[],
+): MutationSummaryResult {
+  const scopedReport = filterMutationReport(report, targetFiles);
 
   let killed = 0;
   let timeout = 0;
@@ -272,8 +300,8 @@ export function formatMutationSummary(report: unknown, threshold: number): Mutat
   let ignored = 0;
   const survivedEntries: SurvivedMutantEntry[] = [];
 
-  for (const filePath of Object.keys(report.files).sort()) {
-    const fileEntry = report.files[filePath];
+  for (const filePath of Object.keys(scopedReport.files).sort()) {
+    const fileEntry = scopedReport.files[filePath];
     if (!isRecord(fileEntry)) {
       continue;
     }
@@ -401,13 +429,17 @@ function gitRefExists(ref: string, repoRoot: string): boolean {
 
 function collectWorkingTreeChanges(repoRoot: string): string[] {
   const trackedChanges = gitRefExists('HEAD', repoRoot)
-    ? runGitLines(['diff', '--name-only', 'HEAD'], repoRoot)
+    ? runGitLines(['diff', '--name-only', '--diff-filter=d', 'HEAD'], repoRoot)
     : [
-        ...runGitLines(['diff', '--name-only'], repoRoot, true),
-        ...runGitLines(['diff', '--name-only', '--cached'], repoRoot, true),
+        ...runGitLines(['diff', '--name-only', '--diff-filter=d'], repoRoot, true),
+        ...runGitLines(['diff', '--name-only', '--cached', '--diff-filter=d'], repoRoot, true),
       ];
   const untracked = runGitLines(['ls-files', '--others', '--exclude-standard'], repoRoot, true);
   return Array.from(new Set([...trackedChanges, ...untracked]));
+}
+
+function hasWorkingTreeActivity(repoRoot: string): boolean {
+  return runGitLines(['status', '--porcelain'], repoRoot, true).length > 0;
 }
 
 export function resolveChangedFiles(options: MutateOptions, repoRoot = process.cwd()): string[] {
@@ -417,16 +449,18 @@ export function resolveChangedFiles(options: MutateOptions, repoRoot = process.c
 
   const workingTreeChanges = collectWorkingTreeChanges(repoRoot);
   if (options.since) {
-    const sinceChanges = runGitLines(['diff', '--name-only', `${options.since}...HEAD`], repoRoot);
-    return Array.from(new Set([...sinceChanges, ...workingTreeChanges]));
+    const sinceChanges = runGitLines(['diff', '--name-only', '--diff-filter=d', `${options.since}...HEAD`], repoRoot);
+    return Array.from(new Set([...sinceChanges, ...workingTreeChanges])).filter((relPath) =>
+      existsSync(path.resolve(repoRoot, relPath)),
+    );
   }
 
-  if (workingTreeChanges.length > 0) {
+  if (workingTreeChanges.length > 0 || hasWorkingTreeActivity(repoRoot)) {
     return workingTreeChanges;
   }
 
   if (gitRefExists('HEAD~1', repoRoot)) {
-    return runGitLines(['diff', '--name-only', 'HEAD~1...HEAD'], repoRoot);
+    return runGitLines(['diff', '--name-only', '--diff-filter=d', 'HEAD~1...HEAD'], repoRoot);
   }
 
   return [];
@@ -481,7 +515,9 @@ function runMutateCli(argv: readonly string[], repoRoot = process.cwd()): number
   }
 
   const rawReport = JSON.parse(readFileSync(reportAbsPath, 'utf8')) as unknown;
-  const summary = formatMutationSummary(rawReport, options.threshold);
+  const filteredReport = filterMutationReport(rawReport, targets);
+  writeFileSync(reportAbsPath, `${JSON.stringify(filteredReport)}\n`, 'utf8');
+  const summary = formatMutationSummary(filteredReport, options.threshold, targets);
   console.log(`\n${summary.markdown}`);
 
   return summary.passed ? 0 : 1;

@@ -1,12 +1,28 @@
-import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   buildStrykerArgs,
+  filterMutationReport,
   formatMutationSummary,
   parseMutateArgs,
+  resolveChangedFiles,
   selectMutationTargets,
 } from '../../scripts/mutate-diff';
 
 describe('mutate-diff', () => {
+  const tempRepos: string[] = [];
+
+  afterEach(() => {
+    while (tempRepos.length > 0) {
+      const dir = tempRepos.pop();
+      if (dir) {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
   it('parses_cli_flags_and_defaults', () => {
     expect(parseMutateArgs([])).toEqual({
       scope: 'unit',
@@ -187,5 +203,126 @@ describe('mutate-diff', () => {
     expect(integrationArgs).toContain('tests/integration/**/*.test.ts');
     expect(integrationArgs).toContain('--concurrency');
     expect(integrationArgs).toContain('1');
+  });
+
+  it('filters_out_unrelated_historical_files_when_target_files_specified', () => {
+    const incrementalPollutedReport = {
+      schemaVersion: '2',
+      files: {
+        'src/shared/historical.ts': {
+          language: 'ts',
+          source: 'export const legacy = (x: number) => x + 1;\n',
+          mutants: [
+            {
+              id: 'h1',
+              mutatorName: 'ArithmeticOperator',
+              replacement: 'x - 1',
+              status: 'Survived',
+              location: { start: { line: 1, column: 38 }, end: { line: 1, column: 43 } },
+            },
+            {
+              id: 'h2',
+              mutatorName: 'BlockStatement',
+              replacement: '{}',
+              status: 'NoCoverage',
+              location: { start: { line: 1, column: 38 }, end: { line: 1, column: 43 } },
+            },
+          ],
+        },
+        'src/shared/current.ts': {
+          language: 'ts',
+          source: 'export const ok = (n: number) => n > 0;\n',
+          mutants: [
+            {
+              id: 'c1',
+              mutatorName: 'EqualityOperator',
+              status: 'Killed',
+              location: { start: { line: 1, column: 34 } },
+            },
+            { id: 'c2', mutatorName: 'BooleanLiteral', status: 'Killed', location: { start: { line: 1, column: 34 } } },
+            { id: 'c3', mutatorName: 'BlockStatement', status: 'Killed', location: { start: { line: 1, column: 34 } } },
+            {
+              id: 'c4',
+              mutatorName: 'ConditionalExpression',
+              replacement: 'true',
+              status: 'Survived',
+              location: { start: { line: 1, column: 34 }, end: { line: 1, column: 39 } },
+            },
+          ],
+        },
+      },
+    };
+
+    // 兼容两参调用（未指定目标列表时保留全量报告统计）
+    const unfiltered = formatMutationSummary(incrementalPollutedReport, 75);
+    expect(unfiltered.score).toBe(50);
+    expect(unfiltered.passed).toBe(false);
+    expect(unfiltered.survivedCount).toBe(3);
+
+    // 传入本次目标文件列表后，历史文件变异体不得污染评分、存活计数或明细输出
+    const diffOnly = formatMutationSummary(incrementalPollutedReport, 75, ['./src/shared/current.ts']);
+    expect(diffOnly.score).toBe(75);
+    expect(diffOnly.passed).toBe(true);
+    expect(diffOnly.survivedCount).toBe(1);
+    expect(diffOnly.markdown).toContain('src/shared/current.ts:1');
+    expect(diffOnly.markdown).toContain('ConditionalExpression');
+    expect(diffOnly.markdown).not.toContain('src/shared/historical.ts');
+    expect(diffOnly.markdown).not.toContain('ArithmeticOperator');
+
+    const filteredReport = filterMutationReport(incrementalPollutedReport, ['src/shared/current.ts']);
+    expect(Object.keys(filteredReport.files)).toEqual(['src/shared/current.ts']);
+  });
+
+  it('excludes_deleted_ts_files_from_git_diff', () => {
+    const repoDir = mkdtempSync(path.join(tmpdir(), 'mutate-diff-git-'));
+    tempRepos.push(repoDir);
+
+    const git = (...args: string[]) => {
+      const res = spawnSync('git', args, { cwd: repoDir, encoding: 'utf8' });
+      if (res.status !== 0) {
+        throw new Error(`git ${args.join(' ')} failed: ${res.stderr}`);
+      }
+      return res.stdout.trim();
+    };
+
+    const writeRepoFile = (relPath: string, content: string) => {
+      const absPath = path.join(repoDir, relPath);
+      mkdirSync(path.dirname(absPath), { recursive: true });
+      writeFileSync(absPath, content, 'utf8');
+    };
+
+    git('init', '-b', 'main');
+    git('config', 'user.name', 'Test User');
+    git('config', 'user.email', 'test@example.com');
+
+    writeRepoFile('src/shared/keep.ts', 'export const keep = 1;\n');
+    writeRepoFile('src/shared/remove-later.ts', 'export const removeLater = 2;\n');
+    writeRepoFile('src/shared/modified.ts', 'export const modified = 1;\n');
+    git('add', '.');
+    git('commit', '-m', 'init');
+    git('branch', 'base');
+
+    // Commit 2: 修改一个文件并删除另一个文件
+    writeRepoFile('src/shared/modified.ts', 'export const modified = 2;\n');
+    git('add', 'src/shared/modified.ts');
+    git('rm', 'src/shared/remove-later.ts');
+    git('commit', '-m', 'modify one and delete one');
+
+    expect(resolveChangedFiles({ scope: 'unit', threshold: 75 }, repoDir)).toEqual(['src/shared/modified.ts']);
+    expect(resolveChangedFiles({ since: 'base', scope: 'unit', threshold: 75 }, repoDir)).toEqual([
+      'src/shared/modified.ts',
+    ]);
+
+    // 工作区仅删除一个已提交文件（未暂存或已暂存）时，不应返回已删除文件也不应回退到上一提交
+    rmSync(path.join(repoDir, 'src/shared/keep.ts'));
+    expect(resolveChangedFiles({ scope: 'unit', threshold: 75 }, repoDir)).toEqual([]);
+    git('rm', 'src/shared/keep.ts');
+    expect(resolveChangedFiles({ scope: 'unit', threshold: 75 }, repoDir)).toEqual([]);
+    expect(selectMutationTargets(resolveChangedFiles({ scope: 'unit', threshold: 75 }, repoDir), 'unit')).toEqual([]);
+    git('commit', '-m', 'delete keep only');
+
+    // 最近一次提交（HEAD~1...HEAD）仅删除 .ts 文件且工作区干净时，应优雅跳过（返回空数组）
+    expect(resolveChangedFiles({ scope: 'unit', threshold: 75 }, repoDir)).toEqual([]);
+    expect(selectMutationTargets(resolveChangedFiles({ scope: 'unit', threshold: 75 }, repoDir), 'unit')).toEqual([]);
   });
 });
