@@ -376,6 +376,21 @@ describe('cli-process: workspace dev/prod inspection & grouping', () => {
     const stopped = await stopWorkspaceServers(repoRoot, { mode: 'all', deps });
     expect(stopped.stopped).toEqual([]);
     expect(killMock).not.toHaveBeenCalled();
+
+    // When repoRoot itself is a worktree, its own server must still be detected while sibling worktrees are excluded
+    const selfWt = `${repoRoot}/.worktrees/feat-self`;
+    const selfWtDeps = createMockDeps({
+      psLines: [
+        `7001 1 tsx ${selfWt}/scripts/cli.ts server start --mode prod`,
+        '7002 7001 next-server (v16.4.6)',
+        `7003 1 node ${repoRoot}/.worktrees/feat-other/.next/standalone/server.js`,
+      ],
+      procCwds: { 7001: selfWt, 7002: selfWt, 7003: `${repoRoot}/.worktrees/feat-other` },
+      lsofListenOutput: ['p7002', 'n127.0.0.1:3300'].join('\n'),
+    });
+    const selfWtStatus = inspectWorkspaceServers(selfWt, { port: 3300, deps: selfWtDeps });
+    expect(selfWtStatus.running).toBe(true);
+    expect(selfWtStatus.instances.map((i) => i.pid)).toEqual([7002]);
   });
 });
 

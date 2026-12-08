@@ -42,27 +42,27 @@ const STANDALONE_REL = path.join('.next', 'standalone', 'server.js');
 const NEXT_REL = path.join('node_modules', 'next');
 const TEST_RUNNER_RE = /(?:^|[\s/\\])(?:vitest|playwright|jest|mocha)\b|\.test\.(?:ts|js|mjs|cjs)\b/i;
 
-const safeRealpath = (p: string, fn: (x: string) => string) => {
+function safeRealpath(p: string, fn: (x: string) => string): string {
   try {
     return fn(p);
   } catch {
     return path.resolve(p);
   }
-};
+}
 
-const safeReadFile = (p: string) => {
+function safeReadFile(p: string): string {
   try {
     return readFileSync(p, 'utf8');
   } catch {
     return '';
   }
-};
+}
 
 function mergeDeps(overrides?: Partial<ProcessProbeDeps>): ProcessProbeDeps {
   return {
     spawnSync: (cmd, args) => {
-      const res = nodeSpawnSync(cmd, [...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-      return { status: res.status, stdout: res.stdout, stderr: res.stderr, error: res.error };
+      const r = nodeSpawnSync(cmd, [...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      return { status: r.status, stdout: r.stdout, stderr: r.stderr, error: r.error };
     },
     readProcCwd: (pid) => {
       try {
@@ -122,7 +122,8 @@ const isExactWorkspaceCwd = (procCwd: string, realCwd: string, allowStandalone: 
 
 const hasWorktreeRef = (args: string, realCwd: string) => {
   const wt = path.join(realCwd, '.worktrees');
-  return args.includes(`${wt}${path.sep}`) || args.includes(wt) || /(?:^|[\s"'=/\\])\.worktrees(?:[/\\]|$)/.test(args);
+  if (args.includes(`${wt}${path.sep}`) || args.includes(wt)) return true;
+  return /(?:^|[\s"'=/\\])\.worktrees(?:[/\\]|$)/.test(args.replaceAll(realCwd, ''));
 };
 
 const hasExternalTargetPath = (args: string, realCwd: string) => {
@@ -161,13 +162,7 @@ function addPort(map: Map<number, Set<number>>, pid: number, port: number) {
 }
 
 function toSortedPortMap(raw: Map<number, Set<number>>): Map<number, number[]> {
-  const out = new Map<number, number[]>();
-  for (const [pid, ports] of raw)
-    out.set(
-      pid,
-      [...ports].sort((a, b) => a - b),
-    );
-  return out;
+  return new Map([...raw].map(([pid, ports]) => [pid, [...ports].sort((a, b) => a - b)]));
 }
 
 function readListeningPorts(deps: ProcessProbeDeps): { byPid: Map<number, number[]>; unownedPorts: Set<number> } {
@@ -416,19 +411,16 @@ function isProcessAlive(pid: number, deps: ProcessProbeDeps): boolean {
   } catch (error) {
     return (error as NodeJS.ErrnoException | undefined)?.code === 'EPERM';
   }
-  if (deps.platform === 'linux') {
-    const stat = deps.readProcStat(pid);
-    const idx = stat.lastIndexOf(')');
-    if (
-      idx !== -1 &&
-      stat
-        .slice(idx + 1)
-        .trim()
-        .startsWith('Z')
-    )
-      return false;
-  }
-  return true;
+  if (deps.platform !== 'linux') return true;
+  const stat = deps.readProcStat(pid);
+  const idx = stat.lastIndexOf(')');
+  return !(
+    idx !== -1 &&
+    stat
+      .slice(idx + 1)
+      .trim()
+      .startsWith('Z')
+  );
 }
 
 function trySignal(pid: number, signal: NodeJS.Signals, deps: ProcessProbeDeps): void {
@@ -477,18 +469,15 @@ export async function stopWorkspaceServers(
   const remaining = targets.filter((i) => [i.pid, ...i.childPids].some((p) => isProcessAlive(p, deps)));
 
   let cleanedStaleLock = false;
-  if (
-    mode !== 'prod' &&
-    (options.port === undefined || stopped.some((i) => i.mode === 'dev')) &&
-    !remaining.some((i) => i.mode === 'dev')
-  ) {
+  const canClean = mode !== 'prod' && (options.port === undefined || stopped.some((i) => i.mode === 'dev'));
+  if (canClean && !remaining.some((i) => i.mode === 'dev')) {
     const after = inspectWorkspaceServers(cwd, { mode: 'dev', deps });
     if (after.devLock.exists && !after.devLock.active && after.devLock.holderPids.length === 0) {
       try {
         deps.rmSync(after.devLock.path, { force: true });
         cleanedStaleLock = true;
       } catch {
-        /* ignore cleanup errors */
+        /* ignore */
       }
     }
   }
