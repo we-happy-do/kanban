@@ -63,11 +63,45 @@ async function withEnvOverrides<T>(
   }
 }
 
+const TEST_DB_URL_ERROR_MESSAGES: Record<string, string> = {
+  'TEST_DATABASE_URL is required':
+    '缺少 TEST_DATABASE_URL 环境变量，无法连接隔离测试库 kanban_test（请配置指向本地 127.0.0.1:55433/kanban_test）。',
+  'TEST_DATABASE_URL must target the dedicated local kanban_test database and role':
+    'TEST_DATABASE_URL 未通过隔离校验：必须指向本地（127.0.0.1 / localhost / [::1]）的 kanban_test 数据库与 kanban_test 角色，且不得附带额外查询参数。',
+  'DATABASE_URL and TEST_DATABASE_URL must use distinct database names':
+    '安全隔离校验失败：DATABASE_URL 与 TEST_DATABASE_URL 禁止指向同名数据库（kanban_test），请保持业务库与测试库严格分离。',
+};
+
+function isParseableUrl(value: string | undefined): boolean {
+  if (!value) return false;
+  try {
+    new URL(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function translateTestDatabaseUrlError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  if (message in TEST_DB_URL_ERROR_MESSAGES) {
+    return TEST_DB_URL_ERROR_MESSAGES[message];
+  }
+  const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
+  if (code === 'ERR_INVALID_URL' || /invalid url/i.test(message)) {
+    if (!isParseableUrl(process.env.TEST_DATABASE_URL)) {
+      return 'TEST_DATABASE_URL 格式不合法：请提供有效的本地 kanban_test PostgreSQL 连接串。';
+    }
+    return '安全隔离校验失败：当前环境中的 DATABASE_URL 格式不合法，无法比对业务库与测试库边界。';
+  }
+  return `测试库环境变量 TEST_DATABASE_URL 隔离校验失败：${message}`;
+}
+
 function resolveValidatedTestDatabaseUrl(): string {
   try {
     return testDatabaseUrl();
   } catch (error) {
-    throw new CliError(2, 'invalid_test_database_url', error instanceof Error ? error.message : String(error));
+    throw new CliError(2, 'invalid_test_database_url', translateTestDatabaseUrlError(error));
   }
 }
 
@@ -89,11 +123,29 @@ export async function runTestSeedProbe(
 
   return withEnvOverrides(options.env, async () => {
     resolveValidatedTestDatabaseUrl();
-    const cleanup = await withTestDatabase();
     try {
-      return await seedScenario(scenario);
-    } finally {
-      await cleanup();
+      const cleanup = await withTestDatabase();
+      try {
+        return await seedScenario(scenario);
+      } finally {
+        await cleanup();
+      }
+    } catch (error) {
+      if (error instanceof CliError) {
+        throw error;
+      }
+      const detail = error instanceof Error ? error.message : String(error);
+      if (detail === 'Not an isolated test connection') {
+        throw new CliError(
+          2,
+          'invalid_test_database_url',
+          '测试探针身份校验失败：连接必须指向 kanban_test 数据库与 kanban_test 角色。',
+        );
+      }
+      if (detail in TEST_DB_URL_ERROR_MESSAGES) {
+        throw new CliError(2, 'invalid_test_database_url', translateTestDatabaseUrlError(error));
+      }
+      throw new CliError(1, 'test_seed_probe_failed', `测试库场景造数执行失败：${detail}`);
     }
   });
 }
