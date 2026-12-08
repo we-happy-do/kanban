@@ -10,15 +10,17 @@ export default defineConfig({
     },
   },
   test: {
+    allowOnly: false,
     projects: [
       {
         resolve: { alias: { '@': srcDir } },
-        test: { name: 'unit', include: ['tests/unit/**/*.test.ts'] },
+        test: { name: 'unit', allowOnly: false, include: ['tests/unit/**/*.test.ts'] },
       },
       {
         resolve: { alias: { '@': srcDir } },
         test: {
           name: 'integration',
+          allowOnly: false,
           include: ['tests/integration/**/*.test.ts'],
           fileParallelism: false,
           testTimeout: 30_000,
