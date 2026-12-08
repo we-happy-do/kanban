@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { DomainError, idSchema, parse, type Actor, type Id } from '@/shared/contracts';
-import { db, transaction } from '../db';
+import { db } from '../db';
 import { digest, opaque, validSecret } from '../accounts/passwords';
-import { lockProject, requireProject } from '../projects/access';
+import { requireProject, withProjectWriteTx } from '../projects/access';
 
 const tokenInput = z.object({
   name: z.string().trim().min(1).max(120),
@@ -17,8 +17,7 @@ export async function issueToken(
 ): Promise<{ id: Id; secret: string }> {
   if (actor.kind !== 'user') throw new DomainError('forbidden');
   const input = parse(tokenInput, raw);
-  return transaction(async (client) => {
-    await lockProject(client, actor, projectId, 'admin');
+  return withProjectWriteTx(actor, projectId, 'admin', async (client) => {
     const id = randomUUID(),
       secret = opaque();
     const result = await client.query(
@@ -32,14 +31,19 @@ export async function issueToken(
 }
 
 export async function revokeToken(actor: Actor, projectId: Id, tokenId: Id): Promise<void> {
-  return transaction(async (client) => {
-    await lockProject(client, actor, projectId, 'admin', { allowArchived: true });
-    const { rowCount } = await client.query(
-      `update project_tokens set revoked_at=coalesce(revoked_at,clock_timestamp()) where project_id=$1 and id=$2`,
-      [projectId, parse(idSchema, tokenId)],
-    );
-    if (!rowCount) throw new DomainError('not_found');
-  });
+  return withProjectWriteTx(
+    actor,
+    projectId,
+    'admin',
+    async (client) => {
+      const { rowCount } = await client.query(
+        `update project_tokens set revoked_at=coalesce(revoked_at,clock_timestamp()) where project_id=$1 and id=$2`,
+        [projectId, parse(idSchema, tokenId)],
+      );
+      if (!rowCount) throw new DomainError('not_found');
+    },
+    { allowArchived: true },
+  );
 }
 
 export async function listTokens(actor: Actor, projectId: Id) {

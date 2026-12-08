@@ -1,9 +1,10 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { ESLint } from 'eslint';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { readInputs } from '../../src/server/integrations/read-model';
+import { ACTION_PERMISSION_MATRIX, type ActionPermissionEntry } from '../support/action-permission-matrix';
 import { listOpenApiOperationIds, validateOpenApiResponse } from '../support/openapi-validator';
 import {
   REPO_ROOT,
@@ -14,10 +15,14 @@ import {
   countCssPropertiesDeclarations,
   countFileLines,
   findCrossLayerCycles,
+  findFileRuntimeCycles,
   findInlineUseServerDirectives,
   hasUseServerDirective,
   listFiles,
   scanForbiddenComments,
+  scanRawTransactionUsage,
+  scanReadModelSensitiveLeaks,
+  scanTestHygiene,
   sha256File,
   type Layer,
 } from '../support/ts-ast';
@@ -30,6 +35,7 @@ interface RatchetBaseline {
   sourceFileMaxLines: Record<string, number>;
   bannedPackages: string[];
   serverActionActorWhitelist: Record<string, string[]>;
+  rawTransactionWhitelist: string[];
 }
 
 function loadRatchetBaseline(): RatchetBaseline {
@@ -311,6 +317,104 @@ describe('仓库架构守卫与存量棘轮', () => {
     expect(violations, violations.join('\n')).toEqual([]);
   });
 
+  it('forbids_lint_and_type_suppression_comments_in_tests_and_scripts', () => {
+    const violations: string[] = [];
+    let checkedFiles = 0;
+
+    for (const dir of ['tests', 'scripts'] as const) {
+      const tsFiles = listFiles(dir, (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'));
+      for (const relPath of tsFiles) {
+        checkedFiles += 1;
+        const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+        for (const hit of scanForbiddenComments(relPath, content)) {
+          violations.push(
+            `${relPath}:${hit.line}：禁止在 ${dir}/ 中使用屏蔽注释 "${hit.token}"。请修复根本的类型或 Lint 问题，而非跳过静态检查。`,
+          );
+        }
+      }
+    }
+
+    expect(checkedFiles).toBeGreaterThan(0);
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+
+  it('enforces_test_hygiene_across_tests', () => {
+    const onlySample = [
+      "import { describe, it, expect } from 'vitest';",
+      "describe('demo', () => {",
+      "  it.only('focused case', () => {",
+      '    expect(1).toBe(1);',
+      '  });',
+      '});',
+    ].join('\n');
+    expect(scanTestHygiene('only.test.ts', onlySample)).toEqual([{ line: 3, kind: 'only', detail: 'it.only' }]);
+
+    const unexplainedSkipSample = [
+      "test.skip('no reason', () => { expect(1).toBe(1); });",
+      'expect(1).toBe(1); // unrelated previous trailing comment',
+      "test.skip('also unexplained', () => { expect(1).toBe(1); });",
+      '//',
+      "it.skip('empty comment', () => { expect(1).toBe(1); });",
+    ].join('\n');
+    expect(scanTestHygiene('skip-bad.test.ts', unexplainedSkipSample)).toEqual([
+      { line: 1, kind: 'unexplained_skip', detail: 'test.skip' },
+      { line: 3, kind: 'unexplained_skip', detail: 'test.skip' },
+      { line: 5, kind: 'unexplained_skip', detail: 'it.skip' },
+    ]);
+
+    const explainedSkipSample = [
+      '// 原因：等待依赖特性合入',
+      "test.skip('preceding line comment', () => {});",
+      "it.skip('same line comment', () => {}); // 原因：暂不支持",
+      "describe.skip(/* 原因：环境限制 */ 'inline block comment', () => {});",
+    ].join('\n');
+    expect(scanTestHygiene('skip-ok.test.ts', explainedSkipSample)).toEqual([]);
+
+    const noAssertionCaseSample = ["it('empty shell', () => {", '  const x = 1 + 1;', '  void x;', '});'].join('\n');
+    const caseHits = scanTestHygiene('empty-case.test.ts', noAssertionCaseSample);
+    expect(caseHits).toHaveLength(1);
+    expect(caseHits[0]).toMatchObject({ line: 1, kind: 'no_assertions' });
+
+    const emptyFileSample = 'export const helper = 1;\n';
+    const fileHits = scanTestHygiene('empty-file.spec.ts', emptyFileSample);
+    expect(fileHits).toHaveLength(1);
+    expect(fileHits[0]).toMatchObject({ line: 1, kind: 'no_assertions' });
+
+    const validTestsSample = [
+      "it('uses expect', () => { expect(1).toBe(1); });",
+      "it('uses fc.assert', () => { fc.assert(fc.property(fc.integer(), (n) => Number.isInteger(n))); });",
+      "it('uses assert helper', async () => { await assertDatabaseInvariants(); });",
+      "it('uses openapi helper', () => { assertMatchesOpenApi('list_projects', {}); });",
+      'function verifyLocal() { expect(true).toBe(true); }',
+      "it('uses local helper', () => { verifyLocal(); });",
+    ].join('\n');
+    expect(scanTestHygiene('valid.test.ts', validTestsSample)).toEqual([]);
+    expect(scanTestHygiene('tests/support/helper.ts', 'export const x = 1;\n')).toEqual([]);
+
+    const testFiles = listFiles('tests', (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'));
+    const violations: string[] = [];
+
+    for (const relPath of testFiles) {
+      const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+      for (const hit of scanTestHygiene(relPath, content)) {
+        if (hit.kind === 'only') {
+          violations.push(`${relPath}:${hit.line}：禁止提交 ${hit.detail}(...) 聚焦测试，请还原为完整测试执行。`);
+        } else if (hit.kind === 'unexplained_skip') {
+          violations.push(
+            `${relPath}:${hit.line}：禁止提交未附带原因注释的 ${hit.detail}(...)，请在同/前一行补充明确原因注释。`,
+          );
+        } else {
+          violations.push(
+            `${relPath}:${hit.line}：测试缺少有效断言（${hit.detail}），请补充 expect(...)、fc.assert(...) 或领域断言调用。`,
+          );
+        }
+      }
+    }
+
+    expect(testFiles.length).toBeGreaterThan(0);
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+
   it('blocks_banned_packages_in_package_json', () => {
     const baseline = loadRatchetBaseline();
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as {
@@ -337,6 +441,122 @@ describe('仓库架构守卫与存量棘轮', () => {
       }
     }
 
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+
+  it('restricts_raw_transaction_usage_to_controlled_primitives_and_whitelist', () => {
+    const directSample = [
+      "import { db, transaction } from '../db';",
+      'export async function run() {',
+      '  void db;',
+      '  return transaction(async (client) => client.query("select 1"));',
+      '}',
+    ].join('\n');
+    expect(scanRawTransactionUsage('src/server/work-items/sample.ts', directSample)).toEqual([
+      { line: 1, detail: "import { transaction } from '../db'" },
+      { line: 4, detail: 'transaction()' },
+    ]);
+
+    const aliasSample = [
+      "import { transaction as tx } from '@/server/db';",
+      'export async function run() {',
+      '  return tx(async (client) => client.query("select 1"));',
+      '}',
+    ].join('\n');
+    expect(scanRawTransactionUsage('src/server/accounts/sample.ts', aliasSample)).toEqual([
+      { line: 1, detail: "import { transaction as tx } from '@/server/db'" },
+      { line: 3, detail: 'tx()' },
+    ]);
+
+    const namespaceSample = [
+      "import * as dbMod from '../db';",
+      'export async function run() {',
+      '  return dbMod.transaction(async (client) => client.query("select 1"));',
+      '}',
+    ].join('\n');
+    expect(scanRawTransactionUsage('src/server/work-items/ns.ts', namespaceSample)).toEqual([
+      { line: 3, detail: 'dbMod.transaction()' },
+    ]);
+
+    const safeSample = [
+      "import { db } from '../db';",
+      "import { withProjectWriteTx } from '../projects/access';",
+      'function transaction() { return 1; }',
+      'const obj = { transaction: () => 2 };',
+      'export async function run() {',
+      '  void db;',
+      '  void withProjectWriteTx;',
+      '  return transaction() + obj.transaction();',
+      '}',
+    ].join('\n');
+    expect(scanRawTransactionUsage('src/server/work-items/safe.ts', safeSample)).toEqual([]);
+
+    function findStaleRawTransactionWhitelistEntries(
+      whitelistEntries: readonly string[],
+      readFileIfPresent: (relPath: string) => string | null,
+    ): string[] {
+      const staleViolations: string[] = [];
+      for (const relPath of whitelistEntries) {
+        const content = readFileIfPresent(relPath);
+        if (content === null) {
+          staleViolations.push(
+            `${relPath}：tests/arch/ratchet-baseline.json 的 rawTransactionWhitelist 引用了不存在的文件。请移除该过期白名单条目以收紧棘轮。`,
+          );
+          continue;
+        }
+        const hits = scanRawTransactionUsage(relPath, content);
+        if (hits.length === 0) {
+          staleViolations.push(
+            `${relPath}：tests/arch/ratchet-baseline.json 的 rawTransactionWhitelist 存在过期白名单条目（该文件已不再导入或调用裸 transaction）。请从白名单中移除以收紧棘轮。`,
+          );
+        }
+      }
+      return staleViolations;
+    }
+
+    const syntheticStaleViolations = findStaleRawTransactionWhitelistEntries(
+      ['src/server/missing.ts', 'src/server/work-items/safe.ts', 'src/server/work-items/sample.ts'],
+      (relPath) => {
+        if (relPath === 'src/server/work-items/safe.ts') return safeSample;
+        if (relPath === 'src/server/work-items/sample.ts') return directSample;
+        return null;
+      },
+    );
+    expect(syntheticStaleViolations).toHaveLength(2);
+    expect(syntheticStaleViolations[0]).toContain('src/server/missing.ts');
+    expect(syntheticStaleViolations[0]).toContain('不存在');
+    expect(syntheticStaleViolations[1]).toContain('src/server/work-items/safe.ts');
+    expect(syntheticStaleViolations[1]).toContain('过期白名单条目');
+
+    const baseline = loadRatchetBaseline();
+    const whitelist = new Set(baseline.rawTransactionWhitelist);
+    const tsFiles = listFiles('src', (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'));
+    const violations: string[] = [];
+
+    for (const relPath of tsFiles) {
+      if (relPath === 'src/server/db.ts' || whitelist.has(relPath)) {
+        continue;
+      }
+      const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+      const hits = scanRawTransactionUsage(relPath, content);
+      for (const hit of hits) {
+        violations.push(
+          `${relPath}:${hit.line}：禁止在白名单之外直接使用裸 transaction（${hit.detail}）。请改用 withProjectWriteTx / withWorkspaceWriteTx / withWorkspaceAdminTx（定义于 src/server/projects/access.ts）。`,
+        );
+      }
+    }
+
+    violations.push(
+      ...findStaleRawTransactionWhitelistEntries(baseline.rawTransactionWhitelist, (relPath) => {
+        const absPath = path.join(REPO_ROOT, relPath);
+        if (!existsSync(absPath) || !statSync(absPath).isFile()) {
+          return null;
+        }
+        return readFileSync(absPath, 'utf8');
+      }),
+    );
+
+    expect(tsFiles.length).toBeGreaterThan(0);
     expect(violations, violations.join('\n')).toEqual([]);
   });
 });
@@ -543,6 +763,120 @@ describe("'use server' AST 安全守卫", () => {
     expect(checkedFiles).toBeGreaterThan(0);
     expect(violations, violations.join('\n')).toEqual([]);
   });
+
+  it('enforces_one_to_one_action_permission_matrix_registration', () => {
+    const validAuthTiers = new Set([
+      'public-auth',
+      'self-user',
+      'workspace-admin',
+      'project-read',
+      'project-write',
+      'project-admin',
+      'project-or-workspace-admin',
+    ]);
+    const validArchivedPolicies = new Set(['reject', 'allow', 'n/a']);
+
+    function findRegistryViolations(
+      actualExportsByFile: Record<string, readonly string[]>,
+      registeredMatrix: Record<string, Record<string, ActionPermissionEntry>>,
+    ): string[] {
+      const violations: string[] = [];
+      const actualFiles = Object.keys(actualExportsByFile).sort();
+      const registeredFiles = Object.keys(registeredMatrix).sort();
+
+      for (const relPath of actualFiles) {
+        const registeredEntries = registeredMatrix[relPath];
+        const actualActions = [...(actualExportsByFile[relPath] ?? [])].sort();
+        if (!registeredEntries) {
+          violations.push(
+            `${relPath}：检测到新的 'use server' 动作文件，尚未登记到 tests/support/action-permission-matrix.ts。请为导出动作（${actualActions.join(', ')}）登记 authTier、archivedPolicy 与 domainTarget，并在 tests/integration/permission-matrix.test.ts 补充权限验证。`,
+          );
+          continue;
+        }
+
+        for (const actionName of actualActions) {
+          const entry = registeredEntries[actionName];
+          if (!entry) {
+            violations.push(
+              `${relPath} -> ${actionName}()：导出动作漏登记于 tests/support/action-permission-matrix.ts。请补充 { authTier, archivedPolicy, domainTarget } 声明并在 tests/integration/permission-matrix.test.ts 覆盖其权限档位。`,
+            );
+            continue;
+          }
+          if (
+            !validAuthTiers.has(entry.authTier) ||
+            !validArchivedPolicies.has(entry.archivedPolicy) ||
+            !entry.domainTarget.trim()
+          ) {
+            violations.push(
+              `${relPath} -> ${actionName}()：tests/support/action-permission-matrix.ts 中的登记字段无效（authTier=${String(entry.authTier)}，archivedPolicy=${String(entry.archivedPolicy)}，domainTarget=${String(entry.domainTarget)}）。`,
+            );
+          }
+        }
+
+        const actualSet = new Set(actualActions);
+        for (const registeredName of Object.keys(registeredEntries).sort()) {
+          if (!actualSet.has(registeredName)) {
+            violations.push(
+              `${relPath} -> ${registeredName}()：tests/support/action-permission-matrix.ts 存在已删除或未导出的过期动作键。请删除多余登记项以保持 1:1 对齐。`,
+            );
+          }
+        }
+      }
+
+      const actualFileSet = new Set(actualFiles);
+      for (const relPath of registeredFiles) {
+        if (!actualFileSet.has(relPath)) {
+          const staleActions = Object.keys(registeredMatrix[relPath] ?? {}).sort();
+          violations.push(
+            `${relPath}：tests/support/action-permission-matrix.ts 存在已删除或不含 'use server' 的过期文件键（${staleActions.join(', ')}）。请移除该过期条目。`,
+          );
+        }
+      }
+
+      return violations;
+    }
+
+    const syntheticActual: Record<string, string[]> = {
+      'src/actions/demo.ts': ['keepAction', 'missingAction'],
+      'src/actions/unregistered.ts': ['newAction'],
+    };
+    const syntheticRegistry: Record<string, Record<string, ActionPermissionEntry>> = {
+      'src/actions/demo.ts': {
+        keepAction: { authTier: 'project-read', archivedPolicy: 'allow', domainTarget: 'src/server/demo.ts#keep' },
+        staleAction: { authTier: 'project-write', archivedPolicy: 'reject', domainTarget: 'src/server/demo.ts#stale' },
+      },
+      'src/actions/deleted.ts': {
+        removedAction: {
+          authTier: 'project-admin',
+          archivedPolicy: 'reject',
+          domainTarget: 'src/server/deleted.ts#rm',
+        },
+      },
+    };
+    const syntheticViolations = findRegistryViolations(syntheticActual, syntheticRegistry);
+    expect(syntheticViolations.some((v) => v.includes('missingAction') && v.includes('漏登记'))).toBe(true);
+    expect(syntheticViolations.some((v) => v.includes('src/actions/unregistered.ts') && v.includes('尚未登记'))).toBe(
+      true,
+    );
+    expect(syntheticViolations.some((v) => v.includes('staleAction') && v.includes('过期'))).toBe(true);
+    expect(syntheticViolations.some((v) => v.includes('src/actions/deleted.ts') && v.includes('过期'))).toBe(true);
+
+    const actionFiles = listFiles('src/actions', (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'));
+    const actualExportsByFile: Record<string, string[]> = {};
+    for (const relPath of actionFiles) {
+      const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+      const scriptKind = relPath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+      const sourceFile = ts.createSourceFile(relPath, content, ts.ScriptTarget.Latest, true, scriptKind);
+      if (!hasUseServerDirective(sourceFile)) {
+        continue;
+      }
+      actualExportsByFile[relPath] = analyzeServerActionExports(relPath, content).map((item) => item.name);
+    }
+
+    expect(Object.keys(actualExportsByFile).length).toBeGreaterThan(0);
+    const violations = findRegistryViolations(actualExportsByFile, ACTION_PERMISSION_MATRIX);
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
 });
 
 describe('6 层单向依赖 DAG 与无环守卫', () => {
@@ -701,6 +1035,115 @@ describe('6 层单向依赖 DAG 与无环守卫', () => {
         `检测到跨层运行时循环依赖：${cycle.join(' -> ')}。请拆分共享契约到 src/shared/ 或消除逆向引用以保持 6 层无环 DAG。`,
       );
     }
+
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+
+  it('enforces_zero_file_level_runtime_cycles_across_src', () => {
+    expect(
+      findFileRuntimeCycles([
+        {
+          from: 'src/server/a.ts',
+          to: 'src/server/b.ts',
+          fromLayer: 'server',
+          toLayer: 'server',
+          specifier: './b',
+          isTypeOnly: false,
+          line: 1,
+        },
+        {
+          from: 'src/server/b.ts',
+          to: 'src/server/a.ts',
+          fromLayer: 'server',
+          toLayer: 'server',
+          specifier: './a',
+          isTypeOnly: false,
+          line: 1,
+        },
+      ]),
+    ).toEqual([['src/server/a.ts', 'src/server/b.ts', 'src/server/a.ts']]);
+
+    expect(
+      findFileRuntimeCycles([
+        {
+          from: 'src/server/a.ts',
+          to: 'src/server/b.ts',
+          fromLayer: 'server',
+          toLayer: 'server',
+          specifier: './b',
+          isTypeOnly: false,
+          line: 1,
+        },
+        {
+          from: 'src/server/b.ts',
+          to: 'src/server/c.ts',
+          fromLayer: 'server',
+          toLayer: 'server',
+          specifier: './c',
+          isTypeOnly: false,
+          line: 1,
+        },
+        {
+          from: 'src/server/c.ts',
+          to: 'src/server/a.ts',
+          fromLayer: 'server',
+          toLayer: 'server',
+          specifier: './a',
+          isTypeOnly: false,
+          line: 1,
+        },
+      ]),
+    ).toEqual([['src/server/a.ts', 'src/server/b.ts', 'src/server/c.ts', 'src/server/a.ts']]);
+
+    expect(
+      findFileRuntimeCycles([
+        {
+          from: 'src/server/a.ts',
+          to: 'src/server/b.ts',
+          fromLayer: 'server',
+          toLayer: 'server',
+          specifier: './b',
+          isTypeOnly: true,
+          line: 1,
+        },
+        {
+          from: 'src/server/b.ts',
+          to: 'src/server/a.ts',
+          fromLayer: 'server',
+          toLayer: 'server',
+          specifier: './a',
+          isTypeOnly: true,
+          line: 1,
+        },
+        {
+          from: 'src/server/c.ts',
+          to: 'src/server/d.ts',
+          fromLayer: 'server',
+          toLayer: 'server',
+          specifier: './d',
+          isTypeOnly: false,
+          line: 1,
+        },
+        {
+          from: 'src/server/d.ts',
+          to: 'src/server/c.ts',
+          fromLayer: 'server',
+          toLayer: 'server',
+          specifier: './c',
+          isTypeOnly: true,
+          line: 1,
+        },
+      ]),
+    ).toEqual([]);
+
+    const edges = collectInternalDependencyEdges(REPO_ROOT);
+    expect(edges.length).toBeGreaterThan(0);
+
+    const fileCycles = findFileRuntimeCycles(edges);
+    const violations = fileCycles.map(
+      (cycle) =>
+        `检测到文件级运行时循环依赖：${cycle.join(' -> ')}。请将共享契约、校验或无状态 helper 抽离到独立叶子模块，或改用 import type 以保持全仓文件级无环。`,
+    );
 
     expect(violations, violations.join('\n')).toEqual([]);
   });
@@ -865,5 +1308,284 @@ describe('OpenAPI 3.1 契约守卫与三方对齐', () => {
     const workItemResult = validateOpenApiResponse('list_items', leakedWorkItem);
     expect(workItemResult.valid).toBe(false);
     expect(workItemResult.errors.length).toBeGreaterThan(0);
+  });
+
+  it('forbids_sensitive_fields_in_readonly_integration_layer', () => {
+    const leakSample = [
+      'export function projectUser(u: { email: string; login: string; passwordHash: string }) {',
+      '  return {',
+      '    email: u.email,',
+      '    login: u.login,',
+      '    passwordHash: u.passwordHash,',
+      "    description: 'secret-desc',",
+      '  };',
+      '}',
+      'export function shorthandLeak(email: string, tokenHash: string, secret: string) {',
+      '  return { email, tokenHash, secret };',
+      '}',
+      'export async function queryLeak(db: { query: (sql: string) => Promise<unknown> }, id: string) {',
+      '  await db.query("SELECT id, password_hash FROM users");',
+      '  return db.query(`SELECT id, token_hash FROM api_tokens WHERE id = ${id}`);',
+      '}',
+    ].join('\n');
+    expect(scanReadModelSensitiveLeaks('read-model-leak.ts', leakSample)).toEqual([
+      { line: 3, kind: 'forbidden_key', token: 'email' },
+      { line: 4, kind: 'forbidden_key', token: 'login' },
+      { line: 5, kind: 'forbidden_key', token: 'passwordHash' },
+      { line: 6, kind: 'forbidden_key', token: 'description' },
+      { line: 10, kind: 'forbidden_key', token: 'email' },
+      { line: 10, kind: 'forbidden_key', token: 'tokenHash' },
+      { line: 10, kind: 'forbidden_key', token: 'secret' },
+      { line: 13, kind: 'forbidden_sql_column', token: 'password_hash' },
+      { line: 14, kind: 'forbidden_sql_column', token: 'token_hash' },
+    ]);
+
+    const mcpSample = [
+      'server.registerTool(',
+      '  name,',
+      '  {',
+      '    description: descriptions[name],',
+      '    inputSchema: readInputs[name],',
+      '  },',
+      '  async () => ({',
+      "    structuredContent: { description: 'leak-in-payload' },",
+      '  }),',
+      ');',
+    ].join('\n');
+    expect(scanReadModelSensitiveLeaks('src/server/integrations/mcp.ts', mcpSample)).toEqual([
+      { line: 8, kind: 'forbidden_key', token: 'description' },
+    ]);
+
+    const targetFiles = [
+      'src/server/integrations/read-model.ts',
+      'src/server/integrations/mcp.ts',
+      'src/app/api/mcp/route.ts',
+      ...listFiles('src/app/api/v1', (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx')),
+    ];
+    expect(targetFiles.length).toBeGreaterThanOrEqual(4);
+
+    const violations: string[] = [];
+    for (const relPath of targetFiles) {
+      const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+      for (const hit of scanReadModelSensitiveLeaks(relPath, content)) {
+        if (hit.kind === 'forbidden_key') {
+          violations.push(
+            `${relPath}:${hit.line}：只读集成层禁止返回或构造敏感/禁止字段 "${hit.token}"，请严格遵守脱敏与 OpenAPI 封闭契约。`,
+          );
+        } else {
+          violations.push(`${relPath}:${hit.line}：只读集成层禁止出现直接查询敏感列 "${hit.token}" 的 SQL 片段。`);
+        }
+      }
+    }
+
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+});
+
+const REQUIRED_CAPABILITY_DOMAINS = [
+  'auth-access',
+  'project-lifecycle',
+  'work-items-hierarchy',
+  'table-views',
+  'board-workflow',
+  'collaboration-comments',
+  'analytics-workload',
+  'readonly-api-mcp',
+  'cli-ops',
+] as const;
+
+const VALID_SEED_SCENARIOS = new Set(['default', 'complex-workspace', 'archived-project']);
+
+interface CapabilityEntry {
+  name: string;
+  description: string;
+  sourcePaths: string[];
+  unitTests: string[];
+  integrationTests: string[];
+  e2eTests: string[];
+  routes: string[];
+  seedScenario: string;
+}
+
+interface CapabilityMapDocument {
+  version?: number;
+  capabilities: Record<string, CapabilityEntry>;
+}
+
+function validateCapabilityEntry(
+  domain: string,
+  entry: CapabilityEntry,
+  pathExists: (relPath: string) => boolean,
+  violations: string[],
+): void {
+  if (typeof entry.name !== 'string' || entry.name.trim().length === 0) {
+    violations.push(`能力域 "${domain}" 的 name 必须是非空中文名称。`);
+  }
+  if (typeof entry.description !== 'string' || entry.description.trim().length === 0) {
+    violations.push(`能力域 "${domain}" 的 description 必须是非空说明。`);
+  }
+  if (!VALID_SEED_SCENARIOS.has(entry.seedScenario)) {
+    violations.push(
+      `能力域 "${domain}" 的 seedScenario "${String(entry.seedScenario)}" 无效，仅支持 default / complex-workspace / archived-project。`,
+    );
+  }
+  if (
+    !Array.isArray(entry.routes) ||
+    entry.routes.length === 0 ||
+    entry.routes.some((r) => typeof r !== 'string' || !r.trim())
+  ) {
+    violations.push(`能力域 "${domain}" 的 routes 必须是非空路由字符串数组。`);
+  }
+
+  const pathLists = [
+    ['sourcePaths', entry.sourcePaths, true],
+    ['unitTests', entry.unitTests, false],
+    ['integrationTests', entry.integrationTests, false],
+    ['e2eTests', entry.e2eTests, false],
+  ] as const;
+
+  for (const [fieldName, list, requireNonEmpty] of pathLists) {
+    if (!Array.isArray(list)) {
+      violations.push(`能力域 "${domain}" 的 ${fieldName} 必须是数组。`);
+      continue;
+    }
+    if (requireNonEmpty && list.length === 0) {
+      violations.push(`能力域 "${domain}" 的 ${fieldName} 不能为空。`);
+    }
+    for (const relPath of list) {
+      if (typeof relPath !== 'string' || !relPath.trim()) {
+        violations.push(`能力域 "${domain}" 的 ${fieldName} 包含空路径。`);
+        continue;
+      }
+      if (!pathExists(relPath)) {
+        violations.push(`能力域 "${domain}" (${fieldName}) 引用了不存在的路径：${relPath}`);
+      }
+    }
+  }
+
+  const totalTests =
+    (Array.isArray(entry.unitTests) ? entry.unitTests.length : 0) +
+    (Array.isArray(entry.integrationTests) ? entry.integrationTests.length : 0) +
+    (Array.isArray(entry.e2eTests) ? entry.e2eTests.length : 0);
+  if (totalTests === 0) {
+    violations.push(`能力域 "${domain}" 至少需要关联 1 个单测、集成测试或 E2E 测试文件。`);
+  }
+}
+
+function validateCapabilityMapDocument(
+  doc: unknown,
+  actualIntegrationTests: readonly string[],
+  actualE2eTests: readonly string[],
+  pathExists: (relPath: string) => boolean,
+): string[] {
+  const violations: string[] = [];
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+    return ['tests/capability-map.json 顶层必须是 JSON 对象。'];
+  }
+  const capabilities = (doc as Partial<CapabilityMapDocument>).capabilities;
+  if (!capabilities || typeof capabilities !== 'object' || Array.isArray(capabilities)) {
+    return ['tests/capability-map.json 缺少 capabilities 对象字段。'];
+  }
+
+  const allowedDomains = new Set<string>(REQUIRED_CAPABILITY_DOMAINS);
+  const ownedIntegration = new Set<string>();
+  const ownedE2e = new Set<string>();
+
+  for (const domain of REQUIRED_CAPABILITY_DOMAINS) {
+    const entry = capabilities[domain];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      violations.push(`tests/capability-map.json 缺少必需能力域 "${domain}"。`);
+      continue;
+    }
+
+    validateCapabilityEntry(domain, entry, pathExists, violations);
+
+    if (Array.isArray(entry.integrationTests)) {
+      for (const rel of entry.integrationTests) ownedIntegration.add(rel);
+    }
+    if (Array.isArray(entry.e2eTests)) {
+      for (const rel of entry.e2eTests) ownedE2e.add(rel);
+    }
+  }
+
+  for (const domain of Object.keys(capabilities).sort()) {
+    if (allowedDomains.has(domain)) {
+      continue;
+    }
+    violations.push(
+      `tests/capability-map.json 存在未知能力域键 "${domain}"。仅允许 9 大标准能力域（${REQUIRED_CAPABILITY_DOMAINS.join(', ')}），请合并至既有能力域或同步更新 REQUIRED_CAPABILITY_DOMAINS。`,
+    );
+    const extraEntry = capabilities[domain];
+    if (extraEntry && typeof extraEntry === 'object' && !Array.isArray(extraEntry)) {
+      validateCapabilityEntry(domain, extraEntry, pathExists, violations);
+    }
+  }
+
+  for (const relPath of actualIntegrationTests) {
+    if (!ownedIntegration.has(relPath)) {
+      violations.push(
+        `${relPath}：未归属任何能力域。请在 tests/capability-map.json 对应能力域的 integrationTests 中登记。`,
+      );
+    }
+  }
+  for (const relPath of actualE2eTests) {
+    if (!ownedE2e.has(relPath)) {
+      violations.push(`${relPath}：未归属任何能力域。请在 tests/capability-map.json 对应能力域的 e2eTests 中登记。`);
+    }
+  }
+
+  return violations;
+}
+
+describe('能力地图新鲜度与全测试归属守卫', () => {
+  it('validates_capability_map_paths_and_complete_test_ownership', () => {
+    const syntheticViolations = validateCapabilityMapDocument(
+      {
+        capabilities: {
+          'auth-access': {
+            name: '认证与权限',
+            description: '登录与权限校验',
+            sourcePaths: ['src/missing.ts'],
+            unitTests: [],
+            integrationTests: [],
+            e2eTests: [],
+            routes: ['/login'],
+            seedScenario: 'default',
+          },
+          'unknown-extra-domain': {
+            name: '额外未知域',
+            description: '未登记能力域',
+            sourcePaths: ['src/missing.ts'],
+            unitTests: ['tests/unit/a.test.ts'],
+            integrationTests: ['tests/integration/unowned.test.ts'],
+            e2eTests: [],
+            routes: ['/extra'],
+            seedScenario: 'default',
+          },
+        },
+      },
+      ['tests/integration/unowned.test.ts'],
+      ['tests/e2e/unowned.spec.ts'],
+      () => false,
+    );
+    expect(syntheticViolations.some((v) => v.includes('缺少必需能力域'))).toBe(true);
+    expect(syntheticViolations.some((v) => v.includes('unknown-extra-domain') && v.includes('未知能力域'))).toBe(true);
+    expect(syntheticViolations.some((v) => v.includes('src/missing.ts'))).toBe(true);
+    expect(syntheticViolations.some((v) => v.includes('tests/integration/unowned.test.ts'))).toBe(true);
+    expect(syntheticViolations.some((v) => v.includes('tests/e2e/unowned.spec.ts'))).toBe(true);
+
+    const mapPath = path.join(REPO_ROOT, 'tests/capability-map.json');
+    expect(existsSync(mapPath), '缺少 tests/capability-map.json，请建立 9 大能力域映射表。').toBe(true);
+
+    const parsed = JSON.parse(readFileSync(mapPath, 'utf8')) as unknown;
+    const integrationFiles = listFiles('tests/integration', (rel) => rel.endsWith('.test.ts'));
+    const e2eFiles = listFiles('tests/e2e', (rel) => rel.endsWith('.spec.ts'));
+    const isExistingFile = (relPath: string) => {
+      const absPath = path.join(REPO_ROOT, relPath);
+      return existsSync(absPath) && statSync(absPath).isFile();
+    };
+
+    const violations = validateCapabilityMapDocument(parsed, integrationFiles, e2eFiles, isExistingFile);
+    expect(violations, violations.join('\n')).toEqual([]);
   });
 });

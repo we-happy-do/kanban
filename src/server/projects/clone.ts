@@ -12,7 +12,7 @@ import {
 } from '@/shared/contracts';
 import { remapClonedViewConfig } from '@/shared/item-templates';
 import { viewConfigSchema, type ViewConfig } from '@/shared/view-config';
-import { assertWorkflowInvariants } from '../work-items/workflows';
+import { assertWorkflowInvariants } from '../work-items/workflow-invariants';
 
 export const projectCloneOptionsSchema = z.object({
   workflow: z.boolean().optional(),

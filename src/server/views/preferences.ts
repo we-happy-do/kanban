@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { DomainError, idSchema, parse, scopeSchema, type Actor, type Id, type Scope } from '@/shared/contracts';
 import { db, transaction } from '../db';
-import { lockProject, requireProject } from '../projects/access';
+import { lockProject, requireProject, withProjectWriteTx } from '../projects/access';
 import { requireScope } from '../work-items/settings';
 import { scopeId } from '../work-items/types';
 import { configFromQuery, defaultView, viewConfigSchema, type ViewConfig } from './queries';
@@ -93,8 +93,7 @@ export async function saveView(
 ): Promise<SavedView> {
   if (actor.kind !== 'user') throw new DomainError('forbidden');
   const input = parse(saveSchema, raw);
-  return transaction(async (client) => {
-    await lockProject(client, actor, projectId, input.kind === 'team' ? 'admin' : 'write');
+  return withProjectWriteTx(actor, projectId, input.kind === 'team' ? 'admin' : 'write', async (client) => {
     const owner = input.kind === 'team' ? null : actor.userId;
     const duplicate = await client.query(
       `select id from saved_views where project_id=$1 and owner_id is not distinct from $2::uuid
@@ -118,8 +117,7 @@ export async function saveView(
 
 export async function deleteView(actor: Actor, projectId: Id, id: Id) {
   if (actor.kind !== 'user') throw new DomainError('forbidden');
-  return transaction(async (client) => {
-    await lockProject(client, actor, projectId, 'write');
+  return withProjectWriteTx(actor, projectId, 'write', async (client) => {
     const {
       rows: [row],
     } = await client.query<{ owner_id: Id | null }>(

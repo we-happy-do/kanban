@@ -62,7 +62,10 @@ async function getFreePort(): Promise<number> {
     server.on('error', reject);
     server.listen(0, '127.0.0.1', () => {
       const addr = server.address();
-      if (!addr || typeof addr === 'string') return server.close(() => reject(new Error('无法分配测试端口')));
+      if (!addr || typeof addr === 'string') {
+        server.close(() => reject(new Error('无法分配测试端口')));
+        return;
+      }
       server.close((err) => (err ? reject(err) : resolve(addr.port)));
     });
   });

@@ -1,0 +1,235 @@
+import { mkdirSync, rmSync } from 'node:fs';
+import path from 'node:path';
+import AxeBuilder from '@axe-core/playwright';
+import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { login, SESSION_COOKIE } from '../../src/server/accounts/auth';
+import { startTestWeb } from '../support/fixtures';
+import { seedScenario } from '../support/seed-scenarios';
+import { withTestDatabase } from '../support/setup-db';
+
+export type PageEvidence = {
+  route: string;
+  label: string;
+  viewport: '1280x800' | '390x844';
+  overflowPx: number;
+  seriousA11yViolations: number;
+  screenshotRelPath: string;
+  a11yViolationDetails?: string[];
+};
+
+type RouteSpec = {
+  slug: string;
+  route: string;
+  label: string;
+  authenticated: boolean;
+  waitForReady: (page: Page) => Promise<void>;
+};
+
+const VIEWPORTS: ReadonlyArray<{ name: PageEvidence['viewport']; width: number; height: number }> = [
+  { name: '1280x800', width: 1280, height: 800 },
+  { name: '390x844', width: 390, height: 844 },
+];
+
+const READY_TIMEOUT_MS = 45_000;
+
+function formatSeriousViolations(
+  label: string,
+  viewport: string,
+  violations: Awaited<ReturnType<AxeBuilder['analyze']>>['violations'],
+): string {
+  return violations
+    .map((v) => {
+      const targets = v.nodes.map((node) => node.target.join(' ')).join('; ');
+      return `[${label} @ ${viewport}] [${v.impact}] ${v.id}: ${v.help} (${targets})`;
+    })
+    .join('\n');
+}
+
+async function waitForLayoutSettled(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    if ('fonts' in document) {
+      await document.fonts.ready;
+    }
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    });
+  });
+  await page.waitForTimeout(250);
+}
+
+async function captureSingleRoute(
+  context: BrowserContext,
+  baseUrl: string,
+  spec: RouteSpec,
+  viewportName: PageEvidence['viewport'],
+  screenshotsDir: string,
+): Promise<PageEvidence> {
+  const page = await context.newPage();
+  try {
+    await page.goto(`${baseUrl}${spec.route}`, { waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT_MS });
+    await spec.waitForReady(page);
+    await waitForLayoutSettled(page);
+
+    const overflowPx = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth));
+
+    const axeResults = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa'])
+      .exclude('.chart-canvas')
+      .analyze();
+    const seriousOrCritical = axeResults.violations.filter(
+      (violation) => violation.impact === 'critical' || violation.impact === 'serious',
+    );
+    const a11yViolationDetails = seriousOrCritical.map((v) => {
+      const targets = v.nodes.map((node) => node.target.join(' ')).join('; ');
+      return `[${v.impact ?? 'serious'}] ${v.id}: ${v.help}（节点：${targets}）`;
+    });
+    if (seriousOrCritical.length > 0) {
+      console.error(formatSeriousViolations(spec.label, viewportName, seriousOrCritical));
+    }
+
+    const fileName = `${spec.slug}-${viewportName}.png`;
+    const absPath = path.join(screenshotsDir, fileName);
+    await page.screenshot({ path: absPath, fullPage: true, animations: 'disabled' });
+
+    return {
+      route: spec.route,
+      label: spec.label,
+      viewport: viewportName,
+      overflowPx,
+      seriousA11yViolations: seriousOrCritical.length,
+      screenshotRelPath: path.posix.join('screenshots', fileName),
+      ...(a11yViolationDetails.length > 0 ? { a11yViolationDetails } : {}),
+    };
+  } finally {
+    await page.close();
+  }
+}
+
+/**
+ * 在隔离 `kanban_test` 上初始化 `complex-workspace` 场景并采集核心路由双视口截图与 WCAG 2 A/AA 审计证据。
+ */
+export async function captureVisualEvidence(outDir: string): Promise<PageEvidence[]> {
+  const screenshotsDir = path.join(outDir, 'screenshots');
+  rmSync(screenshotsDir, { recursive: true, force: true });
+  mkdirSync(screenshotsDir, { recursive: true });
+
+  const clean = await withTestDatabase();
+  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
+  let browser: Browser | undefined;
+
+  try {
+    const seeded = await seedScenario('complex-workspace');
+    const adminSession = await login(seeded.adminLogin, seeded.adminPassword);
+    web = await startTestWeb();
+    browser = await chromium.launch();
+
+    const routeSpecs: RouteSpec[] = [
+      {
+        slug: '01-login',
+        route: '/login',
+        label: '登录页',
+        authenticated: false,
+        waitForReady: async (page) => {
+          await page.locator('.app-auth-card').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+        },
+      },
+      {
+        slug: '02-projects',
+        route: '/projects',
+        label: '项目总览',
+        authenticated: true,
+        waitForReady: async (page) => {
+          await page.locator('.projects-grid').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+        },
+      },
+      {
+        slug: '03-project-table',
+        route: `/projects/${seeded.projectId}?scope=${seeded.activeIterationId}`,
+        label: '项目多维表格',
+        authenticated: true,
+        waitForReady: async (page) => {
+          await page.locator('.work-table-scroll').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+        },
+      },
+      {
+        slug: '04-item-drawer',
+        route: `/projects/${seeded.projectId}?scope=${seeded.activeIterationId}&item=${seeded.parentItemId}`,
+        label: '工作项详情抽屉',
+        authenticated: true,
+        waitForReady: async (page) => {
+          await page
+            .locator('section.item-drawer-panel[role="dialog"]')
+            .waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+          await page
+            .locator('section.item-drawer-panel .item-detail-grid')
+            .waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+        },
+      },
+      {
+        slug: '05-project-board',
+        route: `/projects/${seeded.projectId}?scope=${seeded.activeIterationId}&tab=board`,
+        label: '项目看板',
+        authenticated: true,
+        waitForReady: async (page) => {
+          await page.locator('.board-card').first().waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+        },
+      },
+      {
+        slug: '06-project-stats',
+        route: `/projects/${seeded.projectId}/stats?scope=${seeded.activeIterationId}`,
+        label: '项目成员统计',
+        authenticated: true,
+        waitForReady: async (page) => {
+          await page.locator('.report-kpi-grid').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+          await page.locator('.report-chart-card svg').first().waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+        },
+      },
+      {
+        slug: '07-workload',
+        route: '/workload',
+        label: '团队人力总览',
+        authenticated: true,
+        waitForReady: async (page) => {
+          await page.locator('.wl-kpi-grid').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+          await page.locator('.wl-chart-card svg').first().waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+          await page.locator('.ws-scroll-x .wl-heatmap-table').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+        },
+      },
+      {
+        slug: '08-my-tasks',
+        route: '/my-tasks',
+        label: '我的工作台',
+        authenticated: true,
+        waitForReady: async (page) => {
+          await page.locator('.ws-page').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+          await page.locator('.mt-title').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+        },
+      },
+    ];
+
+    const evidence: PageEvidence[] = [];
+
+    for (const spec of routeSpecs) {
+      for (const viewport of VIEWPORTS) {
+        const context = await browser.newContext({
+          viewport: { width: viewport.width, height: viewport.height },
+        });
+        try {
+          if (spec.authenticated) {
+            await context.addCookies([{ name: SESSION_COOKIE, value: adminSession.secret, url: web.url }]);
+          }
+          const result = await captureSingleRoute(context, web.url, spec, viewport.name, screenshotsDir);
+          evidence.push(result);
+        } finally {
+          await context.close();
+        }
+      }
+    }
+
+    return evidence;
+  } finally {
+    await browser?.close().catch(() => undefined);
+    await web?.close().catch(() => undefined);
+    await clean();
+  }
+}

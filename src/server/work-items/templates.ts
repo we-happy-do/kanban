@@ -3,7 +3,13 @@ import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { DomainError, parse, postgresText, type Actor, type Id } from '@/shared/contracts';
 import { db, transaction } from '../db';
-import { lockProject, lockWorkspace, requireProject, requireWorkspaceAdmin } from '../projects/access';
+import {
+  lockProject,
+  lockWorkspace,
+  requireProject,
+  requireWorkspaceAdmin,
+  withProjectWriteTx,
+} from '../projects/access';
 import { assertWorkflowInvariants, readProjectWorkflowConfig } from './workflows';
 import {
   existingStatuses,
@@ -127,8 +133,7 @@ export async function applyWorkflowTemplate(
   templateId: Id,
 ): Promise<TemplateApplyPreview> {
   if (actor.kind !== 'user') throw new DomainError('forbidden');
-  return transaction(async (c) => {
-    await lockProject(c, actor, projectId, 'admin');
+  return withProjectWriteTx(actor, projectId, 'admin', async (c) => {
     const template = await visibleTemplate(c, projectId, templateId);
     const plan = planTemplate(template, await existingStatuses(c, projectId));
     await writeTemplate(c, projectId, template.definition, plan);

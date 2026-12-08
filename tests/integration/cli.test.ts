@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, type Browser } from '@playwright/test';
+import { Client } from 'pg';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { withTestDatabase } from '../support/setup-db';
+import { testDatabaseUrl, withTestDatabase } from '../support/setup-db';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..');
 const TSX_BIN = path.join(REPO_ROOT, 'node_modules', '.bin', 'tsx');
@@ -403,4 +404,98 @@ describe('CLI 数据库隔离、非交互管理员操作与轻量 prod 全链路
       rmSync(tempDir, { recursive: true, force: true });
     }
   }, 120_000);
+
+  it('rejects dev target and allow-dev-db on cli test commands without touching dev database', async () => {
+    const cases: string[][] = [
+      ['test', 'seed', '--target', 'dev', '--json'],
+      ['test', 'seed', '--target', 'all', '--json'],
+      ['test', 'seed', '--allow-dev-db', '--json'],
+      ['test', 'check-invariants', '--target', 'dev', '--json'],
+      ['test', 'check-invariants', '--allow-dev-db', '--json'],
+    ];
+
+    for (const args of cases) {
+      const res = await runCliCommand(args);
+      expect(res.exitCode, `命令 ${args.join(' ')} 应拒绝并返回退出码 2`).toBe(2);
+      expect(parseSingleJsonLine(res.stdout)).toMatchObject({
+        ok: false,
+        code: 'test_probe_dev_db_forbidden',
+      });
+    }
+
+    const badScenario = await runCliCommand(['test', 'seed', '--scenario', 'nonexistent', '--json']);
+    expect(badScenario.exitCode).toBe(2);
+    expect(parseSingleJsonLine(badScenario.stdout)).toMatchObject({
+      ok: false,
+      code: 'invalid_arguments',
+    });
+  });
+
+  it('seeds complex-workspace and archived-project scenarios and verifies check-invariants on isolated kanban_test', async () => {
+    // 释放父进程持有的 advisory lock 821445，使黑盒 CLI 子进程可独立获取该锁操作 kanban_test
+    await cleanupDb?.();
+    cleanupDb = undefined;
+
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    const complexRes = await runCliCommand(['test', 'seed', '--scenario', 'complex-workspace', '--json']);
+    expect(complexRes.exitCode, complexRes.stderr).toBe(0);
+    const complexJson = parseSingleJsonLine(complexRes.stdout);
+    expect(complexJson).toMatchObject({
+      ok: true,
+      scenario: 'complex-workspace',
+      adminLogin: expect.any(String),
+      adminPassword: expect.any(String),
+      memberLogin: expect.any(String),
+    });
+    expect(String(complexJson.projectId)).toMatch(uuidRegex);
+    expect(String(complexJson.activeIterationId)).toMatch(uuidRegex);
+    expect(String(complexJson.parentItemId)).toMatch(uuidRegex);
+    expect(String(complexJson.childItemId)).toMatch(uuidRegex);
+
+    const invRes = await runCliCommand(['test', 'check-invariants', '--json']);
+    expect(invRes.exitCode, invRes.stderr).toBe(0);
+    expect(parseSingleJsonLine(invRes.stdout)).toEqual({
+      ok: true,
+      violations: [],
+    });
+
+    const archivedRes = await runCliCommand(['test', 'seed', '--scenario', 'archived-project', '--json']);
+    expect(archivedRes.exitCode, archivedRes.stderr).toBe(0);
+    const archivedJson = parseSingleJsonLine(archivedRes.stdout);
+    expect(archivedJson).toMatchObject({
+      ok: true,
+      scenario: 'archived-project',
+    });
+    expect(String(archivedJson.projectId)).toMatch(uuidRegex);
+    expect(String(archivedJson.archivedProjectId)).toMatch(uuidRegex);
+    expect(String(archivedJson.activeIterationId)).toMatch(uuidRegex);
+
+    const invArchivedRes = await runCliCommand(['test', 'check-invariants', '--json']);
+    expect(invArchivedRes.exitCode, invArchivedRes.stderr).toBe(0);
+    expect(parseSingleJsonLine(invArchivedRes.stdout)).toEqual({
+      ok: true,
+      violations: [],
+    });
+
+    const client = new Client({ connectionString: testDatabaseUrl(), connectionTimeoutMillis: 3_000 });
+    await client.connect();
+    try {
+      await client.query('UPDATE project_counters SET last_number = 0 WHERE project_id = $1', [archivedJson.projectId]);
+    } finally {
+      await client.end();
+    }
+
+    const failedInvRes = await runCliCommand(['test', 'check-invariants', '--json']);
+    expect(failedInvRes.exitCode).toBe(1);
+    const failedInvJson = parseSingleJsonLine(failedInvRes.stdout);
+    expect(failedInvJson).toMatchObject({
+      ok: false,
+      code: 'invariants_violated',
+    });
+    expect(Array.isArray(failedInvJson.violations)).toBe(true);
+    expect(
+      (failedInvJson.violations as Array<{ rule: string }>).some((v) => v.rule === 'project_counter_monotonic'),
+    ).toBe(true);
+  }, 60_000);
 });

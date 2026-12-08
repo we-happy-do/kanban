@@ -28,6 +28,7 @@ async function promptPasswordPair(title: string): Promise<string | null> {
     validate(value) {
       if (!value || value.length < 6) return '密码至少需要 6 位字符或数字';
       if (value.length > 256) return '密码长度不能超过 256 个字符';
+      return undefined;
     },
   });
   if (isCancel(first)) {
@@ -40,6 +41,7 @@ async function promptPasswordPair(title: string): Promise<string | null> {
     mask: '•',
     validate(value) {
       if (value !== first) return '两次输入的密码不一致';
+      return undefined;
     },
   });
   if (isCancel(second)) {

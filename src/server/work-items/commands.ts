@@ -12,8 +12,8 @@ import {
   prioritySchema,
   scopeSchema,
 } from '@/shared/contracts';
-import { db, transaction } from '../db';
-import { lockProject, requireProject } from '../projects/access';
+import { db } from '../db';
+import { requireProject, withProjectWriteTx } from '../projects/access';
 import { getItemDescriptionTemplateInTx } from '../projects/item-templates';
 import { appendEvents, type EventKind } from './events';
 import { applyCustomFieldPatchInTx } from './custom-fields';
@@ -125,8 +125,7 @@ export async function createItem(
   raw: Partial<WorkItemFields> & { title: string; scope: Scope; parentId?: Id | null },
 ): Promise<WorkItem> {
   const input = parse(createItemSchema, raw);
-  return transaction(async (client) => {
-    await lockProject(client, actor, projectId, 'write');
+  return withProjectWriteTx(actor, projectId, 'write', async (client) => {
     await requireScope(projectId, input.scope, { sql: client, writable: true });
     assertDateOrder(input.startDate ?? null, input.dueDate ?? null);
     const itemType = input.type ?? 'task';
@@ -171,8 +170,13 @@ export async function createItem(
   });
 }
 
-async function versioned(client: PoolClient, actor: Actor, projectId: Id, id: Id, version: number, archived: boolean) {
-  await lockProject(client, actor, projectId, 'write');
+async function readLockedVersionedItem(
+  client: PoolClient,
+  projectId: Id,
+  id: Id,
+  version: number,
+  archived: boolean,
+): Promise<WorkItem> {
   const before = await readItem(client, projectId, id, true);
   if (before.version !== parse(versionSchema, version) || !!before.archivedAt !== archived)
     throw new DomainError('conflict');
@@ -187,8 +191,8 @@ export async function editItem(
   rawPatch: WorkItemEditPatch,
 ): Promise<WorkItem> {
   const patch = parse(editItemPatchSchema, rawPatch);
-  return transaction(async (client) => {
-    const before = await versioned(client, actor, projectId, id, version, false);
+  return withProjectWriteTx(actor, projectId, 'write', async (client) => {
+    const before = await readLockedVersionedItem(client, projectId, id, version, false);
     const set = <K extends keyof WorkItemFields>(field: K): WorkItemFields[K] =>
       patch[field] === undefined ? before[field] : (patch[field] as WorkItemFields[K]);
     const parentId = patch.parentId === undefined ? before.parentId : patch.parentId;
@@ -246,8 +250,8 @@ export async function editItem(
 }
 
 export async function archiveItem(actor: Actor, projectId: Id, id: Id, version: number): Promise<WorkItem> {
-  return transaction(async (client) => {
-    const before = await versioned(client, actor, projectId, id, version, false);
+  return withProjectWriteTx(actor, projectId, 'write', async (client) => {
+    const before = await readLockedVersionedItem(client, projectId, id, version, false);
     await client.query(
       'update work_items set archived_at=clock_timestamp(),version=version+1 where project_id=$1 and id=$2',
       [projectId, id],
@@ -265,8 +269,8 @@ export async function restoreItem(
   version: number,
   replacementStatusId?: Id,
 ): Promise<WorkItem> {
-  return transaction(async (client) => {
-    const before = await versioned(client, actor, projectId, id, version, true);
+  return withProjectWriteTx(actor, projectId, 'write', async (client) => {
+    const before = await readLockedVersionedItem(client, projectId, id, version, true);
     const statusId = await enabledStatus(
       client,
       projectId,
@@ -347,8 +351,7 @@ export async function moveItems(
   raw: { ids: Id[]; source: Scope; target: Scope },
 ): Promise<{ moved: number }> {
   const { ids, source, target } = parse(moveSchema, raw);
-  return transaction(async (client) => {
-    await lockProject(client, actor, projectId, 'write');
+  return withProjectWriteTx(actor, projectId, 'write', async (client) => {
     await requireScope(projectId, source, { sql: client });
     await requireScope(projectId, target, { sql: client, writable: true });
     return moveItemsInTx(client, actor, projectId, { ids, source, target });
@@ -384,8 +387,7 @@ export async function bulkUpdateItems(
   raw: { ids: Id[]; versions?: Record<Id, number>; operation: BulkUpdateOperation },
 ): Promise<{ updated: number }> {
   const { ids, versions, operation } = parse(bulkUpdateSchema, raw);
-  return transaction(async (client) => {
-    await lockProject(client, actor, projectId, 'write');
+  return withProjectWriteTx(actor, projectId, 'write', async (client) => {
     if (operation.kind === 'assignee' && operation.assigneeId)
       await requireAssignee(client, projectId, operation.assigneeId);
 

@@ -163,6 +163,33 @@ export async function requireActiveAccount(client: PoolClient, userId: Id) {
     throw new DomainError('not_found');
 }
 
+export async function withProjectWriteTx<T>(
+  actor: Actor,
+  projectId: Id,
+  permission: 'write' | 'admin',
+  run: (client: PoolClient) => Promise<T>,
+  options?: { allowArchived?: boolean },
+): Promise<T> {
+  return transaction(async (client) => {
+    await lockProject(client, actor, projectId, permission, options);
+    return run(client);
+  });
+}
+
+export async function withWorkspaceWriteTx<T>(run: (client: PoolClient) => Promise<T>): Promise<T> {
+  return transaction(async (client) => {
+    await lockWorkspace(client);
+    return run(client);
+  });
+}
+
+export async function withWorkspaceAdminTx<T>(actor: Actor, run: (client: PoolClient) => Promise<T>): Promise<T> {
+  return withWorkspaceWriteTx(async (client) => {
+    await requireWorkspaceAdmin(actor, client);
+    return run(client);
+  });
+}
+
 export async function createProject(
   actor: Actor,
   raw: {
@@ -177,9 +204,7 @@ export async function createProject(
   },
 ): Promise<ProjectRef> {
   const input = parse(projectInput, raw);
-  return transaction(async (client) => {
-    await lockWorkspace(client);
-    await requireWorkspaceAdmin(actor, client);
+  return withWorkspaceAdminTx(actor, async (client) => {
     await requireActiveAccount(client, input.adminUserId);
     if (
       !(await client.query('select 1 from accounts where id=$1 and password_hash is not null', [input.adminUserId]))

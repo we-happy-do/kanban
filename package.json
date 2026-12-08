@@ -25,7 +25,9 @@
     "test:unit": "vitest run --project unit --passWithNoTests",
     "test:integration": "vitest run --project integration",
     "test:e2e": "playwright test",
-    "verify": "bash scripts/verify.sh"
+    "test:mutate": "tsx scripts/mutate-diff.ts",
+    "verify": "bash scripts/verify.sh",
+    "verify:evidence": "tsx scripts/verify-evidence.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -57,6 +59,8 @@
     "@axe-core/playwright": "^4.14.1",
     "@clack/prompts": "^1.9.0",
     "@playwright/test": "1.58.2",
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "24.19.4",
     "@types/pg": "8.23.1",

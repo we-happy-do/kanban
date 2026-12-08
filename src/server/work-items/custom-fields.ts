@@ -10,8 +10,8 @@ import {
   type Id,
   type StatusColor,
 } from '@/shared/contracts';
-import { db, transaction } from '../db';
-import { lockProject, requireProject } from '../projects/access';
+import { db } from '../db';
+import { requireProject, withProjectWriteTx } from '../projects/access';
 import {
   customFieldPatchSchema,
   customFieldTypeSchema,
@@ -158,9 +158,7 @@ export async function saveCustomField(
   },
 ): Promise<CustomFieldDef> {
   const input = parse(saveCustomFieldSchema, raw);
-  return transaction(async (client) => {
-    await lockProject(client, actor, projectId, 'admin');
-
+  return withProjectWriteTx(actor, projectId, 'admin', async (client) => {
     if (!input.id) {
       if (!input.fieldType) throw new DomainError('invalid', '请选择字段类型');
       const enabled = input.enabled ?? true;
@@ -262,8 +260,7 @@ export async function reorderCustomField(
 ): Promise<void> {
   const id = parse(idSchema, fieldId);
   const dir = parse(directionSchema, direction);
-  return transaction(async (client) => {
-    await lockProject(client, actor, projectId, 'admin');
+  return withProjectWriteTx(actor, projectId, 'admin', async (client) => {
     const all = (
       await client.query<{ id: Id; position: number }>(
         'select id,position from custom_fields where project_id=$1 order by position,id',
@@ -288,8 +285,7 @@ export async function reorderCustomFields(
   orderedIds: readonly Id[],
 ): Promise<CustomFieldDef[]> {
   const normalizedIds = parse(z.array(idSchema), [...orderedIds]).map((id) => id.toLowerCase());
-  return transaction(async (client) => {
-    await lockProject(client, actor, projectId, 'admin');
+  return withProjectWriteTx(actor, projectId, 'admin', async (client) => {
     const { rows: existing } = await client.query<{ id: Id }>(
       'select id from custom_fields where project_id=$1 order by position,id',
       [projectId],

@@ -21,6 +21,8 @@ import {
   projectColumns,
   requireProject,
   requireWorkspaceAdmin,
+  withWorkspaceAdminTx,
+  withWorkspaceWriteTx,
 } from './access';
 
 export type ProjectProfileInput = {
@@ -105,8 +107,7 @@ export async function setProjectArchived(actor: Actor, projectId: Id, archived: 
   if (actor.kind !== 'user') throw new DomainError('forbidden');
   if (!idSchema.safeParse(projectId).success) throw new DomainError('not_found');
 
-  return transaction(async (client) => {
-    await lockWorkspace(client);
+  return withWorkspaceWriteTx(async (client) => {
     const wsAdmin = await isWorkspaceAdmin(actor, client);
     if (!wsAdmin) {
       await requireProject(actor, projectId, 'admin', client);
@@ -188,9 +189,7 @@ export async function deleteProject(
   }
   if (!idSchema.safeParse(projectId).success) throw new DomainError('not_found');
 
-  return transaction(async (client) => {
-    await lockWorkspace(client);
-    await requireWorkspaceAdmin(actor, client);
+  return withWorkspaceAdminTx(actor, async (client) => {
     const {
       rows: [row],
     } = await client.query<{ id: Id; code: string; name: string }>(

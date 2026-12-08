@@ -13,6 +13,7 @@
 - **内循环**：`npm run check`（`format:check` + `lint` + `typecheck` + `test:unit`；`typecheck` 执行 `next typegen && tsc --noEmit`，勿裸跑 `tsc`）。
 - **全量门禁**：`npm run verify`（含 `--skip-build`，校验 Node 24 与 `.next/dev/lock`，启库并跑 `check`→ 集成 →E2E→`build`）。
 - **Hook 与演练**：`npm run build`（`output: 'standalone'`）、`npm run db:migrate`；`.husky/pre-commit` 自动跑 `lint-staged` 与 `architecture-guards.test.ts` / `css-layers.test.ts`；`.github/workflows/ci.yml` 跑全套门禁；部署/备份/鉴权改动演练 `tests/ops/restore-credentials.sh kanban-restore-test-source-<id> kanban-restore-test-target-<id>`。
+- **变异、探针与证据**：`npm run test:mutate`（diff 增量变异，可选 `--scope integration`）；`npm run cli -- test seed|check-invariants`（硬隔离 `kanban_test`）；`npm run verify:evidence`（输出 `test-results/evidence/summary.md` 与双视口截图）。
 
 ## 测试命令（单文件 / 单用例）
 
@@ -26,7 +27,7 @@
 
 - **机器守卫**：分层 DAG、`'use server'` 边界与鉴权、UI/CSS-in-JS 禁令、Tailwind v4/`--ws-*`、CSS/内联样式/行数棘轮、迁移 SHA-256 及 OpenAPI 对齐由 `eslint.config.mjs`、`tests/unit/architecture-guards.test.ts`、`tests/unit/css-layers.test.ts` 与 `tests/arch/ratchet-baseline.json` 强制。
 - **环境隔离**：Node 24（`engines.node: 24.x`），E2E 需 `npx playwright install chromium` 并停 `npm run dev`（`.next/dev` 锁）；`TEST_DATABASE_URL` 限本地 `127.0.0.1:55433/kanban_test`（`kanban_test` 角色，advisory lock `821445`），禁并发或连业务库。
-- **安全与产物**：`APP_BASE_URL` 须纯 origin，非 `development`/`test` 或非环回强要求 `https://`（仅在显式开启 `ALLOW_INSECURE_LAN_HTTP=1` 时允许生产态私有内网/环回纯 origin 使用 `http://`，公网域名/公网 IP 与 Docker `compose.yaml` 仍强制 `https://`）；`npm run admin:bootstrap` / `admin:reset-password` 禁 TTY，密码经 stdin 传入；禁改或提交 `.next*/`、`next-env.d.ts`、`*.tsbuildinfo`、`playwright-report/`、`test-results/`、`.env`。
+- **安全与产物**：`APP_BASE_URL` 须纯 origin，非 `development`/`test` 或非环回强要求 `https://`（仅在显式开启 `ALLOW_INSECURE_LAN_HTTP=1` 时允许生产态私有内网/环回纯 origin 使用 `http://`，公网域名/公网 IP 与 Docker `compose.yaml` 仍强制 `https://`）；`npm run admin:bootstrap` / `admin:reset-password` 禁 TTY，密码经 stdin 传入；禁改或提交 `.next*/`、`next-env.d.ts`、`*.tsbuildinfo`、`playwright-report/`、`test-results/`、`.stryker-tmp/`、`reports/`、`.env`。
 - **业务底线**：UI（`lang="zh-CN"`）与文档用中文；`db/migrations/` 只增不改并同步登记校验和；`statuses.category` 仅 `unstarted | started | completed`；受保护写操作事务内加锁，禁移除/停用最后一位有效管理员；`/api/v1/*` 与 `/api/mcp` 只读兼容且禁返邮箱、登录名、任务描述与凭据。
 
 ## 关键文档索引
@@ -38,3 +39,5 @@
 - `docs/api/openapi.yaml`：`/api/v1/*` 只读契约与白名单
 - `docs/ai-integration.md`：只读令牌与 `/api/mcp`（仅 POST、无 SSE）
 - `docs/deployment.md`：Docker Compose + Caddy HTTPS 部署与恢复演练
+- `docs/verification-workflow.md`：30% 实现 / 70% 验证双角色工作流与 Verifier 模板
+- `tests/capability-map.json`：9 大业务能力域源码、测试、路由与造数索引
