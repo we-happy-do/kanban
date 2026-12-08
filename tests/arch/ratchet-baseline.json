@@ -67,5 +67,13 @@
   ],
   "serverActionActorWhitelist": {
     "src/actions/auth.ts": ["signIn", "changePasswordAction", "signOut"]
+  },
+  "queryCountMax": {
+    "listProjectCards": 1,
+    "queryTable": 9,
+    "queryBoard": 11,
+    "getIterationAnalytics": 10,
+    "getTeamWorkload": 11,
+    "readListItems": 8
   }
 }
