@@ -14,10 +14,12 @@ import { isPrivateLanOrLoopbackHost } from '../../src/server/accounts/auth';
 import { adminInit, adminResetPassword, adminStatus } from './admin';
 import { dbMigrate, dbStart, dbStatus, dbStop, resolveDefaultDbTarget } from './db';
 import { detectLanIpv4Addresses } from './network';
+import { formatServerInstanceSummary, formatWorkspaceServerStatusLine, inspectWorkspaceServers } from './process';
 import { hasStandaloneBuild, startCliServer } from './server';
+import { handleStopServer, resolveLaunchConflicts } from './tui-server';
 import type { DbStatusEntry, DbTarget } from './types';
 
-type TuiMainAction = 'start' | 'toggle_mode' | 'network' | 'db' | 'admin' | 'deps' | 'exit';
+type TuiMainAction = 'start' | 'stop_server' | 'toggle_mode' | 'network' | 'db' | 'admin' | 'deps' | 'exit';
 
 const WILDCARD_HOSTS = new Set(['0.0.0.0', '::', '[::]']);
 
@@ -153,9 +155,16 @@ async function renderStatusPanel(repoRoot: string, configPath: string) {
 
   const { file, resolved, error: configError } = loadConfigSnapshot(configPath);
   const built = hasStandaloneBuild(repoRoot);
+  const serverStatus = inspectWorkspaceServers(repoRoot, { port: resolved.port });
   const lines = [
     dbError ? `数据库状态获取失败：${dbError}` : formatDbLine('业务库 postgres', devDb, 55432),
     ...(dbError ? [] : [formatDbLine('测试库 postgres-test', testDb, 55433)]),
+    formatWorkspaceServerStatusLine(serverStatus),
+    ...(serverStatus.portConflict
+      ? [
+          `端口冲突：端口 ${serverStatus.portConflict.port} 已被外部进程占用（${serverStatus.portConflict.pid ? `PID ${serverStatus.portConflict.pid}, ` : ''}${serverStatus.portConflict.command}）`,
+        ]
+      : []),
     `管理员账户：${adminSummary}`,
     `当前配置：mode=${resolved.mode} · 监听 ${resolved.hostname}:${resolved.port} · 访问 ${resolved.appBaseUrl}`,
     `生产构建产物：${built ? '已构建 (.next/standalone)' : '需构建'}`,
@@ -164,7 +173,7 @@ async function renderStatusPanel(repoRoot: string, configPath: string) {
     lines.push(`配置文件异常 (${path.basename(configPath)})：${configError}`);
   }
   note(lines.join('\n'), '当前状态');
-  return { file, resolved, built };
+  return { file, resolved, built, serverStatus };
 }
 
 async function handleLaunch(
@@ -173,6 +182,7 @@ async function handleLaunch(
   resolved: ResolvedServerConfig,
   built: boolean,
 ): Promise<number | null> {
+  if (!(await resolveLaunchConflicts(repoRoot, resolved))) return null;
   log.step('正在启动并迁移持久化业务库 (postgres:55432)...');
   dbStart(repoRoot, 'dev');
   dbMigrate(repoRoot, 'dev');
@@ -394,11 +404,23 @@ export async function runTui(options: { repoRoot: string; configPath?: string })
   intro(' 团队项目管理 · 运维控制台 ');
 
   while (true) {
-    const { file, resolved, built } = await renderStatusPanel(repoRoot, configPath);
+    const { file, resolved, built, serverStatus } = await renderStatusPanel(repoRoot, configPath);
+    const stopOption = serverStatus.running
+      ? [
+          {
+            value: 'stop_server' as const,
+            label: '停止运行中的服务',
+            hint: serverStatus.instances.map(formatServerInstanceSummary).join('；'),
+          },
+        ]
+      : serverStatus.devLock.stale
+        ? [{ value: 'stop_server' as const, label: '清理残留 .next/dev/lock 锁文件', hint: '无活跃进程' }]
+        : [];
     const action = await select<TuiMainAction>({
       message: '请选择操作',
       options: [
         { value: 'start', label: `立即启动服务（${resolved.mode} · ${resolved.appBaseUrl}）`, hint: '回车直达' },
+        ...stopOption,
         {
           value: 'toggle_mode',
           label: `切换运行模式（当前：${resolved.mode}）`,
@@ -425,6 +447,8 @@ export async function runTui(options: { repoRoot: string; configPath?: string })
       if (action === 'start') {
         const exitCode = await handleLaunch(repoRoot, configPath, resolved, built);
         if (exitCode !== null) return exitCode;
+      } else if (action === 'stop_server') {
+        await handleStopServer(repoRoot, serverStatus);
       } else if (action === 'toggle_mode') {
         await handleToggleMode(configPath, file, resolved);
       } else if (action === 'network') {
