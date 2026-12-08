@@ -44,6 +44,7 @@ afterEach(() => {
   vi.doUnmock('../../scripts/cli/admin');
   vi.doUnmock('../../scripts/cli/network');
   vi.doUnmock('../../scripts/cli/server');
+  vi.doUnmock('../../scripts/cli/test-probe');
   vi.doUnmock('node:child_process');
   vi.resetModules();
   vi.restoreAllMocks();
@@ -491,5 +492,146 @@ describe('cli-parser: setup.sh & setup.fish thin wrappers', () => {
         'scripts/cli.ts launch --hostname=0.0.0.0 -p 3200',
       ]);
     }
+  });
+});
+
+describe('cli-parser: test seed & check-invariants isolation & validation', () => {
+  it('blocks --target dev, --target all, and --allow-dev-db on test subcommands without invoking probes', async () => {
+    const seedMock = vi.fn();
+    const invariantsMock = vi.fn();
+    vi.resetModules();
+    vi.doMock('../../scripts/cli/test-probe', () => ({
+      runTestSeedProbe: seedMock,
+      runTestInvariantsProbe: invariantsMock,
+    }));
+
+    const { runCli: freshRunCli } = await import('../../scripts/cli');
+
+    const blockedCommands: string[][] = [
+      ['test', 'seed', '--target', 'dev', '--json'],
+      ['test', 'seed', '--target', 'all', '--json'],
+      ['test', 'seed', '--allow-dev-db', '--json'],
+      ['test', 'seed', '--target', 'test', '--allow-dev-db', '--json'],
+      ['test', 'check-invariants', '--target', 'dev', '--json'],
+      ['test', 'check-invariants', '--target', 'all', '--json'],
+      ['test', 'check-invariants', '--allow-dev-db', '--json'],
+    ];
+
+    for (const argv of blockedCommands) {
+      const col = createCollector();
+      const code = await freshRunCli(argv, col.context);
+      expect(code, `命令 ${argv.join(' ')} 必须被隔离拦截`).toBe(2);
+      expect(col.stderrLines).toEqual([]);
+      const json = parseSingleJsonLine(col.stdoutLines);
+      expect(json).toMatchObject({
+        ok: false,
+        code: 'test_probe_dev_db_forbidden',
+        message: expect.stringMatching(/kanban_test|隔离|禁止/),
+      });
+    }
+
+    const textCol = createCollector();
+    const textCode = await freshRunCli(['test', 'seed', '--target', 'dev'], textCol.context);
+    expect(textCode).toBe(2);
+    expect(textCol.stdoutLines).toEqual([]);
+    expect(textCol.stderrLines.join('\n')).toMatch(/kanban_test|隔离|禁止/);
+
+    expect(seedMock).not.toHaveBeenCalled();
+    expect(invariantsMock).not.toHaveBeenCalled();
+  });
+
+  it('validates --scenario enum and test subcommand arguments', async () => {
+    const seedMock = vi.fn();
+    const invariantsMock = vi.fn();
+    vi.resetModules();
+    vi.doMock('../../scripts/cli/test-probe', () => ({
+      runTestSeedProbe: seedMock,
+      runTestInvariantsProbe: invariantsMock,
+    }));
+
+    const { runCli: freshRunCli } = await import('../../scripts/cli');
+
+    const invalidCases: Array<{ argv: string[]; expectedCode: string }> = [
+      { argv: ['test', 'seed', '--scenario', 'invalid-case', '--json'], expectedCode: 'invalid_arguments' },
+      { argv: ['test', 'seed', '--scenario=', '--json'], expectedCode: 'invalid_arguments' },
+      { argv: ['test', 'seed', '--scenario'], expectedCode: 'invalid_arguments' },
+      { argv: ['test', 'check-invariants', '--scenario', 'default', '--json'], expectedCode: 'invalid_arguments' },
+      { argv: ['test', 'unknown-sub', '--json'], expectedCode: 'unknown_command' },
+    ];
+
+    for (const testCase of invalidCases) {
+      const col = createCollector();
+      const code = await freshRunCli(testCase.argv, col.context);
+      expect(code, `命令 ${testCase.argv.join(' ')} 应返回参数/子命令错误`).toBe(2);
+      if (testCase.argv.includes('--json')) {
+        expect(parseSingleJsonLine(col.stdoutLines)).toMatchObject({
+          ok: false,
+          code: testCase.expectedCode,
+        });
+      } else {
+        expect(col.stderrLines.join('\n')).toContain('--scenario');
+      }
+    }
+
+    expect(seedMock).not.toHaveBeenCalled();
+    expect(invariantsMock).not.toHaveBeenCalled();
+  });
+
+  it('dispatches test seed and test check-invariants and returns exit 1 on violations', async () => {
+    const fakeHandle = {
+      scenario: 'complex-workspace' as const,
+      adminLogin: 'seed_admin',
+      adminPassword: 'SeedAdminPass2026!',
+      memberLogin: 'seed_member',
+      projectId: '11111111-1111-4111-8111-111111111111',
+      activeIterationId: '22222222-2222-4222-8222-222222222222',
+      parentItemId: '33333333-3333-4333-8333-333333333333',
+      childItemId: '44444444-4444-4444-8444-444444444444',
+    };
+    let violationsResult = {
+      ok: true,
+      violations: [] as Array<{ rule: string; detail: string }>,
+    };
+
+    const seedMock = vi.fn(async () => fakeHandle);
+    const invariantsMock = vi.fn(async () => violationsResult);
+
+    vi.resetModules();
+    vi.doMock('../../scripts/cli/test-probe', () => ({
+      runTestSeedProbe: seedMock,
+      runTestInvariantsProbe: invariantsMock,
+    }));
+
+    const { runCli: freshRunCli } = await import('../../scripts/cli');
+
+    const seedCol = createCollector();
+    const seedCode = await freshRunCli(['test', 'seed', '--scenario', 'complex-workspace', '--json'], seedCol.context);
+    expect(seedCode).toBe(0);
+    expect(parseSingleJsonLine(seedCol.stdoutLines)).toEqual({
+      ok: true,
+      ...fakeHandle,
+    });
+    expect(seedMock).toHaveBeenCalledWith(
+      'complex-workspace',
+      expect.objectContaining({ target: undefined, allowDevDb: undefined }),
+    );
+
+    const okInvCol = createCollector();
+    const okInvCode = await freshRunCli(['test', 'check-invariants', '--target', 'test', '--json'], okInvCol.context);
+    expect(okInvCode).toBe(0);
+    expect(parseSingleJsonLine(okInvCol.stdoutLines)).toEqual({ ok: true, violations: [] });
+
+    violationsResult = {
+      ok: false,
+      violations: [{ rule: 'workspace_admin_floor', detail: '缺少有效工作区管理员' }],
+    };
+    const badInvCol = createCollector();
+    const badInvCode = await freshRunCli(['test', 'check-invariants', '--json'], badInvCol.context);
+    expect(badInvCode).toBe(1);
+    expect(parseSingleJsonLine(badInvCol.stdoutLines)).toMatchObject({
+      ok: false,
+      code: 'invariants_violated',
+      violations: violationsResult.violations,
+    });
   });
 });

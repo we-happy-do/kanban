@@ -14,9 +14,18 @@ import {
   type ServerRunMode,
 } from '../src/lib/dev-config';
 import { adminInit, adminResetPassword, adminStatus } from './cli/admin';
-import { assertDbMutationAllowed, dbMigrate, dbStart, dbStatus, dbStop, resolveDefaultDbTarget } from './cli/db';
+import {
+  assertDbMutationAllowed,
+  dbMigrate,
+  dbStart,
+  dbStatus,
+  dbStop,
+  resolveDefaultDbTarget,
+  resolveTargetDatabase,
+} from './cli/db';
 import { detectLanIpv4Addresses } from './cli/network';
 import { hasStandaloneBuild, prepareCliServerLaunch, startCliServer, type CliServerStartOptions } from './cli/server';
+import { runTestInvariantsProbe, runTestSeedProbe } from './cli/test-probe';
 import { runInteractiveAdminInit, runInteractiveAdminReset, runTui } from './cli/tui';
 import { CliError, type AdminStatusResult, type DbTarget, type DbTargetSelector } from './cli/types';
 
@@ -49,6 +58,7 @@ type ParsedCliOptions = {
   noDb?: boolean;
   readyFile?: string;
   resetPassword?: boolean;
+  scenario?: 'default' | 'complex-workspace' | 'archived-project';
 };
 
 type RuntimeCtx = {
@@ -70,6 +80,8 @@ const USAGE_TEXT = [
   '  db status|start|stop|migrate [--target dev|test|all] [--allow-dev-db] [--json]',
   '  admin status|init|reset-password [--login <l>] [--name <n>] [--target dev|test] [--allow-dev-db] [--json]',
   '  server start [--mode dev|prod] [--port <n>] [--hostname <h>] [--app-base-url <url>] [--allow-lan-http <true|false>] [--target dev|test] [--allow-dev-db] [--config <path>] [--build] [--no-migrate] [--no-db] [--ready-file <path>] [--json]',
+  '  test seed [--scenario default|complex-workspace|archived-project] [--json]',
+  '  test check-invariants [--json]',
   '  deps install [--json]',
 ].join('\n');
 
@@ -145,6 +157,8 @@ function parseCliArgs(argv: readonly string[]): { positionals: string[]; options
     else if (flag === '--lan') options.lan = parseBoolValue(val, flag);
     else if (flag === '--allow-lan-http') options.allowLanHttp = parseBoolValue(val, flag);
     else if (flag === '--target') options.target = parseEnumValue(val, flag, ['dev', 'test', 'all'] as const);
+    else if (flag === '--scenario')
+      options.scenario = parseEnumValue(val, flag, ['default', 'complex-workspace', 'archived-project'] as const);
     else throw new CliError(2, 'invalid_arguments', `未知参数：${flag}`);
   }
   return { positionals, options };
@@ -376,6 +390,68 @@ function handleDepsInstall(ctx: RuntimeCtx): number {
   return 0;
 }
 
+function buildTestProbeEnv(ctx: RuntimeCtx): Record<string, string | undefined> {
+  if (ctx.env.TEST_DATABASE_URL !== undefined) {
+    return ctx.env;
+  }
+  const spec = resolveTargetDatabase('test', ctx.repoRoot);
+  return { ...ctx.env, TEST_DATABASE_URL: spec.databaseUrl };
+}
+
+async function handleTest(sub: string | undefined, ctx: RuntimeCtx): Promise<number> {
+  if (ctx.options.allowDevDb) {
+    throw new CliError(
+      2,
+      'test_probe_dev_db_forbidden',
+      '测试探针（cli test）严格隔离于测试库 kanban_test，禁止传入 --allow-dev-db。',
+    );
+  }
+  if (ctx.options.target !== undefined && ctx.options.target !== 'test') {
+    throw new CliError(
+      2,
+      'test_probe_dev_db_forbidden',
+      `测试探针（cli test）仅允许操作隔离测试库 kanban_test，已拒绝 --target ${ctx.options.target}。`,
+    );
+  }
+  if (sub === 'seed') {
+    const scenario = ctx.options.scenario ?? 'default';
+    const handle = await runTestSeedProbe(scenario, {
+      target: ctx.options.target,
+      allowDevDb: ctx.options.allowDevDb,
+      env: buildTestProbeEnv(ctx),
+    });
+    emitResult(
+      ctx,
+      handle,
+      `已在测试库 kanban_test 初始化场景 ${handle.scenario}（projectId=${handle.projectId}，iterationId=${handle.activeIterationId}）。`,
+    );
+    return 0;
+  }
+  if (sub === 'check-invariants') {
+    if (ctx.options.scenario !== undefined) {
+      throw new CliError(2, 'invalid_arguments', 'test check-invariants 不接受 --scenario 参数。');
+    }
+    const result = await runTestInvariantsProbe({
+      target: ctx.options.target,
+      allowDevDb: ctx.options.allowDevDb,
+      env: buildTestProbeEnv(ctx),
+    });
+    if (result.ok) {
+      emitResult(ctx, { violations: result.violations }, '测试库 kanban_test 全局不变量检查通过（0 项违规）。');
+      return 0;
+    }
+    const details = result.violations.map((v, idx) => `${idx + 1}. [${v.rule}] ${v.detail}`).join('\n');
+    const message = `测试库 kanban_test 检测到 ${result.violations.length} 项全局不变量违规：\n${details}`;
+    if (ctx.options.json) {
+      ctx.out(JSON.stringify({ ok: false, code: 'invariants_violated', message, violations: result.violations }));
+    } else {
+      ctx.err(message);
+    }
+    return 1;
+  }
+  return unknownSub('test', sub, 'seed 或 check-invariants');
+}
+
 /**
  * 统一 CLI 主入口，支持全量非交互 `--json` 子命令及 TTY 下自动进入 TUI 控制台。
  */
@@ -406,6 +482,7 @@ export async function runCli(argv: readonly string[], context: CliContext = {}):
     if (command === 'config') return handleConfig(subcommand, ctx);
     if (command === 'db') return handleDb(subcommand, ctx);
     if (command === 'admin') return await handleAdmin(subcommand, ctx);
+    if (command === 'test') return await handleTest(subcommand, ctx);
     if (command === 'deps')
       return subcommand === 'install' ? handleDepsInstall(ctx) : unknownSub('deps', subcommand, 'install');
     if (command === 'launch') return await handleLaunch(ctx);

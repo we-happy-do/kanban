@@ -1,0 +1,320 @@
+{
+  "version": 1,
+  "capabilities": {
+    "auth-access": {
+      "name": "认证与权限控制",
+      "description": "管理员引导、密码与临时凭据登录、强制改密、工作区与项目角色权限及会话生命周期管理。",
+      "sourcePaths": [
+        "src/server/accounts/admin.ts",
+        "src/server/accounts/auth.ts",
+        "src/server/accounts/passwords.ts",
+        "src/actions/auth.ts",
+        "src/actions/admin.ts",
+        "src/actions/session.ts",
+        "src/app/login/page.tsx",
+        "src/app/login/forms.tsx",
+        "src/app/change-password/page.tsx",
+        "src/app/admin/page.tsx",
+        "src/app/admin/form.tsx",
+        "src/ui/management/admin-create-project-form.tsx",
+        "src/ui/management/admin-project-row.tsx",
+        "src/ui/shell/app-topbar.tsx"
+      ],
+      "unitTests": [
+        "tests/unit/action-runtime.test.ts",
+        "tests/unit/architecture-guards.test.ts",
+        "tests/unit/css-layers.test.ts"
+      ],
+      "integrationTests": [
+        "tests/integration/access.test.ts",
+        "tests/integration/bootstrap.test.ts",
+        "tests/integration/permission-matrix.test.ts"
+      ],
+      "e2eTests": ["tests/e2e/access.spec.ts", "tests/e2e/p2-pages-style.spec.ts", "tests/e2e/a11y.spec.ts"],
+      "routes": ["/login", "/change-password", "/admin"],
+      "seedScenario": "default"
+    },
+    "project-lifecycle": {
+      "name": "项目全生命周期与配置",
+      "description": "项目创建、配置克隆、项目卡片收藏置顶、基本信息编辑、归档/恢复只读态及物理彻底删除。",
+      "sourcePaths": [
+        "src/server/projects/access.ts",
+        "src/server/projects/clone.ts",
+        "src/server/projects/favorites.ts",
+        "src/server/projects/item-templates.ts",
+        "src/server/projects/lifecycle.ts",
+        "src/actions/project.ts",
+        "src/actions/project-lifecycle.ts",
+        "src/shared/item-templates.ts",
+        "src/shared/workspace-model.ts",
+        "src/app/projects/page.tsx",
+        "src/app/projects/[projectId]/settings/page.tsx",
+        "src/ui/projects/projects-home.tsx",
+        "src/ui/projects/edit-project-dialog.tsx",
+        "src/ui/projects/delete-project-dialog.tsx",
+        "src/ui/projects/project-color-picker.tsx",
+        "src/ui/settings/project-general-panel.tsx",
+        "src/ui/settings/project-danger-panel.tsx",
+        "src/ui/settings/item-templates-panel.tsx",
+        "src/ui/workspace/archived-project-banner.tsx",
+        "src/ui/workspace/project-header.tsx"
+      ],
+      "unitTests": ["tests/unit/item-templates-remap.test.ts", "tests/unit/workspace-header.test.ts"],
+      "integrationTests": [
+        "tests/integration/project-lifecycle.test.ts",
+        "tests/integration/project-clone.test.ts",
+        "tests/integration/project-item-templates.test.ts"
+      ],
+      "e2eTests": ["tests/e2e/p6-phase-a.spec.ts", "tests/e2e/p6-phase-b.spec.ts"],
+      "routes": ["/projects", "/projects/[projectId]/settings"],
+      "seedScenario": "archived-project"
+    },
+    "work-items-hierarchy": {
+      "name": "工作项、两级层级与迭代规划",
+      "description": "工作项 CRUD 与乐观锁并发控制、两级父子层级、排期与工时估算、迭代结转与我的工作台聚合。",
+      "sourcePaths": [
+        "src/server/work-items/commands.ts",
+        "src/server/work-items/detail.ts",
+        "src/server/work-items/events.ts",
+        "src/server/work-items/hierarchy.ts",
+        "src/server/work-items/my-tasks.ts",
+        "src/server/work-items/rollover.ts",
+        "src/server/work-items/settings.ts",
+        "src/server/work-items/types.ts",
+        "src/actions/my-tasks.ts",
+        "src/actions/project-rollover.ts",
+        "src/shared/contracts.ts",
+        "src/shared/work-item-types.ts",
+        "src/app/my-tasks/page.tsx",
+        "src/app/projects/[projectId]/items/[itemId]/page.tsx",
+        "src/ui/my-tasks/my-tasks.tsx",
+        "src/ui/item-detail/hierarchy-section.tsx",
+        "src/ui/workspace/create-item-dialog.tsx",
+        "src/ui/workspace/iteration-rollover-dialog.tsx",
+        "src/ui/workspace/item-type-select.tsx",
+        "src/ui/workspace/priority-select.tsx",
+        "src/ui/date/date-picker.tsx",
+        "src/ui/date/date-range-picker.tsx",
+        "src/ui/date/date-utils.ts"
+      ],
+      "unitTests": [
+        "tests/unit/invariants.property.test.ts",
+        "tests/unit/selectors.test.ts",
+        "tests/unit/date-utils.test.ts"
+      ],
+      "integrationTests": [
+        "tests/integration/work-items.test.ts",
+        "tests/integration/hierarchy.test.ts",
+        "tests/integration/schedule-estimates.test.ts",
+        "tests/integration/iteration-rollover.test.ts",
+        "tests/integration/my-tasks.test.ts",
+        "tests/integration/db-invariants.test.ts",
+        "tests/integration/stateful-model.property.test.ts"
+      ],
+      "e2eTests": ["tests/e2e/workspace-style.spec.ts", "tests/e2e/p3-phase-c.spec.ts"],
+      "routes": ["/my-tasks", "/projects/[projectId]/items/[itemId]"],
+      "seedScenario": "complex-workspace"
+    },
+    "table-views": {
+      "name": "多维表格、自定义字段、保存视图与导出",
+      "description": "多维表格分页排序分组、树形展开、自定义字段配置与值投影、个人/团队保存视图、快捷筛选及 CSV 导出。",
+      "sourcePaths": [
+        "src/server/views/queries.ts",
+        "src/server/views/preferences.ts",
+        "src/server/views/quick-filters.ts",
+        "src/server/views/csv.ts",
+        "src/server/work-items/custom-fields.ts",
+        "src/actions/table.ts",
+        "src/actions/project-views.ts",
+        "src/actions/project-custom-fields.ts",
+        "src/shared/quick-filters.ts",
+        "src/shared/table-hierarchy.ts",
+        "src/shared/view-config.ts",
+        "src/app/projects/[projectId]/page.tsx",
+        "src/app/projects/[projectId]/export/route.ts",
+        "src/ui/table/work-table.tsx",
+        "src/ui/table/toolbar.tsx",
+        "src/ui/table/toolbar-filters.ts",
+        "src/ui/table/saved-views.tsx",
+        "src/ui/table/config.tsx",
+        "src/ui/table/assignee-cell.tsx",
+        "src/ui/settings/custom-fields-panel.tsx",
+        "src/ui/item-detail/custom-field-helpers.ts",
+        "src/ui/workspace/quick-filter-bar.tsx",
+        "src/ui/workspace/query-parsers.ts",
+        "src/ui/workspace/use-workspace-search-sync.ts"
+      ],
+      "unitTests": [
+        "tests/unit/grouping.test.ts",
+        "tests/unit/table-hierarchy.test.ts",
+        "tests/unit/quick-filters.test.ts",
+        "tests/unit/query-parsers.test.ts",
+        "tests/unit/custom-field-view.test.ts",
+        "tests/unit/workspace-search-sync.test.ts",
+        "tests/unit/db-query-counter.test.ts"
+      ],
+      "integrationTests": [
+        "tests/integration/table.test.ts",
+        "tests/integration/table-hierarchy.test.ts",
+        "tests/integration/views.test.ts",
+        "tests/integration/custom-fields.test.ts",
+        "tests/integration/query-budgets.test.ts"
+      ],
+      "e2eTests": ["tests/e2e/table.spec.ts", "tests/e2e/views-export.spec.ts"],
+      "routes": ["/projects/[projectId]", "/projects/[projectId]/export"],
+      "seedScenario": "complex-workspace"
+    },
+    "board-workflow": {
+      "name": "看板视图、工作流状态与模板",
+      "description": "看板列与泳道交互、状态色与列排序管理、工作流流转规则与默认状态、流程模板预览与安全套用。",
+      "sourcePaths": [
+        "src/server/views/board.ts",
+        "src/server/work-items/workflows.ts",
+        "src/server/work-items/templates.ts",
+        "src/server/work-items/template-definition.ts",
+        "src/actions/project-workflows.ts",
+        "src/shared/board-model.ts",
+        "src/shared/workflow-helpers.ts",
+        "src/ui/board/board.tsx",
+        "src/ui/board/board-helpers.ts",
+        "src/ui/board/board-toolbar.tsx",
+        "src/ui/board/status-manager-dialog.tsx",
+        "src/ui/settings/workflow-settings-panel.tsx",
+        "src/ui/workspace/status-colors.ts",
+        "src/ui/workspace/status-select.tsx",
+        "src/ui/workspace/status-type-fields.tsx"
+      ],
+      "unitTests": ["tests/unit/board.test.ts", "tests/unit/workflows.test.ts"],
+      "integrationTests": ["tests/integration/workflows.test.ts"],
+      "e2eTests": ["tests/e2e/board.spec.ts", "tests/e2e/p3-phase-a.spec.ts"],
+      "routes": ["/projects/[projectId]?tab=board", "/projects/[projectId]/settings"],
+      "seedScenario": "complex-workspace"
+    },
+    "collaboration-comments": {
+      "name": "详情抽屉、评论提及与检查项",
+      "description": "工作项滑出详情抽屉与独立详情页、评论游标分页与成员 @提及、检查项排序与完成度及安全 Markdown 渲染。",
+      "sourcePaths": [
+        "src/server/work-items/comments.ts",
+        "src/actions/collaboration.ts",
+        "src/ui/item-detail/item-detail-drawer.tsx",
+        "src/ui/item-detail/item-detail-editor.tsx",
+        "src/ui/item-detail/activity-section.tsx",
+        "src/ui/item-detail/checklist-section.tsx",
+        "src/ui/item-detail/safe-markdown.tsx"
+      ],
+      "unitTests": ["tests/unit/safe-markdown.test.ts"],
+      "integrationTests": ["tests/integration/comments-checklists.test.ts"],
+      "e2eTests": ["tests/e2e/p3-phase-b.spec.ts"],
+      "routes": ["/projects/[projectId]?item=[itemId]", "/projects/[projectId]/items/[itemId]"],
+      "seedScenario": "complex-workspace"
+    },
+    "analytics-workload": {
+      "name": "项目统计图表、变更历史与团队工作量",
+      "description": "迭代燃尽图与成员统计下钻、变更活动流分页过滤、跨项目团队工时热力图与月度人力容量覆写。",
+      "sourcePaths": [
+        "src/server/reporting/analytics.ts",
+        "src/server/reporting/burndown.ts",
+        "src/server/reporting/capacity.ts",
+        "src/server/reporting/capacity-math.ts",
+        "src/server/reporting/changes.ts",
+        "src/server/reporting/interpolation.ts",
+        "src/server/reporting/members.ts",
+        "src/server/reporting/queries.ts",
+        "src/server/reporting/timezone.ts",
+        "src/server/reporting/types.ts",
+        "src/server/reporting/workload.ts",
+        "src/actions/workload.ts",
+        "src/shared/reporting-types.ts",
+        "src/app/projects/[projectId]/stats/page.tsx",
+        "src/app/projects/[projectId]/changes/page.tsx",
+        "src/app/workload/page.tsx",
+        "src/ui/reporting/project-stats-dashboard.tsx",
+        "src/ui/reporting/changes-filter-bar.tsx",
+        "src/ui/reporting/labels.ts",
+        "src/ui/reporting/local-time.tsx",
+        "src/ui/reporting/range.ts",
+        "src/ui/reporting/summary.ts",
+        "src/ui/workload/workload-dashboard.tsx",
+        "src/ui/workload/capacity-modal.tsx",
+        "src/ui/workload/weekly-heatmap.tsx",
+        "src/ui/charts/chart-options.ts",
+        "src/ui/charts/echart.tsx",
+        "src/ui/charts/echarts-setup.ts"
+      ],
+      "unitTests": [
+        "tests/unit/changes-range.test.ts",
+        "tests/unit/reporting-capacity.test.ts",
+        "tests/unit/reporting-interpolation.test.ts",
+        "tests/unit/reporting-summary.test.ts"
+      ],
+      "integrationTests": [
+        "tests/integration/analytics.test.ts",
+        "tests/integration/capacity.test.ts",
+        "tests/integration/reporting.test.ts",
+        "tests/integration/workload.test.ts"
+      ],
+      "e2eTests": ["tests/e2e/reporting.spec.ts", "tests/e2e/p4-phase-1.spec.ts", "tests/e2e/p4-phase-2.spec.ts"],
+      "routes": ["/projects/[projectId]/stats", "/projects/[projectId]/changes", "/workload"],
+      "seedScenario": "complex-workspace"
+    },
+    "readonly-api-mcp": {
+      "name": "只读 REST API、MCP 端点与只读令牌",
+      "description": "项目作用域只读令牌签发与撤销、OpenAPI 3.1 只读 REST 接口及严格脱敏的 Streamable HTTP MCP 服务。",
+      "sourcePaths": [
+        "src/server/integrations/read-model.ts",
+        "src/server/integrations/mcp.ts",
+        "src/server/integrations/tokens.ts",
+        "src/server/cursor.ts",
+        "src/actions/project-tokens.ts",
+        "src/app/api/v1/[...path]/route.ts",
+        "src/app/api/mcp/route.ts",
+        "src/app/projects/[projectId]/settings/tokens/page.tsx",
+        "src/app/projects/[projectId]/settings/tokens/form.tsx",
+        "docs/api/openapi.yaml"
+      ],
+      "unitTests": ["tests/unit/architecture-guards.test.ts"],
+      "integrationTests": [
+        "tests/integration/api.test.ts",
+        "tests/integration/mcp.test.ts",
+        "tests/integration/tokens.test.ts"
+      ],
+      "e2eTests": ["tests/e2e/release.spec.ts"],
+      "routes": ["/api/v1/*", "/api/mcp", "/projects/[projectId]/settings/tokens"],
+      "seedScenario": "complex-workspace"
+    },
+    "cli-ops": {
+      "name": "统一 CLI、隔离数据库运维与工程验证探针",
+      "description": "统一开发/生产启动配置、dev/test 双库硬隔离运维 CLI、测试库造数与不变量探针、增量变异测试及健康检查。",
+      "sourcePaths": [
+        "scripts/cli.ts",
+        "scripts/cli/admin.ts",
+        "scripts/cli/db.ts",
+        "scripts/cli/network.ts",
+        "scripts/cli/server.ts",
+        "scripts/cli/test-probe.ts",
+        "scripts/cli/tui.ts",
+        "scripts/cli/types.ts",
+        "scripts/dev-server.ts",
+        "scripts/mutate-diff.ts",
+        "scripts/bootstrap-admin.ts",
+        "scripts/reset-admin-password.ts",
+        "scripts/verify.sh",
+        "src/lib/dev-config.ts",
+        "src/server/db.ts",
+        "src/server/health.ts",
+        "src/app/api/health/route.ts"
+      ],
+      "unitTests": [
+        "tests/unit/cli-isolation.test.ts",
+        "tests/unit/cli-parser.test.ts",
+        "tests/unit/cli-server.test.ts",
+        "tests/unit/dev-config.test.ts",
+        "tests/unit/mutate-diff.test.ts"
+      ],
+      "integrationTests": ["tests/integration/cli.test.ts"],
+      "e2eTests": [],
+      "routes": ["/api/health"],
+      "seedScenario": "default"
+    }
+  }
+}

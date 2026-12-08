@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { ESLint } from 'eslint';
 import ts from 'typescript';
@@ -1149,6 +1149,180 @@ describe('OpenAPI 3.1 契约守卫与三方对齐', () => {
       }
     }
 
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+});
+
+const REQUIRED_CAPABILITY_DOMAINS = [
+  'auth-access',
+  'project-lifecycle',
+  'work-items-hierarchy',
+  'table-views',
+  'board-workflow',
+  'collaboration-comments',
+  'analytics-workload',
+  'readonly-api-mcp',
+  'cli-ops',
+] as const;
+
+const VALID_SEED_SCENARIOS = new Set(['default', 'complex-workspace', 'archived-project']);
+
+interface CapabilityEntry {
+  name: string;
+  description: string;
+  sourcePaths: string[];
+  unitTests: string[];
+  integrationTests: string[];
+  e2eTests: string[];
+  routes: string[];
+  seedScenario: string;
+}
+
+interface CapabilityMapDocument {
+  version?: number;
+  capabilities: Record<string, CapabilityEntry>;
+}
+
+function validateCapabilityMapDocument(
+  doc: unknown,
+  actualIntegrationTests: readonly string[],
+  actualE2eTests: readonly string[],
+  pathExists: (relPath: string) => boolean,
+): string[] {
+  const violations: string[] = [];
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+    return ['tests/capability-map.json 顶层必须是 JSON 对象。'];
+  }
+  const capabilities = (doc as Partial<CapabilityMapDocument>).capabilities;
+  if (!capabilities || typeof capabilities !== 'object' || Array.isArray(capabilities)) {
+    return ['tests/capability-map.json 缺少 capabilities 对象字段。'];
+  }
+
+  const ownedIntegration = new Set<string>();
+  const ownedE2e = new Set<string>();
+
+  for (const domain of REQUIRED_CAPABILITY_DOMAINS) {
+    const entry = capabilities[domain];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      violations.push(`tests/capability-map.json 缺少必需能力域 "${domain}"。`);
+      continue;
+    }
+
+    if (typeof entry.name !== 'string' || entry.name.trim().length === 0) {
+      violations.push(`能力域 "${domain}" 的 name 必须是非空中文名称。`);
+    }
+    if (typeof entry.description !== 'string' || entry.description.trim().length === 0) {
+      violations.push(`能力域 "${domain}" 的 description 必须是非空说明。`);
+    }
+    if (!VALID_SEED_SCENARIOS.has(entry.seedScenario)) {
+      violations.push(
+        `能力域 "${domain}" 的 seedScenario "${String(entry.seedScenario)}" 无效，仅支持 default / complex-workspace / archived-project。`,
+      );
+    }
+    if (
+      !Array.isArray(entry.routes) ||
+      entry.routes.length === 0 ||
+      entry.routes.some((r) => typeof r !== 'string' || !r.trim())
+    ) {
+      violations.push(`能力域 "${domain}" 的 routes 必须是非空路由字符串数组。`);
+    }
+
+    const pathLists = [
+      ['sourcePaths', entry.sourcePaths, true],
+      ['unitTests', entry.unitTests, false],
+      ['integrationTests', entry.integrationTests, false],
+      ['e2eTests', entry.e2eTests, false],
+    ] as const;
+
+    for (const [fieldName, list, requireNonEmpty] of pathLists) {
+      if (!Array.isArray(list)) {
+        violations.push(`能力域 "${domain}" 的 ${fieldName} 必须是数组。`);
+        continue;
+      }
+      if (requireNonEmpty && list.length === 0) {
+        violations.push(`能力域 "${domain}" 的 ${fieldName} 不能为空。`);
+      }
+      for (const relPath of list) {
+        if (typeof relPath !== 'string' || !relPath.trim()) {
+          violations.push(`能力域 "${domain}" 的 ${fieldName} 包含空路径。`);
+          continue;
+        }
+        if (!pathExists(relPath)) {
+          violations.push(`能力域 "${domain}" (${fieldName}) 引用了不存在的路径：${relPath}`);
+        }
+      }
+    }
+
+    const totalTests =
+      (Array.isArray(entry.unitTests) ? entry.unitTests.length : 0) +
+      (Array.isArray(entry.integrationTests) ? entry.integrationTests.length : 0) +
+      (Array.isArray(entry.e2eTests) ? entry.e2eTests.length : 0);
+    if (totalTests === 0) {
+      violations.push(`能力域 "${domain}" 至少需要关联 1 个单测、集成测试或 E2E 测试文件。`);
+    }
+
+    if (Array.isArray(entry.integrationTests)) {
+      for (const rel of entry.integrationTests) ownedIntegration.add(rel);
+    }
+    if (Array.isArray(entry.e2eTests)) {
+      for (const rel of entry.e2eTests) ownedE2e.add(rel);
+    }
+  }
+
+  for (const relPath of actualIntegrationTests) {
+    if (!ownedIntegration.has(relPath)) {
+      violations.push(
+        `${relPath}：未归属任何能力域。请在 tests/capability-map.json 对应能力域的 integrationTests 中登记。`,
+      );
+    }
+  }
+  for (const relPath of actualE2eTests) {
+    if (!ownedE2e.has(relPath)) {
+      violations.push(`${relPath}：未归属任何能力域。请在 tests/capability-map.json 对应能力域的 e2eTests 中登记。`);
+    }
+  }
+
+  return violations;
+}
+
+describe('能力地图新鲜度与全测试归属守卫', () => {
+  it('validates_capability_map_paths_and_complete_test_ownership', () => {
+    const syntheticViolations = validateCapabilityMapDocument(
+      {
+        capabilities: {
+          'auth-access': {
+            name: '认证与权限',
+            description: '登录与权限校验',
+            sourcePaths: ['src/missing.ts'],
+            unitTests: [],
+            integrationTests: [],
+            e2eTests: [],
+            routes: ['/login'],
+            seedScenario: 'default',
+          },
+        },
+      },
+      ['tests/integration/unowned.test.ts'],
+      ['tests/e2e/unowned.spec.ts'],
+      () => false,
+    );
+    expect(syntheticViolations.some((v) => v.includes('缺少必需能力域'))).toBe(true);
+    expect(syntheticViolations.some((v) => v.includes('src/missing.ts'))).toBe(true);
+    expect(syntheticViolations.some((v) => v.includes('tests/integration/unowned.test.ts'))).toBe(true);
+    expect(syntheticViolations.some((v) => v.includes('tests/e2e/unowned.spec.ts'))).toBe(true);
+
+    const mapPath = path.join(REPO_ROOT, 'tests/capability-map.json');
+    expect(existsSync(mapPath), '缺少 tests/capability-map.json，请建立 9 大能力域映射表。').toBe(true);
+
+    const parsed = JSON.parse(readFileSync(mapPath, 'utf8')) as unknown;
+    const integrationFiles = listFiles('tests/integration', (rel) => rel.endsWith('.test.ts'));
+    const e2eFiles = listFiles('tests/e2e', (rel) => rel.endsWith('.spec.ts'));
+    const isExistingFile = (relPath: string) => {
+      const absPath = path.join(REPO_ROOT, relPath);
+      return existsSync(absPath) && statSync(absPath).isFile();
+    };
+
+    const violations = validateCapabilityMapDocument(parsed, integrationFiles, e2eFiles, isExistingFile);
     expect(violations, violations.join('\n')).toEqual([]);
   });
 });

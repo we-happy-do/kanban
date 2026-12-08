@@ -497,3 +497,121 @@ describe('cli-isolation: compose ps JSON parser & subprocess isolation', () => {
     stderrSpy.mockRestore();
   });
 });
+
+describe('cli-isolation: test-probe kanban_test hard isolation', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.doUnmock('pg');
+    vi.doUnmock('../../tests/support/setup-db');
+    vi.doUnmock('../../tests/support/seed-scenarios');
+    vi.doUnmock('../../tests/support/db-invariants');
+    vi.resetModules();
+    vi.restoreAllMocks();
+  });
+
+  it('rejects dev/all targets and allowDevDb at test-probe execution layer before any DB access', async () => {
+    const withTestDbMock = vi.fn();
+    vi.resetModules();
+    vi.doMock('../../tests/support/setup-db', async (importOriginal) => {
+      const orig = await importOriginal<typeof import('../../tests/support/setup-db')>();
+      return { ...orig, withTestDatabase: withTestDbMock };
+    });
+
+    const probeMod = await import('../../scripts/cli/test-probe');
+    const { CliError: FreshCliError } = await import('../../scripts/cli/types');
+
+    for (const opts of [{ target: 'dev' as const }, { target: 'all' as const }, { allowDevDb: true }]) {
+      const syncErr = captureError(() => probeMod.assertTestProbeIsolation(opts));
+      expect(syncErr).toBeInstanceOf(FreshCliError);
+      expect(syncErr).toMatchObject({ exitCode: 2, code: 'test_probe_dev_db_forbidden' });
+      expect((syncErr as CliError).message).toMatch(/kanban_test|禁止|隔离/);
+
+      const seedErr = await captureAsyncError(() => probeMod.runTestSeedProbe('default', opts));
+      expect(seedErr).toBeInstanceOf(FreshCliError);
+      expect(seedErr).toMatchObject({ exitCode: 2, code: 'test_probe_dev_db_forbidden' });
+
+      const invErr = await captureAsyncError(() => probeMod.runTestInvariantsProbe(opts));
+      expect(invErr).toBeInstanceOf(FreshCliError);
+      expect(invErr).toMatchObject({ exitCode: 2, code: 'test_probe_dev_db_forbidden' });
+    }
+
+    expect(withTestDbMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects missing or non-kanban_test TEST_DATABASE_URL and rejects invalid scenario names', async () => {
+    vi.resetModules();
+    const probeMod = await import('../../scripts/cli/test-probe');
+    const { CliError: FreshCliError } = await import('../../scripts/cli/types');
+
+    vi.stubEnv('TEST_DATABASE_URL', '');
+    vi.stubEnv('DATABASE_URL', 'postgresql://kanban_dev:local_dev_only@127.0.0.1:55432/kanban_dev');
+    await expect(probeMod.runTestSeedProbe('default')).rejects.toMatchObject({
+      exitCode: 2,
+      code: 'invalid_test_database_url',
+    });
+    await expect(probeMod.runTestInvariantsProbe()).rejects.toMatchObject({
+      exitCode: 2,
+      code: 'invalid_test_database_url',
+    });
+
+    vi.stubEnv('TEST_DATABASE_URL', 'postgresql://kanban_dev:local_dev_only@127.0.0.1:55432/kanban_dev');
+    await expect(probeMod.runTestSeedProbe('default')).rejects.toMatchObject({
+      exitCode: 2,
+      code: 'invalid_test_database_url',
+    });
+    await expect(probeMod.runTestInvariantsProbe()).rejects.toMatchObject({
+      exitCode: 2,
+      code: 'invalid_test_database_url',
+    });
+
+    const badScenarioErr = await captureAsyncError(() =>
+      probeMod.runTestSeedProbe('nonexistent' as unknown as 'default'),
+    );
+    expect(badScenarioErr).toBeInstanceOf(FreshCliError);
+    expect(badScenarioErr).toMatchObject({ exitCode: 2, code: 'invalid_arguments' });
+  });
+
+  it('connects strictly to kanban_test with pg_advisory_lock(821445) during invariants probe', async () => {
+    const queries: string[] = [];
+    const connectedUrls: string[] = [];
+    let endCount = 0;
+
+    vi.resetModules();
+    vi.stubEnv('DATABASE_URL', 'postgresql://kanban_dev:local_dev_only@127.0.0.1:55432/kanban_dev');
+    vi.stubEnv('TEST_DATABASE_URL', 'postgresql://kanban_test:local_test_only@127.0.0.1:55433/kanban_test');
+
+    vi.doMock('pg', () => ({
+      Client: class MockProbeClient {
+        constructor(opts: { connectionString: string }) {
+          connectedUrls.push(opts.connectionString);
+        }
+        on() {
+          return this;
+        }
+        async connect() {}
+        async query(sql: string) {
+          queries.push(sql);
+          if (sql.includes('current_database')) {
+            return { rows: [{ db: 'kanban_test', role: 'kanban_test' }] };
+          }
+          return { rows: [] };
+        }
+        async end() {
+          endCount += 1;
+        }
+      },
+    }));
+    vi.doMock('../../tests/support/db-invariants', async (importOriginal) => {
+      const orig = await importOriginal<typeof import('../../tests/support/db-invariants')>();
+      return { ...orig, checkDatabaseInvariants: async () => [] };
+    });
+
+    const probeMod = await import('../../scripts/cli/test-probe');
+    const result = await probeMod.runTestInvariantsProbe();
+
+    expect(result).toEqual({ ok: true, violations: [] });
+    expect(connectedUrls).toEqual(['postgresql://kanban_test:local_test_only@127.0.0.1:55433/kanban_test']);
+    expect(queries.some((q) => q.includes('pg_advisory_lock(821445)'))).toBe(true);
+    expect(endCount).toBe(1);
+  });
+});
