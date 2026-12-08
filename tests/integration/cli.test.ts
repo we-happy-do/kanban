@@ -356,9 +356,19 @@ describe('CLI 数据库隔离、非交互管理员操作与轻量 prod 全链路
       });
       expect(sessionCookie?.value).toBeTruthy();
 
+      if (new URL(page.url()).pathname !== '/admin') {
+        await page.goto(`${baseUrl}/admin`);
+      }
+      await page.getByLabel('代号').fill('CLIPROD');
+      await page.getByLabel('项目名称').fill('CLI内网写校验');
+      await page.getByLabel('首位管理员').selectOption({ label: `${ADMIN_NAME}（${ADMIN_LOGIN}）` });
+      await page.getByRole('button', { name: '创建项目', exact: true }).click();
+      await page.getByRole('status').filter({ hasText: '操作已完成。' }).waitFor({ state: 'visible', timeout: 15_000 });
+
       const projectsRes = await page.goto(`${baseUrl}/projects`);
       expect(projectsRes?.status()).toBe(200);
       expect(new URL(page.url()).pathname).toBe('/projects');
+      await page.getByRole('link', { name: /CLI内网写校验/ }).waitFor({ state: 'visible', timeout: 15_000 });
 
       await browser.close();
       browser = undefined;
