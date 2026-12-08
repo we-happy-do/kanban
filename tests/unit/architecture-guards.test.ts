@@ -4,6 +4,7 @@ import { ESLint } from 'eslint';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { readInputs } from '../../src/server/integrations/read-model';
+import { ACTION_PERMISSION_MATRIX, type ActionPermissionEntry } from '../support/action-permission-matrix';
 import { listOpenApiOperationIds, validateOpenApiResponse } from '../support/openapi-validator';
 import {
   REPO_ROOT,
@@ -541,6 +542,120 @@ describe("'use server' AST 安全守卫", () => {
     }
 
     expect(checkedFiles).toBeGreaterThan(0);
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+
+  it('enforces_one_to_one_action_permission_matrix_registration', () => {
+    const validAuthTiers = new Set([
+      'public-auth',
+      'self-user',
+      'workspace-admin',
+      'project-read',
+      'project-write',
+      'project-admin',
+      'project-or-workspace-admin',
+    ]);
+    const validArchivedPolicies = new Set(['reject', 'allow', 'n/a']);
+
+    function findRegistryViolations(
+      actualExportsByFile: Record<string, readonly string[]>,
+      registeredMatrix: Record<string, Record<string, ActionPermissionEntry>>,
+    ): string[] {
+      const violations: string[] = [];
+      const actualFiles = Object.keys(actualExportsByFile).sort();
+      const registeredFiles = Object.keys(registeredMatrix).sort();
+
+      for (const relPath of actualFiles) {
+        const registeredEntries = registeredMatrix[relPath];
+        const actualActions = [...(actualExportsByFile[relPath] ?? [])].sort();
+        if (!registeredEntries) {
+          violations.push(
+            `${relPath}：检测到新的 'use server' 动作文件，尚未登记到 tests/support/action-permission-matrix.ts。请为导出动作（${actualActions.join(', ')}）登记 authTier、archivedPolicy 与 domainTarget，并在 tests/integration/permission-matrix.test.ts 补充权限验证。`,
+          );
+          continue;
+        }
+
+        for (const actionName of actualActions) {
+          const entry = registeredEntries[actionName];
+          if (!entry) {
+            violations.push(
+              `${relPath} -> ${actionName}()：导出动作漏登记于 tests/support/action-permission-matrix.ts。请补充 { authTier, archivedPolicy, domainTarget } 声明并在 tests/integration/permission-matrix.test.ts 覆盖其权限档位。`,
+            );
+            continue;
+          }
+          if (
+            !validAuthTiers.has(entry.authTier) ||
+            !validArchivedPolicies.has(entry.archivedPolicy) ||
+            !entry.domainTarget.trim()
+          ) {
+            violations.push(
+              `${relPath} -> ${actionName}()：tests/support/action-permission-matrix.ts 中的登记字段无效（authTier=${String(entry.authTier)}，archivedPolicy=${String(entry.archivedPolicy)}，domainTarget=${String(entry.domainTarget)}）。`,
+            );
+          }
+        }
+
+        const actualSet = new Set(actualActions);
+        for (const registeredName of Object.keys(registeredEntries).sort()) {
+          if (!actualSet.has(registeredName)) {
+            violations.push(
+              `${relPath} -> ${registeredName}()：tests/support/action-permission-matrix.ts 存在已删除或未导出的过期动作键。请删除多余登记项以保持 1:1 对齐。`,
+            );
+          }
+        }
+      }
+
+      const actualFileSet = new Set(actualFiles);
+      for (const relPath of registeredFiles) {
+        if (!actualFileSet.has(relPath)) {
+          const staleActions = Object.keys(registeredMatrix[relPath] ?? {}).sort();
+          violations.push(
+            `${relPath}：tests/support/action-permission-matrix.ts 存在已删除或不含 'use server' 的过期文件键（${staleActions.join(', ')}）。请移除该过期条目。`,
+          );
+        }
+      }
+
+      return violations;
+    }
+
+    const syntheticActual: Record<string, string[]> = {
+      'src/actions/demo.ts': ['keepAction', 'missingAction'],
+      'src/actions/unregistered.ts': ['newAction'],
+    };
+    const syntheticRegistry: Record<string, Record<string, ActionPermissionEntry>> = {
+      'src/actions/demo.ts': {
+        keepAction: { authTier: 'project-read', archivedPolicy: 'allow', domainTarget: 'src/server/demo.ts#keep' },
+        staleAction: { authTier: 'project-write', archivedPolicy: 'reject', domainTarget: 'src/server/demo.ts#stale' },
+      },
+      'src/actions/deleted.ts': {
+        removedAction: {
+          authTier: 'project-admin',
+          archivedPolicy: 'reject',
+          domainTarget: 'src/server/deleted.ts#rm',
+        },
+      },
+    };
+    const syntheticViolations = findRegistryViolations(syntheticActual, syntheticRegistry);
+    expect(syntheticViolations.some((v) => v.includes('missingAction') && v.includes('漏登记'))).toBe(true);
+    expect(syntheticViolations.some((v) => v.includes('src/actions/unregistered.ts') && v.includes('尚未登记'))).toBe(
+      true,
+    );
+    expect(syntheticViolations.some((v) => v.includes('staleAction') && v.includes('过期'))).toBe(true);
+    expect(syntheticViolations.some((v) => v.includes('src/actions/deleted.ts') && v.includes('过期'))).toBe(true);
+
+    const actionFiles = listFiles('src/actions', (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'));
+    const actualExportsByFile: Record<string, string[]> = {};
+    for (const relPath of actionFiles) {
+      const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+      const scriptKind = relPath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+      const sourceFile = ts.createSourceFile(relPath, content, ts.ScriptTarget.Latest, true, scriptKind);
+      if (!hasUseServerDirective(sourceFile)) {
+        continue;
+      }
+      actualExportsByFile[relPath] = analyzeServerActionExports(relPath, content).map((item) => item.name);
+    }
+
+    expect(Object.keys(actualExportsByFile).length).toBeGreaterThan(0);
+    const violations = findRegistryViolations(actualExportsByFile, ACTION_PERMISSION_MATRIX);
     expect(violations, violations.join('\n')).toEqual([]);
   });
 });
