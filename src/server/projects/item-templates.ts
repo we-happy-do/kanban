@@ -2,8 +2,8 @@ import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { type Actor, type Id, type ItemType, itemTypeSchema, parse, postgresText } from '@/shared/contracts';
 import { emptyProjectItemTemplates, type ProjectItemTemplatesMap } from '@/shared/item-templates';
-import { db, transaction } from '../db';
-import { lockProject, requireProject } from './access';
+import { db } from '../db';
+import { requireProject, withProjectWriteTx } from './access';
 
 type Queryer = Pick<typeof db, 'query'>;
 
@@ -36,8 +36,7 @@ export async function saveProjectItemTemplate(
   templateMarkdown: string,
 ): Promise<ProjectItemTemplatesMap> {
   const input = parse(templateSchema, { itemType, templateMarkdown });
-  return transaction(async (client) => {
-    await lockProject(client, actor, projectId, 'admin');
+  return withProjectWriteTx(actor, projectId, 'admin', async (client) => {
     if (input.templateMarkdown.trim().length === 0) {
       await client.query('delete from project_item_templates where project_id=$1 and item_type=$2', [
         projectId,

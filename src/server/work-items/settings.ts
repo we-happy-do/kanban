@@ -15,8 +15,8 @@ import {
   statusCategorySchema,
   statusColorSchema,
 } from '@/shared/contracts';
-import { db, transaction } from '../db';
-import { lockProject, requireProject } from '../projects/access';
+import { db } from '../db';
+import { requireProject, withProjectWriteTx } from '../projects/access';
 import type { Iteration, Status } from './types';
 import { assertWorkflowInvariants, setTypeDefaultStatus } from './workflows';
 
@@ -94,15 +94,13 @@ export async function saveIteration(
   raw: { id?: Id; name: string; startsOn: string; endsOn: string },
 ): Promise<Iteration> {
   const input = parse(iterationSchema, raw);
-  return transaction(async (client) => {
-    await lockProject(client, actor, projectId, 'admin');
+  return withProjectWriteTx(actor, projectId, 'admin', async (client) => {
     return saveIterationInTx(client, projectId, input);
   });
 }
 
 export async function setIterationArchived(actor: Actor, projectId: Id, id: Id, archived: boolean) {
-  return transaction(async (client) => {
-    await lockProject(client, actor, projectId, 'admin');
+  return withProjectWriteTx(actor, projectId, 'admin', async (client) => {
     const { rowCount } = await client.query(
       `update iterations set archived_at=case when $3 then coalesce(archived_at,clock_timestamp()) end where project_id=$1 and id=$2`,
       [projectId, parse(idSchema, id), archived],
@@ -128,8 +126,7 @@ export async function saveStatus(
   const input = parse(statusInputSchema, raw);
   const hasColor = input.color !== undefined;
   const colorValue = input.color ?? null;
-  return transaction(async (client) => {
-    await lockProject(client, actor, projectId, 'admin');
+  return withProjectWriteTx(actor, projectId, 'admin', async (client) => {
     if (!input.id && !input.category) throw new DomainError('invalid');
     const {
       rows: [row],
@@ -178,8 +175,7 @@ async function assertActiveItemsApplicable(client: PoolClient, projectId: Id, ro
 }
 
 export async function setStatusEnabled(actor: Actor, projectId: Id, id: Id, enabled: boolean) {
-  return transaction(async (client) => {
-    await lockProject(client, actor, projectId, 'admin');
+  return withProjectWriteTx(actor, projectId, 'admin', async (client) => {
     const row = await status(client, projectId, id);
     if (row.enabled === enabled) return;
     if (!enabled && row.isDefault) throw new DomainError('conflict', '请先更换默认状态');
@@ -194,8 +190,7 @@ export async function setDefaultStatus(actor: Actor, projectId: Id, id: Id) {
 }
 
 export async function reorderStatus(actor: Actor, projectId: Id, id: Id, direction: 'up' | 'down') {
-  return transaction(async (client) => {
-    await lockProject(client, actor, projectId, 'admin');
+  return withProjectWriteTx(actor, projectId, 'admin', async (client) => {
     const all = (
       await client.query<Status>(`select ${statusColumns} from statuses where project_id=$1 order by position,id`, [
         projectId,
@@ -214,8 +209,7 @@ export async function reorderStatus(actor: Actor, projectId: Id, id: Id, directi
 
 export async function reorderStatuses(actor: Actor, projectId: Id, orderedIds: readonly Id[]): Promise<Status[]> {
   const normalizedIds = parse(z.array(idSchema), [...orderedIds]).map((id) => id.toLowerCase());
-  return transaction(async (client) => {
-    await lockProject(client, actor, projectId, 'admin');
+  return withProjectWriteTx(actor, projectId, 'admin', async (client) => {
     const { rows: existing } = await client.query<{ id: Id }>(
       'select id from statuses where project_id=$1 order by position,id',
       [projectId],

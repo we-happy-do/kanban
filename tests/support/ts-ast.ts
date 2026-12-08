@@ -1261,3 +1261,155 @@ export function scanReadModelSensitiveLeaks(filePath: string, content: string): 
   visit(sourceFile);
   return violations;
 }
+
+export type RawTransactionUsage = {
+  line: number;
+  detail: string;
+};
+
+function isServerDbModuleSpecifier(specifier: string): boolean {
+  const clean = specifier.replace(/\.(?:[cm]?[tj]sx?)$/, '');
+  return clean === '@/server/db' || clean === './db' || clean === '../db' || clean.endsWith('/db');
+}
+
+function unwrapAwaitDynamicDbImport(expr: ts.Expression): boolean {
+  const unwrapped = unwrapExpression(expr);
+  const inner = ts.isAwaitExpression(unwrapped) ? unwrapExpression(unwrapped.expression) : unwrapped;
+  if (
+    ts.isCallExpression(inner) &&
+    inner.expression.kind === ts.SyntaxKind.ImportKeyword &&
+    inner.arguments.length > 0
+  ) {
+    const arg = inner.arguments[0];
+    if (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg)) {
+      return isServerDbModuleSpecifier(arg.text);
+    }
+  }
+  return false;
+}
+
+export function scanRawTransactionUsage(filePath: string, content: string): Array<{ line: number; detail: string }> {
+  const sourceFile = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true, getScriptKind(filePath));
+  const violations: RawTransactionUsage[] = [];
+  const localTxAliases = new Set<string>();
+  const dbNamespaceAliases = new Set<string>();
+
+  for (const stmt of sourceFile.statements) {
+    if (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier)) {
+      if (!isServerDbModuleSpecifier(stmt.moduleSpecifier.text)) {
+        continue;
+      }
+      const clause = stmt.importClause;
+      if (!clause || clause.isTypeOnly) {
+        continue;
+      }
+      if (clause.namedBindings && ts.isNamedImports(clause.namedBindings)) {
+        for (const el of clause.namedBindings.elements) {
+          if (el.isTypeOnly) {
+            continue;
+          }
+          const importedName = el.propertyName ? el.propertyName.text : el.name.text;
+          if (importedName === 'transaction') {
+            localTxAliases.add(el.name.text);
+            const line = sourceFile.getLineAndCharacterOfPosition(el.getStart(sourceFile)).line + 1;
+            violations.push({
+              line,
+              detail: el.propertyName
+                ? `import { transaction as ${el.name.text} } from '${stmt.moduleSpecifier.text}'`
+                : `import { transaction } from '${stmt.moduleSpecifier.text}'`,
+            });
+          }
+        }
+      } else if (clause.namedBindings && ts.isNamespaceImport(clause.namedBindings)) {
+        dbNamespaceAliases.add(clause.namedBindings.name.text);
+      }
+    } else if (
+      ts.isExportDeclaration(stmt) &&
+      !stmt.isTypeOnly &&
+      stmt.moduleSpecifier &&
+      ts.isStringLiteral(stmt.moduleSpecifier) &&
+      isServerDbModuleSpecifier(stmt.moduleSpecifier.text)
+    ) {
+      if (!stmt.exportClause) {
+        const line = sourceFile.getLineAndCharacterOfPosition(stmt.getStart(sourceFile)).line + 1;
+        violations.push({
+          line,
+          detail: `export * from '${stmt.moduleSpecifier.text}'`,
+        });
+      } else if (ts.isNamedExports(stmt.exportClause)) {
+        for (const el of stmt.exportClause.elements) {
+          if (el.isTypeOnly) {
+            continue;
+          }
+          const exportedOrig = el.propertyName ? el.propertyName.text : el.name.text;
+          if (exportedOrig === 'transaction') {
+            const line = sourceFile.getLineAndCharacterOfPosition(el.getStart(sourceFile)).line + 1;
+            violations.push({
+              line,
+              detail: el.propertyName
+                ? `export { transaction as ${el.name.text} } from '${stmt.moduleSpecifier.text}'`
+                : `export { transaction } from '${stmt.moduleSpecifier.text}'`,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  function visit(node: ts.Node) {
+    if (
+      ts.isVariableDeclaration(node) &&
+      node.initializer &&
+      ts.isObjectBindingPattern(node.name) &&
+      unwrapAwaitDynamicDbImport(node.initializer)
+    ) {
+      for (const el of node.name.elements) {
+        if (!ts.isBindingElement(el) || !ts.isIdentifier(el.name)) {
+          continue;
+        }
+        const propName = el.propertyName
+          ? ts.isIdentifier(el.propertyName)
+            ? el.propertyName.text
+            : ts.isStringLiteral(el.propertyName)
+              ? el.propertyName.text
+              : null
+          : el.name.text;
+        if (propName === 'transaction') {
+          localTxAliases.add(el.name.text);
+          const line = sourceFile.getLineAndCharacterOfPosition(el.getStart(sourceFile)).line + 1;
+          violations.push({ line, detail: `dynamic import transaction as ${el.name.text}` });
+        }
+      }
+    }
+
+    if (ts.isCallExpression(node)) {
+      const callee = unwrapExpression(node.expression);
+      if (ts.isIdentifier(callee) && localTxAliases.has(callee.text)) {
+        const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+        violations.push({ line, detail: `${callee.text}()` });
+      } else if (
+        ts.isPropertyAccessExpression(callee) &&
+        callee.name.text === 'transaction' &&
+        ((ts.isIdentifier(callee.expression) && dbNamespaceAliases.has(callee.expression.text)) ||
+          unwrapAwaitDynamicDbImport(callee.expression))
+      ) {
+        const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+        violations.push({ line, detail: `${callee.getText(sourceFile)}()` });
+      }
+    } else if (
+      ts.isPropertyAccessExpression(node) &&
+      node.name.text === 'transaction' &&
+      !(ts.isCallExpression(node.parent) && unwrapExpression(node.parent.expression) === node) &&
+      ((ts.isIdentifier(node.expression) && dbNamespaceAliases.has(node.expression.text)) ||
+        unwrapAwaitDynamicDbImport(node.expression))
+    ) {
+      const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+      violations.push({ line, detail: node.getText(sourceFile) });
+    }
+
+    ts.forEachChild(node, visit);
+  }
+
+  visit(sourceFile);
+  return violations.sort((a, b) => a.line - b.line);
+}

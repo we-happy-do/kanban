@@ -11,8 +11,8 @@ import {
   type StatusCategory,
   type StatusColor,
 } from '@/shared/contracts';
-import { db, transaction } from '../db';
-import { listVisibleProjects, lockProject, type ProjectRef } from '../projects/access';
+import { db } from '../db';
+import { listVisibleProjects, withProjectWriteTx, type ProjectRef } from '../projects/access';
 import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 import { appendEvents } from './events';
 import { listStatuses } from './settings';
@@ -233,8 +233,7 @@ export async function updateMyTaskStatus(
   const parsedVersion = parse(versionSchema, version);
   const parsedStatusId = parse(idSchema, statusId);
 
-  return transaction(async (client) => {
-    await lockProject(client, actor, projectId, 'write');
+  return withProjectWriteTx(actor, projectId, 'write', async (client) => {
     const {
       rows: [row],
     } = await client.query<WorkItemRow & { iterationArchivedAt: Date | null }>(

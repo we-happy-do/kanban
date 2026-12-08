@@ -2,17 +2,18 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { type Actor, type Id, DomainError, idSchema, parse } from '@/shared/contracts';
-import { db, transaction } from '../db';
+import { db } from '../db';
 import {
   type ProjectDbRow,
   type ProjectRef,
   type ProjectRole,
   lockProject,
-  lockWorkspace,
   mapProjectRow,
   projectColumnsWithAlias,
   requireActiveAccount,
   requireWorkspaceAdmin,
+  withWorkspaceAdminTx,
+  withWorkspaceWriteTx,
 } from '../projects/access';
 import { digest, displayNameSchema, hashPassword, loginSchema, opaque, passwordSchema } from './passwords';
 
@@ -26,8 +27,7 @@ type AccountInput = z.input<typeof accountSchema>;
 export async function bootstrapAdmin(raw: AccountInput & { password: string }) {
   const input = parse(accountSchema.extend({ password: passwordSchema }), raw);
   const hash = await hashPassword(input.password);
-  return transaction(async (client) => {
-    await lockWorkspace(client);
+  return withWorkspaceWriteTx(async (client) => {
     if ((await client.query('select 1 from accounts limit 1')).rowCount) throw new DomainError('conflict');
     const userId = randomUUID();
     await client.query(
@@ -41,9 +41,7 @@ export async function bootstrapAdmin(raw: AccountInput & { password: string }) {
 
 export async function createAccount(actor: Actor, raw: AccountInput) {
   const input = parse(accountSchema, raw);
-  return transaction(async (client) => {
-    await lockWorkspace(client);
-    await requireWorkspaceAdmin(actor, client);
+  return withWorkspaceAdminTx(actor, async (client) => {
     const userId = randomUUID();
     const credential = opaque();
     const { rowCount } = await client.query(
@@ -57,9 +55,7 @@ export async function createAccount(actor: Actor, raw: AccountInput) {
 }
 
 export async function resetAccount(actor: Actor, userId: Id) {
-  return transaction(async (client) => {
-    await lockWorkspace(client);
-    await requireWorkspaceAdmin(actor, client);
+  return withWorkspaceAdminTx(actor, async (client) => {
     await requireActiveAccount(client, userId);
     const affected = await lockAccountProjects(client, userId);
     const credential = opaque();
@@ -141,9 +137,7 @@ export async function ensureProjectAdmin(client: PoolClient, projectId: Id) {
 }
 
 export async function setWorkspaceAdmin(actor: Actor, userId: Id, admin: boolean) {
-  return transaction(async (client) => {
-    await lockWorkspace(client);
-    await requireWorkspaceAdmin(actor, client);
+  return withWorkspaceAdminTx(actor, async (client) => {
     await requireActiveAccount(client, userId);
     await client.query('update accounts set workspace_admin=$2 where id=$1', [userId, admin]);
     await ensureWorkspaceAdmin(client);
@@ -161,9 +155,7 @@ async function lockAccountProjects(client: PoolClient, userId: Id) {
 }
 
 export async function disableAccount(actor: Actor, userId: Id) {
-  return transaction(async (client) => {
-    await lockWorkspace(client);
-    await requireWorkspaceAdmin(actor, client);
+  return withWorkspaceAdminTx(actor, async (client) => {
     await requireActiveAccount(client, userId);
     const affected = await lockAccountProjects(client, userId);
     await client.query(
@@ -185,9 +177,7 @@ async function upsertMember(client: PoolClient, projectId: Id, userId: Id, role:
 }
 
 export async function supplementProjectAdmin(actor: Actor, projectId: Id, userId: Id) {
-  return transaction(async (client) => {
-    await lockWorkspace(client);
-    await requireWorkspaceAdmin(actor, client);
+  return withWorkspaceAdminTx(actor, async (client) => {
     if (!(await client.query('select id from projects where id=$1 for update', [parse(idSchema, projectId)])).rowCount)
       throw new DomainError('not_found');
     await requireActiveAccount(client, userId);
@@ -203,9 +193,7 @@ export async function updateWorkspaceProjectAdmin(
 ): Promise<void> {
   if (!idSchema.safeParse(projectId).success) throw new DomainError('not_found');
   const parsedUserId = parse(idSchema, userId);
-  await transaction(async (client) => {
-    await lockWorkspace(client);
-    await requireWorkspaceAdmin(actor, client);
+  await withWorkspaceAdminTx(actor, async (client) => {
     const {
       rows: [project],
     } = await client.query<{ id: Id; archived_at: Date | null }>(
@@ -250,8 +238,7 @@ export async function updateWorkspaceProjectAdmin(
 
 export async function addProjectMember(actor: Actor, projectId: Id, rawLogin: string) {
   const login = parse(loginSchema, rawLogin);
-  return transaction(async (client) => {
-    await lockWorkspace(client);
+  return withWorkspaceWriteTx(async (client) => {
     await lockProject(client, actor, projectId, 'admin');
     const {
       rows: [account],
@@ -266,8 +253,7 @@ export async function addProjectMember(actor: Actor, projectId: Id, rawLogin: st
 }
 
 export async function setProjectMembership(actor: Actor, projectId: Id, userId: Id, role: ProjectRole | null) {
-  return transaction(async (client) => {
-    await lockWorkspace(client);
+  return withWorkspaceWriteTx(async (client) => {
     await lockProject(client, actor, projectId, 'admin');
     parse(idSchema, userId);
     if (role === null) {

@@ -20,6 +20,7 @@ import {
   hasUseServerDirective,
   listFiles,
   scanForbiddenComments,
+  scanRawTransactionUsage,
   scanReadModelSensitiveLeaks,
   scanTestHygiene,
   sha256File,
@@ -34,6 +35,7 @@ interface RatchetBaseline {
   sourceFileMaxLines: Record<string, number>;
   bannedPackages: string[];
   serverActionActorWhitelist: Record<string, string[]>;
+  rawTransactionWhitelist: string[];
 }
 
 function loadRatchetBaseline(): RatchetBaseline {
@@ -439,6 +441,75 @@ describe('仓库架构守卫与存量棘轮', () => {
       }
     }
 
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+
+  it('restricts_raw_transaction_usage_to_controlled_primitives_and_whitelist', () => {
+    const directSample = [
+      "import { db, transaction } from '../db';",
+      'export async function run() {',
+      '  void db;',
+      '  return transaction(async (client) => client.query("select 1"));',
+      '}',
+    ].join('\n');
+    expect(scanRawTransactionUsage('src/server/work-items/sample.ts', directSample)).toEqual([
+      { line: 1, detail: "import { transaction } from '../db'" },
+      { line: 4, detail: 'transaction()' },
+    ]);
+
+    const aliasSample = [
+      "import { transaction as tx } from '@/server/db';",
+      'export async function run() {',
+      '  return tx(async (client) => client.query("select 1"));',
+      '}',
+    ].join('\n');
+    expect(scanRawTransactionUsage('src/server/accounts/sample.ts', aliasSample)).toEqual([
+      { line: 1, detail: "import { transaction as tx } from '@/server/db'" },
+      { line: 3, detail: 'tx()' },
+    ]);
+
+    const namespaceSample = [
+      "import * as dbMod from '../db';",
+      'export async function run() {',
+      '  return dbMod.transaction(async (client) => client.query("select 1"));',
+      '}',
+    ].join('\n');
+    expect(scanRawTransactionUsage('src/server/work-items/ns.ts', namespaceSample)).toEqual([
+      { line: 3, detail: 'dbMod.transaction()' },
+    ]);
+
+    const safeSample = [
+      "import { db } from '../db';",
+      "import { withProjectWriteTx } from '../projects/access';",
+      'function transaction() { return 1; }',
+      'const obj = { transaction: () => 2 };',
+      'export async function run() {',
+      '  void db;',
+      '  void withProjectWriteTx;',
+      '  return transaction() + obj.transaction();',
+      '}',
+    ].join('\n');
+    expect(scanRawTransactionUsage('src/server/work-items/safe.ts', safeSample)).toEqual([]);
+
+    const baseline = loadRatchetBaseline();
+    const whitelist = new Set(baseline.rawTransactionWhitelist);
+    const tsFiles = listFiles('src', (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'));
+    const violations: string[] = [];
+
+    for (const relPath of tsFiles) {
+      if (relPath === 'src/server/db.ts' || whitelist.has(relPath)) {
+        continue;
+      }
+      const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+      const hits = scanRawTransactionUsage(relPath, content);
+      for (const hit of hits) {
+        violations.push(
+          `${relPath}:${hit.line}：禁止在白名单之外直接使用裸 transaction（${hit.detail}）。请改用 withProjectWriteTx / withWorkspaceWriteTx / withWorkspaceAdminTx（定义于 src/server/projects/access.ts）。`,
+        );
+      }
+    }
+
+    expect(tsFiles.length).toBeGreaterThan(0);
     expect(violations, violations.join('\n')).toEqual([]);
   });
 });

@@ -1,8 +1,8 @@
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { DomainError, idSchema, parse, postgresText, type Actor, type Id } from '@/shared/contracts';
-import { db, transaction } from '../db';
-import { lockWorkspace, requireActiveAccount, requireWorkspaceAdmin } from '../projects/access';
+import { db } from '../db';
+import { requireActiveAccount, requireWorkspaceAdmin, withWorkspaceWriteTx } from '../projects/access';
 import type { CapacityResolver } from './analytics';
 import type { MonthCapacityLookup } from './capacity-math';
 
@@ -420,10 +420,7 @@ export async function updateWorkspaceCapacityDefaults(
   raw: { defaultMonthlyCapacity: number; defaultWeeklyCapacity: number },
 ): Promise<WorkspaceCapacityDefaults> {
   const input = parse(updateDefaultsSchema, raw);
-  return transaction(async (client) => {
-    await lockWorkspace(client);
-    return applyWorkspaceCapacityDefaults(client, actor, input);
-  });
+  return withWorkspaceWriteTx((client) => applyWorkspaceCapacityDefaults(client, actor, input));
 }
 
 export async function upsertWorkspaceMonthCapacity(
@@ -431,10 +428,7 @@ export async function upsertWorkspaceMonthCapacity(
   raw: { month: string; workingDays: number | null },
 ): Promise<MonthCapacityOverride | null> {
   const input = parse(upsertMonthSchema, raw);
-  return transaction(async (client) => {
-    await lockWorkspace(client);
-    return applyWorkspaceMonthCapacity(client, actor, input);
-  });
+  return withWorkspaceWriteTx((client) => applyWorkspaceMonthCapacity(client, actor, input));
 }
 
 export async function upsertMemberMonthCapacity(
@@ -442,16 +436,12 @@ export async function upsertMemberMonthCapacity(
   raw: { userId: Id; month: string; availableDays: number | null; note?: string },
 ): Promise<MemberMonthCapacityOverride | null> {
   const input = parse(upsertMemberMonthSchema, raw);
-  return transaction(async (client) => {
-    await lockWorkspace(client);
-    return applyMemberMonthCapacity(client, actor, input);
-  });
+  return withWorkspaceWriteTx((client) => applyMemberMonthCapacity(client, actor, input));
 }
 
 export async function saveCapacityConfig(actor: Actor, raw: SaveCapacityConfigInput): Promise<void> {
   const input = parse(saveCapacityConfigSchema, raw);
-  await transaction(async (client) => {
-    await lockWorkspace(client);
+  await withWorkspaceWriteTx(async (client) => {
     if (input.defaults) {
       await applyWorkspaceCapacityDefaults(client, actor, input.defaults);
     }

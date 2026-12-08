@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 import { DomainError, idSchema, itemTypeSchema, parse, type Actor, type Id, type ItemType } from '@/shared/contracts';
-import { db, transaction } from '../db';
-import { lockProject, requireProject } from '../projects/access';
+import { db } from '../db';
+import { requireProject, withProjectWriteTx } from '../projects/access';
 import { assertWorkflowInvariants, typeDefaultsFrom } from './workflow-invariants';
 
 export { assertWorkflowInvariants };
@@ -42,8 +42,7 @@ export async function setTypeDefaultStatus(
 ): Promise<void> {
   parse(itemTypeSchema, itemType);
   parse(idSchema, statusId);
-  await transaction(async (client) => {
-    await lockProject(client, actor, projectId, 'admin');
+  await withProjectWriteTx(actor, projectId, 'admin', async (client) => {
     const {
       rows: [s],
     } = await client.query<{ usable: boolean }>(
@@ -85,8 +84,7 @@ export async function saveWorkflowRules(
 ): Promise<void> {
   parse(itemTypeSchema, itemType);
   const input = parse(rulesSchema, raw);
-  await transaction(async (client) => {
-    await lockProject(client, actor, projectId, 'admin');
+  await withProjectWriteTx(actor, projectId, 'admin', async (client) => {
     const ids = [...new Set(input.transitions.flatMap((e) => [e.fromStatusId, e.toStatusId]))];
     const valid = await client.query(
       `select id from statuses where project_id=$1 and enabled and $2=any(applicable_types) and id=any($3::uuid[])`,

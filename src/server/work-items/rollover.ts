@@ -9,8 +9,8 @@ import {
   type Scope,
   type StatusColor,
 } from '@/shared/contracts';
-import { db, transaction } from '../db';
-import { lockProject, requireProject } from '../projects/access';
+import { db } from '../db';
+import { requireProject, withProjectWriteTx } from '../projects/access';
 import { moveItemsInTx } from './commands';
 import { saveIterationInTx } from './settings';
 import { versionSchema, type Iteration } from './types';
@@ -171,9 +171,7 @@ export async function rolloverIteration(actor: Actor, projectId: Id, raw: Rollov
     throw new DomainError('invalid', '目标迭代不能与当前迭代相同');
   }
 
-  return transaction(async (client) => {
-    await lockProject(client, actor, projectId, 'admin');
-
+  return withProjectWriteTx(actor, projectId, 'admin', async (client) => {
     const lockIterationIds =
       selectedIds.length > 0 && input.target.kind === 'iteration'
         ? [input.sourceIterationId, input.target.iterationId].sort()

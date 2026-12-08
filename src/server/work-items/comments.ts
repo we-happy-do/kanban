@@ -3,8 +3,8 @@ import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { DomainError, idSchema, parse, postgresText, type Actor, type Id, type Page } from '@/shared/contracts';
 import { digestScope, makeCursor, parseCursor } from '../cursor';
-import { db, transaction } from '../db';
-import { listProjectMembers, lockProject, requireProject } from '../projects/access';
+import { db } from '../db';
+import { listProjectMembers, requireProject, withProjectWriteTx } from '../projects/access';
 import { listItemEvents, type ItemEvent, type ItemSnapshot } from './events';
 import type { ItemProgress } from './hierarchy';
 import { listIterations, listStatuses } from './settings';
@@ -82,8 +82,7 @@ async function requireItem(sql: Pick<typeof db, 'query'>, projectId: Id, itemId:
 }
 
 async function writeForItem<T>(actor: Actor, projectId: Id, itemId: Id, write: (client: PoolClient) => Promise<T>) {
-  return transaction(async (client) => {
-    await lockProject(client, actor, projectId, 'write');
+  return withProjectWriteTx(actor, projectId, 'write', async (client) => {
     await requireItem(client, projectId, itemId, true);
     return write(client);
   });
