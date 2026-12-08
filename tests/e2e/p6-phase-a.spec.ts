@@ -146,8 +146,14 @@ test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控�
     await expect(page.getByText('当前迭代 S1')).toBeVisible();
 
     // Star the second project (BET) and verify persistence + pinning to first position
+    const starActionResponse = page.waitForResponse(
+      (res) => res.request().method() === 'POST' && new URL(res.url()).pathname === '/projects' && res.status() === 200,
+    );
     await page.getByRole('button', { name: '收藏项目 贝塔数据分析' }).click();
-    await expect(page.getByRole('button', { name: '取消收藏项目 贝塔数据分析' })).toBeVisible();
+    await starActionResponse;
+    const unstarButton = page.getByRole('button', { name: '取消收藏项目 贝塔数据分析' });
+    await expect(unstarButton).toBeVisible();
+    await expect(unstarButton).toBeEnabled();
     await page.reload();
     const firstCardLink = page.locator('.projects-grid li a').first();
     await expect(firstCardLink).toContainText('贝塔数据分析');
