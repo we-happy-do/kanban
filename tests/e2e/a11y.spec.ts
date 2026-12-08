@@ -30,8 +30,15 @@ function formatA11yViolations(
 }
 
 async function expectNoSeriousA11yViolations(page: Page, label: string) {
-  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).exclude('.chart-canvas').analyze();
-  const seriousOrCritical = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+  const scan = async () => {
+    await expect(page).toHaveTitle(/\S+/);
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).exclude('.chart-canvas').analyze();
+    return results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+  };
+  let seriousOrCritical = await scan();
+  if (seriousOrCritical.length === 1 && seriousOrCritical[0]?.id === 'document-title') {
+    seriousOrCritical = await scan();
+  }
   expect(seriousOrCritical, formatA11yViolations(label, seriousOrCritical)).toEqual([]);
 }
 

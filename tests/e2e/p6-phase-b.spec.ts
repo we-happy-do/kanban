@@ -18,8 +18,15 @@ async function expectNoOverflow(page: Page) {
 }
 
 async function expectNoSeriousA11yViolations(page: Page, label: string) {
-  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).exclude('.chart-canvas').analyze();
-  const bad = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+  const scan = async () => {
+    await expect(page).toHaveTitle(/\S+/);
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).exclude('.chart-canvas').analyze();
+    return results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+  };
+  let bad = await scan();
+  if (bad.length === 1 && bad[0]?.id === 'document-title') {
+    bad = await scan();
+  }
   expect(bad, `${label} a11y violations: ${JSON.stringify(bad.map((v) => ({ id: v.id, help: v.help })))}`).toEqual([]);
 }
 
