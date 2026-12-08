@@ -1,10 +1,13 @@
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
+  collectLiveDbAndSqlProbe,
   parseVerifyEvidenceArgs,
   renderEvidenceMarkdown,
   resolveImpactedCapabilities,
+  runVerifyEvidenceCli,
   type CapabilityMap,
   type EvidenceSummary,
 } from '../../scripts/verify-evidence';
@@ -17,6 +20,17 @@ function loadRealCapabilityMap(): CapabilityMap {
 }
 
 describe('verify-evidence', () => {
+  const tempDirs: string[] = [];
+
+  afterEach(() => {
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop();
+      if (dir) {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+
   it('maps_changed_files_to_impacted_capabilities', () => {
     const capabilityMap = loadRealCapabilityMap();
 
@@ -275,5 +289,105 @@ describe('verify-evidence', () => {
     expect(markdown).toContain('1 项违规');
     expect(markdown).toContain('-3');
     expect(markdown).toContain('WCAG 2 A/AA 严重/致命违规总计 **2** 项');
+  });
+
+  it('falls_back_cleanly_when_db_probe_throws_and_marks_invariants_and_budgets_failed', () => {
+    const probe = collectLiveDbAndSqlProbe(REPO_ROOT, () => {
+      throw new Error('test db unavailable');
+    });
+
+    expect(probe.violations).toEqual([
+      {
+        rule: 'probe_execution',
+        detail: expect.stringContaining('test db unavailable'),
+      },
+    ]);
+    expect(probe.sqlBudgets).toHaveLength(6);
+    for (const budget of probe.sqlBudgets) {
+      expect(budget.passed).toBe(false);
+      expect(budget.actualQueries).toBe(-1);
+      expect(budget.maxQueries).toBeGreaterThan(0);
+    }
+  });
+
+  it('persists_summary_files_and_exits_1_when_db_probe_crashes_during_cli_run', async () => {
+    const tempDir = mkdtempSync(path.join(tmpdir(), 'verify-evidence-probe-fail-'));
+    tempDirs.push(tempDir);
+
+    mkdirSync(path.join(tempDir, 'tests/arch'), { recursive: true });
+    writeFileSync(
+      path.join(tempDir, 'tests/capability-map.json'),
+      readFileSync(path.join(REPO_ROOT, 'tests/capability-map.json'), 'utf8'),
+      'utf8',
+    );
+    writeFileSync(
+      path.join(tempDir, 'tests/arch/ratchet-baseline.json'),
+      readFileSync(path.join(REPO_ROOT, 'tests/arch/ratchet-baseline.json'), 'utf8'),
+      'utf8',
+    );
+
+    const prevTestDb = process.env.TEST_DATABASE_URL;
+    const prevDb = process.env.DATABASE_URL;
+    process.env.TEST_DATABASE_URL = 'postgresql://kanban_test:local_test_only@127.0.0.1:55433/kanban_test';
+    delete process.env.DATABASE_URL;
+
+    try {
+      const exitCode = await runVerifyEvidenceCli(['--skip-screenshots'], tempDir, {
+        resolveChanged: () => ['src/actions/project-lifecycle.ts'],
+        runCheck: () => ({ passed: true, durationMs: 1200, unitTestFiles: 28, unitTestsPassed: 207 }),
+        runIntegration: () => ({
+          suites: [
+            {
+              file: 'tests/integration/permission-matrix.test.ts',
+              passed: true,
+              totalTests: 6,
+              passedTests: 6,
+              durationMs: 1000,
+            },
+          ],
+          permissionMatrix: {
+            passed: true,
+            registeredActions: 57,
+            actionFiles: 13,
+            testCasesPassed: 6,
+            testCasesTotal: 6,
+          },
+          openApi: { passed: true, validatedEndpoints: 8, totalEndpoints: 8, mcpPassed: true },
+        }),
+        runDbProbe: () => {
+          throw new Error('ECONNREFUSED 127.0.0.1:55433');
+        },
+      });
+
+      expect(exitCode).toBe(1);
+
+      const summaryJson = JSON.parse(
+        readFileSync(path.join(tempDir, 'test-results/evidence/summary.json'), 'utf8'),
+      ) as EvidenceSummary;
+      const summaryMd = readFileSync(path.join(tempDir, 'test-results/evidence/summary.md'), 'utf8');
+
+      expect(summaryJson.overallPassed).toBe(false);
+      expect(summaryJson.check.passed).toBe(true);
+      expect(summaryJson.integrationSuites).toHaveLength(1);
+      expect(summaryJson.dbInvariants.passed).toBe(false);
+      expect(summaryJson.dbInvariants.violationCount).toBe(1);
+      expect(summaryJson.dbInvariants.violations[0]).toMatchObject({
+        rule: 'probe_execution',
+        detail: expect.stringContaining('ECONNREFUSED 127.0.0.1:55433'),
+      });
+      expect(summaryJson.sqlBudgets).toHaveLength(6);
+      expect(summaryJson.sqlBudgets.every((item) => !item.passed)).toBe(true);
+
+      expect(summaryMd).toContain('失败');
+      expect(summaryMd).toContain('probe_execution');
+      expect(summaryMd).toContain('ECONNREFUSED 127.0.0.1:55433');
+      expect(summaryMd).toContain('采集失败');
+      expect(summaryMd).toContain('tests/integration/permission-matrix.test.ts');
+    } finally {
+      if (prevTestDb === undefined) delete process.env.TEST_DATABASE_URL;
+      else process.env.TEST_DATABASE_URL = prevTestDb;
+      if (prevDb === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = prevDb;
+    }
   });
 });

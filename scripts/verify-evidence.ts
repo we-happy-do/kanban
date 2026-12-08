@@ -118,9 +118,25 @@ export type EvidenceSummary = {
   visual: VisualEvidenceSummary;
 };
 
-type ProbeOutput = {
+export type ProbeOutput = {
   violations: InvariantViolation[];
   sqlBudgets: SqlBudgetEntry[];
+};
+
+export type VerifyEvidenceRunners = {
+  resolveChanged?: (since: string | undefined, repoRoot: string) => string[];
+  runCheck?: (repoRoot: string) => CheckGateSummary;
+  runIntegration?: (
+    repoRoot: string,
+    outDir: string,
+  ) => {
+    suites: IntegrationSuiteResult[];
+    permissionMatrix: PermissionMatrixSummary;
+    openApi: OpenApiSummary;
+  };
+  runDbProbe?: () => ProbeOutput;
+  runMutate?: (repoRoot: string, since?: string) => MutationEvidenceSummary;
+  captureVisual?: (outDir: string) => Promise<PageEvidence[]>;
 };
 
 type VitestJsonAssertion = {
@@ -158,6 +174,8 @@ const READ_PATH_KEYS = [
   'getTeamWorkload',
   'readListItems',
 ] as const;
+
+type ReadPathKey = (typeof READ_PATH_KEYS)[number];
 
 const PROBE_OUTPUT_PREFIX = '__EVIDENCE_PROBE_JSON__:';
 const DEFAULT_MUTATION_THRESHOLD = 75;
@@ -356,9 +374,12 @@ export function renderEvidenceMarkdown(summary: EvidenceSummary): string {
   lines.push('| 核心读路径 | 实测 SQL 次数 | 棘轮上限 (`queryCountMax`) | 余量 | 状态 |');
   lines.push('| :--- | :---: | :---: | :---: | :---: |');
   for (const entry of summary.sqlBudgets) {
+    const unmeasured = entry.actualQueries < 0;
+    const actualCell = unmeasured ? '采集失败' : String(entry.actualQueries);
     const margin = entry.maxQueries - entry.actualQueries;
+    const marginCell = unmeasured ? '-' : margin >= 0 ? `+${margin}` : String(margin);
     lines.push(
-      `| \`${entry.operation}\` | ${entry.actualQueries} | ${entry.maxQueries} | ${margin >= 0 ? `+${margin}` : String(margin)} | ${statusBadge(entry.passed)} |`,
+      `| \`${entry.operation}\` | ${actualCell} | ${entry.maxQueries} | ${marginCell} | ${statusBadge(entry.passed)} |`,
     );
   }
 
@@ -639,8 +660,37 @@ async function runInternalDbProbe(repoRoot: string): Promise<ProbeOutput> {
   }
 }
 
-function collectLiveDbAndSqlProbe(repoRoot: string): ProbeOutput {
-  console.log('==> [3/4] 采集隔离测试库 DB 不变量与 6 条核心读路径 SQL 预算');
+function loadQueryCountMaxBaseline(repoRoot: string): Partial<Record<ReadPathKey, number>> {
+  try {
+    const raw = readFileSync(path.join(repoRoot, 'tests/arch/ratchet-baseline.json'), 'utf8');
+    const parsed = JSON.parse(raw) as { queryCountMax?: Partial<Record<ReadPathKey, number>> };
+    return parsed.queryCountMax ?? {};
+  } catch {
+    return {};
+  }
+}
+
+export function buildDbProbeFailureFallback(
+  error: unknown,
+  queryCountMax: Partial<Record<ReadPathKey, number>> = {},
+): ProbeOutput {
+  const detail = error instanceof Error ? error.message : String(error);
+  const violations: InvariantViolation[] = [
+    {
+      rule: 'probe_execution',
+      detail: `DB 不变量与 SQL 预算探针执行失败：${detail}`,
+    },
+  ];
+  const sqlBudgets: SqlBudgetEntry[] = READ_PATH_KEYS.map((operation) => ({
+    operation,
+    actualQueries: -1,
+    maxQueries: typeof queryCountMax[operation] === 'number' ? queryCountMax[operation] : 0,
+    passed: false,
+  }));
+  return { violations, sqlBudgets };
+}
+
+function invokeInternalDbProbeSubprocess(repoRoot: string): ProbeOutput {
   const tsxBin = path.resolve(repoRoot, 'node_modules/tsx/dist/cli.mjs');
   const selfScript = path.resolve(repoRoot, 'scripts/verify-evidence.ts');
   const res = spawnSync(process.execPath, [tsxBin, selfScript, '--internal-db-probe'], {
@@ -655,7 +705,9 @@ function collectLiveDbAndSqlProbe(repoRoot: string): ProbeOutput {
   });
 
   if (res.status !== 0) {
-    throw new Error(`DB 不变量与 SQL 预算采集失败：${res.stderr?.trim() || res.stdout?.trim() || '未知错误'}`);
+    throw new Error(
+      `DB 不变量与 SQL 预算采集失败：${res.error?.message || res.stderr?.trim() || res.stdout?.trim() || '未知错误'}`,
+    );
   }
 
   const probeLine = res.stdout.split(/\r?\n/).find((line) => line.startsWith(PROBE_OUTPUT_PREFIX));
@@ -664,6 +716,20 @@ function collectLiveDbAndSqlProbe(repoRoot: string): ProbeOutput {
   }
 
   return JSON.parse(probeLine.slice(PROBE_OUTPUT_PREFIX.length)) as ProbeOutput;
+}
+
+export function collectLiveDbAndSqlProbe(
+  repoRoot: string,
+  invokeProbe: () => ProbeOutput = () => invokeInternalDbProbeSubprocess(repoRoot),
+): ProbeOutput {
+  console.log('==> [3/4] 采集隔离测试库 DB 不变量与 6 条核心读路径 SQL 预算');
+  try {
+    return invokeProbe();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`DB 不变量与 SQL 预算采集失败：${message}`);
+    return buildDbProbeFailureFallback(error, loadQueryCountMaxBaseline(repoRoot));
+  }
 }
 
 function runOptionalMutationGate(repoRoot: string, since?: string): MutationEvidenceSummary {
@@ -709,7 +775,11 @@ function runOptionalMutationGate(repoRoot: string, since?: string): MutationEvid
   };
 }
 
-export async function runVerifyEvidenceCli(argv: readonly string[], repoRoot = process.cwd()): Promise<number> {
+export async function runVerifyEvidenceCli(
+  argv: readonly string[],
+  repoRoot = process.cwd(),
+  runners: VerifyEvidenceRunners = {},
+): Promise<number> {
   if (argv.includes('--help') || argv.includes('-h')) {
     console.log(USAGE_TEXT);
     return 0;
@@ -742,23 +812,27 @@ export async function runVerifyEvidenceCli(argv: readonly string[], repoRoot = p
   const capabilityMap = JSON.parse(
     readFileSync(path.join(repoRoot, 'tests/capability-map.json'), 'utf8'),
   ) as CapabilityMap;
-  const changedFiles = resolveChangedFiles(
-    {
-      scope: 'unit',
-      threshold: DEFAULT_MUTATION_THRESHOLD,
-      ...(options.since ? { since: options.since } : {}),
-    },
-    repoRoot,
-  );
+  const changedFiles = runners.resolveChanged
+    ? runners.resolveChanged(options.since, repoRoot)
+    : resolveChangedFiles(
+        {
+          scope: 'unit',
+          threshold: DEFAULT_MUTATION_THRESHOLD,
+          ...(options.since ? { since: options.since } : {}),
+        },
+        repoRoot,
+      );
   const impactedIds = resolveImpactedCapabilities(changedFiles, capabilityMap);
   const impactedCapabilities = impactedIds.map((id) => ({
     id,
     ...capabilityMap.capabilities[id],
   }));
 
-  const check = runCheckGate(repoRoot);
-  const integration = runCoreIntegrationVerification(repoRoot, outDir);
-  const probe = collectLiveDbAndSqlProbe(repoRoot);
+  const check = runners.runCheck ? runners.runCheck(repoRoot) : runCheckGate(repoRoot);
+  const integration = runners.runIntegration
+    ? runners.runIntegration(repoRoot, outDir)
+    : runCoreIntegrationVerification(repoRoot, outDir);
+  const probe = collectLiveDbAndSqlProbe(repoRoot, runners.runDbProbe);
   const dbInvariants: DbInvariantsSummary = {
     passed: probe.violations.length === 0,
     violationCount: probe.violations.length,
@@ -766,7 +840,9 @@ export async function runVerifyEvidenceCli(argv: readonly string[], repoRoot = p
   };
 
   const mutation: MutationEvidenceSummary = options.withMutate
-    ? runOptionalMutationGate(repoRoot, options.since)
+    ? runners.runMutate
+      ? runners.runMutate(repoRoot, options.since)
+      : runOptionalMutationGate(repoRoot, options.since)
     : { executed: false, passed: true };
 
   let visual: VisualEvidenceSummary = {
@@ -780,9 +856,10 @@ export async function runVerifyEvidenceCli(argv: readonly string[], repoRoot = p
 
   if (!options.skipScreenshots) {
     console.log('==> [4/4] 执行双视口视觉截图与 WCAG 2 A/AA 无障碍采集');
-    const { captureVisualEvidence } = await import('../tests/e2e/evidence.capture');
     try {
-      const pages = await captureVisualEvidence(outDir);
+      const captureVisual =
+        runners.captureVisual ?? (await import('../tests/e2e/evidence.capture')).captureVisualEvidence;
+      const pages = await captureVisual(outDir);
       const seriousA11yTotal = pages.reduce((sum, page) => sum + page.seriousA11yViolations, 0);
       const maxOverflowPx = pages.reduce((max, page) => Math.max(max, page.overflowPx), 0);
       visual = {
