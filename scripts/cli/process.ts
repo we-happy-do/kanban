@@ -120,10 +120,20 @@ const isExactWorkspaceCwd = (procCwd: string, realCwd: string, allowStandalone: 
   !isUnderWorktree(procCwd, realCwd) &&
   (procCwd === realCwd || (allowStandalone && procCwd === path.join(realCwd, '.next', 'standalone')));
 
-const refsWorkspacePath = (args: string, realCwd: string, rel: string) => {
+const hasWorktreeRef = (args: string, realCwd: string) => {
   const wt = path.join(realCwd, '.worktrees');
-  return !args.includes(`${wt}${path.sep}`) && !args.includes(wt) && args.includes(path.join(realCwd, rel));
+  return args.includes(`${wt}${path.sep}`) || args.includes(wt) || /(?:^|[\s"'=/\\])\.worktrees(?:[/\\]|$)/.test(args);
 };
+
+const hasExternalTargetPath = (args: string, realCwd: string) => {
+  for (const m of args.matchAll(/(\/[^\s"'=]+?)(?:\/\.next\/standalone\/server\.js|\/node_modules\/next(?:\/|$))/g)) {
+    if (m[1] !== realCwd) return true;
+  }
+  return false;
+};
+
+const refsWorkspacePath = (args: string, realCwd: string, rel: string) =>
+  !hasWorktreeRef(args, realCwd) && !hasExternalTargetPath(args, realCwd) && args.includes(path.join(realCwd, rel));
 
 function readLockHolderPids(lockPath: string, excluded: Set<number>, deps: ProcessProbeDeps): number[] {
   if (!deps.existsSync(lockPath)) return [];
@@ -160,8 +170,9 @@ function toSortedPortMap(raw: Map<number, Set<number>>): Map<number, number[]> {
   return out;
 }
 
-function readListeningPortsByPid(deps: ProcessProbeDeps): Map<number, number[]> {
+function readListeningPorts(deps: ProcessProbeDeps): { byPid: Map<number, number[]>; unownedPorts: Set<number> } {
   const raw = new Map<number, Set<number>>();
+  const unownedPorts = new Set<number>();
   const lsof = deps.spawnSync('lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-Fpn']);
   if (!lsof.error) {
     let curPid: number | null = null;
@@ -172,18 +183,22 @@ function readListeningPortsByPid(deps: ProcessProbeDeps): Map<number, number[]> 
         if (m) addPort(raw, curPid, Number(m[1]));
       }
     }
-    return toSortedPortMap(raw);
   }
-  const ss = deps.spawnSync('ss', ['-tlnp']);
-  if (!ss.error && ss.stdout) {
-    for (const line of ss.stdout.split(/\r?\n/)) {
-      if (!line.includes('LISTEN')) continue;
-      const pm = /:(\d+)$/.exec(line.trim().split(/\s+/)[3] ?? '');
-      if (!pm) continue;
-      for (const m of line.matchAll(/pid=(\d+)/g)) addPort(raw, Number(m[1]), Number(pm[1]));
+  if (lsof.error || deps.platform === 'linux') {
+    const ss = deps.spawnSync('ss', ['-tlnp']);
+    if (!ss.error && ss.stdout) {
+      for (const line of ss.stdout.split(/\r?\n/)) {
+        if (!line.includes('LISTEN')) continue;
+        const pm = /:(\d+)$/.exec(line.trim().split(/\s+/)[3] ?? '');
+        if (!pm) continue;
+        const port = Number(pm[1]);
+        const pids = [...line.matchAll(/pid=(\d+)/g)].map((m) => Number(m[1])).filter((p) => p > 0);
+        if (pids.length > 0) for (const pid of pids) addPort(raw, pid, port);
+        else if (port >= 1 && port <= 65535) unownedPorts.add(port);
+      }
     }
   }
-  return toSortedPortMap(raw);
+  return { byPid: toSortedPortMap(raw), unownedPorts };
 }
 
 function resolveProcCwds(pids: number[], deps: ProcessProbeDeps): Map<number, string> {
@@ -223,6 +238,7 @@ function classifyTopLevel(
   procCwd: string,
   realCwd: string,
 ): { mode: ServerRunMode; kind: WorkspaceServerKind } | null {
+  if (hasWorktreeRef(args, realCwd) || hasExternalTargetPath(args, realCwd)) return null;
   if (
     isStandaloneCmd(args) &&
     (refsWorkspacePath(args, realCwd, STANDALONE_REL) || isExactWorkspaceCwd(procCwd, realCwd, true))
@@ -261,7 +277,7 @@ export function inspectWorkspaceServers(
   const excluded = collectAncestorPids(deps.selfPid, procMap);
   const lockHolderPids = readLockHolderPids(lockPath, excluded, deps);
   const lockHolderSet = new Set<number>(lockHolderPids);
-  const listeningByPid = readListeningPortsByPid(deps);
+  const { byPid: listeningByPid, unownedPorts } = readListeningPorts(deps);
 
   const candidates = [...procMap.values()].filter(
     (e) =>
@@ -278,19 +294,39 @@ export function inspectWorkspaceServers(
     deps,
   );
 
+  const makeInst = (
+    mode: ServerRunMode,
+    kind: WorkspaceServerKind,
+    pid: number,
+    ports: number[],
+    holdsDevLock: boolean,
+    cmd: string,
+  ): WorkspaceServerInstance => ({
+    mode,
+    kind,
+    pid,
+    childPids: [],
+    ports,
+    holdsDevLock,
+    command: sanitizeCommand(cmd),
+  });
+
   const topLevel = new Map<number, WorkspaceServerInstance>();
   const workers: ProcEntry[] = [];
   for (const entry of candidates) {
     const classified = classifyTopLevel(entry.args, cwds.get(entry.pid) ?? '', realCwd);
     if (classified) {
-      topLevel.set(entry.pid, {
-        ...classified,
-        pid: entry.pid,
-        childPids: [],
-        ports: listeningByPid.get(entry.pid) ?? [],
-        holdsDevLock: lockHolderSet.has(entry.pid),
-        command: sanitizeCommand(entry.args),
-      });
+      topLevel.set(
+        entry.pid,
+        makeInst(
+          classified.mode,
+          classified.kind,
+          entry.pid,
+          listeningByPid.get(entry.pid) ?? [],
+          lockHolderSet.has(entry.pid),
+          entry.args,
+        ),
+      );
     } else if (isNextWorker(entry.args) || lockHolderSet.has(entry.pid)) {
       workers.push(entry);
     }
@@ -304,40 +340,22 @@ export function inspectWorkspaceServers(
       parent.ports = mergeNums(parent.ports, wPorts);
       if (lockHolderSet.has(w.pid)) parent.holdsDevLock = true;
     } else if (lockHolderSet.has(w.pid)) {
-      topLevel.set(w.pid, {
-        mode: 'dev',
-        kind: 'next-dev',
-        pid: w.pid,
-        childPids: [],
-        ports: wPorts,
-        holdsDevLock: true,
-        command: sanitizeCommand(w.args),
-      });
+      topLevel.set(w.pid, makeInst('dev', 'next-dev', w.pid, wPorts, true, w.args));
     } else if (isNextWorker(w.args) && isExactWorkspaceCwd(cwds.get(w.pid) ?? '', realCwd, true)) {
-      topLevel.set(w.pid, {
-        mode: 'prod',
-        kind: 'standalone',
-        pid: w.pid,
-        childPids: [],
-        ports: wPorts,
-        holdsDevLock: false,
-        command: sanitizeCommand(w.args),
-      });
+      const parentEntry = procMap.get(w.ppid);
+      if (
+        parentEntry &&
+        (hasWorktreeRef(parentEntry.args, realCwd) || hasExternalTargetPath(parentEntry.args, realCwd))
+      )
+        continue;
+      topLevel.set(w.pid, makeInst('prod', 'standalone', w.pid, wPorts, false, w.args));
     }
   }
 
   for (const holderPid of lockHolderPids) {
     if (![...topLevel.values()].some((i) => i.pid === holderPid || i.childPids.includes(holderPid))) {
       const cmd = procMap.get(holderPid)?.args || deps.readProcCmdline(holderPid) || `PID ${holderPid}`;
-      topLevel.set(holderPid, {
-        mode: 'dev',
-        kind: 'next-dev',
-        pid: holderPid,
-        childPids: [],
-        ports: listeningByPid.get(holderPid) ?? [],
-        holdsDevLock: true,
-        command: sanitizeCommand(cmd),
-      });
+      topLevel.set(holderPid, makeInst('dev', 'next-dev', holderPid, listeningByPid.get(holderPid) ?? [], true, cmd));
     }
   }
 
@@ -362,6 +380,12 @@ export function inspectWorkspaceServers(
         portConflict = { port: options.port, pid, command: sanitizeCommand(cmd) };
         break;
       }
+    }
+    const ownedByKnown = [...listeningByPid.entries()].some(
+      ([pid, ports]) => (workspacePids.has(pid) || excluded.has(pid)) && ports.includes(options.port!),
+    );
+    if (!portConflict && !ownedByKnown && unownedPorts.has(options.port)) {
+      portConflict = { port: options.port, pid: null, command: '外部进程（其他用户或系统服务）' };
     }
   }
 

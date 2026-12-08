@@ -316,6 +316,67 @@ describe('cli-process: workspace dev/prod inspection & grouping', () => {
     expect(stopRes.stopped).toEqual([]);
     expect(killMock).not.toHaveBeenCalledWith(9001, expect.anything());
   });
+
+  it('detects root/Docker unowned port listeners via Linux ss -tlnp even when lsof returns no match', () => {
+    const repoRoot = '/srv/kanban';
+    const deps = createMockDeps({
+      platform: 'linux',
+      psLines: [],
+      lsofListenOutput: '',
+      ssListenOutput: [
+        'State  Recv-Q Send-Q Local Address:Port Peer Address:Port Process',
+        'LISTEN 0      4096   127.0.0.1:55432    0.0.0.0:*',
+      ].join('\n'),
+    });
+
+    const status = inspectWorkspaceServers(repoRoot, { port: 55432, deps });
+    expect(status.running).toBe(false);
+    expect(status.portConflict).toEqual({
+      port: 55432,
+      pid: null,
+      command: '外部进程（其他用户或系统服务）',
+    });
+
+    // Also verifies ss -tlnp pid fallback when lsof is unavailable (ENOENT)
+    const ssFallbackDeps = createMockDeps({
+      platform: 'linux',
+      psLines: ['8888 1 caddy run'],
+      lsofListenOutput: undefined,
+      ssListenOutput: [
+        'State  Recv-Q Send-Q Local Address:Port Peer Address:Port Process',
+        'LISTEN 0      4096   0.0.0.0:3000       0.0.0.0:*         users:(("caddy",pid=8888,fd=7))',
+      ].join('\n'),
+    });
+    expect(inspectWorkspaceServers(repoRoot, { port: 3000, deps: ssFallbackDeps }).portConflict).toEqual({
+      port: 3000,
+      pid: 8888,
+      command: 'caddy run',
+    });
+  });
+
+  it('rejects .worktrees/* and external repo paths even when launched with cwd === repoRoot', async () => {
+    const repoRoot = '/srv/kanban';
+    const killMock = vi.fn();
+    const deps = createMockDeps({
+      psLines: [
+        '6001 1 node .worktrees/feat-x/node_modules/next/dist/bin/next dev --port 3001',
+        `6002 1 node ${repoRoot}/.worktrees/feat-x/.next/standalone/server.js`,
+        '6003 1 node /other/repo/.next/standalone/server.js',
+        '6004 1 node /other/repo/node_modules/next/dist/bin/next dev --port 3004',
+        '6005 6001 next-server (v16.4.6)',
+      ],
+      procCwds: { 6001: repoRoot, 6002: repoRoot, 6003: repoRoot, 6004: repoRoot, 6005: repoRoot },
+      kill: killMock,
+    });
+
+    const status = inspectWorkspaceServers(repoRoot, { deps });
+    expect(status.running).toBe(false);
+    expect(status.instances).toEqual([]);
+
+    const stopped = await stopWorkspaceServers(repoRoot, { mode: 'all', deps });
+    expect(stopped.stopped).toEqual([]);
+    expect(killMock).not.toHaveBeenCalled();
+  });
 });
 
 describe('cli-process: real child lock cleanup, SIGTERM graceful stop & SIGKILL fallback', () => {
