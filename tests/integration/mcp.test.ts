@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { db } from '../../src/server/db';
 import { issueToken } from '../../src/server/integrations/tokens';
 import { seedPagedComments, seedReadProjects, startTestWeb } from '../support/fixtures';
+import { assertDatabaseInvariants, assertReadModelRedaction } from '../support/db-invariants';
 import { withTestDatabase } from '../support/setup-db';
 
 let clean: () => Promise<void>;
@@ -42,6 +43,7 @@ const tools = [
   'get_iteration_change_summary',
 ].sort();
 const range = { from: '2026-01-01T00:00:00Z', to: '2090-01-01T00:00:00Z', type: 'task' };
+const baseSensitiveValues = ['private-email@example.test', 'private-login-name', 'PRIVATE DESCRIPTION'] as const;
 
 test('api_and_mcp_have_same_redacted_report_and_history', async () => {
   const { project, iteration, scope, token } = fixture.one;
@@ -97,10 +99,12 @@ test('api_and_mcp_have_same_redacted_report_and_history', async () => {
       await read(`/changes?${new URLSearchParams({ ...range, scope: iterationId, category: 'completed' })}`),
     );
     expect(events.items).toHaveLength(50);
-    expect((await call('list_changes', { ...changeArgs, cursor: events.nextCursor })).items).toHaveLength(1);
+    const nextEvents = await call('list_changes', { ...changeArgs, cursor: events.nextCursor });
+    expect(nextEvents.items).toHaveLength(1);
     expect(JSON.stringify([stats, items, summary, events])).not.toMatch(
       /PRIVATE DESCRIPTION|private-email|private-login-name|description|temp_digest|"secret"/,
     );
+    assertReadModelRedaction([stats, items, summary, events, nextEvents], [...baseSensitiveValues, token.secret]);
   } finally {
     await client.close();
   }
@@ -128,6 +132,10 @@ test('concurrent_mcp_requests_keep_authenticated_projects_isolated', async () =>
       expect(crossB).toEqual(absent);
       expect(ownProjectForeignIteration).toEqual(absent);
       expect(crossA.isError).toBe(true);
+      assertReadModelRedaction(
+        [ap.structuredContent, bp.structuredContent],
+        [...baseSensitiveValues, one.token.secret, two.token.secret],
+      );
     }
   } finally {
     await Promise.all([a.close(), b.close()]);
@@ -196,6 +204,10 @@ test('mcp_list_item_comments_respects_token_scope_and_pagination', async () => {
     expect(next.isError).not.toBe(true);
     expect(next.structuredContent).toEqual(await api(page.nextCursor));
     expect(next.structuredContent).toMatchObject({ ...args, nextCursor: null, items: [{ body: '评论 52' }] });
+    assertReadModelRedaction(
+      [first.structuredContent, next.structuredContent],
+      [...baseSensitiveValues, one.token.secret, optIn.secret],
+    );
 
     for (const itemId of [two.task.id, randomUUID()]) {
       const missing = await withComments.callTool({ name: 'list_item_comments', arguments: { ...args, itemId } });
@@ -252,6 +264,7 @@ test('api_and_mcp_list_items_project_custom_fields_with_historical_labels', asyn
     expect(JSON.stringify(structured)).not.toMatch(
       /PRIVATE DESCRIPTION|private-email|private-login-name|description|"secret"/,
     );
+    assertReadModelRedaction(structured, [...baseSensitiveValues, one.token.secret]);
   } finally {
     await client.close();
   }
@@ -304,7 +317,9 @@ test('mcp_exposes_read_only_get_iteration_analytics_matching_api', async () => {
     expect(JSON.stringify(callResult.structuredContent)).not.toMatch(
       /PRIVATE DESCRIPTION|private-email|private-login-name|description|"secret"/,
     );
+    assertReadModelRedaction([callResult.structuredContent, apiBody], [...baseSensitiveValues, token.secret]);
   } finally {
     await client.close();
   }
+  await assertDatabaseInvariants();
 });

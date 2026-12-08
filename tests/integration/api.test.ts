@@ -10,6 +10,7 @@ import {
 import { archiveItem, createItem, editItem, getItem } from '../../src/server/work-items/commands';
 import { listStatuses } from '../../src/server/work-items/settings';
 import { seedPagedComments, seedReadProjects, startTestWeb } from '../support/fixtures';
+import { assertDatabaseInvariants, assertReadModelRedaction } from '../support/db-invariants';
 import { assertMatchesOpenApi, buildOpenApiRequest } from '../support/openapi-validator';
 import { withTestDatabase } from '../support/setup-db';
 
@@ -30,6 +31,7 @@ afterAll(async () => {
 });
 const get = (path: string) =>
   fetch(`${web.url}/api/v1${path}`, { headers: { Authorization: `Bearer ${fixture.one.token.secret}` } });
+const baseSensitiveValues = ['private-email@example.test', 'private-login-name', 'PRIVATE DESCRIPTION'] as const;
 
 test('rejects_cross_project_ids_without_existence_leak', async () => {
   const { one, two } = fixture;
@@ -117,6 +119,7 @@ test('enforces_allow_comments_on_item_comments_endpoint', async () => {
   expect(JSON.stringify(comments)).not.toMatch(/email|login|description|PRIVATE DESCRIPTION/);
   expect(JSON.stringify(comments)).not.toContain(optIn.secret);
   expect(JSON.stringify(comments)).not.toContain(one.token.secret);
+  assertReadModelRedaction([page, lastPage], [...baseSensitiveValues, optIn.secret, one.token.secret]);
 
   for (const foreignId of [two.task.id, randomUUID()]) {
     const missing = await read(`/projects/${projectId}/items/${foreignId}/comments`);
@@ -202,6 +205,7 @@ test('list_items_returns_hierarchy_and_checklist_progress_with_flat_cursor_compa
     checklistProgress: { completed: 0, total: 0 },
   });
   expect(JSON.stringify(listBody)).not.toMatch(/email|login|description|PRIVATE DESCRIPTION/);
+  assertReadModelRedaction([parentSingle, childSingle, listBody], [...baseSensitiveValues, one.token.secret]);
 });
 
 test('api_and_mcp_list_items_project_custom_fields_with_historical_labels', async () => {
@@ -269,6 +273,7 @@ test('api_and_mcp_list_items_project_custom_fields_with_historical_labels', asyn
   const found = listBody.items.find((x: Record<string, unknown>) => x.id === item.id);
   expect(found?.customFields).toEqual(expectedCustomFields);
   expect(JSON.stringify(listBody)).not.toMatch(/email|login|description|PRIVATE DESCRIPTION/);
+  assertReadModelRedaction([singleBody, listBody], [...baseSensitiveValues, one.token.secret]);
 });
 
 test('get_iteration_analytics_endpoint_enforces_token_scope_validation_and_whitelist', async () => {
@@ -452,6 +457,19 @@ test('get_iteration_analytics_endpoint_enforces_token_scope_validation_and_white
   expect(serialized).not.toMatch(/email|login|description|PRIVATE DESCRIPTION|analytics-exited/i);
   expect(serialized).not.toContain(one.token.secret);
   expect(serialized).not.toContain(two.token.secret);
+  assertReadModelRedaction(
+    [iterBody, monthBody],
+    [
+      ...baseSensitiveValues,
+      'analytics-exited-login',
+      'analytics-exited@example.test',
+      'PRIVATE DESCRIPTION ACTIVE',
+      'PRIVATE DESCRIPTION EXITED',
+      'PRIVATE DESCRIPTION UNASSIGNED',
+      one.token.secret,
+      two.token.secret,
+    ],
+  );
 });
 
 test('validates_all_8_v1_endpoints_against_openapi_schema', async () => {
@@ -534,8 +552,15 @@ test('validates_all_8_v1_endpoints_against_openapi_schema', async () => {
     expect(res.status, `${endpoint.operationId} (${req.method} ${req.path}) 应返回 200`).toBe(200);
     const body = (await res.json()) as Record<string, unknown>;
     assertMatchesOpenApi(endpoint.operationId, body);
+    assertReadModelRedaction(body, [
+      ...baseSensitiveValues,
+      'PRIVATE CONTRACT DESCRIPTION',
+      one.token.secret,
+      commentToken.secret,
+    ]);
     if (endpoint.expectNonEmptyItems) {
       expect(Array.isArray(body.items) && body.items.length > 0, `${endpoint.operationId} 应返回非空 items`).toBe(true);
     }
   }
+  await assertDatabaseInvariants();
 });
