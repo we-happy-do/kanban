@@ -68,17 +68,25 @@ async function captureSingleRoute(
   try {
     await page.goto(`${baseUrl}${spec.route}`, { waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT_MS });
     await spec.waitForReady(page);
+    await page.waitForFunction(() => document.title.trim().length > 0, { timeout: READY_TIMEOUT_MS });
     await waitForLayoutSettled(page);
 
     const overflowPx = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth));
 
-    const axeResults = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa'])
-      .exclude('.chart-canvas')
-      .analyze();
-    const seriousOrCritical = axeResults.violations.filter(
-      (violation) => violation.impact === 'critical' || violation.impact === 'serious',
-    );
+    const scanA11y = async () => {
+      await page.waitForFunction(() => document.title.trim().length > 0, { timeout: READY_TIMEOUT_MS });
+      const axeResults = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa'])
+        .exclude('.chart-canvas')
+        .analyze();
+      return axeResults.violations.filter(
+        (violation) => violation.impact === 'critical' || violation.impact === 'serious',
+      );
+    };
+    let seriousOrCritical = await scanA11y();
+    if (seriousOrCritical.length === 1 && seriousOrCritical[0]?.id === 'document-title') {
+      seriousOrCritical = await scanA11y();
+    }
     const a11yViolationDetails = seriousOrCritical.map((v) => {
       const targets = v.nodes.map((node) => node.target.join(' ')).join('; ');
       return `[${v.impact ?? 'serious'}] ${v.id}: ${v.help}（节点：${targets}）`;

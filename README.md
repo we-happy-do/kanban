@@ -19,6 +19,7 @@ fish setup.fish   # 或 bash setup.sh，或先安装依赖后执行 npm run cli
 无参数在交互终端（TTY）运行会打开 `@clack/prompts` 运维控制台（仅在缺少 `tsx` 时首次自动安装依赖），提供：
 
 - 一键启动服务（自动拉起并迁移业务库 `postgres:55432`，空库时自动引导设置 `admin` 密码）
+- 实时查看当前工作区 `dev` / `prod` 服务运行状态、一键停止旧服务，并在启动遇到 `.next/dev/lock` 或同端口冲突时自动提示“停旧启新”
 - 一键切换运行模式（`dev` 开发模式 / `prod` 宿主机 standalone 轻量高性能模式）
 - 修改端口与访问方式（仅本机 `127.0.0.1` 或自动探测本机局域网 IP 写入 `config.json`）
 - 独立启停/迁移持久化业务库（`55432`）与内存测试库（`55433`）、重设 `admin` 密码与按需更新依赖
@@ -63,6 +64,8 @@ npm run cli -- db migrate --target test --json
 npm run cli -- admin init --login cli_admin --name 'CLI管理员' --target test --json < /path/to/private-password-file
 npm run cli -- admin reset-password --login cli_admin --target test --json < /path/to/private-password-file
 npm run cli -- server start --mode prod --target test --port 3200 --allow-lan-http true --ready-file /tmp/kanban-ready.json
+npm run cli -- server status --json
+npm run cli -- server stop --mode all --json
 ```
 
 **数据库双隔离规则**：

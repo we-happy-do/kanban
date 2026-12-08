@@ -44,6 +44,7 @@ afterEach(() => {
   vi.doUnmock('../../scripts/cli/admin');
   vi.doUnmock('../../scripts/cli/network');
   vi.doUnmock('../../scripts/cli/server');
+  vi.doUnmock('../../scripts/cli/process');
   vi.doUnmock('../../scripts/cli/test-probe');
   vi.doUnmock('node:child_process');
   vi.resetModules();
@@ -633,5 +634,189 @@ describe('cli-parser: test seed & check-invariants isolation & validation', () =
       code: 'invariants_violated',
       violations: violationsResult.violations,
     });
+  });
+});
+
+describe('cli-parser: server status/stop, status server summary & --mode all validation', () => {
+  it('supports server status --json and text output with --mode and --port filters', async () => {
+    const inspectMock = vi.fn(() => ({
+      running: true,
+      instances: [
+        {
+          mode: 'dev' as const,
+          kind: 'next-dev' as const,
+          pid: 41820,
+          childPids: [41821],
+          ports: [3100],
+          holdsDevLock: true,
+          command: 'node next dev --port 3100',
+        },
+      ],
+      devLock: { path: '/repo/.next/dev/lock', exists: true, active: true, stale: false, holderPids: [41821] },
+      portConflict: null,
+    }));
+
+    vi.resetModules();
+    vi.doMock('../../scripts/cli/process', async (importOriginal) => {
+      const orig = await importOriginal<typeof import('../../scripts/cli/process')>();
+      return { ...orig, inspectWorkspaceServers: inspectMock };
+    });
+
+    const { runCli: freshRunCli } = await import('../../scripts/cli');
+    const jsonCol = createCollector();
+    expect(await freshRunCli(['server', 'status', '--mode', 'all', '--port', '3100', '--json'], jsonCol.context)).toBe(
+      0,
+    );
+    expect(jsonCol.stderrLines).toEqual([]);
+    expect(parseSingleJsonLine(jsonCol.stdoutLines)).toMatchObject({
+      ok: true,
+      server: {
+        running: true,
+        instances: [expect.objectContaining({ pid: 41820, mode: 'dev' })],
+      },
+    });
+    expect(inspectMock).toHaveBeenCalledWith(REPO_ROOT, { mode: 'all', port: 3100 });
+
+    const textCol = createCollector();
+    expect(await freshRunCli(['server', 'status', '--mode', 'dev', '--port', '3100'], textCol.context)).toBe(0);
+    expect(textCol.stdoutLines.join('\n')).toContain('应用服务：运行中');
+    expect(textCol.stdoutLines.join('\n')).toContain('41820');
+  });
+
+  it('supports idempotent server stop --json and returns exit 1 (server_stop_failed) when remaining is non-empty', async () => {
+    const stopMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        mode: 'all',
+        stopped: [],
+        forcedKillPids: [],
+        remaining: [],
+        cleanedStaleLock: false,
+      })
+      .mockResolvedValueOnce({
+        mode: 'dev',
+        stopped: [
+          {
+            mode: 'dev',
+            kind: 'next-dev',
+            pid: 5100,
+            childPids: [],
+            ports: [3100],
+            holdsDevLock: true,
+            command: 'node next dev',
+          },
+        ],
+        forcedKillPids: [],
+        remaining: [],
+        cleanedStaleLock: true,
+      })
+      .mockResolvedValueOnce({
+        mode: 'prod',
+        stopped: [],
+        forcedKillPids: [6200],
+        remaining: [
+          {
+            mode: 'prod',
+            kind: 'standalone',
+            pid: 6200,
+            childPids: [],
+            ports: [3200],
+            holdsDevLock: false,
+            command: 'node .next/standalone/server.js',
+          },
+        ],
+        cleanedStaleLock: false,
+      });
+
+    vi.resetModules();
+    vi.doMock('../../scripts/cli/process', async (importOriginal) => {
+      const orig = await importOriginal<typeof import('../../scripts/cli/process')>();
+      return { ...orig, stopWorkspaceServers: stopMock };
+    });
+
+    const { runCli: freshRunCli } = await import('../../scripts/cli');
+
+    const idleCol = createCollector();
+    expect(await freshRunCli(['server', 'stop', '--json'], idleCol.context)).toBe(0);
+    expect(parseSingleJsonLine(idleCol.stdoutLines)).toMatchObject({ ok: true, mode: 'all', stopped: [] });
+
+    const okCol = createCollector();
+    expect(await freshRunCli(['server', 'stop', '--mode', 'dev', '--port', '3100', '--json'], okCol.context)).toBe(0);
+    expect(stopMock).toHaveBeenNthCalledWith(2, REPO_ROOT, { mode: 'dev', port: 3100 });
+    expect(parseSingleJsonLine(okCol.stdoutLines)).toMatchObject({
+      ok: true,
+      mode: 'dev',
+      cleanedStaleLock: true,
+      remaining: [],
+    });
+
+    const failCol = createCollector();
+    expect(await freshRunCli(['server', 'stop', '--mode', 'prod', '--json'], failCol.context)).toBe(1);
+    expect(parseSingleJsonLine(failCol.stdoutLines)).toMatchObject({
+      ok: false,
+      code: 'server_stop_failed',
+    });
+  });
+
+  it('includes server status in top-level status --json while preserving existing keys', async () => {
+    vi.resetModules();
+    vi.doMock('../../scripts/cli/db', async (importOriginal) => {
+      const orig = await importOriginal<typeof import('../../scripts/cli/db')>();
+      return { ...orig, dbStatus: () => [] };
+    });
+    vi.doMock('../../scripts/cli/process', async (importOriginal) => {
+      const orig = await importOriginal<typeof import('../../scripts/cli/process')>();
+      return {
+        ...orig,
+        inspectWorkspaceServers: () => ({
+          running: false,
+          instances: [],
+          devLock: { path: '/repo/.next/dev/lock', exists: false, active: false, stale: false, holderPids: [] },
+          portConflict: null,
+        }),
+      };
+    });
+
+    const { runCli: freshRunCli } = await import('../../scripts/cli');
+    const col = createCollector();
+    expect(await freshRunCli(['status', '--json'], col.context)).toBe(0);
+    expect(parseSingleJsonLine(col.stdoutLines)).toMatchObject({
+      ok: true,
+      databases: [],
+      admins: {},
+      config: expect.any(Object),
+      build: expect.any(Object),
+      server: { running: false, instances: [] },
+      detectedLanIps: expect.any(Array),
+    });
+  });
+
+  it('rejects --mode all on config set, server start, launch and rejects unknown server subcommand', async () => {
+    const dir = createTempDir();
+    const cfg = path.join(dir, 'config.json');
+    const invalidCases: string[][] = [
+      ['config', 'set', '--mode', 'all', '--config', cfg, '--json'],
+      ['server', 'start', '--mode', 'all', '--json'],
+      ['launch', '--mode', 'all', '--json'],
+    ];
+    for (const argv of invalidCases) {
+      const col = createCollector();
+      expect(await runCli(argv, col.context), argv.join(' ')).toBe(2);
+      const parsed = parseSingleJsonLine(col.stdoutLines);
+      expect(parsed).toMatchObject({ ok: false, code: 'invalid_arguments' });
+      if (argv[0] === 'launch') {
+        expect(String(parsed.message)).toContain('launch');
+      }
+    }
+
+    // Corrupt config.json should not block server status when --port is omitted
+    writeFileSync(cfg, '{not-valid-json', 'utf8');
+    const degradedCol = createCollector();
+    expect(await runCli(['server', 'status', '--config', cfg, '--json'], degradedCol.context)).toBe(0);
+    expect(parseSingleJsonLine(degradedCol.stdoutLines)).toMatchObject({ ok: true, server: expect.any(Object) });
+
+    const unknownCol = createCollector();
+    expect(await runCli(['server', 'foo', '--json'], unknownCol.context)).toBe(2);
+    expect(parseSingleJsonLine(unknownCol.stdoutLines)).toMatchObject({ ok: false, code: 'unknown_command' });
   });
 });

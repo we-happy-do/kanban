@@ -292,8 +292,11 @@
         "scripts/cli/admin.ts",
         "scripts/cli/db.ts",
         "scripts/cli/network.ts",
+        "scripts/cli/process-probe.ts",
+        "scripts/cli/process.ts",
         "scripts/cli/server.ts",
         "scripts/cli/test-probe.ts",
+        "scripts/cli/tui-server.ts",
         "scripts/cli/tui.ts",
         "scripts/cli/types.ts",
         "scripts/dev-server.ts",
@@ -311,7 +314,9 @@
       "unitTests": [
         "tests/unit/cli-isolation.test.ts",
         "tests/unit/cli-parser.test.ts",
+        "tests/unit/cli-process.test.ts",
         "tests/unit/cli-server.test.ts",
+        "tests/unit/cli-tui.test.ts",
         "tests/unit/dev-config.test.ts",
         "tests/unit/mutate-diff.test.ts",
         "tests/unit/verify-evidence.test.ts"

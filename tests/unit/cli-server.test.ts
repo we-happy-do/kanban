@@ -106,6 +106,7 @@ afterEach(() => {
   }
   vi.doUnmock('node:child_process');
   vi.doUnmock('../../scripts/cli/db');
+  vi.doUnmock('../../scripts/cli/process');
   vi.resetModules();
   vi.restoreAllMocks();
 });
@@ -313,17 +314,21 @@ describe('cli-server: startCliServer runtime guards, lock detection, readyFile &
     mkdirSync(nextBinDir, { recursive: true });
     writeFileSync(path.join(nextBinDir, 'next'), 'process.exit(1);\n', 'utf8');
 
+    const freePort = await getFreePort();
     const baseOpts: CliServerStartOptions = {
       cwd: dir,
       target: 'test',
       mode: 'dev',
+      port: freePort,
       noDb: true,
       noMigrate: true,
       quiet: true,
       env: {},
     };
     expect(await startCliServer(baseOpts)).toBe(1);
+    expect(existsSync(lockPath)).toBe(false);
 
+    writeFileSync(lockPath, 'active-pid', 'utf8');
     const holderReady = path.join(dir, 'holder.ready');
     const holder = nodeSpawn(
       process.execPath,
@@ -336,10 +341,175 @@ describe('cli-server: startCliServer runtime guards, lock detection, readyFile &
     children.push(holder);
     await waitForFile(holderReady);
 
-    expect(await captureAsyncError(() => startCliServer(baseOpts))).toMatchObject({
+    const err = await captureAsyncError(() => startCliServer(baseOpts));
+    expect(err).toMatchObject({
       exitCode: 1,
       code: 'dev_lock_active',
     });
+    expect((err as CliError).message).toContain(String(holder.pid));
+    expect((err as CliError).message).toContain('npm run cli -- server stop --mode dev');
+  });
+
+  it('rejects same-port workspace conflict (server_port_in_use) and external port conflict (port_in_use_external) without killing external process', async () => {
+    const dir = makeDir();
+    const stopMock = vi.fn();
+    let mockStatus = {
+      running: true,
+      instances: [
+        {
+          mode: 'prod' as const,
+          kind: 'standalone' as const,
+          pid: 7701,
+          childPids: [],
+          ports: [4100],
+          holdsDevLock: false,
+          command: 'node .next/standalone/server.js',
+        },
+      ],
+      devLock: {
+        path: path.join(dir, '.next', 'dev', 'lock'),
+        exists: false,
+        active: false,
+        stale: false,
+        holderPids: [],
+      },
+      portConflict: null as { port: number; pid: number | null; command: string } | null,
+    };
+
+    vi.resetModules();
+    vi.doMock('../../scripts/cli/process', async (importOriginal) => {
+      const orig = await importOriginal<typeof import('../../scripts/cli/process')>();
+      return {
+        ...orig,
+        inspectWorkspaceServers: () => mockStatus,
+        stopWorkspaceServers: stopMock,
+      };
+    });
+
+    const serverMod = await import('../../scripts/cli/server');
+    const samePortErr = await captureAsyncError(() =>
+      serverMod.startCliServer({
+        cwd: dir,
+        target: 'test',
+        mode: 'prod',
+        port: 4100,
+        allowInsecureLanHttp: true,
+        noDb: true,
+        noMigrate: true,
+        quiet: true,
+        env: {},
+      }),
+    );
+    expect(samePortErr).toMatchObject({ exitCode: 1, code: 'server_port_in_use' });
+    expect((samePortErr as CliError).message).toContain('7701');
+    expect((samePortErr as CliError).message).toContain('server stop --port 4100');
+
+    // Different free port should NOT be blocked by :4100 prod instance (runs stub standalone instead of real npm build)
+    writeStubStandalone(dir, 'process.exit(2);\n');
+    const otherPortCode = await serverMod.startCliServer({
+      cwd: dir,
+      target: 'test',
+      mode: 'prod',
+      port: 4200,
+      allowInsecureLanHttp: true,
+      noDb: true,
+      noMigrate: true,
+      quiet: true,
+      env: {},
+    });
+    expect(otherPortCode).toBe(2);
+
+    // External port conflict blocks launch and never calls stopWorkspaceServers
+    mockStatus = {
+      ...mockStatus,
+      running: false,
+      instances: [],
+      portConflict: { port: 4100, pid: 9001, command: 'python3 -m http.server 4100' },
+    };
+    const externalErr = await captureAsyncError(() =>
+      serverMod.startCliServer({
+        cwd: dir,
+        target: 'test',
+        mode: 'prod',
+        port: 4100,
+        allowInsecureLanHttp: true,
+        noDb: true,
+        noMigrate: true,
+        quiet: true,
+        env: {},
+      }),
+    );
+    expect(externalErr).toMatchObject({ exitCode: 1, code: 'port_in_use_external' });
+    expect((externalErr as CliError).message).toContain('9001');
+    expect(stopMock).not.toHaveBeenCalled();
+  });
+
+  it('forwards SIGHUP to child as SIGTERM for graceful exit and cleans up listener', async () => {
+    const dir = makeDir();
+    const port = await getFreePort();
+    writeStubStandalone(
+      dir,
+      [
+        "const http = require('node:http');",
+        'const server = http.createServer((req, res) => {',
+        "  if (req.url === '/api/health') { res.writeHead(200); res.end('ok'); return; }",
+        '  res.writeHead(404); res.end();',
+        '});',
+        "server.listen(Number(process.env.PORT), '127.0.0.1');",
+        "process.on('SIGTERM', () => server.close(() => process.exit(0)));",
+      ].join('\n'),
+    );
+
+    const sighupBefore = process.listenerCount('SIGHUP');
+    const readyFile = path.join(dir, 'tmp', 'sighup-ready.json');
+    const serverPromise = startCliServer({
+      cwd: dir,
+      target: 'test',
+      mode: 'prod',
+      port,
+      allowInsecureLanHttp: true,
+      noDb: true,
+      noMigrate: true,
+      quiet: true,
+      readyFile,
+      env: {},
+    });
+
+    await waitForFile(readyFile);
+    process.emit('SIGHUP', 'SIGHUP');
+    expect(await serverPromise).toBe(0);
+    expect(process.listenerCount('SIGHUP')).toBe(sighupBefore);
+
+    // Child that does not catch SIGTERM dies from forwarded signal and resolves 129 (SIGHUP)
+    const port2 = await getFreePort();
+    writeStubStandalone(
+      dir,
+      [
+        "const http = require('node:http');",
+        'const server = http.createServer((req, res) => {',
+        "  if (req.url === '/api/health') { res.writeHead(200); res.end('ok'); return; }",
+        '  res.writeHead(404); res.end();',
+        '});',
+        "server.listen(Number(process.env.PORT), '127.0.0.1');",
+      ].join('\n'),
+    );
+    const readyFile2 = path.join(dir, 'tmp', 'sighup-raw-ready.json');
+    const serverPromise2 = startCliServer({
+      cwd: dir,
+      target: 'test',
+      mode: 'prod',
+      port: port2,
+      allowInsecureLanHttp: true,
+      noDb: true,
+      noMigrate: true,
+      quiet: true,
+      readyFile: readyFile2,
+      env: {},
+    });
+    await waitForFile(readyFile2);
+    process.emit('SIGHUP', 'SIGHUP');
+    expect(await serverPromise2).toBe(129);
+    expect(process.listenerCount('SIGHUP')).toBe(sighupBefore);
   });
 
   it('spawns standalone server, polls /api/health, writes atomic readyFile, and forwards SIGTERM cleanly', async () => {

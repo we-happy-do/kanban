@@ -17,8 +17,15 @@ async function expectNoOverflow(page: Page) {
 }
 
 async function expectNoSeriousA11yViolations(page: Page, label: string) {
-  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).exclude('.chart-canvas').analyze();
-  const bad = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+  const scan = async () => {
+    await expect(page).toHaveTitle(/\S+/);
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).exclude('.chart-canvas').analyze();
+    return results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+  };
+  let bad = await scan();
+  if (bad.length === 1 && bad[0]?.id === 'document-title') {
+    bad = await scan();
+  }
   expect(bad, `${label} a11y violations: ${JSON.stringify(bad.map((v) => ({ id: v.id, help: v.help })))}`).toEqual([]);
 }
 
@@ -235,6 +242,8 @@ test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控�
     await betaRow.getByRole('button', { name: '将 协作成员甲 改为普通成员' }).click();
     await expect(betaRow.getByRole('button', { name: '将 协作成员甲 改为普通成员' })).toHaveCount(0);
 
+    // Ensure startTransition (pending) has settled so disabled state reflects protectLastAdmin
+    await expect(betaRow.getByRole('button', { name: '归档项目' })).toBeEnabled();
     // Last ready admin protection is back
     await expect(betaRow.getByRole('button', { name: '将 工作区总管 改为普通成员' })).toBeDisabled();
 

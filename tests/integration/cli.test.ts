@@ -498,4 +498,138 @@ describe('CLI 数据库隔离、非交互管理员操作与轻量 prod 全链路
       (failedInvJson.violations as Array<{ rule: string }>).some((v) => v.rule === 'project_counter_monotonic'),
     ).toBe(true);
   }, 60_000);
+
+  it('detects and cleanly stops a live isolated prod server via cli server status and server stop', async () => {
+    const tempDir = mkdtempSync(path.join(tmpdir(), 'cli-server-stop-it-'));
+    const readyFile = path.join(tempDir, 'ready.json');
+    const freePort = await getFreePort();
+    const shouldBuild = needsStandaloneRebuild(REPO_ROOT);
+
+    const serverArgs = [
+      CLI_ENTRY,
+      'server',
+      'start',
+      '--mode',
+      'prod',
+      '--target',
+      'test',
+      '--hostname',
+      '127.0.0.1',
+      '--port',
+      String(freePort),
+      '--allow-lan-http',
+      'true',
+      '--no-db',
+      '--no-migrate',
+      '--ready-file',
+      readyFile,
+      ...(shouldBuild ? ['--build'] : []),
+    ];
+
+    const child = spawn(TSX_BIN, serverArgs, {
+      cwd: REPO_ROOT,
+      env: buildIsolatedServerCliEnv(),
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const state = {
+      exited: false,
+      code: null as number | null,
+      signal: null as NodeJS.Signals | null,
+      stdout: '',
+      stderr: '',
+    };
+    child.stdout.on('data', (chunk: Buffer) => {
+      state.stdout += chunk.toString('utf8');
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      state.stderr += chunk.toString('utf8');
+    });
+    const exitPromise = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', (code, signal) => {
+        state.exited = true;
+        state.code = code;
+        state.signal = signal;
+        resolve({ code, signal });
+      });
+    });
+
+    try {
+      const ready = await waitForReadyFile(readyFile, state, shouldBuild ? 90_000 : 30_000);
+      const serverPid = Number(ready.pid);
+      expect(serverPid).toBeGreaterThan(0);
+
+      const statusRes = await runCliCommand([
+        'server',
+        'status',
+        '--mode',
+        'prod',
+        '--port',
+        String(freePort),
+        '--json',
+      ]);
+      expect(statusRes.exitCode, statusRes.stderr).toBe(0);
+      const statusJson = parseSingleJsonLine(statusRes.stdout);
+      expect(statusJson).toMatchObject({ ok: true, server: { running: true } });
+      const instances = (statusJson.server as { instances: Array<{ pid: number; mode: string; ports: number[] }> })
+        .instances;
+      expect(instances.some((i) => i.pid === serverPid && i.mode === 'prod' && i.ports.includes(freePort))).toBe(true);
+
+      const stopRes = await runCliCommand(['server', 'stop', '--mode', 'prod', '--port', String(freePort), '--json']);
+      expect(stopRes.exitCode, stopRes.stderr).toBe(0);
+      const stopJson = parseSingleJsonLine(stopRes.stdout);
+      expect(stopJson).toMatchObject({ ok: true, mode: 'prod', remaining: [] });
+      expect((stopJson.stopped as Array<{ pid: number }>).some((i) => i.pid === serverPid)).toBe(true);
+
+      await Promise.race([
+        exitPromise,
+        delay(10_000).then(() => {
+          throw new Error(`等待被 server stop 停止的进程退出超时\nstdout:\n${state.stdout}\nstderr:\n${state.stderr}`);
+        }),
+      ]);
+
+      const afterStatus = await runCliCommand([
+        'server',
+        'status',
+        '--mode',
+        'prod',
+        '--port',
+        String(freePort),
+        '--json',
+      ]);
+      expect(afterStatus.exitCode, afterStatus.stderr).toBe(0);
+      const afterInstances = (parseSingleJsonLine(afterStatus.stdout).server as { instances: Array<{ pid: number }> })
+        .instances;
+      expect(afterInstances.some((i) => i.pid === serverPid)).toBe(false);
+
+      const secondStop = await runCliCommand([
+        'server',
+        'stop',
+        '--mode',
+        'prod',
+        '--port',
+        String(freePort),
+        '--json',
+      ]);
+      expect(secondStop.exitCode, secondStop.stderr).toBe(0);
+      expect(parseSingleJsonLine(secondStop.stdout)).toMatchObject({ ok: true, stopped: [], remaining: [] });
+    } finally {
+      if (child.pid) {
+        const killGroup = (sig: NodeJS.Signals) => {
+          try {
+            process.kill(-child.pid!, sig);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+          }
+        };
+        if (!state.exited) {
+          killGroup('SIGTERM');
+          await Promise.race([exitPromise.catch(() => undefined), delay(2_000)]);
+        }
+        killGroup('SIGKILL');
+      }
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  }, 120_000);
 });
