@@ -18,6 +18,7 @@ COPY .husky/install.mjs ./.husky/
 RUN npm ci --omit=dev
 COPY tsconfig.json ./
 COPY db/migrations ./db/migrations
+COPY src/shared ./src/shared
 COPY src/server ./src/server
 COPY scripts/bootstrap-admin.ts ./scripts/bootstrap-admin.ts
 USER node

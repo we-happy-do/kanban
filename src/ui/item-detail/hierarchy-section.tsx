@@ -25,6 +25,7 @@ type Props = {
   childProgress: ItemProgress | null;
   saveAction: SaveItemAction;
   onItemUpdated: (item: WorkItem) => void;
+  readOnly?: boolean;
 };
 
 function computeProgress(items: readonly ChildItemSummary[]): ItemProgress | null {
@@ -47,6 +48,7 @@ export function HierarchySection({
   childProgress,
   saveAction,
   onItemUpdated,
+  readOnly: externalReadOnly = false,
 }: Props) {
   const headingId = useId();
   const router = useRouter();
@@ -69,7 +71,7 @@ export function HierarchySection({
   const [searching, setSearching] = useState(false);
   const searchSeqRef = useRef(0);
 
-  const readOnly = Boolean(item.archivedAt);
+  const readOnly = externalReadOnly || Boolean(item.archivedAt);
   const children = updatedChildren?.previous === childrenItems ? updatedChildren.items : childrenItems;
   const progress = updatedChildren?.previous === childrenItems ? computeProgress(children) : childProgress;
   const activeChildren = children.filter((child) => !child.archivedAt);

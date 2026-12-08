@@ -6,9 +6,11 @@ import { useId, useRef, useState, useTransition, type FormEvent } from 'react';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/project';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { Id, ItemType, Priority } from '@/shared/contracts';
+import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { Status } from '@/shared/work-item-types';
 import { DatePicker } from '@/ui/date/date-picker';
+import { typeLabels } from '@/ui/table/config';
 import { ItemTypeSelect } from './item-type-select';
 import { MemberCombobox } from './member-combobox';
 import { PrioritySelect } from './priority-select';
@@ -27,6 +29,7 @@ type Props = {
   statuses: Status[];
   workflow?: ProjectWorkflowConfig;
   members?: ProjectMember[];
+  itemTemplates?: ProjectItemTemplatesMap;
   createAction: (raw: CreateItemInlineInput) => Promise<CreateItemInlineResult>;
   onCreated?: (item: CreatedItemSummary) => void;
 };
@@ -36,7 +39,15 @@ const gridClass = 'grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-3';
 const controlClass =
   'h-[34px] w-full rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card px-2.5 text-sm text-foreground';
 
-export function CreateItemDialog({ project, statuses, workflow, members = [], createAction, onCreated }: Props) {
+export function CreateItemDialog({
+  project,
+  statuses,
+  workflow,
+  members = [],
+  itemTemplates,
+  createAction,
+  onCreated,
+}: Props) {
   const router = useRouter();
   const baseId = useId();
   const formRef = useRef<HTMLFormElement>(null);
@@ -51,18 +62,25 @@ export function CreateItemDialog({ project, statuses, workflow, members = [], cr
   const [priority, setPriority] = useState<Priority>('normal');
   const [startDate, setStartDate] = useState('');
   const [dueDate, setDueDate] = useState('');
+  const [description, setDescription] = useState('');
+  const [lastAppliedTemplate, setLastAppliedTemplate] = useState('');
   const enabledStatuses = allowedStatusOptions(statuses, undefined, type);
   const defaultStatus =
     enabledStatuses.find((s) => s.id === workflow?.typeDefaults[type]) ?? enabledStatuses.find((s) => s.isDefault);
   const activeMembers = members.filter((m) => m.active);
+  const targetTemplate = itemTemplates?.[type] ?? '';
+  const showApplyTemplateButton = targetTemplate.length > 0 && description !== targetTemplate;
 
   function openDialog() {
+    const initialTemplate = itemTemplates?.task ?? '';
     setType('task');
     setExplicitStatus('');
     setAssigneeId(null);
     setPriority('normal');
     setStartDate('');
     setDueDate('');
+    setDescription(initialTemplate);
+    setLastAppliedTemplate(initialTemplate);
     setSubmitError(null);
     setOpen(true);
   }
@@ -116,6 +134,7 @@ export function CreateItemDialog({ project, statuses, workflow, members = [], cr
       try {
         const res = await createAction({
           title,
+          description,
           statusId,
           type,
           assigneeId,
@@ -131,6 +150,8 @@ export function CreateItemDialog({ project, statuses, workflow, members = [], cr
         formRef.current?.reset();
         setStartDate('');
         setDueDate('');
+        setDescription('');
+        setLastAppliedTemplate('');
         setSubmitError(null);
         setOpen(false);
         notifySuccess(`已创建 ${project.code}-${res.item.number} · ${res.item.title}`, {
@@ -210,6 +231,11 @@ export function CreateItemDialog({ project, statuses, workflow, members = [], cr
                       setType(next);
                       if (!allowedStatusOptions(statuses, undefined, next).some((s) => s.id === explicitStatus))
                         setExplicitStatus('');
+                      const nextTemplate = itemTemplates?.[next] ?? '';
+                      if (description === '' || description === lastAppliedTemplate) {
+                        setDescription(nextTemplate);
+                        setLastAppliedTemplate(nextTemplate);
+                      }
                     }}
                   />
                 </div>
@@ -271,6 +297,35 @@ export function CreateItemDialog({ project, statuses, workflow, members = [], cr
                     className={controlClass}
                   />
                 </label>
+              </div>
+              <div className={fieldClass}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label htmlFor={`${baseId}-description`}>描述（Markdown，可选）</label>
+                  {showApplyTemplateButton && (
+                    <button
+                      type="button"
+                      className="ws-btn h-6 px-2 text-xs"
+                      disabled={pending}
+                      onClick={() => {
+                        setDescription(targetTemplate);
+                        setLastAppliedTemplate(targetTemplate);
+                      }}
+                    >
+                      套用「{typeLabels[type]}」模板
+                    </button>
+                  )}
+                </div>
+                <textarea
+                  id={`${baseId}-description`}
+                  name="description"
+                  rows={5}
+                  maxLength={20000}
+                  disabled={pending}
+                  value={description}
+                  onChange={(event) => setDescription(event.currentTarget.value)}
+                  placeholder="支持 Markdown 语法；如项目已配置该类型模板会自动预填"
+                  className="min-h-[112px] w-full rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card px-2.5 py-2 font-mono text-[13px] leading-relaxed text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-60"
+                />
               </div>
             </div>
             <DialogFooter>

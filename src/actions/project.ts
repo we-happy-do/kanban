@@ -56,6 +56,7 @@ export async function addItem(projectId: Id, scope: Scope, form: FormData) {
 
 export type CreateItemInlineInput = {
   title: string;
+  description?: string;
   statusId?: Id;
   type?: ItemType;
   assigneeId?: Id | null;
@@ -109,6 +110,7 @@ export async function createItemInline(
       const item = await createItem(actor, projectId, {
         title: raw.title,
         scope,
+        ...(raw.description !== undefined ? { description: raw.description } : {}),
         ...(raw.statusId ? { statusId: raw.statusId } : {}),
         ...(raw.type !== undefined ? { type: raw.type } : {}),
         ...(raw.assigneeId !== undefined ? { assigneeId: raw.assigneeId || null } : {}),

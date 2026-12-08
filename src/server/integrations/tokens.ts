@@ -33,7 +33,7 @@ export async function issueToken(
 
 export async function revokeToken(actor: Actor, projectId: Id, tokenId: Id): Promise<void> {
   return transaction(async (client) => {
-    await lockProject(client, actor, projectId, 'admin');
+    await lockProject(client, actor, projectId, 'admin', { allowArchived: true });
     const { rowCount } = await client.query(
       `update project_tokens set revoked_at=coalesce(revoked_at,clock_timestamp()) where project_id=$1 and id=$2`,
       [projectId, parse(idSchema, tokenId)],

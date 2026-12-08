@@ -1,0 +1,9 @@
+{
+  "mode": "dev",
+  "hostname": "0.0.0.0",
+  "port": 3000,
+  "appBaseUrl": "http://10.65.77.123:3000",
+  "allowInsecureDevOrigin": true,
+  "allowInsecureLanHttp": true,
+  "allowedDevOrigins": ["10.65.77.123"]
+}

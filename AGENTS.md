@@ -26,7 +26,7 @@
 
 - **机器守卫**：分层 DAG、`'use server'` 边界与鉴权、UI/CSS-in-JS 禁令、Tailwind v4/`--ws-*`、CSS/内联样式/行数棘轮、迁移 SHA-256 及 OpenAPI 对齐由 `eslint.config.mjs`、`tests/unit/architecture-guards.test.ts`、`tests/unit/css-layers.test.ts` 与 `tests/arch/ratchet-baseline.json` 强制。
 - **环境隔离**：Node 24（`engines.node: 24.x`），E2E 需 `npx playwright install chromium` 并停 `npm run dev`（`.next/dev` 锁）；`TEST_DATABASE_URL` 限本地 `127.0.0.1:55433/kanban_test`（`kanban_test` 角色，advisory lock `821445`），禁并发或连业务库。
-- **安全与产物**：`APP_BASE_URL` 须纯 origin，非 `development`/`test` 或非环回强要求 `https://`；`npm run admin:bootstrap` / `admin:reset-password` 禁 TTY，密码经 stdin 传入；禁改或提交 `.next*/`、`next-env.d.ts`、`*.tsbuildinfo`、`playwright-report/`、`test-results/`、`.env`。
+- **安全与产物**：`APP_BASE_URL` 须纯 origin，非 `development`/`test` 或非环回强要求 `https://`（仅在显式开启 `ALLOW_INSECURE_LAN_HTTP=1` 时允许生产态私有内网/环回纯 origin 使用 `http://`，公网域名/公网 IP 与 Docker `compose.yaml` 仍强制 `https://`）；`npm run admin:bootstrap` / `admin:reset-password` 禁 TTY，密码经 stdin 传入；禁改或提交 `.next*/`、`next-env.d.ts`、`*.tsbuildinfo`、`playwright-report/`、`test-results/`、`.env`。
 - **业务底线**：UI（`lang="zh-CN"`）与文档用中文；`db/migrations/` 只增不改并同步登记校验和；`statuses.category` 仅 `unstarted | started | completed`；受保护写操作事务内加锁，禁移除/停用最后一位有效管理员；`/api/v1/*` 与 `/api/mcp` 只读兼容且禁返邮箱、登录名、任务描述与凭据。
 
 ## 关键文档索引

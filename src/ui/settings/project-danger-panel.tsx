@@ -1,0 +1,94 @@
+'use client';
+
+import { Archive, ArchiveRestore } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { useState, useTransition } from 'react';
+import { setProjectArchivedAction } from '@/actions/project-lifecycle';
+import type { ProjectRef } from '@/server/projects/access';
+import { DeleteProjectDialog } from '@/ui/projects/delete-project-dialog';
+import { notifySuccess } from '@/ui/workspace/toast';
+
+export type ProjectDangerPanelProps = {
+  project: ProjectRef;
+  workspaceAdmin: boolean;
+};
+
+export function ProjectDangerPanel({ project, workspaceAdmin }: ProjectDangerPanelProps) {
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const isArchived = Boolean(project.archivedAt);
+
+  function handleToggleArchive() {
+    setError(null);
+    const nextArchived = !isArchived;
+    startTransition(async () => {
+      try {
+        const res = await setProjectArchivedAction(project.id, nextArchived);
+        if (!res.ok) {
+          setError(res.error);
+          return;
+        }
+        notifySuccess(nextArchived ? '项目已归档，当前处于只读状态' : '项目已恢复为活跃状态');
+        router.refresh();
+      } catch {
+        setError(nextArchived ? '归档项目失败，请刷新后重试。' : '恢复项目失败，请刷新后重试。');
+      }
+    });
+  }
+
+  return (
+    <section className="app-card border-rose-200/80">
+      <div className="app-card-header">
+        <h2 className="app-card-title">项目状态与危险操作</h2>
+      </div>
+      <div className="app-card-body flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-4">
+          <div className="min-w-0 flex-1">
+            <h3 className="m-0 text-sm font-semibold text-[var(--ws-text)]">
+              {isArchived ? '恢复已归档项目' : '归档此项目'}
+            </h3>
+            <p className="mt-1 mb-0 text-xs leading-relaxed text-[var(--ws-text-secondary)]">
+              {isArchived
+                ? '恢复后，项目将重新出现在「我的工作台」与默认「团队人力」视图中，成员可继续新建与编辑工作项。'
+                : '归档后，项目将冻结全部写操作，并从「我的工作台」与默认「团队人力」隐藏；项目成员与只读 API 仍可查看、筛选和导出历史数据，随时可恢复。'}
+            </p>
+          </div>
+          <button type="button" className="ws-btn shrink-0" disabled={pending} onClick={handleToggleArchive}>
+            {isArchived ? (
+              <>
+                <ArchiveRestore size={14} strokeWidth={1.75} aria-hidden="true" />
+                {pending ? '恢复中...' : '恢复项目'}
+              </>
+            ) : (
+              <>
+                <Archive size={14} strokeWidth={1.75} aria-hidden="true" />
+                {pending ? '归档中...' : '归档项目'}
+              </>
+            )}
+          </button>
+        </div>
+
+        {error && (
+          <p role="alert" className="ws-alert m-0">
+            {error}
+          </p>
+        )}
+
+        {workspaceAdmin && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--ws-radius-sm)] border border-rose-200 bg-rose-50/70 p-4">
+            <div className="min-w-0 flex-1">
+              <h3 className="m-0 text-sm font-semibold text-rose-800">永久删除项目</h3>
+              <p className="mt-1 mb-0 text-xs leading-relaxed text-rose-700">
+                物理清除该项目下的全部工作项、迭代、评论、自定义字段、变更历史、已保存视图与 AI
+                只读令牌，操作不可恢复。仅工作区管理员可执行。
+              </p>
+            </div>
+            <DeleteProjectDialog project={project} triggerLabel="永久删除项目" redirectTo="/projects" />
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

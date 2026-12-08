@@ -99,7 +99,12 @@ const baseFrom = `
   left join iterations i on i.project_id = w.project_id and i.id = w.iteration_id
 `;
 
-const baseWhere = ['w.assignee_id = $1', 'w.archived_at is null', '(w.iteration_id is null or i.archived_at is null)'];
+const baseWhere = [
+  'w.assignee_id = $1',
+  'p.archived_at is null',
+  'w.archived_at is null',
+  '(w.iteration_id is null or i.archived_at is null)',
+];
 
 export async function listMyWorkItems(
   actor: Actor,

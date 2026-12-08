@@ -643,24 +643,22 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
         page.locator('.app-subbar').getByRole('link', { name: '管理 AI 只读令牌', exact: true }),
       ).toBeVisible();
 
-      const cards = page.locator('.app-card');
-      await expect(cards).toHaveCount(6);
-      await expect(cards.nth(0).getByRole('heading', { name: '迭代', exact: true })).toBeVisible();
-      await expect(cards.nth(1).getByRole('heading', { name: '状态', exact: true })).toBeVisible();
-      await expect(cards.nth(2).getByRole('heading', { name: '成员', exact: true })).toBeVisible();
-      await expect(cards.nth(2).getByRole('listitem').filter({ hasText: '项目成员甲 · 成员' })).toBeVisible();
+      const iterCard = page.locator('.app-card', { has: page.getByRole('heading', { name: '迭代', exact: true }) });
+      const statusCard = page.locator('.app-card', { has: page.getByRole('heading', { name: '状态', exact: true }) });
+      const memberCard = page.locator('.app-card', { has: page.getByRole('heading', { name: '成员', exact: true }) });
+      await expect(iterCard).toBeVisible();
+      await expect(statusCard).toBeVisible();
+      await expect(memberCard).toBeVisible();
+      await expect(memberCard.getByRole('listitem').filter({ hasText: '项目成员甲 · 成员' })).toBeVisible();
 
       // Create new iteration
-      const createIterForm = cards.nth(0).locator('form').first();
+      const createIterForm = iterCard.locator('form').first();
       await createIterForm.getByLabel('迭代名称').fill('Q4 新迭代');
       await createIterForm.getByLabel('开始日期').fill('2026-12-01');
       await createIterForm.getByLabel('结束日期').fill('2026-12-14');
       await createIterForm.getByRole('button', { name: '新建迭代', exact: true }).click();
 
-      const iterItem = cards
-        .nth(0)
-        .getByRole('listitem')
-        .filter({ has: page.locator('input[value="Q4 新迭代"]') });
+      const iterItem = iterCard.getByRole('listitem').filter({ has: page.locator('input[value="Q4 新迭代"]') });
       await expect(iterItem).toBeVisible();
 
       // Archive iteration
@@ -669,10 +667,10 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       await expect(iterItem.getByRole('button', { name: '取消归档迭代', exact: true })).toBeVisible();
 
       // Rename first status
-      const firstStatusItem = cards.nth(1).getByRole('listitem').first();
+      const firstStatusItem = statusCard.getByRole('listitem').first();
       await firstStatusItem.getByLabel('状态名').fill('待规划');
       await firstStatusItem.getByRole('button', { name: '保存名称', exact: true }).click();
-      await expect(cards.nth(1).locator('input[value="待规划"]')).toBeVisible();
+      await expect(statusCard.locator('input[value="待规划"]')).toBeVisible();
 
       // Narrow 390x844 check
       await page.setViewportSize({ width: 390, height: 844 });

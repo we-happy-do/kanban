@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
 import { DomainError } from '@/shared/contracts';
 import { getProject, listProjectMembers, requireProject } from '@/server/projects/access';
+import { listProjectItemTemplates } from '@/server/projects/item-templates';
 import { listCustomFields } from '@/server/work-items/custom-fields';
 import { getProjectWorkflowConfig } from '@/server/work-items/workflows';
 import { loadItemDetailPayload } from '@/server/work-items/detail';
@@ -17,6 +18,7 @@ import { WorkTable } from '@/ui/table/work-table';
 import { tableMutation } from '@/actions/table';
 import { CreateItemDialog } from '@/ui/workspace/create-item-dialog';
 import { resolveEffectiveViewConfig } from '@/shared/view-config';
+import { ArchivedProjectBanner } from '@/ui/workspace/archived-project-banner';
 import { ProjectHeader } from '@/ui/workspace/project-header';
 import { requirePageActor } from '@/actions/session';
 import {
@@ -82,25 +84,27 @@ export default async function ProjectPage({ params, searchParams }: Props) {
     boardTab
       ? queryBoard(actor, projectId, scope, { ...boardInput, cursor: anchor })
       : queryTable(actor, projectId, scope, { ...tableInput, cursor: anchor });
-  const [project, iterations, statuses, members, customFields, result, admin, workflow] = await Promise.all([
-    getProject(actor, projectId),
-    listIterations(actor, projectId),
-    listStatuses(actor, projectId),
-    listProjectMembers(actor, projectId),
-    listCustomFields(actor, projectId),
-    loadView(cursor).catch((problem) => {
-      if (cursor && problem instanceof DomainError && problem.code === 'invalid') return loadView();
-      throw problem;
-    }),
-    requireProject(actor, projectId, 'admin').then(
-      () => true,
-      (problem) => {
-        if (problem instanceof DomainError && problem.code === 'forbidden') return false;
+  const [project, iterations, statuses, members, customFields, result, admin, workflow, itemTemplates] =
+    await Promise.all([
+      getProject(actor, projectId),
+      listIterations(actor, projectId),
+      listStatuses(actor, projectId),
+      listProjectMembers(actor, projectId),
+      listCustomFields(actor, projectId),
+      loadView(cursor).catch((problem) => {
+        if (cursor && problem instanceof DomainError && problem.code === 'invalid') return loadView();
         throw problem;
-      },
-    ),
-    getProjectWorkflowConfig(actor, projectId),
-  ]).catch(notVisible);
+      }),
+      requireProject(actor, projectId, 'admin').then(
+        () => true,
+        (problem) => {
+          if (problem instanceof DomainError && problem.code === 'forbidden') return false;
+          throw problem;
+        },
+      ),
+      getProjectWorkflowConfig(actor, projectId),
+      listProjectItemTemplates(actor, projectId),
+    ]).catch(notVisible);
   const effectiveConfig = resolveEffectiveViewConfig(config, customFields, isDefaultView);
   const selected = scope.kind === 'iteration' ? iterations.find((i) => i.id === scope.iterationId) : undefined;
   const path = `/projects/${projectId}`;
@@ -144,7 +148,8 @@ export default async function ProjectPage({ params, searchParams }: Props) {
     stats: scope.kind === 'iteration' ? `${path}/stats?scope=${scopeValue}` : undefined,
     changes: `${path}/changes?scope=${scopeValue}`,
   };
-  const canCreate = !selected?.archivedAt && !archived;
+  const projectArchived = Boolean(project.archivedAt);
+  const canCreate = !projectArchived && !selected?.archivedAt && !archived;
   const createItemAction = createItemInline.bind(null, projectId, scope);
   const todayIso = new Date().toISOString().slice(0, 10);
   const drawerDetail = requestedItemId
@@ -165,6 +170,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
         switchScope={setScopeAction.bind(null, projectId, at)}
       />
       <main className="ws-main">
+        {projectArchived && <ArchivedProjectBanner projectId={projectId} admin={admin} />}
         {unavailable && (
           <p role="alert" className="ws-alert">
             所选视图已删除或不可见，已恢复默认视图。
@@ -196,16 +202,18 @@ export default async function ProjectPage({ params, searchParams }: Props) {
             nextHref={result.nextCursor ? tabHref(true, swimlanes, result.nextCursor) : undefined}
             toggleHref={tabHref(true, !swimlanes)}
             changeStatus={updateBoardStatus.bind(null, projectId)}
-            manageStatus={admin ? manageProjectStatus.bind(null, projectId) : undefined}
-            canCreate={!selected?.archivedAt}
+            manageStatus={admin && !projectArchived ? manageProjectStatus.bind(null, projectId) : undefined}
+            readOnly={projectArchived}
+            canCreate={!projectArchived && !selected?.archivedAt}
             createItem={createItemAction}
             createButton={
-              !selected?.archivedAt ? (
+              !projectArchived && !selected?.archivedAt ? (
                 <CreateItemDialog
                   project={project}
                   statuses={statuses}
                   workflow={workflow}
                   members={members}
+                  itemTemplates={itemTemplates}
                   createAction={createItemAction}
                 />
               ) : undefined
@@ -223,6 +231,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
               href={href}
               exportHref={exportHref}
               archived={archived}
+              readOnly={projectArchived}
               canCreate={canCreate}
               views={views}
               selectedView={selectedView}
@@ -231,6 +240,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
               workflow={workflow}
               members={members}
               customFields={customFields}
+              itemTemplates={itemTemplates}
               createView={change.bind(null, 'create')}
               updateView={change.bind(null, 'update')}
               removeView={change.bind(null, 'delete')}
@@ -247,6 +257,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
                 config: effectiveConfig,
                 result,
                 archived,
+                readOnly: projectArchived,
                 canCreate,
                 href,
                 workflow,

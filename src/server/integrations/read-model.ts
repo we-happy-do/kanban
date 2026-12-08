@@ -155,6 +155,7 @@ export async function read(operation: ReadOperation, actor: Actor, raw: unknown)
           id: p.id,
           code: p.code,
           name: p.name,
+          archivedAt: p.archivedAt,
           url: scopeLink(p.id),
         })),
       };

@@ -14,6 +14,7 @@ import {
 } from '@/shared/contracts';
 import { db, transaction } from '../db';
 import { lockProject, requireProject } from '../projects/access';
+import { getItemDescriptionTemplateInTx } from '../projects/item-templates';
 import { appendEvents, type EventKind } from './events';
 import { applyCustomFieldPatchInTx } from './custom-fields';
 import { assertParentLinkAllowed } from './hierarchy';
@@ -128,9 +129,14 @@ export async function createItem(
     await lockProject(client, actor, projectId, 'write');
     await requireScope(projectId, input.scope, { sql: client, writable: true });
     assertDateOrder(input.startDate ?? null, input.dueDate ?? null);
-    const statusId = await enabledStatus(client, projectId, input.type ?? 'task', input.statusId);
+    const itemType = input.type ?? 'task';
+    const statusId = await enabledStatus(client, projectId, itemType, input.statusId);
     if (input.assigneeId) await requireAssignee(client, projectId, input.assigneeId);
     if (input.parentId) await assertParentLinkAllowed(client, projectId, null, input.parentId);
+    const description =
+      raw.description === undefined
+        ? await getItemDescriptionTemplateInTx(client, projectId, itemType)
+        : (input.description ?? '');
     const {
       rows: [counter],
     } = await client.query<{ last_number: number }>(
@@ -147,8 +153,8 @@ export async function createItem(
         projectId,
         counter.last_number,
         input.title,
-        input.description ?? '',
-        input.type ?? 'task',
+        description,
+        itemType,
         statusId,
         input.assigneeId ?? null,
         input.priority ?? 'normal',

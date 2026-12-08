@@ -44,14 +44,31 @@ export async function administerWorkspace(_state: AdminState, form: FormData): P
         case 'supplement-project':
           await supplementProjectAdmin(actor, projectId, userId);
           break;
-        case 'create-project':
-          await createProject(actor, {
-            code: text(form, 'code'),
-            name: text(form, 'name'),
-            adminUserId: userId,
-            templateId: text(form, 'templateId') || undefined,
-          });
+        case 'create-project': {
+          const initMode = text(form, 'initMode') || 'template';
+          if (initMode === 'clone') {
+            await createProject(actor, {
+              code: text(form, 'code'),
+              name: text(form, 'name'),
+              adminUserId: userId,
+              cloneFromProjectId: text(form, 'cloneFromProjectId'),
+              cloneOptions: {
+                workflow: form.get('cloneWorkflow') === '1',
+                customFields: form.get('cloneCustomFields') === '1',
+                itemTemplates: form.get('cloneItemTemplates') === '1',
+                teamViews: form.get('cloneTeamViews') === '1',
+              },
+            });
+          } else {
+            await createProject(actor, {
+              code: text(form, 'code'),
+              name: text(form, 'name'),
+              adminUserId: userId,
+              templateId: text(form, 'templateId') || undefined,
+            });
+          }
           break;
+        }
         default:
           throw new DomainError('invalid');
       }

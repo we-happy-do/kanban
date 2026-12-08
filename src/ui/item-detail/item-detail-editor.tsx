@@ -5,13 +5,7 @@ import { useId, useState, useTransition, type FormEvent } from 'react';
 import type { ItemDetailPayload } from '@/actions/project';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import type { Id, ItemType, Priority } from '@/shared/contracts';
-import type {
-  CustomFieldDef,
-  CustomFieldPatch,
-  CustomFieldValue,
-  WorkItem,
-  WorkItemEditPatch,
-} from '@/shared/work-item-types';
+import type { CustomFieldPatch, CustomFieldValue, WorkItem, WorkItemEditPatch } from '@/shared/work-item-types';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
 import { DatePicker } from '@/ui/date/date-picker';
 import { ItemTypeSelect } from '@/ui/workspace/item-type-select';
@@ -23,6 +17,7 @@ import { resolveStatusColor } from '@/ui/workspace/status-colors';
 import { notifySuccess } from '@/ui/workspace/toast';
 import { ActivitySection } from './activity-section';
 import { ChecklistSection } from './checklist-section';
+import { formatCustomFieldReadonly, sameCustomFieldValue } from './custom-field-helpers';
 import { HierarchySection } from './hierarchy-section';
 import { SafeMarkdown } from './safe-markdown';
 
@@ -47,33 +42,6 @@ type Props = {
   archiveAction: ArchiveItemAction;
   onItemChange?: (item: WorkItem) => void;
 };
-
-function formatCustomFieldReadonly(field: CustomFieldDef, value: CustomFieldValue | undefined): string {
-  if (value === undefined) return '未设置';
-  if (field.fieldType === 'number') return String(value);
-  if (field.fieldType === 'single_select') {
-    const opt = field.options.find((o) => o.id === value);
-    return opt ? `${opt.label}${opt.enabled ? '' : '（已停用）'}` : String(value);
-  }
-  if (Array.isArray(value) && value.length > 0) {
-    return value
-      .map((optId) => {
-        const opt = field.options.find((o) => o.id === optId);
-        return opt ? `${opt.label}${opt.enabled ? '' : '（已停用）'}` : optId;
-      })
-      .join('、');
-  }
-  return '未设置';
-}
-
-function sameCustomFieldValue(a: CustomFieldValue | null, b: CustomFieldValue | null): boolean {
-  if (a === null && b === null) return true;
-  if (a === null || b === null) return false;
-  if (Array.isArray(a) && Array.isArray(b)) {
-    return a.length === b.length && a.every((v, i) => v === b[i]);
-  }
-  return a === b;
-}
 
 /**
  * Shared active/archived work item detail editor used by both the standalone item page
@@ -106,7 +74,9 @@ export function ItemDetailEditor({
   const [priorityDraft, setPriorityDraft] = useState<{ version: number; value: Priority }>();
   const [restoreStatusDraft, setRestoreStatusDraft] = useState<{ version: number; value: Id | '' }>();
   const { project, statuses, members, iterations, workflow, customFields, customFieldValues } = initialDetail;
+  const projectArchived = Boolean(project.archivedAt);
   const item = overrideItem && overrideItem.version >= initialDetail.item.version ? overrideItem : initialDetail.item;
+  const effectiveReadOnly = Boolean(item.archivedAt) || projectArchived;
   const savedCustomValues =
     overrideCustomValues && overrideCustomValues.version >= initialDetail.item.version
       ? overrideCustomValues.values
@@ -353,11 +323,11 @@ export function ItemDetailEditor({
         </p>
       )}
 
-      {item.archivedAt ? (
+      {effectiveReadOnly ? (
         <>
           <div className="app-status-banner app-status-banner-warn item-archived-banner" role="status">
             <div className="item-archived-banner-text">
-              <strong>工作项已归档</strong>
+              <strong>{projectArchived ? '项目已归档' : '工作项已归档'}</strong>
               <span>
                 · {stage?.name ?? '未知状态'} · {assigneeLabel}
               </span>
@@ -383,45 +353,58 @@ export function ItemDetailEditor({
               </div>
             </section>
 
-            <form
-              key={`restore-${item.id}:${item.version}`}
-              onSubmit={handleRestore}
-              className="app-card item-detail-props"
-            >
-              <div className="app-card-header">
-                <h2 className="app-card-title">恢复操作</h2>
-              </div>
-              <div className="app-card-body item-archive-body">
-                {!stage?.enabled || !stage.applicableTypes.includes(item.type) ? (
-                  <>
-                    <p className="item-archive-note">
-                      原状态「{stage?.name ?? '当前状态'}」已停用或不再适用，恢复前请选择适用于该类型的启用状态。
-                    </p>
-                    <div className="app-field">
-                      <label className="app-label" htmlFor={restoreStatusId}>
-                        恢复后状态
-                      </label>
-                      <StatusSelect
-                        id={restoreStatusId}
-                        name="statusId"
-                        statuses={allowedStatusOptions(statuses, undefined, item.type)}
-                        value={selectedRestoreStatus}
-                        ariaLabel="恢复后状态"
-                        placeholder="请选择启用的状态"
-                        required
-                        disabled={pending}
-                        onValueChange={(value) => setRestoreStatusDraft({ version: item.version, value })}
-                      />
-                    </div>
-                  </>
-                ) : (
-                  <p className="item-archive-note">恢复后工作项将重新回到所属范围并恢复为可编辑状态。</p>
-                )}
-                <button type="submit" className="ws-btn ws-btn-primary item-archive-btn" disabled={pending}>
-                  恢复工作项
-                </button>
-              </div>
-            </form>
+            {projectArchived ? (
+              <section className="app-card item-detail-props">
+                <div className="app-card-header">
+                  <h2 className="app-card-title">只读说明</h2>
+                </div>
+                <div className="app-card-body item-archive-body">
+                  <p className="item-archive-note">
+                    所属项目已归档，当前处于只读模式，无法修改字段、状态或恢复工作项。如需编辑，请先由项目管理员在项目设置中恢复该项目。
+                  </p>
+                </div>
+              </section>
+            ) : (
+              <form
+                key={`restore-${item.id}:${item.version}`}
+                onSubmit={handleRestore}
+                className="app-card item-detail-props"
+              >
+                <div className="app-card-header">
+                  <h2 className="app-card-title">恢复操作</h2>
+                </div>
+                <div className="app-card-body item-archive-body">
+                  {!stage?.enabled || !stage.applicableTypes.includes(item.type) ? (
+                    <>
+                      <p className="item-archive-note">
+                        原状态「{stage?.name ?? '当前状态'}」已停用或不再适用，恢复前请选择适用于该类型的启用状态。
+                      </p>
+                      <div className="app-field">
+                        <label className="app-label" htmlFor={restoreStatusId}>
+                          恢复后状态
+                        </label>
+                        <StatusSelect
+                          id={restoreStatusId}
+                          name="statusId"
+                          statuses={allowedStatusOptions(statuses, undefined, item.type)}
+                          value={selectedRestoreStatus}
+                          ariaLabel="恢复后状态"
+                          placeholder="请选择启用的状态"
+                          required
+                          disabled={pending}
+                          onValueChange={(value) => setRestoreStatusDraft({ version: item.version, value })}
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <p className="item-archive-note">恢复后工作项将重新回到所属范围并恢复为可编辑状态。</p>
+                  )}
+                  <button type="submit" className="ws-btn ws-btn-primary item-archive-btn" disabled={pending}>
+                    恢复工作项
+                  </button>
+                </div>
+              </form>
+            )}
 
             <aside className="app-card item-detail-archive">
               <div className="app-card-header">
@@ -863,6 +846,7 @@ export function ItemDetailEditor({
           childrenItems={initialDetail.children}
           childProgress={initialDetail.childProgress}
           saveAction={saveAction}
+          readOnly={effectiveReadOnly}
           onItemUpdated={(next) => {
             setOverrideItem(next);
             onItemChange?.(next);
@@ -872,7 +856,7 @@ export function ItemDetailEditor({
           projectId={project.id}
           itemId={item.id}
           checklists={initialDetail.checklists}
-          readOnly={Boolean(item.archivedAt)}
+          readOnly={effectiveReadOnly}
         />
         <ActivitySection
           projectId={project.id}
@@ -883,7 +867,7 @@ export function ItemDetailEditor({
           activities={initialDetail.activities}
           currentUserId={initialDetail.currentUserId}
           isProjectAdmin={initialDetail.isProjectAdmin}
-          readOnly={Boolean(item.archivedAt)}
+          readOnly={effectiveReadOnly}
         />
       </div>
     </>
