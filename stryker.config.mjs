@@ -1,6 +1,7 @@
 const config = {
   packageManager: 'npm',
   testRunner: 'vitest',
+  testFiles: ['tests/unit/**/*.test.ts'],
   checkers: [],
   coverageAnalysis: 'perTest',
   incremental: true,

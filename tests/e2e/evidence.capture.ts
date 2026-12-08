@@ -17,6 +17,17 @@ export type PageEvidence = {
   a11yViolationDetails?: string[];
 };
 
+export const EVIDENCE_ROUTES: ReadonlyArray<{ slug: string; label: string }> = [
+  { slug: '01-login', label: '登录页' },
+  { slug: '02-projects', label: '项目总览' },
+  { slug: '03-project-table', label: '项目多维表格' },
+  { slug: '04-item-drawer', label: '工作项详情抽屉' },
+  { slug: '05-project-board', label: '项目看板' },
+  { slug: '06-project-stats', label: '项目成员统计' },
+  { slug: '07-workload', label: '团队人力总览' },
+  { slug: '08-my-tasks', label: '我的工作台' },
+];
+
 type RouteSpec = {
   slug: string;
   route: string;
@@ -115,11 +126,19 @@ async function captureSingleRoute(
 
 /**
  * 在隔离 `kanban_test` 上初始化 `complex-workspace` 场景并采集核心路由双视口截图与 WCAG 2 A/AA 审计证据。
+ * 未传 `options.slugs` 时默认采集全部 8 条路由（向后兼容）。
  */
-export async function captureVisualEvidence(outDir: string): Promise<PageEvidence[]> {
+export async function captureVisualEvidence(
+  outDir: string,
+  options?: { slugs?: readonly string[] },
+): Promise<PageEvidence[]> {
   const screenshotsDir = path.join(outDir, 'screenshots');
   rmSync(screenshotsDir, { recursive: true, force: true });
   mkdirSync(screenshotsDir, { recursive: true });
+
+  if (options?.slugs !== undefined && options.slugs.length === 0) {
+    return [];
+  }
 
   const clean = await withTestDatabase();
   let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
@@ -215,9 +234,17 @@ export async function captureVisualEvidence(outDir: string): Promise<PageEvidenc
       },
     ];
 
+    const targetSpecs =
+      options?.slugs !== undefined
+        ? (() => {
+            const slugSet = new Set(options.slugs);
+            return routeSpecs.filter((spec) => slugSet.has(spec.slug));
+          })()
+        : routeSpecs;
+
     const evidence: PageEvidence[] = [];
 
-    for (const spec of routeSpecs) {
+    for (const spec of targetSpecs) {
       for (const viewport of VIEWPORTS) {
         const context = await browser.newContext({
           viewport: { width: viewport.width, height: viewport.height },
