@@ -19,6 +19,8 @@ import {
   hasUseServerDirective,
   listFiles,
   scanForbiddenComments,
+  scanReadModelSensitiveLeaks,
+  scanTestHygiene,
   sha256File,
   type Layer,
 } from '../support/ts-ast';
@@ -309,6 +311,104 @@ describe('仓库架构守卫与存量棘轮', () => {
       }
     }
 
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+
+  it('forbids_lint_and_type_suppression_comments_in_tests_and_scripts', () => {
+    const violations: string[] = [];
+    let checkedFiles = 0;
+
+    for (const dir of ['tests', 'scripts'] as const) {
+      const tsFiles = listFiles(dir, (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'));
+      for (const relPath of tsFiles) {
+        checkedFiles += 1;
+        const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+        for (const hit of scanForbiddenComments(relPath, content)) {
+          violations.push(
+            `${relPath}:${hit.line}：禁止在 ${dir}/ 中使用屏蔽注释 "${hit.token}"。请修复根本的类型或 Lint 问题，而非跳过静态检查。`,
+          );
+        }
+      }
+    }
+
+    expect(checkedFiles).toBeGreaterThan(0);
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+
+  it('enforces_test_hygiene_across_tests', () => {
+    const onlySample = [
+      "import { describe, it, expect } from 'vitest';",
+      "describe('demo', () => {",
+      "  it.only('focused case', () => {",
+      '    expect(1).toBe(1);',
+      '  });',
+      '});',
+    ].join('\n');
+    expect(scanTestHygiene('only.test.ts', onlySample)).toEqual([{ line: 3, kind: 'only', detail: 'it.only' }]);
+
+    const unexplainedSkipSample = [
+      "test.skip('no reason', () => { expect(1).toBe(1); });",
+      'expect(1).toBe(1); // unrelated previous trailing comment',
+      "test.skip('also unexplained', () => { expect(1).toBe(1); });",
+      '//',
+      "it.skip('empty comment', () => { expect(1).toBe(1); });",
+    ].join('\n');
+    expect(scanTestHygiene('skip-bad.test.ts', unexplainedSkipSample)).toEqual([
+      { line: 1, kind: 'unexplained_skip', detail: 'test.skip' },
+      { line: 3, kind: 'unexplained_skip', detail: 'test.skip' },
+      { line: 5, kind: 'unexplained_skip', detail: 'it.skip' },
+    ]);
+
+    const explainedSkipSample = [
+      '// 原因：等待依赖特性合入',
+      "test.skip('preceding line comment', () => {});",
+      "it.skip('same line comment', () => {}); // 原因：暂不支持",
+      "describe.skip(/* 原因：环境限制 */ 'inline block comment', () => {});",
+    ].join('\n');
+    expect(scanTestHygiene('skip-ok.test.ts', explainedSkipSample)).toEqual([]);
+
+    const noAssertionCaseSample = ["it('empty shell', () => {", '  const x = 1 + 1;', '  void x;', '});'].join('\n');
+    const caseHits = scanTestHygiene('empty-case.test.ts', noAssertionCaseSample);
+    expect(caseHits).toHaveLength(1);
+    expect(caseHits[0]).toMatchObject({ line: 1, kind: 'no_assertions' });
+
+    const emptyFileSample = 'export const helper = 1;\n';
+    const fileHits = scanTestHygiene('empty-file.spec.ts', emptyFileSample);
+    expect(fileHits).toHaveLength(1);
+    expect(fileHits[0]).toMatchObject({ line: 1, kind: 'no_assertions' });
+
+    const validTestsSample = [
+      "it('uses expect', () => { expect(1).toBe(1); });",
+      "it('uses fc.assert', () => { fc.assert(fc.property(fc.integer(), (n) => Number.isInteger(n))); });",
+      "it('uses assert helper', async () => { await assertDatabaseInvariants(); });",
+      "it('uses openapi helper', () => { assertMatchesOpenApi('list_projects', {}); });",
+      'function verifyLocal() { expect(true).toBe(true); }',
+      "it('uses local helper', () => { verifyLocal(); });",
+    ].join('\n');
+    expect(scanTestHygiene('valid.test.ts', validTestsSample)).toEqual([]);
+    expect(scanTestHygiene('tests/support/helper.ts', 'export const x = 1;\n')).toEqual([]);
+
+    const testFiles = listFiles('tests', (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'));
+    const violations: string[] = [];
+
+    for (const relPath of testFiles) {
+      const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+      for (const hit of scanTestHygiene(relPath, content)) {
+        if (hit.kind === 'only') {
+          violations.push(`${relPath}:${hit.line}：禁止提交 ${hit.detail}(...) 聚焦测试，请还原为完整测试执行。`);
+        } else if (hit.kind === 'unexplained_skip') {
+          violations.push(
+            `${relPath}:${hit.line}：禁止提交未附带原因注释的 ${hit.detail}(...)，请在同/前一行补充明确原因注释。`,
+          );
+        } else {
+          violations.push(
+            `${relPath}:${hit.line}：测试缺少有效断言（${hit.detail}），请补充 expect(...)、fc.assert(...) 或领域断言调用。`,
+          );
+        }
+      }
+    }
+
+    expect(testFiles.length).toBeGreaterThan(0);
     expect(violations, violations.join('\n')).toEqual([]);
   });
 
@@ -980,5 +1080,75 @@ describe('OpenAPI 3.1 契约守卫与三方对齐', () => {
     const workItemResult = validateOpenApiResponse('list_items', leakedWorkItem);
     expect(workItemResult.valid).toBe(false);
     expect(workItemResult.errors.length).toBeGreaterThan(0);
+  });
+
+  it('forbids_sensitive_fields_in_readonly_integration_layer', () => {
+    const leakSample = [
+      'export function projectUser(u: { email: string; login: string; passwordHash: string }) {',
+      '  return {',
+      '    email: u.email,',
+      '    login: u.login,',
+      '    passwordHash: u.passwordHash,',
+      "    description: 'secret-desc',",
+      '  };',
+      '}',
+      'export function shorthandLeak(email: string, tokenHash: string, secret: string) {',
+      '  return { email, tokenHash, secret };',
+      '}',
+      'export async function queryLeak(db: { query: (sql: string) => Promise<unknown> }, id: string) {',
+      '  await db.query("SELECT id, password_hash FROM users");',
+      '  return db.query(`SELECT id, token_hash FROM api_tokens WHERE id = ${id}`);',
+      '}',
+    ].join('\n');
+    expect(scanReadModelSensitiveLeaks('read-model-leak.ts', leakSample)).toEqual([
+      { line: 3, kind: 'forbidden_key', token: 'email' },
+      { line: 4, kind: 'forbidden_key', token: 'login' },
+      { line: 5, kind: 'forbidden_key', token: 'passwordHash' },
+      { line: 6, kind: 'forbidden_key', token: 'description' },
+      { line: 10, kind: 'forbidden_key', token: 'email' },
+      { line: 10, kind: 'forbidden_key', token: 'tokenHash' },
+      { line: 10, kind: 'forbidden_key', token: 'secret' },
+      { line: 13, kind: 'forbidden_sql_column', token: 'password_hash' },
+      { line: 14, kind: 'forbidden_sql_column', token: 'token_hash' },
+    ]);
+
+    const mcpSample = [
+      'server.registerTool(',
+      '  name,',
+      '  {',
+      '    description: descriptions[name],',
+      '    inputSchema: readInputs[name],',
+      '  },',
+      '  async () => ({',
+      "    structuredContent: { description: 'leak-in-payload' },",
+      '  }),',
+      ');',
+    ].join('\n');
+    expect(scanReadModelSensitiveLeaks('src/server/integrations/mcp.ts', mcpSample)).toEqual([
+      { line: 8, kind: 'forbidden_key', token: 'description' },
+    ]);
+
+    const targetFiles = [
+      'src/server/integrations/read-model.ts',
+      'src/server/integrations/mcp.ts',
+      ...listFiles('src/app/api/v1', (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx')),
+    ];
+    expect(targetFiles.length).toBeGreaterThanOrEqual(3);
+
+    const violations: string[] = [];
+    for (const relPath of targetFiles) {
+      const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+      for (const hit of scanReadModelSensitiveLeaks(relPath, content)) {
+        if (hit.kind === 'forbidden_key') {
+          violations.push(
+            `${relPath}:${hit.line}：只读集成层禁止返回或构造敏感/禁止字段 "${hit.token}"，请严格遵守脱敏与 OpenAPI 封闭契约。`,
+          );
+        } else {
+          violations.push(`${relPath}:${hit.line}：只读集成层禁止出现直接查询敏感列 "${hit.token}" 的 SQL 片段。`);
+        }
+      }
+    }
+
+    expect(violations, violations.join('\n')).toEqual([]);
   });
 });

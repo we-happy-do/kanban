@@ -62,9 +62,7 @@ function getScriptKind(filePath: string): ts.ScriptKind {
   return ts.ScriptKind.TS;
 }
 
-export function scanForbiddenComments(filePath: string, content: string): Array<{ line: number; token: string }> {
-  const scriptKind = getScriptKind(filePath);
-  const sourceFile = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true, scriptKind);
+function collectSourceComments(sourceFile: ts.SourceFile, content: string): ts.CommentRange[] {
   const commentRangesByKey = new Map<string, ts.CommentRange>();
   const jsxTextSpans: Array<{ pos: number; end: number }> = [];
 
@@ -94,9 +92,15 @@ export function scanForbiddenComments(filePath: string, content: string): Array<
 
   visit(sourceFile);
 
-  const commentRanges = Array.from(commentRangesByKey.values())
+  return Array.from(commentRangesByKey.values())
     .filter((range) => !jsxTextSpans.some((span) => range.pos >= span.pos && range.end <= span.end))
     .sort((a, b) => a.pos - b.pos);
+}
+
+export function scanForbiddenComments(filePath: string, content: string): Array<{ line: number; token: string }> {
+  const scriptKind = getScriptKind(filePath);
+  const sourceFile = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true, scriptKind);
+  const commentRanges = collectSourceComments(sourceFile, content);
 
   const hits: Array<{ line: number; token: string }> = [];
   for (const range of commentRanges) {
@@ -718,4 +722,397 @@ export function findCrossLayerCycles(edges: readonly ResolvedEdge[]): Layer[][] 
   }
 
   return cycles;
+}
+
+export type TestHygieneViolation = {
+  line: number;
+  kind: 'only' | 'unexplained_skip' | 'no_assertions';
+  detail: string;
+};
+
+const TEST_FRAMEWORK_ROOTS = new Set(['it', 'test', 'describe', 'suite']);
+const TEST_CASE_ROOTS = new Set(['it', 'test']);
+const NON_CASE_TEST_MODIFIERS = new Set([
+  'describe',
+  'beforeEach',
+  'afterEach',
+  'beforeAll',
+  'afterAll',
+  'step',
+  'use',
+  'setTimeout',
+  'slow',
+  'extend',
+  'info',
+  'skip',
+  'todo',
+  'fixme',
+]);
+
+interface ClassifiedTestCall {
+  root: string;
+  modifiers: string[];
+  isEachOrForGenerator: boolean;
+}
+
+function unwrapCalleeChain(expr: ts.Expression): { root: string | null; modifiers: string[] } {
+  const modifiers: string[] = [];
+  let current: ts.Expression = expr;
+
+  while (ts.isPropertyAccessExpression(current)) {
+    modifiers.unshift(current.name.text);
+    current = current.expression;
+  }
+
+  if (ts.isIdentifier(current)) {
+    return { root: current.text, modifiers };
+  }
+
+  return { root: null, modifiers };
+}
+
+function classifyTestCall(node: ts.CallExpression): ClassifiedTestCall | null {
+  const direct = unwrapCalleeChain(node.expression);
+  if (direct.root && TEST_FRAMEWORK_ROOTS.has(direct.root)) {
+    const isEachOrForGenerator = direct.modifiers.includes('each') || direct.modifiers.includes('for');
+    return { root: direct.root, modifiers: direct.modifiers, isEachOrForGenerator };
+  }
+
+  if (ts.isCallExpression(node.expression)) {
+    const inner = unwrapCalleeChain(node.expression.expression);
+    if (
+      inner.root &&
+      TEST_FRAMEWORK_ROOTS.has(inner.root) &&
+      (inner.modifiers.includes('each') || inner.modifiers.includes('for'))
+    ) {
+      return { root: inner.root, modifiers: inner.modifiers, isEachOrForGenerator: false };
+    }
+  }
+
+  if (ts.isPropertyAccessExpression(node.expression) && ts.isCallExpression(node.expression.expression)) {
+    const inner = unwrapCalleeChain(node.expression.expression.expression);
+    if (
+      inner.root &&
+      TEST_FRAMEWORK_ROOTS.has(inner.root) &&
+      (inner.modifiers.includes('each') || inner.modifiers.includes('for'))
+    ) {
+      return {
+        root: inner.root,
+        modifiers: [...inner.modifiers, node.expression.name.text],
+        isEachOrForGenerator: false,
+      };
+    }
+  }
+
+  return null;
+}
+
+function hasNonEmptyCommentText(commentRaw: string): boolean {
+  if (commentRaw.startsWith('//')) {
+    return commentRaw.slice(2).trim().length > 0;
+  }
+  if (commentRaw.startsWith('/*') && commentRaw.endsWith('*/')) {
+    return (
+      commentRaw
+        .slice(2, -2)
+        .replace(/^\s*\*/gm, '')
+        .trim().length > 0
+    );
+  }
+  return commentRaw.trim().length > 0;
+}
+
+function hasReasonCommentForSkip(
+  sourceFile: ts.SourceFile,
+  content: string,
+  callNode: ts.CallExpression,
+  callLine: number,
+  reasonComments: ReadonlyArray<{ startLine: number; endLine: number }>,
+): boolean {
+  if (reasonComments.some((c) => c.startLine <= callLine && c.endLine >= callLine)) {
+    return true;
+  }
+
+  let current: ts.Node | undefined = callNode;
+  while (current && !ts.isSourceFile(current)) {
+    const currentStartLine = sourceFile.getLineAndCharacterOfPosition(current.getStart(sourceFile)).line + 1;
+    if (currentStartLine !== callLine) {
+      break;
+    }
+    const leading = ts.getLeadingCommentRanges(content, current.pos) ?? [];
+    for (const range of leading) {
+      if (!hasNonEmptyCommentText(content.slice(range.pos, range.end))) {
+        continue;
+      }
+      const endLine = sourceFile.getLineAndCharacterOfPosition(Math.max(range.pos, range.end - 1)).line + 1;
+      if (endLine === callLine - 1 || endLine === callLine) {
+        return true;
+      }
+    }
+    current = current.parent;
+  }
+
+  return false;
+}
+
+function isAssertionCallee(expr: ts.Expression): boolean {
+  if (ts.isIdentifier(expr)) {
+    return expr.text === 'expect' || expr.text === 'assert' || /^assert[A-Z_]/.test(expr.text);
+  }
+  if (ts.isPropertyAccessExpression(expr)) {
+    if (ts.isIdentifier(expr.expression)) {
+      if (expr.expression.text === 'expect' || expr.expression.text === 'assert') {
+        return true;
+      }
+      if (expr.expression.text === 'fc' && expr.name.text === 'assert') {
+        return true;
+      }
+    }
+    if (/^assert[A-Z_]/.test(expr.name.text)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function collectLocalTestHelpers(sourceFile: ts.SourceFile): Map<string, ts.Node> {
+  const helpers = new Map<string, ts.Node>();
+
+  function visit(node: ts.Node) {
+    if (ts.isFunctionDeclaration(node) && node.name && node.body) {
+      helpers.set(node.name.text, node.body);
+    } else if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      const fn = unwrapFunctionExpression(node.initializer);
+      if (fn) {
+        helpers.set(node.name.text, fn.body);
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+
+  visit(sourceFile);
+  return helpers;
+}
+
+function nodeContainsAssertion(rootNode: ts.Node, localHelpers: ReadonlyMap<string, ts.Node>): boolean {
+  const visitedHelpers = new Set<string>();
+  const queue: Array<{ node: ts.Node; depth: number }> = [{ node: rootNode, depth: 0 }];
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current) {
+      break;
+    }
+    let found = false;
+    const calledHelpers: string[] = [];
+
+    function visit(node: ts.Node) {
+      if (found) {
+        return;
+      }
+      if (ts.isCallExpression(node)) {
+        if (isAssertionCallee(node.expression)) {
+          found = true;
+          return;
+        }
+        if (ts.isIdentifier(node.expression)) {
+          calledHelpers.push(node.expression.text);
+        }
+      }
+      ts.forEachChild(node, visit);
+    }
+
+    visit(current.node);
+    if (found) {
+      return true;
+    }
+
+    if (current.depth < MAX_CALL_GRAPH_DEPTH) {
+      for (const name of calledHelpers) {
+        if (visitedHelpers.has(name)) {
+          continue;
+        }
+        const helperBody = localHelpers.get(name);
+        if (helperBody) {
+          visitedHelpers.add(name);
+          queue.push({ node: helperBody, depth: current.depth + 1 });
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
+export function scanTestHygiene(filePath: string, content: string): TestHygieneViolation[] {
+  const sourceFile = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true, getScriptKind(filePath));
+  const reasonComments = collectSourceComments(sourceFile, content)
+    .filter((range) => hasNonEmptyCommentText(content.slice(range.pos, range.end)))
+    .map((range) => ({
+      startLine: sourceFile.getLineAndCharacterOfPosition(range.pos).line + 1,
+      endLine: sourceFile.getLineAndCharacterOfPosition(Math.max(range.pos, range.end - 1)).line + 1,
+    }));
+
+  const localHelpers = collectLocalTestHelpers(sourceFile);
+  const violations: TestHygieneViolation[] = [];
+  let activeTestCaseCount = 0;
+  let skippedOrTodoCaseCount = 0;
+
+  function visit(node: ts.Node) {
+    if (ts.isCallExpression(node)) {
+      const classified = classifyTestCall(node);
+      if (classified && !classified.isEachOrForGenerator) {
+        const callLine = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+        const calleeText = node.expression.getText(sourceFile);
+
+        if (classified.modifiers.includes('only')) {
+          violations.push({ line: callLine, kind: 'only', detail: calleeText });
+        }
+
+        if (classified.modifiers.includes('skip')) {
+          skippedOrTodoCaseCount += 1;
+          if (!hasReasonCommentForSkip(sourceFile, content, node, callLine, reasonComments)) {
+            violations.push({ line: callLine, kind: 'unexplained_skip', detail: calleeText });
+          }
+        } else if (classified.modifiers.includes('todo') || classified.modifiers.includes('fixme')) {
+          skippedOrTodoCaseCount += 1;
+        } else if (
+          TEST_CASE_ROOTS.has(classified.root) &&
+          !classified.modifiers.some((mod) => NON_CASE_TEST_MODIFIERS.has(mod))
+        ) {
+          activeTestCaseCount += 1;
+          const fnArg = node.arguments.find((arg) => ts.isArrowFunction(arg) || ts.isFunctionExpression(arg));
+          const targetBody =
+            fnArg ??
+            (node.arguments[1] && ts.isIdentifier(node.arguments[1])
+              ? localHelpers.get(node.arguments[1].text)
+              : undefined);
+          if (!targetBody || !nodeContainsAssertion(targetBody, localHelpers)) {
+            const firstArg = node.arguments[0];
+            const caseLabel =
+              firstArg && (ts.isStringLiteral(firstArg) || ts.isNoSubstitutionTemplateLiteral(firstArg))
+                ? `${calleeText}('${firstArg.text}')`
+                : calleeText;
+            violations.push({ line: callLine, kind: 'no_assertions', detail: caseLabel });
+          }
+        }
+      }
+    }
+
+    ts.forEachChild(node, visit);
+  }
+
+  visit(sourceFile);
+
+  const isTestOrSpecFile = /\.(?:test|spec)\.[tj]sx?$/i.test(filePath);
+  if (
+    isTestOrSpecFile &&
+    activeTestCaseCount === 0 &&
+    skippedOrTodoCaseCount === 0 &&
+    !nodeContainsAssertion(sourceFile, localHelpers)
+  ) {
+    violations.push({ line: 1, kind: 'no_assertions', detail: filePath });
+  }
+
+  return violations;
+}
+
+export type SensitiveLeakViolation = { line: number; kind: 'forbidden_key' | 'forbidden_sql_column'; token: string };
+
+const FORBIDDEN_READ_MODEL_KEYS = new Set([
+  'email',
+  'login',
+  'passwordHash',
+  'password_hash',
+  'tokenHash',
+  'token_hash',
+  'secret',
+  'description',
+]);
+
+const FORBIDDEN_SQL_COLUMN_PATTERN = /\b(password_hash|token_hash)\b/gi;
+
+function extractObjectPropertyKeyName(node: ts.ObjectLiteralElementLike): string | null {
+  if (ts.isShorthandPropertyAssignment(node)) {
+    return node.name.text;
+  }
+  if (ts.isPropertyAssignment(node) || ts.isMethodDeclaration(node) || ts.isGetAccessorDeclaration(node)) {
+    if (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name) || ts.isNoSubstitutionTemplateLiteral(node.name)) {
+      return node.name.text;
+    }
+    if (
+      ts.isComputedPropertyName(node.name) &&
+      (ts.isStringLiteral(node.name.expression) || ts.isNoSubstitutionTemplateLiteral(node.name.expression))
+    ) {
+      return node.name.expression.text;
+    }
+  }
+  return null;
+}
+
+function isWhitelistedRegisterToolDescription(node: ts.ObjectLiteralElementLike, keyName: string): boolean {
+  if (keyName !== 'description' || !ts.isObjectLiteralExpression(node.parent)) {
+    return false;
+  }
+  const objParent = node.parent.parent;
+  if (!ts.isCallExpression(objParent) || objParent.arguments[1] !== node.parent) {
+    return false;
+  }
+  return ts.isPropertyAccessExpression(objParent.expression) && objParent.expression.name.text === 'registerTool';
+}
+
+function isIgnoredLiteralForSqlScan(node: ts.Node): boolean {
+  const parent = node.parent;
+  if (!parent) {
+    return false;
+  }
+  if ((ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent)) && parent.moduleSpecifier === node) {
+    return true;
+  }
+  if (
+    (ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent) || ts.isGetAccessorDeclaration(parent)) &&
+    parent.name === node
+  ) {
+    return true;
+  }
+  if (ts.isComputedPropertyName(parent) && parent.parent && ts.isPropertyAssignment(parent.parent)) {
+    return true;
+  }
+  return false;
+}
+
+export function scanReadModelSensitiveLeaks(filePath: string, content: string): SensitiveLeakViolation[] {
+  const sourceFile = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true, getScriptKind(filePath));
+  const violations: SensitiveLeakViolation[] = [];
+
+  function visit(node: ts.Node) {
+    if (ts.isObjectLiteralExpression(node)) {
+      for (const prop of node.properties) {
+        const keyName = extractObjectPropertyKeyName(prop);
+        if (keyName && FORBIDDEN_READ_MODEL_KEYS.has(keyName) && !isWhitelistedRegisterToolDescription(prop, keyName)) {
+          const line = sourceFile.getLineAndCharacterOfPosition(prop.getStart(sourceFile)).line + 1;
+          violations.push({ line, kind: 'forbidden_key', token: keyName });
+        }
+      }
+    } else if (
+      (ts.isStringLiteral(node) ||
+        ts.isNoSubstitutionTemplateLiteral(node) ||
+        ts.isTemplateHead(node) ||
+        ts.isTemplateMiddle(node) ||
+        ts.isTemplateTail(node)) &&
+      !isIgnoredLiteralForSqlScan(node)
+    ) {
+      const baseLine = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+      for (const match of node.text.matchAll(FORBIDDEN_SQL_COLUMN_PATTERN)) {
+        const offset = match.index ?? 0;
+        const line = baseLine + node.text.slice(0, offset).split('\n').length - 1;
+        violations.push({ line, kind: 'forbidden_sql_column', token: match[1].toLowerCase() });
+      }
+    }
+
+    ts.forEachChild(node, visit);
+  }
+
+  visit(sourceFile);
+  return violations;
 }
