@@ -8,12 +8,18 @@
 - `src/server/` 零 `next/*`、`react` 依赖；`src/actions/` 独占 `'use server'` 与 `withProtectedAction` / `withProtectedForm`。
 - `src/ui/` 仅 `import type` 引用 `server`；`src/app/` 禁直连 `src/server/db`。
 
+## 核心工程原则（反过设计与风险分级）
+
+- **真踩坑再立规**：只把真实反复踩过的问题沉淀为机器守卫，不为假设的未来外循环提前造编排或重型汇报框架；同类风险只留确定性最高的一道门禁，不维护手工文件路径台账，不为验证脚本本身堆砌重型元设施。
+- **风险分级验证**：常规小改动（文案、局部 UI、单点修复）跑 `npm run check` 与定点测试即可提 PR；涉及权限、数据库迁移、状态机、只读契约或跨层结构的高风险改动，才启用独立对抗验证、状态机随机测试与 `npm run verify`。
+- **人工驱动 Issue → PR 闭环**：暂不建自动外循环与自动合入；由人工指定 GitHub Issue → 简短对齐影响面与边界 → 特性分支内循环实现并提 PR（涉 UI 按需附截图）→ 人工审核合并。
+
 ## 构建、校验与门禁
 
 - **内循环**：`npm run check`（`format:check` + `lint` + `typecheck` + `test:unit`；`typecheck` 执行 `next typegen && tsc --noEmit`，勿裸跑 `tsc`）。
 - **全量门禁**：`npm run verify`（含 `--skip-build`，校验 Node 24 与 `.next/dev/lock`，启库并跑 `check`→ 集成 →E2E→`build`）。
 - **Hook 与演练**：`npm run build`（`output: 'standalone'`）、`npm run db:migrate`；`.husky/pre-commit` 自动跑 `lint-staged` 与 `architecture-guards.test.ts` / `css-layers.test.ts`；`.github/workflows/ci.yml` 跑全套门禁；部署/备份/鉴权改动演练 `tests/ops/restore-credentials.sh kanban-restore-test-source-<id> kanban-restore-test-target-<id>`。
-- **变异、探针与证据**：`npm run test:mutate`（diff 增量变异，可选 `--scope integration`）；`npm run cli -- test seed|check-invariants`（硬隔离 `kanban_test`）；`npm run verify:evidence`（输出 `test-results/evidence/summary.md` 与双视口截图）。
+- **按需工具**：`npm run cli -- test seed|check-invariants`（硬隔离 `kanban_test`）；`npm run verify:evidence`（关键门禁汇总与按需双视口截图，支持 `--skip-screenshots` / `--screenshots-only` / `--routes`）；高危纯逻辑按需跑原生变异 `npm run test:mutate -- -m <file>`。
 
 ## 测试命令（单文件 / 单用例）
 
@@ -25,10 +31,11 @@
 
 ## 机器守卫与不可编码红线
 
-- **机器守卫**：分层 DAG、`'use server'` 边界与鉴权、UI/CSS-in-JS 禁令、Tailwind v4/`--ws-*`、CSS/内联样式/行数棘轮、迁移 SHA-256 及 OpenAPI 对齐由 `eslint.config.mjs`、`tests/unit/architecture-guards.test.ts`、`tests/unit/css-layers.test.ts` 与 `tests/arch/ratchet-baseline.json` 强制。
+- **机器守卫**：分层 DAG、零运行时环、`'use server'` 边界与鉴权、UI/CSS-in-JS 禁令、Tailwind v4/`--ws-*`、CSS/内联样式/行数棘轮、迁移 SHA-256 及 OpenAPI 对齐由 `eslint.config.mjs`、`tests/unit/architecture-guards.test.ts`、`tests/unit/css-layers.test.ts` 与 `tests/arch/ratchet-baseline.json` 强制。
 - **环境隔离**：Node 24（`engines.node: 24.x`），E2E 需 `npx playwright install chromium` 并停 `npm run dev`（`.next/dev` 锁）；`TEST_DATABASE_URL` 限本地 `127.0.0.1:55433/kanban_test`（`kanban_test` 角色，advisory lock `821445`），禁并发或连业务库。
 - **安全与产物**：`APP_BASE_URL` 须纯 origin，非 `development`/`test` 或非环回强要求 `https://`（仅在显式开启 `ALLOW_INSECURE_LAN_HTTP=1` 时允许生产态私有内网/环回纯 origin 使用 `http://`，公网域名/公网 IP 与 Docker `compose.yaml` 仍强制 `https://`）；`npm run admin:bootstrap` / `admin:reset-password` 禁 TTY，密码经 stdin 传入；禁改或提交 `.next*/`、`next-env.d.ts`、`*.tsbuildinfo`、`playwright-report/`、`test-results/`、`.stryker-tmp/`、`reports/`、`.env`。
 - **业务底线**：UI（`lang="zh-CN"`）与文档用中文；`db/migrations/` 只增不改并同步登记校验和；`statuses.category` 仅 `unstarted | started | completed`；受保护写操作事务内加锁，禁移除/停用最后一位有效管理员；`/api/v1/*` 与 `/api/mcp` 只读兼容且禁返邮箱、登录名、任务描述与凭据。
+- **园丁交付与 Git 卫生**：向人类交付（对话与 PR）只呈结果、验证状态与结构风险，禁复述代码实现与调试过程；PR 前在特性分支按逻辑整理 Commit 并同步 `origin/main`（仅用 `--force-with-lease`，禁对 `main` 变基/强推）。
 
 ## 关键文档索引
 
@@ -39,5 +46,4 @@
 - `docs/api/openapi.yaml`：`/api/v1/*` 只读契约与白名单
 - `docs/ai-integration.md`：只读令牌与 `/api/mcp`（仅 POST、无 SSE）
 - `docs/deployment.md`：Docker Compose + Caddy HTTPS 部署与恢复演练
-- `docs/verification-workflow.md`：30% 实现 / 70% 验证双角色工作流与 Verifier 模板
-- `tests/capability-map.json`：9 大业务能力域源码、测试、路由与造数索引
+- `docs/verification-workflow.md`：按风险分级的内循环验证工作流与 Verifier 模板
