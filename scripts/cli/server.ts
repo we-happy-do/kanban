@@ -1,5 +1,5 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
@@ -12,6 +12,12 @@ import {
 } from '../../src/lib/dev-config';
 import { configuredAppUrl, isPrivateLanOrLoopbackHost } from '../../src/server/accounts/auth';
 import { assertDbMutationAllowed, dbMigrate, dbStart, resolveDefaultDbTarget, resolveTargetDatabase } from './db';
+import {
+  findConflictingWorkspaceServers,
+  formatServerInstanceSummary,
+  inspectWorkspaceServers,
+  stopWorkspaceServers,
+} from './process';
 import { CliError, type DbTarget, type TargetDatabaseSpec } from './types';
 
 export type CliServerStartOptions = {
@@ -54,14 +60,6 @@ const BUILD_ID_REL = path.join('.next', 'BUILD_ID');
 
 const formatOriginHost = (host: string) => (host.includes(':') && !host.startsWith('[') ? `[${host}]` : host);
 const getEffectiveOriginPort = (url: URL) => (url.port ? Number(url.port) : url.protocol === 'https:' ? 443 : 80);
-
-function tryReadProc(targetPath: string, asRealPath = false): string {
-  try {
-    return asRealPath ? realpathSync(targetPath) : readFileSync(targetPath, 'utf8');
-  } catch {
-    return '';
-  }
-}
 
 function loadLaunchConfigFile(cwd: string, target: DbTarget, configPath: string | undefined): unknown {
   let targetPath: string | undefined;
@@ -235,30 +233,6 @@ export function prepareCliServerLaunch(options: CliServerStartOptions = {}): Pre
   };
 }
 
-function hasActiveNextDevLock(cwd: string): boolean {
-  const lockPath = path.join(cwd, '.next', 'dev', 'lock');
-  if (!existsSync(lockPath)) return false;
-  for (const cmd of ['fuser', 'lsof'] as const) {
-    const res = spawnSync(cmd, [lockPath], { stdio: 'ignore' });
-    if (!res.error && res.status === 0) return true;
-  }
-  const pgrepRes = spawnSync('pgrep', ['-f', 'next dev'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-  if (pgrepRes.error || pgrepRes.status !== 0) return false;
-
-  const realCwd = tryReadProc(cwd, true) || cwd;
-  const selfPid = String(process.pid);
-  for (const rawPid of (pgrepRes.stdout ?? '').split(/\r?\n/)) {
-    const pid = rawPid.trim();
-    if (!pid || pid === selfPid || !/^\d+$/.test(pid)) continue;
-    const procCwd = tryReadProc(`/proc/${pid}/cwd`, true);
-    if (procCwd === realCwd || procCwd.startsWith(`${realCwd}${path.sep}`)) return true;
-    const cmdline = tryReadProc(`/proc/${pid}/cmdline`).replace(/\0+/g, ' ').trim();
-    if (cmdline.includes(realCwd) && cmdline.includes('next') && cmdline.includes('dev') && !cmdline.includes('vitest'))
-      return true;
-  }
-  return false;
-}
-
 function startTrackedChild(
   command: string,
   args: string[],
@@ -279,14 +253,16 @@ function startTrackedChild(
   }
   const state = { terminated: false, receivedSignal: null as NodeJS.Signals | null };
   const exitAbort = new AbortController();
-  const forward = (signal: NodeJS.Signals) => {
-    state.receivedSignal = signal;
-    if (!child.killed && child.exitCode === null && child.signalCode === null) child.kill(signal);
+  const forward = (received: NodeJS.Signals, childSignal: NodeJS.Signals = received) => {
+    state.receivedSignal = received;
+    if (!child.killed && child.exitCode === null && child.signalCode === null) child.kill(childSignal);
   };
   const onSigint = () => forward('SIGINT');
   const onSigterm = () => forward('SIGTERM');
+  const onSighup = () => forward('SIGHUP', 'SIGTERM');
   process.on('SIGINT', onSigint);
   process.on('SIGTERM', onSigterm);
+  process.on('SIGHUP', onSighup);
 
   const exitPromise = new Promise<{ code: number; signal: NodeJS.Signals | null }>((resolve, reject) => {
     child.once('error', (error) => {
@@ -297,7 +273,8 @@ function startTrackedChild(
     child.once('exit', (code, signal) => {
       state.terminated = true;
       exitAbort.abort();
-      resolve({ code: signal ? (signal === 'SIGINT' ? 130 : signal === 'SIGTERM' ? 143 : 1) : (code ?? 1), signal });
+      const signalCode = signal === 'SIGINT' ? 130 : signal === 'SIGTERM' ? 143 : signal === 'SIGHUP' ? 129 : 1;
+      resolve({ code: signal ? signalCode : (code ?? 1), signal });
     });
   });
   exitPromise.catch(() => undefined);
@@ -306,6 +283,7 @@ function startTrackedChild(
     exitAbort.abort();
     process.off('SIGINT', onSigint);
     process.off('SIGTERM', onSigterm);
+    process.off('SIGHUP', onSighup);
   };
   return { child, state, exitAbort, exitPromise, cleanup };
 }
@@ -472,6 +450,37 @@ export async function startCliServer(options: CliServerStartOptions = {}): Promi
   if (!options.noDb) dbStart(cwd, launch.target.target, dbOpts);
   if (!options.noMigrate) dbMigrate(cwd, launch.target.target, dbOpts);
 
+  const serverStatus = inspectWorkspaceServers(cwd, { port: launch.resolved.port });
+  if (serverStatus.portConflict) {
+    const { port, pid, command } = serverStatus.portConflict;
+    throw new CliError(
+      1,
+      'port_in_use_external',
+      `目标端口 ${port} 已被非当前工作区的外部进程占用（${pid ? `PID ${pid}, ` : ''}${command}）。请修改端口或手动停止该进程后再启动。`,
+    );
+  }
+  const conflicts = findConflictingWorkspaceServers(serverStatus, launch.mode, launch.resolved.port);
+  if (launch.mode === 'dev' && (serverStatus.devLock.active || conflicts.some((c) => c.mode === 'dev'))) {
+    const devConflicts = conflicts.filter((c) => c.mode === 'dev');
+    const detail =
+      devConflicts.length > 0
+        ? devConflicts.map(formatServerInstanceSummary).join('；')
+        : `PID ${serverStatus.devLock.holderPids.join(', ')}`;
+    throw new CliError(
+      1,
+      'dev_lock_active',
+      `检测到当前工作区已有 next dev 正在运行并占用 .next/dev/lock（${detail}）。请先停止现有开发服务（可执行 npm run cli -- server stop --mode dev）后再启动。`,
+    );
+  }
+  if (conflicts.length > 0) {
+    throw new CliError(
+      1,
+      'server_port_in_use',
+      `目标端口 ${launch.resolved.port} 已被当前工作区其他服务占用（${conflicts.map(formatServerInstanceSummary).join('；')}）。请先停止旧服务（可执行 npm run cli -- server stop --port ${launch.resolved.port}）后再启动。`,
+    );
+  }
+  if (launch.mode === 'dev' && serverStatus.devLock.stale) await stopWorkspaceServers(cwd, { mode: 'dev' });
+
   if (launch.mode === 'prod') {
     if (launch.needsBuild || options.build) await runProductionBuild(cwd, options);
     syncStandaloneAssets(cwd);
@@ -482,12 +491,6 @@ export async function startCliServer(options: CliServerStartOptions = {}): Promi
         '找不到完整的 standalone 生产构建产物，请先执行 npm run build。',
       );
     }
-  } else if (hasActiveNextDevLock(cwd)) {
-    throw new CliError(
-      1,
-      'dev_lock_active',
-      '检测到当前工作区已有 next dev 正在运行并占用 .next/dev/lock，请先停止现有开发服务后再启动。',
-    );
   }
 
   return spawnServerProcess(cwd, launch, options);
