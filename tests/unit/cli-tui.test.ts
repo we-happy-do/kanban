@@ -41,6 +41,8 @@ async function setupTuiHarness(options: {
   confirmQueue?: unknown[];
   serverStatuses: WorkspaceServerStatus[];
   stopResult?: StopWorkspaceServersResult;
+  stopError?: Error;
+  cleanStaleResult?: boolean;
 }) {
   setTTY(true);
   const notes: Array<{ message: string; title?: string }> = [];
@@ -48,6 +50,8 @@ async function setupTuiHarness(options: {
   const confirmCalls: Array<{ message: string }> = [];
   const logErrors: string[] = [];
   const logSuccesses: string[] = [];
+  const logWarns: string[] = [];
+  const spinnerStops: string[] = [];
   const dbStartMock = vi.fn();
   const dbMigrateMock = vi.fn();
   const startCliServerMock = vi.fn(async () => 0);
@@ -58,16 +62,19 @@ async function setupTuiHarness(options: {
     statusIdx += 1;
     return s;
   });
-  const stopMock = vi.fn(
-    async (): Promise<StopWorkspaceServersResult> =>
+  const stopMock = vi.fn(async (): Promise<StopWorkspaceServersResult> => {
+    if (options.stopError) throw options.stopError;
+    return (
       options.stopResult ?? {
         mode: 'dev',
         stopped: [],
         forcedKillPids: [],
         remaining: [],
         cleanedStaleLock: false,
-      },
-  );
+      }
+    );
+  });
+  const cleanStaleMock = vi.fn(() => options.cleanStaleResult ?? true);
 
   const selectQueue = [...options.selectQueue];
   const confirmQueue = [...(options.confirmQueue ?? [])];
@@ -91,13 +98,13 @@ async function setupTuiHarness(options: {
     }),
     text: vi.fn(async () => ''),
     password: vi.fn(async () => ''),
-    spinner: () => ({ start: vi.fn(), stop: vi.fn() }),
+    spinner: () => ({ start: vi.fn(), stop: vi.fn((msg?: string) => spinnerStops.push(msg ?? '')) }),
     log: {
       step: vi.fn(),
       info: vi.fn(),
       success: vi.fn((msg: string) => logSuccesses.push(msg)),
       error: vi.fn((msg: string) => logErrors.push(msg)),
-      warn: vi.fn(),
+      warn: vi.fn((msg: string) => logWarns.push(msg)),
     },
   }));
   vi.doMock('../../scripts/cli/db', async (importOriginal) => {
@@ -130,6 +137,7 @@ async function setupTuiHarness(options: {
       ...orig,
       inspectWorkspaceServers: inspectMock,
       stopWorkspaceServers: stopMock,
+      cleanStaleDevLock: cleanStaleMock,
     };
   });
 
@@ -141,11 +149,14 @@ async function setupTuiHarness(options: {
     confirmCalls,
     logErrors,
     logSuccesses,
+    logWarns,
+    spinnerStops,
     dbStartMock,
     dbMigrateMock,
     startCliServerMock,
     inspectMock,
     stopMock,
+    cleanStaleMock,
   };
 }
 
@@ -263,7 +274,7 @@ describe('cli-tui: workspace server status, dynamic stop menu & launch conflict 
     expect(h.stopMock).toHaveBeenCalledWith(dir, { mode: 'prod' });
   });
 
-  it('offers stale lock cleanup action when no server runs but stale .next/dev/lock exists', async () => {
+  it('offers stale lock cleanup via cleanStaleDevLock without signaling and warns when cleanup fails', async () => {
     const dir = makeDir();
     const staleStatus = makeIdleStatus(dir, {
       devLock: {
@@ -277,12 +288,21 @@ describe('cli-tui: workspace server status, dynamic stop menu & launch conflict 
     const h = await setupTuiHarness({
       selectQueue: ['stop_server', 'exit'],
       serverStatuses: [staleStatus, makeIdleStatus(dir)],
-      stopResult: { mode: 'dev', stopped: [], forcedKillPids: [], remaining: [], cleanedStaleLock: true },
+      cleanStaleResult: true,
     });
 
     expect(await h.runTui({ repoRoot: dir })).toBe(0);
     expect(h.selectCalls[0]?.options[1]?.label).toContain('.next/dev/lock');
-    expect(h.stopMock).toHaveBeenCalledWith(dir, { mode: 'dev' });
+    expect(h.cleanStaleMock).toHaveBeenCalledWith(dir);
+    expect(h.stopMock).not.toHaveBeenCalled();
+
+    const hFail = await setupTuiHarness({
+      selectQueue: ['stop_server', 'exit'],
+      serverStatuses: [staleStatus, staleStatus],
+      cleanStaleResult: false,
+    });
+    expect(await hFail.runTui({ repoRoot: dir })).toBe(0);
+    expect(hFail.logWarns.join('\n')).toContain('.next/dev/lock');
   });
 
   it('prompts to stop conflicting workspace server on launch (confirm stops & launches; decline returns without touching DB)', async () => {
@@ -339,5 +359,70 @@ describe('cli-tui: workspace server status, dynamic stop menu & launch conflict 
     expect(h.logErrors.join('\n')).toContain('9001');
     expect(h.stopMock).not.toHaveBeenCalled();
     expect(h.startCliServerMock).not.toHaveBeenCalled();
+  });
+
+  it('handles dev launch conflicting with both dev and same-port prod, remaining failures, and spinner exception cleanup', async () => {
+    const dir = makeDir({ mode: 'dev', port: 3000 });
+    const bothConflict = makeIdleStatus(dir, {
+      running: true,
+      instances: [
+        {
+          mode: 'dev',
+          kind: 'next-dev',
+          pid: 1101,
+          childPids: [],
+          ports: [3005],
+          holdsDevLock: true,
+          command: 'node next dev',
+        },
+        {
+          mode: 'prod',
+          kind: 'standalone',
+          pid: 1102,
+          childPids: [],
+          ports: [3000],
+          holdsDevLock: false,
+          command: 'node .next/standalone/server.js',
+        },
+      ],
+    });
+
+    const hDev = await setupTuiHarness({
+      selectQueue: ['start'],
+      confirmQueue: [true],
+      serverStatuses: [bothConflict, bothConflict],
+      stopResult: { mode: 'dev', stopped: [], forcedKillPids: [], remaining: [], cleanedStaleLock: true },
+    });
+    expect(await hDev.runTui({ repoRoot: dir })).toBe(0);
+    expect(hDev.stopMock).toHaveBeenCalledWith(dir, { mode: 'dev' });
+    expect(hDev.stopMock).toHaveBeenCalledWith(dir, { mode: 'prod', port: 3000 });
+    expect(hDev.startCliServerMock).toHaveBeenCalledTimes(1);
+
+    // Remaining non-empty aborts launch and reports error
+    const hRem = await setupTuiHarness({
+      selectQueue: ['start', 'exit'],
+      confirmQueue: [true],
+      serverStatuses: [bothConflict, bothConflict, bothConflict],
+      stopResult: {
+        mode: 'dev',
+        stopped: [],
+        forcedKillPids: [1101],
+        remaining: [bothConflict.instances[0]],
+        cleanedStaleLock: false,
+      },
+    });
+    expect(await hRem.runTui({ repoRoot: dir })).toBe(0);
+    expect(hRem.logErrors.join('\n')).toContain('1101');
+    expect(hRem.startCliServerMock).not.toHaveBeenCalled();
+
+    // Exception during stopWorkspaceServers still closes spinner cleanly
+    const hErr = await setupTuiHarness({
+      selectQueue: ['stop_server', 'dev', 'exit'],
+      serverStatuses: [bothConflict, bothConflict],
+      stopError: new Error('unexpected stop boom'),
+    });
+    expect(await hErr.runTui({ repoRoot: dir })).toBe(0);
+    expect(hErr.spinnerStops.length).toBeGreaterThan(0);
+    expect(hErr.logErrors.join('\n')).toContain('unexpected stop boom');
   });
 });

@@ -13,10 +13,10 @@ import {
 import { configuredAppUrl, isPrivateLanOrLoopbackHost } from '../../src/server/accounts/auth';
 import { assertDbMutationAllowed, dbMigrate, dbStart, resolveDefaultDbTarget, resolveTargetDatabase } from './db';
 import {
+  cleanStaleDevLock,
   findConflictingWorkspaceServers,
   formatServerInstanceSummary,
   inspectWorkspaceServers,
-  stopWorkspaceServers,
 } from './process';
 import { CliError, type DbTarget, type TargetDatabaseSpec } from './types';
 
@@ -273,8 +273,9 @@ function startTrackedChild(
     child.once('exit', (code, signal) => {
       state.terminated = true;
       exitAbort.abort();
-      const signalCode = signal === 'SIGINT' ? 130 : signal === 'SIGTERM' ? 143 : signal === 'SIGHUP' ? 129 : 1;
-      resolve({ code: signal ? signalCode : (code ?? 1), signal });
+      const eff = signal === 'SIGTERM' && state.receivedSignal === 'SIGHUP' ? 'SIGHUP' : signal;
+      const sigCode = eff === 'SIGINT' ? 130 : eff === 'SIGTERM' ? 143 : eff === 'SIGHUP' ? 129 : 1;
+      resolve({ code: signal ? sigCode : (code ?? 1), signal });
     });
   });
   exitPromise.catch(() => undefined);
@@ -479,7 +480,7 @@ export async function startCliServer(options: CliServerStartOptions = {}): Promi
       `目标端口 ${launch.resolved.port} 已被当前工作区其他服务占用（${conflicts.map(formatServerInstanceSummary).join('；')}）。请先停止旧服务（可执行 npm run cli -- server stop --port ${launch.resolved.port}）后再启动。`,
     );
   }
-  if (launch.mode === 'dev' && serverStatus.devLock.stale) await stopWorkspaceServers(cwd, { mode: 'dev' });
+  if (launch.mode === 'dev' && serverStatus.devLock.stale) cleanStaleDevLock(cwd);
 
   if (launch.mode === 'prod') {
     if (launch.needsBuild || options.build) await runProductionBuild(cwd, options);

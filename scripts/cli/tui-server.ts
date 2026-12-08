@@ -1,6 +1,7 @@
 import { confirm, isCancel, log, select, spinner } from '@clack/prompts';
 import type { ResolvedServerConfig } from '../../src/lib/dev-config';
 import {
+  cleanStaleDevLock,
   findConflictingWorkspaceServers,
   formatServerInstanceSummary,
   inspectWorkspaceServers,
@@ -35,15 +36,21 @@ export async function resolveLaunchConflicts(repoRoot: string, resolved: Resolve
     const s = spinner();
     s.start('正在停止冲突服务...');
     const remaining = [];
-    if (resolved.mode === 'dev') {
-      if (conflicts.some((c) => c.mode === 'dev')) {
-        remaining.push(...(await stopWorkspaceServers(repoRoot, { mode: 'dev' })).remaining);
+    try {
+      if (resolved.mode === 'dev') {
+        if (conflicts.some((c) => c.mode === 'dev')) {
+          remaining.push(...(await stopWorkspaceServers(repoRoot, { mode: 'dev' })).remaining);
+        }
+        if (conflicts.some((c) => c.mode === 'prod' && c.ports.includes(resolved.port))) {
+          remaining.push(...(await stopWorkspaceServers(repoRoot, { mode: 'prod', port: resolved.port })).remaining);
+        }
+      } else {
+        remaining.push(...(await stopWorkspaceServers(repoRoot, { mode: 'all', port: resolved.port })).remaining);
       }
-      if (conflicts.some((c) => c.mode === 'prod' && c.ports.includes(resolved.port))) {
-        remaining.push(...(await stopWorkspaceServers(repoRoot, { mode: 'prod', port: resolved.port })).remaining);
-      }
-    } else {
-      remaining.push(...(await stopWorkspaceServers(repoRoot, { mode: 'all', port: resolved.port })).remaining);
+    } catch (error) {
+      s.stop('停止旧服务失败');
+      log.error(error instanceof Error ? error.message : String(error));
+      return false;
     }
     if (remaining.length > 0) {
       s.stop('停止旧服务失败');
@@ -52,7 +59,7 @@ export async function resolveLaunchConflicts(repoRoot: string, resolved: Resolve
     }
     s.stop('旧服务已停止');
   } else if (resolved.mode === 'dev' && status.devLock.stale) {
-    await stopWorkspaceServers(repoRoot, { mode: 'dev' });
+    cleanStaleDevLock(repoRoot);
   }
   return true;
 }
@@ -62,8 +69,11 @@ export async function resolveLaunchConflicts(repoRoot: string, resolved: Resolve
  */
 export async function handleStopServer(repoRoot: string, serverStatus: WorkspaceServerStatus): Promise<void> {
   if (!serverStatus.running && serverStatus.devLock.stale) {
-    const res = await stopWorkspaceServers(repoRoot, { mode: 'dev' });
-    if (res.cleanedStaleLock) log.success('已清理残留的 .next/dev/lock 锁文件。');
+    if (cleanStaleDevLock(repoRoot)) {
+      log.success('已清理残留的 .next/dev/lock 锁文件。');
+    } else {
+      log.warn('未能清理 .next/dev/lock（可能已被新启动的 dev 服务占用，或无权删除），请查看最新状态。');
+    }
     return;
   }
 
@@ -96,7 +106,14 @@ export async function handleStopServer(repoRoot: string, serverStatus: Workspace
 
   const s = spinner();
   s.start('正在停止服务...');
-  const res = await stopWorkspaceServers(repoRoot, { mode: targetMode });
+  let res;
+  try {
+    res = await stopWorkspaceServers(repoRoot, { mode: targetMode });
+  } catch (error) {
+    s.stop('服务停止失败');
+    log.error(error instanceof Error ? error.message : String(error));
+    return;
+  }
   if (res.remaining.length > 0) {
     s.stop('服务停止失败');
     log.error(`以下服务未能停止：${res.remaining.map(formatServerInstanceSummary).join('；')}`);

@@ -25,6 +25,7 @@ import {
 } from './cli/db';
 import { detectLanIpv4Addresses } from './cli/network';
 import {
+  formatExternalPortConflictLine,
   formatServerInstanceSummary,
   formatWorkspaceServerStatusLine,
   inspectWorkspaceServers,
@@ -259,9 +260,7 @@ async function handleStatus(ctx: RuntimeCtx): Promise<number> {
     server,
     detectedLanIps,
   };
-  const conflictLine = server.portConflict
-    ? `端口冲突：端口 ${server.portConflict.port} 已被外部进程占用（${server.portConflict.pid ? `PID ${server.portConflict.pid}, ` : ''}${server.portConflict.command}）`
-    : null;
+  const conflictLine = server.portConflict ? formatExternalPortConflictLine(server.portConflict) : null;
   const text = [
     ...databases.map(
       (d) =>
@@ -379,7 +378,7 @@ async function handleLaunch(ctx: RuntimeCtx): Promise<number> {
   }
   const target = resolveSingleTarget(ctx, 'launch');
   assertDbMutationAllowed(target, { allowDevDb: ctx.options.allowDevDb, env: ctx.env });
-  const serverOpts = toServerOptions(ctx, target, { noDb: true, noMigrate: true });
+  const serverOpts = toServerOptions(ctx, target, { noDb: true, noMigrate: true }, 'launch');
   prepareCliServerLaunch(serverOpts);
   dbStart(ctx.repoRoot, target, { allowDevDb: ctx.options.allowDevDb, env: ctx.env });
   dbMigrate(ctx.repoRoot, target, { allowDevDb: ctx.options.allowDevDb, env: ctx.env });
@@ -491,13 +490,18 @@ async function handleServer(sub: string | undefined, ctx: RuntimeCtx): Promise<n
     return code;
   }
   if (sub === 'status') {
-    const port = ctx.options.port ?? loadConfigState(ctx).resolved.port;
+    let port = ctx.options.port;
+    if (port === undefined) {
+      try {
+        port = loadConfigState(ctx).resolved.port;
+      } catch {
+        port = undefined;
+      }
+    }
     const server = inspectWorkspaceServers(ctx.repoRoot, { mode: ctx.options.mode ?? 'all', port });
     const lines = [formatWorkspaceServerStatusLine(server)];
     if (server.portConflict) {
-      lines.push(
-        `端口冲突：端口 ${server.portConflict.port} 已被外部进程占用（${server.portConflict.pid ? `PID ${server.portConflict.pid}, ` : ''}${server.portConflict.command}）`,
-      );
+      lines.push(formatExternalPortConflictLine(server.portConflict));
     }
     emitResult(ctx, { server }, lines.join('\n'));
     return 0;

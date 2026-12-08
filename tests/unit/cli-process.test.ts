@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  cleanStaleDevLock,
   findConflictingWorkspaceServers,
+  formatExternalPortConflictLine,
   formatServerInstanceSummary,
   formatWorkspaceServerStatusLine,
   hasActiveNextDevLock,
@@ -391,6 +393,179 @@ describe('cli-process: workspace dev/prod inspection & grouping', () => {
     const selfWtStatus = inspectWorkspaceServers(selfWt, { port: 3300, deps: selfWtDeps });
     expect(selfWtStatus.running).toBe(true);
     expect(selfWtStatus.instances.map((i) => i.pid)).toEqual([7002]);
+  });
+
+  it('ignores non-runtime commands (rg, grep, vim, cat, sh -c) and validates ps -ww flag', () => {
+    const repoRoot = '/srv/kanban';
+    const psCalls: Array<readonly string[]> = [];
+    const baseDeps = createMockDeps({
+      psLines: [
+        '8001 1 rg next-server scripts/',
+        '8002 1 grep next-server docs/notes.md',
+        '8003 1 vim .next/standalone/server.js',
+        '8004 1 cat .next/standalone/server.js',
+        '8005 1 sh -c "node node_modules/next/dist/bin/next dev"',
+        '8006 1 bash -c "next start --port 3000"',
+        '8007 1 node --max-old-space-size=4096 .next/standalone/server.js',
+        '8008 1 env node node_modules/.bin/next dev --port 3001',
+      ],
+      procCwds: {
+        8001: repoRoot,
+        8002: repoRoot,
+        8003: repoRoot,
+        8004: repoRoot,
+        8005: repoRoot,
+        8006: repoRoot,
+        8007: repoRoot,
+        8008: repoRoot,
+      },
+      lsofListenOutput: ['p8007', 'n127.0.0.1:3000', 'p8008', 'n127.0.0.1:3001'].join('\n'),
+    });
+    const origSpawn = baseDeps.spawnSync!;
+    const deps: Partial<ProcessProbeDeps> = {
+      ...baseDeps,
+      spawnSync: (cmd, args) => {
+        if (cmd === 'ps') psCalls.push(args);
+        return origSpawn(cmd, args);
+      },
+    };
+
+    const status = inspectWorkspaceServers(repoRoot, { deps });
+    expect(psCalls[0]).toEqual(['-ww', '-eo', 'pid=,ppid=,args=']);
+    expect(status.instances.map((i) => ({ pid: i.pid, mode: i.mode, kind: i.kind }))).toEqual([
+      { pid: 8007, mode: 'prod', kind: 'standalone' },
+      { pid: 8008, mode: 'dev', kind: 'next-dev' },
+    ]);
+  });
+
+  it('handles spaces in workspace/execPath, symlinked cwd, sibling worktree prefix overlap, and shared node_modules', () => {
+    const spaceRoot = '/Users/Alice Smith/my kanban';
+    const spaceDeps = createMockDeps({
+      psLines: [
+        `8101 1 /Users/Alice Smith/fnm/bin/node ${spaceRoot}/.next/standalone/server.js`,
+        `8102 1 /Users/Alice Smith/fnm/bin/node ${spaceRoot}/node_modules/.bin/next dev --port 3001`,
+      ],
+      procCwds: { 8101: spaceRoot, 8102: spaceRoot },
+    });
+    expect(inspectWorkspaceServers(spaceRoot, { deps: spaceDeps }).instances.map((i) => i.pid)).toEqual([8101, 8102]);
+
+    // Symlinked cwd (/var/folders -> /private/var/folders)
+    const linkRoot = '/var/folders/x/kanban';
+    const realRoot = '/private/var/folders/x/kanban';
+    const symDeps = createMockDeps({
+      psLines: [`8201 1 node ${linkRoot}/.next/standalone/server.js`],
+      procCwds: { 8201: realRoot },
+    });
+    symDeps.realpathSync = (p: string) => p.replace(/^\/var\/folders/, '/private/var/folders');
+    expect(inspectWorkspaceServers(linkRoot, { deps: symDeps }).instances.map((i) => i.pid)).toEqual([8201]);
+
+    // Sibling worktree prefix overlap (.worktrees/feat-a vs .worktrees/feat-a-2)
+    const wtA = '/srv/kanban/.worktrees/feat-a';
+    const wtA2 = '/srv/kanban/.worktrees/feat-a-2';
+    const siblingDeps = createMockDeps({
+      psLines: [`8301 1 tsx ${wtA2}/scripts/cli.ts server start --mode prod`, '8302 8301 next-server (v16.4.6)'],
+      procCwds: { 8301: wtA, 8302: wtA },
+    });
+    expect(inspectWorkspaceServers(wtA, { deps: siblingDeps }).instances).toEqual([]);
+
+    // Known non-workspace procCwd with shared symlinked node_modules
+    const sharedDeps = createMockDeps({
+      psLines: ['8401 1 node /srv/kanban/node_modules/next/dist/bin/next dev --port 3000'],
+      procCwds: { 8401: '/srv/other-app' },
+    });
+    expect(inspectWorkspaceServers('/srv/kanban', { deps: sharedDeps }).instances).toEqual([]);
+  });
+
+  it('cleanStaleDevLock deletes only confirmed stale lock without signaling, and supports fuser fallback & child SIGTERM', async () => {
+    const repoRoot = '/srv/kanban';
+    const killMock = vi.fn();
+    const rmMock = vi.fn();
+
+    // Active holder via fuser fallback with trailing access letters -> cleanStaleDevLock returns false & never kills
+    const activeDeps = createMockDeps({
+      lockExists: true,
+      lsofLockPids: undefined,
+      fuserLockPids: undefined,
+      psLines: ['8501 1 next-server (v16.4.6)'],
+      procCwds: { 8501: repoRoot },
+      kill: killMock,
+      rmSync: rmMock,
+    });
+    const origSpawn = activeDeps.spawnSync!;
+    activeDeps.spawnSync = (cmd, args) => {
+      if (cmd === 'fuser') return makeSpawnResult('8501e', 0);
+      return origSpawn(cmd, args);
+    };
+    expect(inspectWorkspaceServers(repoRoot, { deps: activeDeps }).devLock.holderPids).toEqual([8501]);
+    expect(cleanStaleDevLock(repoRoot, activeDeps)).toBe(false);
+    expect(killMock).not.toHaveBeenCalled();
+    expect(rmMock).not.toHaveBeenCalled();
+
+    // Stale lock -> cleanStaleDevLock deletes lock without signaling
+    const staleDeps = createMockDeps({ lockExists: true, psLines: [], kill: killMock, rmSync: rmMock });
+    expect(cleanStaleDevLock(repoRoot, staleDeps)).toBe(true);
+    expect(killMock).not.toHaveBeenCalled();
+    expect(rmMock).toHaveBeenCalledWith(path.join(repoRoot, '.next', 'dev', 'lock'), { force: true });
+
+    // Parent exits on SIGTERM while child survives -> immediately forwards SIGTERM to child; EPERM leaves remaining
+    const alive = new Set<number>([8601, 8602]);
+    const signals: Array<[number, string | number | undefined]> = [];
+    const childKill: ProcessProbeDeps['kill'] = (pid, sig) => {
+      signals.push([pid, sig]);
+      if (sig === 0) {
+        if (!alive.has(pid)) {
+          const err = new Error('ESRCH') as NodeJS.ErrnoException;
+          err.code = 'ESRCH';
+          throw err;
+        }
+        return;
+      }
+      if (pid === 8601 && sig === 'SIGTERM') alive.delete(8601);
+      if (pid === 8602 && sig === 'SIGTERM') alive.delete(8602);
+    };
+    const treeDeps = createMockDeps({
+      psLines: ['8601 1 node node_modules/next/dist/bin/next dev --port 3000', '8602 8601 next-server (v16.4.6)'],
+      procCwds: { 8601: repoRoot, 8602: repoRoot },
+      kill: childKill,
+    });
+    const res = await stopWorkspaceServers(repoRoot, { mode: 'dev', timeoutMs: 2_000, deps: treeDeps });
+    expect(res.stopped.map((i) => i.pid)).toEqual([8601]);
+    expect(res.forcedKillPids).toEqual([]);
+    expect(signals).toContainEqual([8602, 'SIGTERM']);
+
+    // EPERM on kill leaves process in remaining
+    const epermKill: ProcessProbeDeps['kill'] = (_pid, sig) => {
+      const err = new Error('EPERM') as NodeJS.ErrnoException;
+      err.code = 'EPERM';
+      if (sig === 0 || sig === 'SIGTERM' || sig === 'SIGKILL') throw err;
+    };
+    const epermDeps = createMockDeps({
+      psLines: ['8701 1 node .next/standalone/server.js'],
+      procCwds: { 8701: repoRoot },
+      kill: epermKill,
+    });
+    const epermRes = await stopWorkspaceServers(repoRoot, { mode: 'prod', timeoutMs: 50, deps: epermDeps });
+    expect(epermRes.remaining.map((i) => i.pid)).toEqual([8701]);
+
+    // Ancestor PID listening on target port is STILL reported as read-only portConflict (never killed)
+    const ancDeps = createMockDeps({
+      selfPid: 101,
+      psLines: ['100 1 node host-wrapper.js', '101 100 tsx scripts/cli.ts server status'],
+      lsofListenOutput: ['p100', 'n127.0.0.1:3000'].join('\n'),
+    });
+    expect(inspectWorkspaceServers(repoRoot, { port: 3000, deps: ancDeps }).portConflict).toEqual({
+      port: 3000,
+      pid: 100,
+      command: 'node host-wrapper.js',
+    });
+
+    // External port conflict formatter
+    expect(formatExternalPortConflictLine({ port: 3000, pid: 100, command: 'caddy' })).toBe(
+      '端口冲突：端口 3000 已被外部进程占用（PID 100, caddy）',
+    );
+    expect(formatExternalPortConflictLine({ port: 55432, pid: null, command: '外部进程（其他用户或系统服务）' })).toBe(
+      '端口冲突：端口 55432 已被外部进程占用（外部进程（其他用户或系统服务））',
+    );
   });
 });
 

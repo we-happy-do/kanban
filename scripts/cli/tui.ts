@@ -14,7 +14,12 @@ import { isPrivateLanOrLoopbackHost } from '../../src/server/accounts/auth';
 import { adminInit, adminResetPassword, adminStatus } from './admin';
 import { dbMigrate, dbStart, dbStatus, dbStop, resolveDefaultDbTarget } from './db';
 import { detectLanIpv4Addresses } from './network';
-import { formatServerInstanceSummary, formatWorkspaceServerStatusLine, inspectWorkspaceServers } from './process';
+import {
+  formatExternalPortConflictLine,
+  formatServerInstanceSummary,
+  formatWorkspaceServerStatusLine,
+  inspectWorkspaceServers,
+} from './process';
 import { hasStandaloneBuild, startCliServer } from './server';
 import { handleStopServer, resolveLaunchConflicts } from './tui-server';
 import type { DbStatusEntry, DbTarget } from './types';
@@ -160,11 +165,7 @@ async function renderStatusPanel(repoRoot: string, configPath: string) {
     dbError ? `数据库状态获取失败：${dbError}` : formatDbLine('业务库 postgres', devDb, 55432),
     ...(dbError ? [] : [formatDbLine('测试库 postgres-test', testDb, 55433)]),
     formatWorkspaceServerStatusLine(serverStatus),
-    ...(serverStatus.portConflict
-      ? [
-          `端口冲突：端口 ${serverStatus.portConflict.port} 已被外部进程占用（${serverStatus.portConflict.pid ? `PID ${serverStatus.portConflict.pid}, ` : ''}${serverStatus.portConflict.command}）`,
-        ]
-      : []),
+    ...(serverStatus.portConflict ? [formatExternalPortConflictLine(serverStatus.portConflict)] : []),
     `管理员账户：${adminSummary}`,
     `当前配置：mode=${resolved.mode} · 监听 ${resolved.hostname}:${resolved.port} · 访问 ${resolved.appBaseUrl}`,
     `生产构建产物：${built ? '已构建 (.next/standalone)' : '需构建'}`,

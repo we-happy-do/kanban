@@ -314,10 +314,12 @@ describe('cli-server: startCliServer runtime guards, lock detection, readyFile &
     mkdirSync(nextBinDir, { recursive: true });
     writeFileSync(path.join(nextBinDir, 'next'), 'process.exit(1);\n', 'utf8');
 
+    const freePort = await getFreePort();
     const baseOpts: CliServerStartOptions = {
       cwd: dir,
       target: 'test',
       mode: 'dev',
+      port: freePort,
       noDb: true,
       noMigrate: true,
       quiet: true,
@@ -477,6 +479,37 @@ describe('cli-server: startCliServer runtime guards, lock detection, readyFile &
     await waitForFile(readyFile);
     process.emit('SIGHUP', 'SIGHUP');
     expect(await serverPromise).toBe(0);
+    expect(process.listenerCount('SIGHUP')).toBe(sighupBefore);
+
+    // Child that does not catch SIGTERM dies from forwarded signal and resolves 129 (SIGHUP)
+    const port2 = await getFreePort();
+    writeStubStandalone(
+      dir,
+      [
+        "const http = require('node:http');",
+        'const server = http.createServer((req, res) => {',
+        "  if (req.url === '/api/health') { res.writeHead(200); res.end('ok'); return; }",
+        '  res.writeHead(404); res.end();',
+        '});',
+        "server.listen(Number(process.env.PORT), '127.0.0.1');",
+      ].join('\n'),
+    );
+    const readyFile2 = path.join(dir, 'tmp', 'sighup-raw-ready.json');
+    const serverPromise2 = startCliServer({
+      cwd: dir,
+      target: 'test',
+      mode: 'prod',
+      port: port2,
+      allowInsecureLanHttp: true,
+      noDb: true,
+      noMigrate: true,
+      quiet: true,
+      readyFile: readyFile2,
+      env: {},
+    });
+    await waitForFile(readyFile2);
+    process.emit('SIGHUP', 'SIGHUP');
+    expect(await serverPromise2).toBe(129);
     expect(process.listenerCount('SIGHUP')).toBe(sighupBefore);
   });
 

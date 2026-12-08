@@ -802,8 +802,18 @@ describe('cli-parser: server status/stop, status server summary & --mode all val
     for (const argv of invalidCases) {
       const col = createCollector();
       expect(await runCli(argv, col.context), argv.join(' ')).toBe(2);
-      expect(parseSingleJsonLine(col.stdoutLines)).toMatchObject({ ok: false, code: 'invalid_arguments' });
+      const parsed = parseSingleJsonLine(col.stdoutLines);
+      expect(parsed).toMatchObject({ ok: false, code: 'invalid_arguments' });
+      if (argv[0] === 'launch') {
+        expect(String(parsed.message)).toContain('launch');
+      }
     }
+
+    // Corrupt config.json should not block server status when --port is omitted
+    writeFileSync(cfg, '{not-valid-json', 'utf8');
+    const degradedCol = createCollector();
+    expect(await runCli(['server', 'status', '--config', cfg, '--json'], degradedCol.context)).toBe(0);
+    expect(parseSingleJsonLine(degradedCol.stdoutLines)).toMatchObject({ ok: true, server: expect.any(Object) });
 
     const unknownCol = createCollector();
     expect(await runCli(['server', 'foo', '--json'], unknownCol.context)).toBe(2);
