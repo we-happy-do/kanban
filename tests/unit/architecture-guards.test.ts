@@ -15,6 +15,7 @@ import {
   countCssPropertiesDeclarations,
   countFileLines,
   findCrossLayerCycles,
+  findFileRuntimeCycles,
   findInlineUseServerDirectives,
   hasUseServerDirective,
   listFiles,
@@ -916,6 +917,115 @@ describe('6 层单向依赖 DAG 与无环守卫', () => {
         `检测到跨层运行时循环依赖：${cycle.join(' -> ')}。请拆分共享契约到 src/shared/ 或消除逆向引用以保持 6 层无环 DAG。`,
       );
     }
+
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+
+  it('enforces_zero_file_level_runtime_cycles_across_src', () => {
+    expect(
+      findFileRuntimeCycles([
+        {
+          from: 'src/server/a.ts',
+          to: 'src/server/b.ts',
+          fromLayer: 'server',
+          toLayer: 'server',
+          specifier: './b',
+          isTypeOnly: false,
+          line: 1,
+        },
+        {
+          from: 'src/server/b.ts',
+          to: 'src/server/a.ts',
+          fromLayer: 'server',
+          toLayer: 'server',
+          specifier: './a',
+          isTypeOnly: false,
+          line: 1,
+        },
+      ]),
+    ).toEqual([['src/server/a.ts', 'src/server/b.ts', 'src/server/a.ts']]);
+
+    expect(
+      findFileRuntimeCycles([
+        {
+          from: 'src/server/a.ts',
+          to: 'src/server/b.ts',
+          fromLayer: 'server',
+          toLayer: 'server',
+          specifier: './b',
+          isTypeOnly: false,
+          line: 1,
+        },
+        {
+          from: 'src/server/b.ts',
+          to: 'src/server/c.ts',
+          fromLayer: 'server',
+          toLayer: 'server',
+          specifier: './c',
+          isTypeOnly: false,
+          line: 1,
+        },
+        {
+          from: 'src/server/c.ts',
+          to: 'src/server/a.ts',
+          fromLayer: 'server',
+          toLayer: 'server',
+          specifier: './a',
+          isTypeOnly: false,
+          line: 1,
+        },
+      ]),
+    ).toEqual([['src/server/a.ts', 'src/server/b.ts', 'src/server/c.ts', 'src/server/a.ts']]);
+
+    expect(
+      findFileRuntimeCycles([
+        {
+          from: 'src/server/a.ts',
+          to: 'src/server/b.ts',
+          fromLayer: 'server',
+          toLayer: 'server',
+          specifier: './b',
+          isTypeOnly: true,
+          line: 1,
+        },
+        {
+          from: 'src/server/b.ts',
+          to: 'src/server/a.ts',
+          fromLayer: 'server',
+          toLayer: 'server',
+          specifier: './a',
+          isTypeOnly: true,
+          line: 1,
+        },
+        {
+          from: 'src/server/c.ts',
+          to: 'src/server/d.ts',
+          fromLayer: 'server',
+          toLayer: 'server',
+          specifier: './d',
+          isTypeOnly: false,
+          line: 1,
+        },
+        {
+          from: 'src/server/d.ts',
+          to: 'src/server/c.ts',
+          fromLayer: 'server',
+          toLayer: 'server',
+          specifier: './c',
+          isTypeOnly: true,
+          line: 1,
+        },
+      ]),
+    ).toEqual([]);
+
+    const edges = collectInternalDependencyEdges(REPO_ROOT);
+    expect(edges.length).toBeGreaterThan(0);
+
+    const fileCycles = findFileRuntimeCycles(edges);
+    const violations = fileCycles.map(
+      (cycle) =>
+        `检测到文件级运行时循环依赖：${cycle.join(' -> ')}。请将共享契约、校验或无状态 helper 抽离到独立叶子模块，或改用 import type 以保持全仓文件级无环。`,
+    );
 
     expect(violations, violations.join('\n')).toEqual([]);
   });

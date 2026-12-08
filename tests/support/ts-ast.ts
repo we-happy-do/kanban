@@ -724,6 +724,151 @@ export function findCrossLayerCycles(edges: readonly ResolvedEdge[]): Layer[][] 
   return cycles;
 }
 
+function findStronglyConnectedComponentContaining(
+  start: string,
+  adjacency: ReadonlyMap<string, ReadonlySet<string>>,
+): Set<string> {
+  let nextIndex = 0;
+  const indices = new Map<string, number>();
+  const lowLink = new Map<string, number>();
+  const onStack = new Set<string>();
+  const stack: string[] = [];
+  let targetComponent = new Set<string>([start]);
+
+  function strongConnect(node: string) {
+    const currentIndex = nextIndex;
+    nextIndex += 1;
+    indices.set(node, currentIndex);
+    lowLink.set(node, currentIndex);
+    stack.push(node);
+    onStack.add(node);
+
+    for (const next of adjacency.get(node) ?? []) {
+      if (next < start) {
+        continue;
+      }
+      if (!indices.has(next)) {
+        strongConnect(next);
+        const nodeLow = lowLink.get(node) ?? currentIndex;
+        const nextLow = lowLink.get(next) ?? currentIndex;
+        lowLink.set(node, Math.min(nodeLow, nextLow));
+      } else if (onStack.has(next)) {
+        const nodeLow = lowLink.get(node) ?? currentIndex;
+        const nextIndexVal = indices.get(next) ?? currentIndex;
+        lowLink.set(node, Math.min(nodeLow, nextIndexVal));
+      }
+    }
+
+    if (lowLink.get(node) === currentIndex) {
+      const component = new Set<string>();
+      while (stack.length > 0) {
+        const member = stack.pop();
+        if (member === undefined) {
+          break;
+        }
+        onStack.delete(member);
+        component.add(member);
+        if (member === node) {
+          break;
+        }
+      }
+      if (node === start) {
+        targetComponent = component;
+      }
+    }
+  }
+
+  strongConnect(start);
+  return targetComponent;
+}
+
+/** 检出文件级运行时依赖图中的所有基础环路（忽略纯类型导入）。 */
+export function findFileRuntimeCycles(edges: readonly ResolvedEdge[]): string[][] {
+  const adjacency = new Map<string, Set<string>>();
+
+  for (const edge of edges) {
+    if (edge.isTypeOnly) {
+      continue;
+    }
+    let neighbors = adjacency.get(edge.from);
+    if (!neighbors) {
+      neighbors = new Set<string>();
+      adjacency.set(edge.from, neighbors);
+    }
+    neighbors.add(edge.to);
+  }
+
+  const nodes = Array.from(adjacency.keys()).sort();
+  const cycles: string[][] = [];
+
+  for (const start of nodes) {
+    const scc = findStronglyConnectedComponentContaining(start, adjacency);
+    const hasSelfLoop = adjacency.get(start)?.has(start) ?? false;
+    if (scc.size < 2 && !hasSelfLoop) {
+      continue;
+    }
+
+    const blocked = new Set<string>();
+    const unblockMap = new Map<string, Set<string>>();
+    const pathStack: string[] = [];
+
+    function unblock(node: string) {
+      blocked.delete(node);
+      const dependents = unblockMap.get(node);
+      if (!dependents) {
+        return;
+      }
+      unblockMap.delete(node);
+      for (const dependent of dependents) {
+        if (blocked.has(dependent)) {
+          unblock(dependent);
+        }
+      }
+    }
+
+    function circuit(node: string): boolean {
+      let foundCycle = false;
+      pathStack.push(node);
+      blocked.add(node);
+
+      const neighbors = Array.from(adjacency.get(node) ?? [])
+        .filter((next) => scc.has(next))
+        .sort();
+
+      for (const next of neighbors) {
+        if (next === start) {
+          cycles.push([...pathStack, start]);
+          foundCycle = true;
+        } else if (!blocked.has(next)) {
+          if (circuit(next)) {
+            foundCycle = true;
+          }
+        }
+      }
+
+      if (foundCycle) {
+        unblock(node);
+      } else {
+        for (const next of neighbors) {
+          let dependents = unblockMap.get(next);
+          if (!dependents) {
+            dependents = new Set<string>();
+            unblockMap.set(next, dependents);
+          }
+          dependents.add(node);
+        }
+      }
+
+      pathStack.pop();
+      return foundCycle;
+    }
+
+    circuit(start);
+  }
+
+  return cycles;
+}
+
 export type TestHygieneViolation = {
   line: number;
   kind: 'only' | 'unexplained_skip' | 'no_assertions';
