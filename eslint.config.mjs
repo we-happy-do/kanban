@@ -126,6 +126,8 @@ export default defineConfig([
     'coverage/',
     'next-env.d.ts',
     'playwright-report/',
+    'reports/',
+    '.stryker-tmp/',
     'test-results/',
   ]),
   {
