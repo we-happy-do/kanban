@@ -141,7 +141,7 @@ Builder 只负责以最小改动让 Step 1 的红灯测试变绿，不提前妥�
    - 对输出的每个非等价存活变异体补充精确断言直至击杀。
 4. **不变量与证据门禁**：
    - 运行 `npm run cli -- test check-invariants --json` 确认 `violations` 为空；
-   - 运行 `npm run verify` 与 `npm run verify:evidence`（附 `--since {{BASE_REF}}`）。
+   - 运行 `npm run verify` 与 `npm run verify:evidence -- --since {{BASE_REF}}`。
 
 ### 输出要求
 

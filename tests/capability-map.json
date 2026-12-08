@@ -171,6 +171,7 @@
       "sourcePaths": [
         "src/server/views/board.ts",
         "src/server/work-items/workflows.ts",
+        "src/server/work-items/workflow-invariants.ts",
         "src/server/work-items/templates.ts",
         "src/server/work-items/template-definition.ts",
         "src/actions/project-workflows.ts",
@@ -297,9 +298,11 @@
         "scripts/cli/types.ts",
         "scripts/dev-server.ts",
         "scripts/mutate-diff.ts",
+        "scripts/verify-evidence.ts",
         "scripts/bootstrap-admin.ts",
         "scripts/reset-admin-password.ts",
         "scripts/verify.sh",
+        "tests/e2e/evidence.capture.ts",
         "src/lib/dev-config.ts",
         "src/server/db.ts",
         "src/server/health.ts",
@@ -310,7 +313,8 @@
         "tests/unit/cli-parser.test.ts",
         "tests/unit/cli-server.test.ts",
         "tests/unit/dev-config.test.ts",
-        "tests/unit/mutate-diff.test.ts"
+        "tests/unit/mutate-diff.test.ts",
+        "tests/unit/verify-evidence.test.ts"
       ],
       "integrationTests": ["tests/integration/cli.test.ts"],
       "e2eTests": [],

@@ -1,4 +1,4 @@
-import type { Actor, Id, Scope } from '@/shared/contracts';
+import type { Actor, Scope } from '@/shared/contracts';
 import { bootstrapAdmin, createAccount, setProjectMembership } from '@/server/accounts/admin';
 import { changePassword, login } from '@/server/accounts/auth';
 import { issueToken } from '@/server/integrations/tokens';

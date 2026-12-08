@@ -491,6 +491,43 @@ describe('仓库架构守卫与存量棘轮', () => {
     ].join('\n');
     expect(scanRawTransactionUsage('src/server/work-items/safe.ts', safeSample)).toEqual([]);
 
+    function findStaleRawTransactionWhitelistEntries(
+      whitelistEntries: readonly string[],
+      readFileIfPresent: (relPath: string) => string | null,
+    ): string[] {
+      const staleViolations: string[] = [];
+      for (const relPath of whitelistEntries) {
+        const content = readFileIfPresent(relPath);
+        if (content === null) {
+          staleViolations.push(
+            `${relPath}：tests/arch/ratchet-baseline.json 的 rawTransactionWhitelist 引用了不存在的文件。请移除该过期白名单条目以收紧棘轮。`,
+          );
+          continue;
+        }
+        const hits = scanRawTransactionUsage(relPath, content);
+        if (hits.length === 0) {
+          staleViolations.push(
+            `${relPath}：tests/arch/ratchet-baseline.json 的 rawTransactionWhitelist 存在过期白名单条目（该文件已不再导入或调用裸 transaction）。请从白名单中移除以收紧棘轮。`,
+          );
+        }
+      }
+      return staleViolations;
+    }
+
+    const syntheticStaleViolations = findStaleRawTransactionWhitelistEntries(
+      ['src/server/missing.ts', 'src/server/work-items/safe.ts', 'src/server/work-items/sample.ts'],
+      (relPath) => {
+        if (relPath === 'src/server/work-items/safe.ts') return safeSample;
+        if (relPath === 'src/server/work-items/sample.ts') return directSample;
+        return null;
+      },
+    );
+    expect(syntheticStaleViolations).toHaveLength(2);
+    expect(syntheticStaleViolations[0]).toContain('src/server/missing.ts');
+    expect(syntheticStaleViolations[0]).toContain('不存在');
+    expect(syntheticStaleViolations[1]).toContain('src/server/work-items/safe.ts');
+    expect(syntheticStaleViolations[1]).toContain('过期白名单条目');
+
     const baseline = loadRatchetBaseline();
     const whitelist = new Set(baseline.rawTransactionWhitelist);
     const tsFiles = listFiles('src', (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'));
@@ -508,6 +545,16 @@ describe('仓库架构守卫与存量棘轮', () => {
         );
       }
     }
+
+    violations.push(
+      ...findStaleRawTransactionWhitelistEntries(baseline.rawTransactionWhitelist, (relPath) => {
+        const absPath = path.join(REPO_ROOT, relPath);
+        if (!existsSync(absPath) || !statSync(absPath).isFile()) {
+          return null;
+        }
+        return readFileSync(absPath, 'utf8');
+      }),
+    );
 
     expect(tsFiles.length).toBeGreaterThan(0);
     expect(violations, violations.join('\n')).toEqual([]);
@@ -1364,6 +1411,66 @@ interface CapabilityMapDocument {
   capabilities: Record<string, CapabilityEntry>;
 }
 
+function validateCapabilityEntry(
+  domain: string,
+  entry: CapabilityEntry,
+  pathExists: (relPath: string) => boolean,
+  violations: string[],
+): void {
+  if (typeof entry.name !== 'string' || entry.name.trim().length === 0) {
+    violations.push(`能力域 "${domain}" 的 name 必须是非空中文名称。`);
+  }
+  if (typeof entry.description !== 'string' || entry.description.trim().length === 0) {
+    violations.push(`能力域 "${domain}" 的 description 必须是非空说明。`);
+  }
+  if (!VALID_SEED_SCENARIOS.has(entry.seedScenario)) {
+    violations.push(
+      `能力域 "${domain}" 的 seedScenario "${String(entry.seedScenario)}" 无效，仅支持 default / complex-workspace / archived-project。`,
+    );
+  }
+  if (
+    !Array.isArray(entry.routes) ||
+    entry.routes.length === 0 ||
+    entry.routes.some((r) => typeof r !== 'string' || !r.trim())
+  ) {
+    violations.push(`能力域 "${domain}" 的 routes 必须是非空路由字符串数组。`);
+  }
+
+  const pathLists = [
+    ['sourcePaths', entry.sourcePaths, true],
+    ['unitTests', entry.unitTests, false],
+    ['integrationTests', entry.integrationTests, false],
+    ['e2eTests', entry.e2eTests, false],
+  ] as const;
+
+  for (const [fieldName, list, requireNonEmpty] of pathLists) {
+    if (!Array.isArray(list)) {
+      violations.push(`能力域 "${domain}" 的 ${fieldName} 必须是数组。`);
+      continue;
+    }
+    if (requireNonEmpty && list.length === 0) {
+      violations.push(`能力域 "${domain}" 的 ${fieldName} 不能为空。`);
+    }
+    for (const relPath of list) {
+      if (typeof relPath !== 'string' || !relPath.trim()) {
+        violations.push(`能力域 "${domain}" 的 ${fieldName} 包含空路径。`);
+        continue;
+      }
+      if (!pathExists(relPath)) {
+        violations.push(`能力域 "${domain}" (${fieldName}) 引用了不存在的路径：${relPath}`);
+      }
+    }
+  }
+
+  const totalTests =
+    (Array.isArray(entry.unitTests) ? entry.unitTests.length : 0) +
+    (Array.isArray(entry.integrationTests) ? entry.integrationTests.length : 0) +
+    (Array.isArray(entry.e2eTests) ? entry.e2eTests.length : 0);
+  if (totalTests === 0) {
+    violations.push(`能力域 "${domain}" 至少需要关联 1 个单测、集成测试或 E2E 测试文件。`);
+  }
+}
+
 function validateCapabilityMapDocument(
   doc: unknown,
   actualIntegrationTests: readonly string[],
@@ -1379,6 +1486,7 @@ function validateCapabilityMapDocument(
     return ['tests/capability-map.json 缺少 capabilities 对象字段。'];
   }
 
+  const allowedDomains = new Set<string>(REQUIRED_CAPABILITY_DOMAINS);
   const ownedIntegration = new Set<string>();
   const ownedE2e = new Set<string>();
 
@@ -1389,64 +1497,26 @@ function validateCapabilityMapDocument(
       continue;
     }
 
-    if (typeof entry.name !== 'string' || entry.name.trim().length === 0) {
-      violations.push(`能力域 "${domain}" 的 name 必须是非空中文名称。`);
-    }
-    if (typeof entry.description !== 'string' || entry.description.trim().length === 0) {
-      violations.push(`能力域 "${domain}" 的 description 必须是非空说明。`);
-    }
-    if (!VALID_SEED_SCENARIOS.has(entry.seedScenario)) {
-      violations.push(
-        `能力域 "${domain}" 的 seedScenario "${String(entry.seedScenario)}" 无效，仅支持 default / complex-workspace / archived-project。`,
-      );
-    }
-    if (
-      !Array.isArray(entry.routes) ||
-      entry.routes.length === 0 ||
-      entry.routes.some((r) => typeof r !== 'string' || !r.trim())
-    ) {
-      violations.push(`能力域 "${domain}" 的 routes 必须是非空路由字符串数组。`);
-    }
-
-    const pathLists = [
-      ['sourcePaths', entry.sourcePaths, true],
-      ['unitTests', entry.unitTests, false],
-      ['integrationTests', entry.integrationTests, false],
-      ['e2eTests', entry.e2eTests, false],
-    ] as const;
-
-    for (const [fieldName, list, requireNonEmpty] of pathLists) {
-      if (!Array.isArray(list)) {
-        violations.push(`能力域 "${domain}" 的 ${fieldName} 必须是数组。`);
-        continue;
-      }
-      if (requireNonEmpty && list.length === 0) {
-        violations.push(`能力域 "${domain}" 的 ${fieldName} 不能为空。`);
-      }
-      for (const relPath of list) {
-        if (typeof relPath !== 'string' || !relPath.trim()) {
-          violations.push(`能力域 "${domain}" 的 ${fieldName} 包含空路径。`);
-          continue;
-        }
-        if (!pathExists(relPath)) {
-          violations.push(`能力域 "${domain}" (${fieldName}) 引用了不存在的路径：${relPath}`);
-        }
-      }
-    }
-
-    const totalTests =
-      (Array.isArray(entry.unitTests) ? entry.unitTests.length : 0) +
-      (Array.isArray(entry.integrationTests) ? entry.integrationTests.length : 0) +
-      (Array.isArray(entry.e2eTests) ? entry.e2eTests.length : 0);
-    if (totalTests === 0) {
-      violations.push(`能力域 "${domain}" 至少需要关联 1 个单测、集成测试或 E2E 测试文件。`);
-    }
+    validateCapabilityEntry(domain, entry, pathExists, violations);
 
     if (Array.isArray(entry.integrationTests)) {
       for (const rel of entry.integrationTests) ownedIntegration.add(rel);
     }
     if (Array.isArray(entry.e2eTests)) {
       for (const rel of entry.e2eTests) ownedE2e.add(rel);
+    }
+  }
+
+  for (const domain of Object.keys(capabilities).sort()) {
+    if (allowedDomains.has(domain)) {
+      continue;
+    }
+    violations.push(
+      `tests/capability-map.json 存在未知能力域键 "${domain}"。仅允许 9 大标准能力域（${REQUIRED_CAPABILITY_DOMAINS.join(', ')}），请合并至既有能力域或同步更新 REQUIRED_CAPABILITY_DOMAINS。`,
+    );
+    const extraEntry = capabilities[domain];
+    if (extraEntry && typeof extraEntry === 'object' && !Array.isArray(extraEntry)) {
+      validateCapabilityEntry(domain, extraEntry, pathExists, violations);
     }
   }
 
@@ -1481,6 +1551,16 @@ describe('能力地图新鲜度与全测试归属守卫', () => {
             routes: ['/login'],
             seedScenario: 'default',
           },
+          'unknown-extra-domain': {
+            name: '额外未知域',
+            description: '未登记能力域',
+            sourcePaths: ['src/missing.ts'],
+            unitTests: ['tests/unit/a.test.ts'],
+            integrationTests: ['tests/integration/unowned.test.ts'],
+            e2eTests: [],
+            routes: ['/extra'],
+            seedScenario: 'default',
+          },
         },
       },
       ['tests/integration/unowned.test.ts'],
@@ -1488,6 +1568,7 @@ describe('能力地图新鲜度与全测试归属守卫', () => {
       () => false,
     );
     expect(syntheticViolations.some((v) => v.includes('缺少必需能力域'))).toBe(true);
+    expect(syntheticViolations.some((v) => v.includes('unknown-extra-domain') && v.includes('未知能力域'))).toBe(true);
     expect(syntheticViolations.some((v) => v.includes('src/missing.ts'))).toBe(true);
     expect(syntheticViolations.some((v) => v.includes('tests/integration/unowned.test.ts'))).toBe(true);
     expect(syntheticViolations.some((v) => v.includes('tests/e2e/unowned.spec.ts'))).toBe(true);

@@ -97,6 +97,7 @@ export type EvidenceSummary = {
   gitRef: string;
   sinceRef?: string;
   overallPassed: boolean;
+  integrationExitCode?: number;
   changedFiles: string[];
   impactedCapabilities: Array<{
     id: string;
@@ -123,6 +124,12 @@ export type ProbeOutput = {
   sqlBudgets: SqlBudgetEntry[];
 };
 
+export type CommandCaptureResult = {
+  status: number;
+  durationMs: number;
+  output: string;
+};
+
 export type VerifyEvidenceRunners = {
   resolveChanged?: (since: string | undefined, repoRoot: string) => string[];
   runCheck?: (repoRoot: string) => CheckGateSummary;
@@ -130,6 +137,7 @@ export type VerifyEvidenceRunners = {
     repoRoot: string,
     outDir: string,
   ) => {
+    exitCode?: number;
     suites: IntegrationSuiteResult[];
     permissionMatrix: PermissionMatrixSummary;
     openApi: OpenApiSummary;
@@ -276,6 +284,16 @@ function formatDurationSeconds(ms: number): string {
  * 将结构化验证结果渲染为人类 2 分钟可读的中文 Markdown PR 验证证据报告。
  */
 export function renderEvidenceMarkdown(summary: EvidenceSummary): string {
+  const coreIntegrationPassed =
+    summary.integrationSuites.length > 0 &&
+    summary.integrationSuites.every((suite) => suite.passed && suite.totalTests > 0) &&
+    (summary.integrationExitCode === undefined || summary.integrationExitCode === 0);
+  const passedSuitesCount = summary.integrationSuites.filter((suite) => suite.passed && suite.totalTests > 0).length;
+  const integrationExitNote =
+    summary.integrationExitCode !== undefined && summary.integrationExitCode !== 0
+      ? `（Vitest 退出码 ${summary.integrationExitCode}）`
+      : '';
+
   const lines: string[] = [
     '# PR 结构化验证证据包',
     '',
@@ -293,8 +311,8 @@ export function renderEvidenceMarkdown(summary: EvidenceSummary): string {
         : ''
     } |`,
     `| 核心集成验证 (${summary.integrationSuites.length} 套件) | ${statusBadge(
-      summary.integrationSuites.every((suite) => suite.passed),
-    )} | ${summary.integrationSuites.filter((suite) => suite.passed).length}/${summary.integrationSuites.length} 套件通过 |`,
+      coreIntegrationPassed,
+    )} | ${passedSuitesCount}/${summary.integrationSuites.length} 套件通过${integrationExitNote} |`,
     `| 数据库全局不变量巡检 | ${statusBadge(summary.dbInvariants.passed)} | ${summary.dbInvariants.violationCount} 项违规 |`,
     `| 权限矩阵与 OpenAPI / MCP 契约 | ${statusBadge(
       summary.permissionMatrix.passed && summary.openApi.passed,
@@ -427,11 +445,7 @@ function countRegisteredActions(): { actionFiles: number; registeredActions: num
   return { actionFiles: files.length, registeredActions: actions };
 }
 
-function runCommandCapturing(
-  command: string,
-  args: readonly string[],
-  repoRoot: string,
-): { status: number; durationMs: number; output: string } {
+function runCommandCapturing(command: string, args: readonly string[], repoRoot: string): CommandCaptureResult {
   const start = performance.now();
   const result = spawnSync(command, args, {
     cwd: repoRoot,
@@ -451,9 +465,12 @@ function runCommandCapturing(
   };
 }
 
-function parseVitestCheckCounts(output: string): { unitTestFiles?: number; unitTestsPassed?: number } {
-  const filesMatch = /Test Files\s+(\d+)\s+passed/.exec(output);
-  const testsMatch = /Tests\s+(\d+)\s+passed/.exec(output);
+const ANSI_SGR_PATTERN = new RegExp(String.fromCharCode(27) + '\\[[0-9;]*m', 'g');
+
+export function parseVitestCheckCounts(output: string): { unitTestFiles?: number; unitTestsPassed?: number } {
+  const cleanOutput = output.replace(ANSI_SGR_PATTERN, '');
+  const filesMatch = /Test Files\s+(\d+)\s+passed/.exec(cleanOutput);
+  const testsMatch = /Tests\s+(\d+)\s+passed/.exec(cleanOutput);
   return {
     ...(filesMatch ? { unitTestFiles: Number(filesMatch[1]) } : {}),
     ...(testsMatch ? { unitTestsPassed: Number(testsMatch[1]) } : {}),
@@ -471,10 +488,12 @@ function runCheckGate(repoRoot: string): CheckGateSummary {
   };
 }
 
-function runCoreIntegrationVerification(
+export function runCoreIntegrationVerification(
   repoRoot: string,
   outDir: string,
+  runCommand: (command: string, args: readonly string[], cwd: string) => CommandCaptureResult = runCommandCapturing,
 ): {
+  exitCode: number;
   suites: IntegrationSuiteResult[];
   permissionMatrix: PermissionMatrixSummary;
   openApi: OpenApiSummary;
@@ -484,7 +503,7 @@ function runCoreIntegrationVerification(
   rmSync(jsonReportPath, { force: true });
 
   const vitestBin = path.resolve(repoRoot, 'node_modules/vitest/vitest.mjs');
-  const run = runCommandCapturing(
+  const run = runCommand(
     process.execPath,
     [
       vitestBin,
@@ -522,8 +541,7 @@ function runCoreIntegrationVerification(
       typeof fileResult?.startTime === 'number' && typeof fileResult?.endTime === 'number'
         ? Math.max(0, Math.round(fileResult.endTime - fileResult.startTime))
         : 0;
-    const passed =
-      run.status === 0 ? fileResult?.status === 'passed' : fileResult?.status === 'passed' && totalTests > 0;
+    const passed = run.status === 0 && fileResult?.status === 'passed' && totalTests > 0;
     return {
       file: relFile,
       passed,
@@ -544,11 +562,12 @@ function runCoreIntegrationVerification(
   };
 
   const totalEndpoints = listOpenApiOperationIds().length;
+  const apiSuite = suites.find((s) => s.file === 'tests/integration/api.test.ts');
   const apiResult = byRelFile.get('tests/integration/api.test.ts');
   const openApiTest = apiResult?.assertionResults?.find(
     (item) => item.title === 'validates_all_8_v1_endpoints_against_openapi_schema',
   );
-  const openApiTestPassed = openApiTest?.status === 'passed' && apiResult?.status === 'passed';
+  const openApiTestPassed = Boolean(apiSuite?.passed) && openApiTest?.status === 'passed';
   const mcpSuite = suites.find((s) => s.file === 'tests/integration/mcp.test.ts');
   const mcpPassed = Boolean(mcpSuite?.passed);
 
@@ -559,7 +578,7 @@ function runCoreIntegrationVerification(
     mcpPassed,
   };
 
-  return { suites, permissionMatrix, openApi };
+  return { exitCode: run.status, suites, permissionMatrix, openApi };
 }
 
 async function runInternalDbProbe(repoRoot: string): Promise<ProbeOutput> {
@@ -732,15 +751,20 @@ export function collectLiveDbAndSqlProbe(
   }
 }
 
+export function buildMutateCommandArgs(since?: string): string[] {
+  const args = ['run', 'test:mutate'];
+  if (since !== undefined) {
+    args.push('--', '--since', since);
+  }
+  return args;
+}
+
 function runOptionalMutationGate(repoRoot: string, since?: string): MutationEvidenceSummary {
   console.log('==> [附加] 执行增量变异测试 (npm run test:mutate)');
   const reportAbsPath = path.join(repoRoot, 'test-results/mutation-report.json');
   rmSync(reportAbsPath, { force: true });
 
-  const mutateArgs = ['run', 'test:mutate', '--'];
-  if (since) {
-    mutateArgs.push('--since', since);
-  }
+  const mutateArgs = buildMutateCommandArgs(since);
   const run = runCommandCapturing('npm', mutateArgs, repoRoot);
 
   if (run.status === 0 && !existsSync(reportAbsPath)) {
@@ -888,10 +912,13 @@ export async function runVerifyEvidenceCli(
 
   const overallPassed =
     check.passed &&
-    integration.suites.every((suite) => suite.passed) &&
+    (integration.exitCode === undefined || integration.exitCode === 0) &&
+    integration.suites.length > 0 &&
+    integration.suites.every((suite) => suite.passed && suite.totalTests > 0) &&
     dbInvariants.passed &&
     integration.permissionMatrix.passed &&
     integration.openApi.passed &&
+    probe.sqlBudgets.length > 0 &&
     probe.sqlBudgets.every((budget) => budget.passed) &&
     (!mutation.executed || mutation.passed) &&
     (!visual.executed || visual.passed);
@@ -901,6 +928,7 @@ export async function runVerifyEvidenceCli(
     gitRef: getGitRefSummary(repoRoot),
     ...(options.since ? { sinceRef: options.since } : {}),
     overallPassed,
+    ...(integration.exitCode !== undefined ? { integrationExitCode: integration.exitCode } : {}),
     changedFiles,
     impactedCapabilities,
     check,

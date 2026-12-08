@@ -3,10 +3,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  buildMutateCommandArgs,
   collectLiveDbAndSqlProbe,
   parseVerifyEvidenceArgs,
+  parseVitestCheckCounts,
   renderEvidenceMarkdown,
   resolveImpactedCapabilities,
+  runCoreIntegrationVerification,
   runVerifyEvidenceCli,
   type CapabilityMap,
   type EvidenceSummary,
@@ -383,6 +386,159 @@ describe('verify-evidence', () => {
       expect(summaryMd).toContain('ECONNREFUSED 127.0.0.1:55433');
       expect(summaryMd).toContain('采集失败');
       expect(summaryMd).toContain('tests/integration/permission-matrix.test.ts');
+    } finally {
+      if (prevTestDb === undefined) delete process.env.TEST_DATABASE_URL;
+      else process.env.TEST_DATABASE_URL = prevTestDb;
+      if (prevDb === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = prevDb;
+    }
+  });
+
+  it('parses_vitest_check_counts_from_plain_and_ansi_colored_output', () => {
+    expect(parseVitestCheckCounts([' Test Files  28 passed (28)', '      Tests  211 passed (211)'].join('\n'))).toEqual(
+      {
+        unitTestFiles: 28,
+        unitTestsPassed: 211,
+      },
+    );
+
+    const esc = String.fromCharCode(27);
+    const ansiOutput = [
+      `${esc}[2m Test Files ${esc}[22m ${esc}[1m${esc}[32m29 passed${esc}[39m${esc}[22m ${esc}[90m(29)${esc}[39m`,
+      `${esc}[2m      Tests ${esc}[22m ${esc}[1m${esc}[32m215 passed${esc}[39m${esc}[22m ${esc}[90m(215)${esc}[39m`,
+      `${esc}[2m   Duration ${esc}[22m 3.42s`,
+    ].join('\n');
+
+    expect(parseVitestCheckCounts(ansiOutput)).toEqual({
+      unitTestFiles: 29,
+      unitTestsPassed: 215,
+    });
+
+    expect(parseVitestCheckCounts(`${esc}[31mESLint failed before Vitest${esc}[0m`)).toEqual({});
+  });
+
+  it('constructs_mutate_command_args_only_with_since_when_defined', () => {
+    expect(buildMutateCommandArgs()).toEqual(['run', 'test:mutate']);
+    expect(buildMutateCommandArgs(undefined)).toEqual(['run', 'test:mutate']);
+    expect(buildMutateCommandArgs('HEAD~1')).toEqual(['run', 'test:mutate', '--', '--since', 'HEAD~1']);
+  });
+
+  it('marks_core_integration_failed_on_nonzero_vitest_exit_or_zero_test_count', async () => {
+    const outDir = mkdtempSync(path.join(tmpdir(), 'verify-evidence-core-int-'));
+    tempDirs.push(outDir);
+
+    const coreSuiteFiles = [
+      'tests/integration/permission-matrix.test.ts',
+      'tests/integration/query-budgets.test.ts',
+      'tests/integration/stateful-model.property.test.ts',
+      'tests/integration/api.test.ts',
+      'tests/integration/mcp.test.ts',
+    ];
+
+    const writeFakeReport = (args: readonly string[], emptySuiteFile?: string) => {
+      const outputFlag = args.find((arg) => arg.startsWith('--outputFile='));
+      expect(outputFlag).toBeDefined();
+      const reportPath = (outputFlag ?? '').slice('--outputFile='.length);
+      const testResults = coreSuiteFiles.map((relFile) => ({
+        name: path.join(REPO_ROOT, relFile),
+        status: 'passed',
+        startTime: 100,
+        endTime: 350,
+        assertionResults:
+          relFile === emptySuiteFile
+            ? []
+            : [
+                {
+                  title:
+                    relFile === 'tests/integration/api.test.ts'
+                      ? 'validates_all_8_v1_endpoints_against_openapi_schema'
+                      : 'passes_core_case',
+                  status: 'passed',
+                },
+              ],
+      }));
+      writeFileSync(reportPath, JSON.stringify({ success: true, testResults }), 'utf8');
+    };
+
+    const nonzeroExitResult = runCoreIntegrationVerification(REPO_ROOT, outDir, (_cmd, args) => {
+      writeFakeReport(args);
+      return { status: 1, durationMs: 900, output: 'Vitest teardown unhandled error' };
+    });
+
+    expect(nonzeroExitResult.exitCode).toBe(1);
+    expect(nonzeroExitResult.suites).toHaveLength(5);
+    expect(nonzeroExitResult.suites.every((suite) => !suite.passed && suite.totalTests > 0)).toBe(true);
+    expect(nonzeroExitResult.permissionMatrix.passed).toBe(false);
+    expect(nonzeroExitResult.openApi.passed).toBe(false);
+    expect(nonzeroExitResult.openApi.mcpPassed).toBe(false);
+    expect(nonzeroExitResult.openApi.validatedEndpoints).toBe(0);
+
+    const zeroTestsResult = runCoreIntegrationVerification(REPO_ROOT, outDir, (_cmd, args) => {
+      writeFakeReport(args, 'tests/integration/query-budgets.test.ts');
+      return { status: 0, durationMs: 800, output: 'ok' };
+    });
+
+    expect(zeroTestsResult.exitCode).toBe(0);
+    expect(zeroTestsResult.suites.find((s) => s.file === 'tests/integration/query-budgets.test.ts')).toMatchObject({
+      passed: false,
+      totalTests: 0,
+    });
+    expect(
+      zeroTestsResult.suites.filter((s) => s.file !== 'tests/integration/query-budgets.test.ts').every((s) => s.passed),
+    ).toBe(true);
+
+    const cleanResult = runCoreIntegrationVerification(REPO_ROOT, outDir, (_cmd, args) => {
+      writeFakeReport(args);
+      return { status: 0, durationMs: 800, output: 'ok' };
+    });
+
+    expect(cleanResult.exitCode).toBe(0);
+    expect(cleanResult.suites.every((suite) => suite.passed && suite.totalTests > 0)).toBe(true);
+    expect(cleanResult.permissionMatrix.passed).toBe(true);
+    expect(cleanResult.openApi.passed).toBe(true);
+    expect(cleanResult.openApi.validatedEndpoints).toBe(8);
+
+    const cliTempDir = mkdtempSync(path.join(tmpdir(), 'verify-evidence-cli-exit-'));
+    tempDirs.push(cliTempDir);
+    mkdirSync(path.join(cliTempDir, 'tests/arch'), { recursive: true });
+    writeFileSync(
+      path.join(cliTempDir, 'tests/capability-map.json'),
+      readFileSync(path.join(REPO_ROOT, 'tests/capability-map.json'), 'utf8'),
+      'utf8',
+    );
+    writeFileSync(
+      path.join(cliTempDir, 'tests/arch/ratchet-baseline.json'),
+      readFileSync(path.join(REPO_ROOT, 'tests/arch/ratchet-baseline.json'), 'utf8'),
+      'utf8',
+    );
+
+    const prevTestDb = process.env.TEST_DATABASE_URL;
+    const prevDb = process.env.DATABASE_URL;
+    process.env.TEST_DATABASE_URL = 'postgresql://kanban_test:local_test_only@127.0.0.1:55433/kanban_test';
+    delete process.env.DATABASE_URL;
+
+    try {
+      const exitCode = await runVerifyEvidenceCli(['--skip-screenshots'], cliTempDir, {
+        resolveChanged: () => ['scripts/verify-evidence.ts'],
+        runCheck: () => ({ passed: true, durationMs: 500, unitTestFiles: 28, unitTestsPassed: 211 }),
+        runIntegration: () => nonzeroExitResult,
+        runDbProbe: () => ({
+          violations: [],
+          sqlBudgets: [{ operation: 'listProjectCards', actualQueries: 1, maxQueries: 1, passed: true }],
+        }),
+      });
+
+      expect(exitCode).toBe(1);
+      const summaryJson = JSON.parse(
+        readFileSync(path.join(cliTempDir, 'test-results/evidence/summary.json'), 'utf8'),
+      ) as EvidenceSummary;
+      const summaryMd = readFileSync(path.join(cliTempDir, 'test-results/evidence/summary.md'), 'utf8');
+
+      expect(summaryJson.overallPassed).toBe(false);
+      expect(summaryJson.integrationExitCode).toBe(1);
+      expect(summaryJson.integrationSuites.every((suite) => !suite.passed)).toBe(true);
+      expect(summaryMd).toContain('Vitest 退出码 1');
+      expect(summaryMd).toContain('失败');
     } finally {
       if (prevTestDb === undefined) delete process.env.TEST_DATABASE_URL;
       else process.env.TEST_DATABASE_URL = prevTestDb;
