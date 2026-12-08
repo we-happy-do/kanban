@@ -55,9 +55,10 @@ function rawHtmlEnd(source: string, start: number): number | undefined {
     } else if (character === '>') {
       return index + 1;
     } else if (character === '<') {
-      return;
+      return undefined;
     }
   }
+  return undefined;
 }
 
 function chooseSentinel(source: string): string {

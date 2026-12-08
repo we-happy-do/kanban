@@ -109,7 +109,8 @@
         "tests/integration/iteration-rollover.test.ts",
         "tests/integration/my-tasks.test.ts",
         "tests/integration/db-invariants.test.ts",
-        "tests/integration/stateful-model.property.test.ts"
+        "tests/integration/stateful-model.property.test.ts",
+        "tests/integration/sql-row-contracts.test.ts"
       ],
       "e2eTests": ["tests/e2e/workspace-style.spec.ts", "tests/e2e/p3-phase-c.spec.ts"],
       "routes": ["/my-tasks", "/projects/[projectId]/items/[itemId]"],

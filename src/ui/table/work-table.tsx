@@ -620,6 +620,8 @@ export function WorkTable({
           />
         );
       }
+      default:
+        return null;
     }
   }
 
