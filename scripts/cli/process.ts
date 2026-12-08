@@ -11,6 +11,7 @@ import {
   isNextWorker,
   mergeDeps,
   parsePsOutput,
+  parseRuntimeServerArgv,
   parseRuntimeServerCommand,
   readListeningPorts,
   readLockHolderPids,
@@ -47,10 +48,14 @@ function isParentFromOtherWorkspace(
   realCwd: string,
   resolvedCwd: string,
   realpathFn: (p: string) => string,
+  parentArgv: readonly string[] | null,
+  existsFn: (p: string) => boolean,
 ): boolean {
   if (!parentEntry) return false;
   if (hasOtherWorktreeRef(parentEntry.args, realCwd, resolvedCwd, realpathFn)) return true;
-  const parsed = parseRuntimeServerCommand(parentEntry.args);
+  const parsed = parentArgv
+    ? parseRuntimeServerArgv(parentArgv)
+    : parseRuntimeServerCommand(parentEntry.args, existsFn);
   if (parsed?.scriptRoot) {
     const abs = path.isAbsolute(parsed.scriptRoot) ? parsed.scriptRoot : path.resolve(resolvedCwd, parsed.scriptRoot);
     if (safeRealpath(abs, realpathFn) !== realCwd) return true;
@@ -78,12 +83,20 @@ export function inspectWorkspaceServers(
   const lockHolderSet = new Set<number>(lockHolderPids);
   const { byPid: listeningByPid, unownedPorts } = readListeningPorts(deps);
 
-  const candidates = [...procMap.values()].filter(
-    (e) =>
-      !excluded.has(e.pid) &&
-      !TEST_RUNNER_RE.test(e.args) &&
-      (lockHolderSet.has(e.pid) || isNextWorker(e.args) || parseRuntimeServerCommand(e.args) !== null),
-  );
+  const argvs = new Map<number, string[] | null>();
+  const getArgv = (pid: number): string[] | null => {
+    if (deps.platform !== 'linux') return null;
+    if (!argvs.has(pid)) argvs.set(pid, deps.readProcArgv(pid));
+    return argvs.get(pid) ?? null;
+  };
+
+  const candidates = [...procMap.values()].filter((e) => {
+    if (excluded.has(e.pid) || TEST_RUNNER_RE.test(e.args)) return false;
+    if (lockHolderSet.has(e.pid) || isNextWorker(e.args)) return true;
+    if (!/(?:node|nodejs|bun|next|\.next[/\\]standalone[/\\]server\.js)/i.test(e.args)) return false;
+    const argv = getArgv(e.pid);
+    return argv ? parseRuntimeServerArgv(argv) !== null : parseRuntimeServerCommand(e.args, deps.existsSync) !== null;
+  });
   const cwds = resolveProcCwds(
     candidates.map((c) => c.pid),
     deps,
@@ -109,7 +122,15 @@ export function inspectWorkspaceServers(
   const topLevel = new Map<number, WorkspaceServerInstance>();
   const workers: ProcEntry[] = [];
   for (const entry of candidates) {
-    const classified = classifyTopLevel(entry.args, cwds.get(entry.pid) ?? '', realCwd, resolvedCwd, deps.realpathSync);
+    const classified = classifyTopLevel(
+      entry.args,
+      cwds.get(entry.pid) ?? '',
+      realCwd,
+      resolvedCwd,
+      deps.realpathSync,
+      getArgv(entry.pid),
+      deps.existsSync,
+    );
     if (classified) {
       topLevel.set(
         entry.pid,
@@ -127,24 +148,52 @@ export function inspectWorkspaceServers(
     }
   }
 
-  for (const w of workers) {
+  const attachToParent = (w: ProcEntry): boolean => {
     const parent = topLevel.get(w.ppid);
-    const wPorts = listeningByPid.get(w.pid) ?? [];
-    if (parent) {
-      parent.childPids = mergeNums(parent.childPids, [w.pid]);
-      parent.ports = mergeNums(parent.ports, wPorts);
-      if (lockHolderSet.has(w.pid)) parent.holdsDevLock = true;
-    } else if (lockHolderSet.has(w.pid)) {
-      topLevel.set(w.pid, makeInst('dev', 'next-dev', w.pid, wPorts, true, w.args));
-    } else if (isNextWorker(w.args) && isExactWorkspaceCwd(cwds.get(w.pid) ?? '', realCwd, true)) {
-      if (isParentFromOtherWorkspace(procMap.get(w.ppid), realCwd, resolvedCwd, deps.realpathSync)) continue;
-      topLevel.set(w.pid, makeInst('prod', 'standalone', w.pid, wPorts, false, w.args));
+    if (!parent) return false;
+    parent.childPids = mergeNums(parent.childPids, [w.pid]);
+    parent.ports = mergeNums(parent.ports, listeningByPid.get(w.pid) ?? []);
+    if (lockHolderSet.has(w.pid)) parent.holdsDevLock = true;
+    return true;
+  };
+
+  // Pass 1: lock holders first so reversed ps order (child before lock-holding parent) attaches cleanly
+  const remainingWorkers: ProcEntry[] = [];
+  for (const w of workers) {
+    if (!lockHolderSet.has(w.pid)) {
+      remainingWorkers.push(w);
+      continue;
+    }
+    if (!attachToParent(w)) {
+      topLevel.set(w.pid, makeInst('dev', 'next-dev', w.pid, listeningByPid.get(w.pid) ?? [], true, w.args));
+    }
+  }
+
+  // Pass 2: remaining next-server workers
+  for (const w of remainingWorkers) {
+    if (attachToParent(w)) continue;
+    if (isNextWorker(w.args) && isExactWorkspaceCwd(cwds.get(w.pid) ?? '', realCwd, true)) {
+      const parentEntry = procMap.get(w.ppid);
+      if (
+        isParentFromOtherWorkspace(
+          parentEntry,
+          realCwd,
+          resolvedCwd,
+          deps.realpathSync,
+          parentEntry ? getArgv(parentEntry.pid) : null,
+          deps.existsSync,
+        )
+      ) {
+        continue;
+      }
+      topLevel.set(w.pid, makeInst('prod', 'standalone', w.pid, listeningByPid.get(w.pid) ?? [], false, w.args));
     }
   }
 
   for (const holderPid of lockHolderPids) {
     if (![...topLevel.values()].some((i) => i.pid === holderPid || i.childPids.includes(holderPid))) {
       const cmd = procMap.get(holderPid)?.args || deps.readProcCmdline(holderPid) || `PID ${holderPid}`;
+      if (TEST_RUNNER_RE.test(cmd)) continue;
       topLevel.set(holderPid, makeInst('dev', 'next-dev', holderPid, listeningByPid.get(holderPid) ?? [], true, cmd));
     }
   }
@@ -175,7 +224,7 @@ export function inspectWorkspaceServers(
       ([pid, ports]) => workspacePids.has(pid) && ports.includes(options.port!),
     );
     if (!portConflict && !ownedByWorkspace && unownedPorts.has(options.port)) {
-      portConflict = { port: options.port, pid: null, command: '外部进程（其他用户或系统服务）' };
+      portConflict = { port: options.port, pid: null, command: '其他用户或系统服务' };
     }
   }
 
@@ -291,7 +340,7 @@ export async function stopWorkspaceServers(
     }
   }
   if (forcedKillPids.length > 0) {
-    const killEnd = Date.now() + 1_000;
+    const killEnd = Date.now() + Math.min(1_000, Math.max(50, timeoutMs));
     while (Date.now() < killEnd && forcedKillPids.some((p) => isProcessAlive(p, deps))) await deps.delay(50);
   }
 

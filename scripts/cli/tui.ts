@@ -174,7 +174,7 @@ async function renderStatusPanel(repoRoot: string, configPath: string) {
     lines.push(`配置文件异常 (${path.basename(configPath)})：${configError}`);
   }
   note(lines.join('\n'), '当前状态');
-  return { file, resolved, built, serverStatus };
+  return { file, resolved, built, serverStatus, configError };
 }
 
 async function handleLaunch(
@@ -182,7 +182,12 @@ async function handleLaunch(
   configPath: string,
   resolved: ResolvedServerConfig,
   built: boolean,
+  configError?: string,
 ): Promise<number | null> {
+  if (configError) {
+    log.error(`配置文件 ${path.basename(configPath)} 异常，已中止启动：${configError}`);
+    return null;
+  }
   if (!(await resolveLaunchConflicts(repoRoot, resolved))) return null;
   log.step('正在启动并迁移持久化业务库 (postgres:55432)...');
   dbStart(repoRoot, 'dev');
@@ -405,7 +410,7 @@ export async function runTui(options: { repoRoot: string; configPath?: string })
   intro(' 团队项目管理 · 运维控制台 ');
 
   while (true) {
-    const { file, resolved, built, serverStatus } = await renderStatusPanel(repoRoot, configPath);
+    const { file, resolved, built, serverStatus, configError } = await renderStatusPanel(repoRoot, configPath);
     const stopOption = serverStatus.running
       ? [
           {
@@ -446,7 +451,7 @@ export async function runTui(options: { repoRoot: string; configPath?: string })
 
     try {
       if (action === 'start') {
-        const exitCode = await handleLaunch(repoRoot, configPath, resolved, built);
+        const exitCode = await handleLaunch(repoRoot, configPath, resolved, built, configError);
         if (exitCode !== null) return exitCode;
       } else if (action === 'stop_server') {
         await handleStopServer(repoRoot, serverStatus);

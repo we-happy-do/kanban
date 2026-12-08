@@ -50,6 +50,8 @@ function createMockDeps(config: {
   lsofListenOutput?: string;
   ssListenOutput?: string;
   procCwds?: Record<number, string>;
+  procArgvs?: Record<number, string[]>;
+  existingPaths?: string[];
   lsofCwdOutput?: string;
   platform?: NodeJS.Platform;
   selfPid?: number;
@@ -58,13 +60,16 @@ function createMockDeps(config: {
 }): Partial<ProcessProbeDeps> {
   const lockExists = config.lockExists ?? false;
   const procCwds = config.procCwds ?? {};
+  const procArgvs = config.procArgvs ?? {};
+  const existingPaths = new Set(config.existingPaths ?? []);
   return {
     platform: config.platform ?? 'linux',
     selfPid: config.selfPid ?? 99999,
     realpathSync: (p: string) => p,
-    existsSync: (p: string) => (p.endsWith(path.join('.next', 'dev', 'lock')) ? lockExists : false),
+    existsSync: (p: string) => (p.endsWith(path.join('.next', 'dev', 'lock')) ? lockExists : existingPaths.has(p)),
     rmSync: config.rmSync ?? vi.fn(),
     readProcCwd: (pid: number) => (config.platform === 'darwin' ? '' : (procCwds[pid] ?? '')),
+    readProcArgv: (pid: number) => (config.platform === 'darwin' ? null : (procArgvs[pid] ?? null)),
     readProcCmdline: () => '',
     readProcStat: () => '',
     kill: config.kill ?? vi.fn(),
@@ -336,7 +341,7 @@ describe('cli-process: workspace dev/prod inspection & grouping', () => {
     expect(status.portConflict).toEqual({
       port: 55432,
       pid: null,
-      command: '外部进程（其他用户或系统服务）',
+      command: '其他用户或系统服务',
     });
 
     // Also verifies ss -tlnp pid fallback when lsof is unavailable (ENOENT)
@@ -446,6 +451,7 @@ describe('cli-process: workspace dev/prod inspection & grouping', () => {
         `8102 1 /Users/Alice Smith/fnm/bin/node ${spaceRoot}/node_modules/.bin/next dev --port 3001`,
       ],
       procCwds: { 8101: spaceRoot, 8102: spaceRoot },
+      existingPaths: ['/Users/Alice Smith/fnm/bin/node'],
     });
     expect(inspectWorkspaceServers(spaceRoot, { deps: spaceDeps }).instances.map((i) => i.pid)).toEqual([8101, 8102]);
 
@@ -563,9 +569,102 @@ describe('cli-process: workspace dev/prod inspection & grouping', () => {
     expect(formatExternalPortConflictLine({ port: 3000, pid: 100, command: 'caddy' })).toBe(
       '端口冲突：端口 3000 已被外部进程占用（PID 100, caddy）',
     );
-    expect(formatExternalPortConflictLine({ port: 55432, pid: null, command: '外部进程（其他用户或系统服务）' })).toBe(
-      '端口冲突：端口 55432 已被外部进程占用（外部进程（其他用户或系统服务））',
+    expect(formatExternalPortConflictLine({ port: 55432, pid: null, command: '其他用户或系统服务' })).toBe(
+      '端口冲突：端口 55432 已被外部进程占用（其他用户或系统服务）',
     );
+  });
+
+  it('rejects relative scriptRoot without procCwd, non-runtime /node /next args, suffix-without-slash, and supports Linux procArgv', () => {
+    const repoRoot = '/srv/kanban';
+
+    // #1: relative scriptRoot with unreadable procCwd must NEVER fall back to resolvedCwd
+    const relNoCwdDeps = createMockDeps({
+      psLines: [
+        '8801 1 node ./node_modules/next/dist/bin/next dev --port 3000',
+        '8802 1 node ./.next/standalone/server.js',
+      ],
+      procCwds: {},
+    });
+    const relRes = inspectWorkspaceServers(repoRoot, { deps: relNoCwdDeps });
+    expect(relRes.running).toBe(false);
+    expect(relRes.instances).toEqual([]);
+
+    // #2: non-runtime commands with /next or /node in args, or sibling dir suffix without leading slash
+    const falsePosDeps = createMockDeps({
+      psLines: [
+        '8811 1 /usr/bin/git diff origin/next dev',
+        '8812 1 /usr/bin/vim docs/node .next/standalone/server.js',
+        '8813 1 node /srv/kanban.next/standalone/server.js',
+      ],
+      procCwds: { 8811: repoRoot, 8812: repoRoot },
+      existingPaths: ['/usr/bin/git', '/usr/bin/vim'],
+    });
+    expect(inspectWorkspaceServers(repoRoot, { deps: falsePosDeps }).instances).toEqual([]);
+
+    // #2: Linux /proc/<pid>/cmdline NUL-delimited argv handles arbitrary spaces cleanly
+    const spaceRoot = '/Users/Alice Smith/my kanban';
+    const argvDeps = createMockDeps({
+      psLines: [`8901 1 /Users/Alice Smith/fnm/bin/node ${spaceRoot}/.next/standalone/server.js`],
+      procCwds: { 8901: spaceRoot },
+      procArgvs: { 8901: ['/Users/Alice Smith/fnm/bin/node', `${spaceRoot}/.next/standalone/server.js`] },
+    });
+    expect(inspectWorkspaceServers(spaceRoot, { deps: argvDeps }).instances.map((i) => i.pid)).toEqual([8901]);
+  });
+
+  it('enforces left path boundary and symlink exemption in worktree checks, two-pass worker merge, and excludes test runners holding dev lock', () => {
+    const wtRoot = '/srv/kanban/.worktrees/feat-a';
+
+    // #3: left boundary prevents stripping /srv/kanban/.worktrees/feat-a from /backup/srv/kanban/.worktrees/feat-a/...
+    const leftBoundDeps = createMockDeps({
+      psLines: [
+        `9001 1 tsx /backup${wtRoot}/scripts/cli.ts server start --mode prod`,
+        '9002 9001 next-server (v16.4.6)',
+      ],
+      procCwds: { 9001: wtRoot, 9002: wtRoot },
+    });
+    expect(inspectWorkspaceServers(wtRoot, { deps: leftBoundDeps }).instances).toEqual([]);
+
+    // #3: symlink alias pointing to current worktree is allowed
+    const symAliasDeps = createMockDeps({
+      psLines: [
+        '9011 1 tsx /tmp/link-to-wt/scripts/cli.ts server start --mode prod',
+        '9012 9011 next-server (v16.4.6)',
+      ],
+      procCwds: { 9011: wtRoot, 9012: wtRoot },
+    });
+    symAliasDeps.realpathSync = (p: string) => p.replace(/^\/tmp\/link-to-wt/, wtRoot);
+    expect(inspectWorkspaceServers(wtRoot, { deps: symAliasDeps }).instances.map((i) => i.pid)).toEqual([9012]);
+
+    // #4: reversed ps order (child before lock-holding parent) merges into 1 dev instance
+    const repoRoot = '/srv/kanban';
+    const revOrderDeps = createMockDeps({
+      lockExists: true,
+      lsofLockPids: [9101],
+      psLines: ['9102 9101 next-server (v16.4.6)', '9101 1 next-server (v16.4.6)'],
+      procCwds: { 9101: repoRoot, 9102: repoRoot },
+      lsofListenOutput: ['p9102', 'n127.0.0.1:3000'].join('\n'),
+    });
+    const revStatus = inspectWorkspaceServers(repoRoot, { deps: revOrderDeps });
+    expect(revStatus.instances).toHaveLength(1);
+    expect(revStatus.instances[0]).toMatchObject({
+      mode: 'dev',
+      pid: 9101,
+      childPids: [9102],
+      ports: [3000],
+      holdsDevLock: true,
+    });
+
+    // #4: test runner holding .next/dev/lock is tracked in devLock but NEVER added to killable instances
+    const testLockDeps = createMockDeps({
+      lockExists: true,
+      lsofLockPids: [9201],
+      psLines: [`9201 1 node ${repoRoot}/node_modules/.bin/vitest run tests/unit/cli-process.test.ts`],
+      procCwds: { 9201: repoRoot },
+    });
+    const testLockStatus = inspectWorkspaceServers(repoRoot, { deps: testLockDeps });
+    expect(testLockStatus.devLock.active).toBe(true);
+    expect(testLockStatus.devLock.holderPids).toEqual([9201]);
+    expect(testLockStatus.instances).toEqual([]);
   });
 });
 

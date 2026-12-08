@@ -404,21 +404,20 @@ describe('cli-server: startCliServer runtime guards, lock detection, readyFile &
     expect((samePortErr as CliError).message).toContain('7701');
     expect((samePortErr as CliError).message).toContain('server stop --port 4100');
 
-    // Different free port should NOT be blocked by :4100 prod instance (proceeds to missing build error)
-    const otherPortErr = await captureAsyncError(() =>
-      serverMod.startCliServer({
-        cwd: dir,
-        target: 'test',
-        mode: 'prod',
-        port: 4200,
-        allowInsecureLanHttp: true,
-        noDb: true,
-        noMigrate: true,
-        quiet: true,
-        env: {},
-      }),
-    );
-    expect((otherPortErr as CliError).code).not.toBe('server_port_in_use');
+    // Different free port should NOT be blocked by :4100 prod instance (runs stub standalone instead of real npm build)
+    writeStubStandalone(dir, 'process.exit(2);\n');
+    const otherPortCode = await serverMod.startCliServer({
+      cwd: dir,
+      target: 'test',
+      mode: 'prod',
+      port: 4200,
+      allowInsecureLanHttp: true,
+      noDb: true,
+      noMigrate: true,
+      quiet: true,
+      env: {},
+    });
+    expect(otherPortCode).toBe(2);
 
     // External port conflict blocks launch and never calls stopWorkspaceServers
     mockStatus = {

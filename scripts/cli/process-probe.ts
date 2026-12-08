@@ -25,6 +25,7 @@ export type SpawnSyncLikeResult = {
 export type ProcessProbeDeps = {
   spawnSync: (cmd: string, args: readonly string[]) => SpawnSyncLikeResult;
   readProcCwd: (pid: number) => string;
+  readProcArgv: (pid: number) => string[] | null;
   readProcCmdline: (pid: number) => string;
   readProcStat: (pid: number) => string;
   existsSync: (targetPath: string) => boolean;
@@ -84,6 +85,13 @@ export function mergeDeps(overrides?: Partial<ProcessProbeDeps>): ProcessProbeDe
         return '';
       }
     },
+    readProcArgv: (pid) => {
+      const raw = safeReadFile(`/proc/${pid}/cmdline`);
+      if (!raw) return null;
+      const parts = raw.split('\0');
+      if (parts[parts.length - 1] === '') parts.pop();
+      return parts.length > 0 ? parts : null;
+    },
     readProcCmdline: (pid) => safeReadFile(`/proc/${pid}/cmdline`).replace(/\0+/g, ' ').trim(),
     readProcStat: (pid) => safeReadFile(`/proc/${pid}/stat`),
     existsSync: nodeExistsSync,
@@ -141,16 +149,9 @@ function stripPathAtBoundary(text: string, target: string): string {
   let out = text;
   let idx = out.indexOf(target);
   while (idx !== -1) {
+    const before = idx > 0 ? out[idx - 1] : undefined;
     const after = out[idx + target.length];
-    if (
-      after === undefined ||
-      after === '/' ||
-      after === '\\' ||
-      after === ' ' ||
-      after === '\t' ||
-      after === '"' ||
-      after === "'"
-    ) {
+    if ((before === undefined || /[\s"'=]/.test(before)) && (after === undefined || /[/\\\s"']/.test(after))) {
       out = out.slice(0, idx) + out.slice(idx + target.length);
       idx = out.indexOf(target, idx);
     } else {
@@ -166,21 +167,25 @@ export function hasOtherWorktreeRef(
   resolvedCwd: string,
   realpathFn: (p: string) => string,
 ): boolean {
-  let stripped = stripPathAtBoundary(args, realCwd);
-  if (resolvedCwd !== realCwd) stripped = stripPathAtBoundary(stripped, resolvedCwd);
-  if (/(?:^|[\s"'=/\\])\.worktrees(?:[/\\]|$)/.test(stripped)) return true;
-  for (const m of stripped.matchAll(/(\/[^\s"'=]*\/\.worktrees\/[^/\s"'=]+)/g)) {
+  let stripped = args;
+  for (const m of args.matchAll(/(?:^|[\s"'=])(\/[^\s"'=]*\/\.worktrees\/[^/\s"'=]+)/g)) {
     const wtPath = safeRealpath(m[1], realpathFn);
     if (wtPath !== realCwd && wtPath !== resolvedCwd) return true;
+    stripped = stripPathAtBoundary(stripped, m[1]);
   }
-  return false;
+  stripped = stripPathAtBoundary(stripped, realCwd);
+  if (resolvedCwd !== realCwd) stripped = stripPathAtBoundary(stripped, resolvedCwd);
+  return /(?:^|[\s"'=/\\])\.worktrees(?:[/\\]|$)/.test(stripped);
 }
 
 export function isNextWorker(args: string): boolean {
   return /^next-server(?:\s|$)/.test(args.trim());
 }
 
-function extractRuntimeHead(raw: string): { kind: 'node' | 'next'; rest: string; binPath: string } | null {
+function extractRuntimeHead(
+  raw: string,
+  existsFn: (p: string) => boolean,
+): { kind: 'node' | 'next'; rest: string; binPath: string } | null {
   const stripped = raw.trim().replace(/^(?:(?:\/usr\/bin\/|\/bin\/)?env\s+(?:-\S+\s+)*)/, '');
   if (!stripped) return null;
 
@@ -204,7 +209,14 @@ function extractRuntimeHead(raw: string): { kind: 'node' | 'next'; rest: string;
 
   if (stripped.startsWith('/') || stripped.startsWith('./') || stripped.startsWith('../')) {
     const spacedBin = /^((?:\/|\.\.?\/)[^\n]*?\/(?:node|nodejs|bun|next(?:\.js)?))(?:\s+(.*))?$/i.exec(stripped);
-    if (spacedBin && !/\s(?:-|\/|"|')/.test(spacedBin[1])) {
+    const isNextBinPath =
+      spacedBin !== null && /(?:^|[/\\])node_modules[/\\](?:next[/\\]dist[/\\]bin|\.bin)[/\\]next$/i.test(spacedBin[1]);
+    if (
+      spacedBin &&
+      !/\s(?:-|\/|"|')/.test(spacedBin[1]) &&
+      !existsFn(firstTok) &&
+      (existsFn(spacedBin[1]) || isNextBinPath)
+    ) {
       const base = path.basename(spacedBin[1]).toLowerCase();
       return {
         kind: NODE_BIN_NAMES.has(base) ? 'node' : 'next',
@@ -237,24 +249,77 @@ function extractRootBeforeSuffix(
 ): { root: string; after: string } | null {
   const unquoted = scriptText.startsWith('"') || scriptText.startsWith("'") ? scriptText.slice(1) : scriptText;
   for (const suffix of suffixes) {
-    const idx = unquoted.indexOf(suffix);
-    if (idx === -1) continue;
-    const prefix = unquoted.slice(0, idx);
-    if (/\s(?:-|\/|"|')/.test(prefix)) continue;
-    const afterIdx = idx + suffix.length;
-    const nextChar = unquoted[afterIdx];
-    if (nextChar !== undefined && nextChar !== ' ' && nextChar !== '\t' && nextChar !== '"' && nextChar !== "'") {
-      continue;
+    let idx = unquoted.indexOf(suffix);
+    while (idx !== -1) {
+      const before = idx > 0 ? unquoted[idx - 1] : undefined;
+      const prefix = unquoted.slice(0, idx);
+      const afterIdx = idx + suffix.length;
+      const nextChar = unquoted[afterIdx];
+      if (
+        (before === undefined || before === '/' || before === '\\') &&
+        !/\s(?:-|\/|"|')/.test(prefix) &&
+        (nextChar === undefined || nextChar === ' ' || nextChar === '\t' || nextChar === '"' || nextChar === "'")
+      ) {
+        return { root: prefix.replace(/[/\\]+$/, ''), after: unquoted.slice(afterIdx).replace(/^["']/, '').trim() };
+      }
+      idx = unquoted.indexOf(suffix, idx + 1);
     }
-    const cleanRoot = prefix.replace(/[/\\]+$/, '');
-    const after = unquoted.slice(afterIdx).replace(/^["']/, '').trim();
-    return { root: cleanRoot, after };
   }
   return null;
 }
 
-export function parseRuntimeServerCommand(args: string): ParsedRuntimeServer | null {
-  const head = extractRuntimeHead(args);
+function matchArgvSuffix(token: string, suffixes: readonly string[]): string | null {
+  const norm = token.replace(/\\/g, '/');
+  for (const suffix of suffixes) {
+    if (norm === suffix) return '';
+    if (norm.endsWith(`/${suffix}`)) return norm.slice(0, -(suffix.length + 1));
+  }
+  return null;
+}
+
+export function parseRuntimeServerArgv(argv: readonly string[]): ParsedRuntimeServer | null {
+  let i = 0;
+  while (i < argv.length && (argv[i] === 'env' || argv[i] === '/usr/bin/env' || argv[i] === '/bin/env')) {
+    i += 1;
+    while (i < argv.length && (argv[i].startsWith('-') || argv[i].includes('='))) i += 1;
+  }
+  const bin = argv[i];
+  if (!bin) return null;
+  const base = path.basename(bin).toLowerCase();
+  if (NEXT_BIN_NAMES.has(base)) {
+    const sub = argv[i + 1];
+    if (sub !== 'dev' && sub !== 'start') return null;
+    const root = matchArgvSuffix(bin, ['node_modules/next/dist/bin/next', 'node_modules/.bin/next']) ?? '';
+    return { mode: sub === 'dev' ? 'dev' : 'prod', kind: sub === 'dev' ? 'next-dev' : 'next-start', scriptRoot: root };
+  }
+  if (!NODE_BIN_NAMES.has(base)) return null;
+  i += 1;
+  while (i < argv.length && argv[i].startsWith('-')) {
+    const tok = argv[i];
+    if (tok === '-e' || tok === '--eval' || tok === '-p' || tok === '--print') return null;
+    i += NODE_FLAG_TAKES_VALUE.has(tok) ? 2 : 1;
+  }
+  const script = argv[i];
+  if (!script) return null;
+  const standaloneRoot = matchArgvSuffix(script, ['.next/standalone/server.js']);
+  if (standaloneRoot !== null) return { mode: 'prod', kind: 'standalone', scriptRoot: standaloneRoot };
+  const nextRoot = matchArgvSuffix(script, ['node_modules/next/dist/bin/next', 'node_modules/.bin/next']);
+  const sub = argv[i + 1];
+  if (nextRoot !== null && (sub === 'dev' || sub === 'start')) {
+    return {
+      mode: sub === 'dev' ? 'dev' : 'prod',
+      kind: sub === 'dev' ? 'next-dev' : 'next-start',
+      scriptRoot: nextRoot,
+    };
+  }
+  return null;
+}
+
+export function parseRuntimeServerCommand(
+  args: string,
+  existsFn: (p: string) => boolean = () => false,
+): ParsedRuntimeServer | null {
+  const head = extractRuntimeHead(args, existsFn);
   if (!head) return null;
 
   if (head.kind === 'next') {
@@ -299,15 +364,16 @@ export function classifyTopLevel(
   realCwd: string,
   resolvedCwd: string,
   realpathFn: (p: string) => string,
+  procArgv: readonly string[] | null = null,
+  existsFn: (p: string) => boolean = () => false,
 ): { mode: ServerRunMode; kind: WorkspaceServerKind } | null {
-  const parsed = parseRuntimeServerCommand(args);
+  const parsed = procArgv ? parseRuntimeServerArgv(procArgv) : parseRuntimeServerCommand(args, existsFn);
   if (!parsed) return null;
 
   const allowStandalone = parsed.kind === 'standalone';
   if (parsed.scriptRoot) {
-    const absRoot = path.isAbsolute(parsed.scriptRoot)
-      ? parsed.scriptRoot
-      : path.resolve(procCwd || resolvedCwd, parsed.scriptRoot);
+    if (!path.isAbsolute(parsed.scriptRoot) && !procCwd) return null;
+    const absRoot = path.isAbsolute(parsed.scriptRoot) ? parsed.scriptRoot : path.resolve(procCwd, parsed.scriptRoot);
     const normRoot = safeRealpath(absRoot, realpathFn);
     if (normRoot !== realCwd) return null;
     if (procCwd && !isExactWorkspaceCwd(procCwd, realCwd, allowStandalone)) return null;
@@ -404,9 +470,7 @@ export function resolveProcCwds(pids: number[], deps: ProcessProbeDeps): Map<num
   return cwds;
 }
 
-/**
- * 将单个工作区服务实例格式化为简洁中文摘要。
- */
+/** 将单个工作区服务实例格式化为简洁中文摘要。 */
 export function formatServerInstanceSummary(instance: WorkspaceServerInstance): string {
   const details: string[] = [`PID ${instance.pid}`];
   if (instance.ports.length > 0) details.push(instance.ports.map((p) => `:${p}`).join(', '));
@@ -414,9 +478,7 @@ export function formatServerInstanceSummary(instance: WorkspaceServerInstance): 
   return `${instance.mode} (${details.join(', ')})`;
 }
 
-/**
- * 将工作区服务状态格式化为状态面板 / CLI 文本单行摘要。
- */
+/** 将工作区服务状态格式化为状态面板 / CLI 文本单行摘要。 */
 export function formatWorkspaceServerStatusLine(status: WorkspaceServerStatus): string {
   if (status.instances.length > 0) {
     return `应用服务：运行中 · ${status.instances.map(formatServerInstanceSummary).join('；')}`;
@@ -427,9 +489,7 @@ export function formatWorkspaceServerStatusLine(status: WorkspaceServerStatus): 
   return '应用服务：未运行';
 }
 
-/**
- * 将外部端口冲突格式化为统一中文告警行。
- */
+/** 将外部端口冲突格式化为统一中文告警行。 */
 export function formatExternalPortConflictLine(conflict: ExternalPortConflict): string {
   return `端口冲突：端口 ${conflict.port} 已被外部进程占用（${conflict.pid ? `PID ${conflict.pid}, ` : ''}${conflict.command}）`;
 }

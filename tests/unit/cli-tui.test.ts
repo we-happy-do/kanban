@@ -425,4 +425,33 @@ describe('cli-tui: workspace server status, dynamic stop menu & launch conflict 
     expect(hErr.spinnerStops.length).toBeGreaterThan(0);
     expect(hErr.logErrors.join('\n')).toContain('unexpected stop boom');
   });
+
+  it('aborts launch immediately on corrupt config.json without stopping running server or starting DB', async () => {
+    const dir = makeDir();
+    writeFileSync(path.join(dir, 'config.json'), '{broken', 'utf8');
+    const runningDev = makeIdleStatus(dir, {
+      running: true,
+      instances: [
+        {
+          mode: 'dev',
+          kind: 'next-dev',
+          pid: 1201,
+          childPids: [],
+          ports: [3000],
+          holdsDevLock: true,
+          command: 'node next dev',
+        },
+      ],
+    });
+    const h = await setupTuiHarness({
+      selectQueue: ['start', 'exit'],
+      serverStatuses: [runningDev, runningDev],
+    });
+
+    expect(await h.runTui({ repoRoot: dir })).toBe(0);
+    expect(h.logErrors.join('\n')).toContain('config.json');
+    expect(h.stopMock).not.toHaveBeenCalled();
+    expect(h.dbStartMock).not.toHaveBeenCalled();
+    expect(h.startCliServerMock).not.toHaveBeenCalled();
+  });
 });

@@ -545,7 +545,8 @@ describe('CLI 数据库隔离、非交互管理员操作与轻量 prod 全链路
     child.stderr.on('data', (chunk: Buffer) => {
       state.stderr += chunk.toString('utf8');
     });
-    const exitPromise = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+    const exitPromise = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
+      child.once('error', reject);
       child.once('close', (code, signal) => {
         state.exited = true;
         state.code = code;
