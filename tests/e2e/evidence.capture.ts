@@ -14,6 +14,7 @@ export type PageEvidence = {
   overflowPx: number;
   seriousA11yViolations: number;
   screenshotRelPath: string;
+  a11yViolationDetails?: string[];
 };
 
 type RouteSpec = {
@@ -78,6 +79,10 @@ async function captureSingleRoute(
     const seriousOrCritical = axeResults.violations.filter(
       (violation) => violation.impact === 'critical' || violation.impact === 'serious',
     );
+    const a11yViolationDetails = seriousOrCritical.map((v) => {
+      const targets = v.nodes.map((node) => node.target.join(' ')).join('; ');
+      return `[${v.impact ?? 'serious'}] ${v.id}: ${v.help}（节点：${targets}）`;
+    });
     if (seriousOrCritical.length > 0) {
       console.error(formatSeriousViolations(spec.label, viewportName, seriousOrCritical));
     }
@@ -93,6 +98,7 @@ async function captureSingleRoute(
       overflowPx,
       seriousA11yViolations: seriousOrCritical.length,
       screenshotRelPath: path.posix.join('screenshots', fileName),
+      ...(a11yViolationDetails.length > 0 ? { a11yViolationDetails } : {}),
     };
   } finally {
     await page.close();

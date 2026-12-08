@@ -77,6 +77,7 @@ export type DbInvariantsSummary = {
 export type MutationEvidenceSummary = {
   executed: boolean;
   passed: boolean;
+  skipped?: boolean;
   score?: number;
   threshold?: number;
   survivedCount?: number;
@@ -86,6 +87,7 @@ export type MutationEvidenceSummary = {
 export type VisualEvidenceSummary = {
   executed: boolean;
   passed: boolean;
+  error?: string;
   totalCaptures: number;
   seriousA11yTotal: number;
   maxOverflowPx: number;
@@ -403,9 +405,15 @@ export function renderEvidenceMarkdown(summary: EvidenceSummary): string {
 
   if (summary.mutation.executed) {
     lines.push('', '## 增量变异测试汇总', '');
-    lines.push(
-      `- 结论：${statusBadge(summary.mutation.passed)}；击杀率：${summary.mutation.score ?? 100}%（阈值：${summary.mutation.threshold ?? DEFAULT_MUTATION_THRESHOLD}%）；存活/未覆盖：${summary.mutation.survivedCount ?? 0} 个`,
-    );
+    if (summary.mutation.skipped) {
+      lines.push(
+        `- 结论：跳过（无适用 unit 生产目标，未执行变异评分）；阈值配置：${summary.mutation.threshold ?? DEFAULT_MUTATION_THRESHOLD}%`,
+      );
+    } else {
+      lines.push(
+        `- 结论：${statusBadge(summary.mutation.passed)}；击杀率：${summary.mutation.score ?? 0}%（阈值：${summary.mutation.threshold ?? DEFAULT_MUTATION_THRESHOLD}%）；存活/未覆盖：${summary.mutation.survivedCount ?? 0} 个`,
+      );
+    }
     if (summary.mutation.markdown) {
       lines.push('', summary.mutation.markdown);
     }
@@ -418,6 +426,9 @@ export function renderEvidenceMarkdown(summary: EvidenceSummary): string {
     lines.push(
       `- 采集结论：${statusBadge(summary.visual.passed)}；共 ${summary.visual.totalCaptures} 张双视口截图；WCAG 2 A/AA 严重/致命违规总计 **${summary.visual.seriousA11yTotal}** 项；最大横向溢出 **${summary.visual.maxOverflowPx} px**。`,
     );
+    if (summary.visual.error) {
+      lines.push(`- 失败原因：${summary.visual.error}`);
+    }
     lines.push('');
     lines.push('| 页面 | 路由 | 视口 | 横向溢出 (px) | 严重 a11y 违规 | 截图文件 |');
     lines.push('| :--- | :--- | :---: | :---: | :---: | :--- |');
@@ -425,6 +436,15 @@ export function renderEvidenceMarkdown(summary: EvidenceSummary): string {
       lines.push(
         `| ${page.label} | \`${page.route}\` | \`${page.viewport}\` | ${page.overflowPx} | ${page.seriousA11yViolations} | [${page.screenshotRelPath}](${page.screenshotRelPath}) |`,
       );
+    }
+    const pagesWithViolations = summary.visual.pages.filter((page) => (page.a11yViolationDetails?.length ?? 0) > 0);
+    if (pagesWithViolations.length > 0) {
+      lines.push('', '### 严重/致命无障碍违规明细', '');
+      for (const page of pagesWithViolations) {
+        for (const detail of page.a11yViolationDetails ?? []) {
+          lines.push(`- ${page.label}（\`${page.viewport}\`）：${detail}`);
+        }
+      }
     }
   }
 
@@ -541,7 +561,7 @@ export function runCoreIntegrationVerification(
       typeof fileResult?.startTime === 'number' && typeof fileResult?.endTime === 'number'
         ? Math.max(0, Math.round(fileResult.endTime - fileResult.startTime))
         : 0;
-    const passed = run.status === 0 && fileResult?.status === 'passed' && totalTests > 0;
+    const passed = fileResult?.status === 'passed' && totalTests > 0 && passedTests === totalTests;
     return {
       file: relFile,
       passed,
@@ -551,10 +571,11 @@ export function runCoreIntegrationVerification(
     };
   });
 
+  const processOk = run.status === 0;
   const actionCounts = countRegisteredActions();
   const matrixSuite = suites.find((s) => s.file === 'tests/integration/permission-matrix.test.ts');
   const permissionMatrix: PermissionMatrixSummary = {
-    passed: Boolean(matrixSuite?.passed),
+    passed: processOk && Boolean(matrixSuite?.passed),
     registeredActions: actionCounts.registeredActions,
     actionFiles: actionCounts.actionFiles,
     testCasesPassed: matrixSuite?.passedTests ?? 0,
@@ -567,9 +588,9 @@ export function runCoreIntegrationVerification(
   const openApiTest = apiResult?.assertionResults?.find(
     (item) => item.title === 'validates_all_8_v1_endpoints_against_openapi_schema',
   );
-  const openApiTestPassed = Boolean(apiSuite?.passed) && openApiTest?.status === 'passed';
+  const openApiTestPassed = processOk && Boolean(apiSuite?.passed) && openApiTest?.status === 'passed';
   const mcpSuite = suites.find((s) => s.file === 'tests/integration/mcp.test.ts');
-  const mcpPassed = Boolean(mcpSuite?.passed);
+  const mcpPassed = processOk && Boolean(mcpSuite?.passed);
 
   const openApi: OpenApiSummary = {
     passed: openApiTestPassed && mcpPassed,
@@ -771,10 +792,9 @@ function runOptionalMutationGate(repoRoot: string, since?: string): MutationEvid
     return {
       executed: true,
       passed: true,
-      score: 100,
+      skipped: true,
       threshold: DEFAULT_MUTATION_THRESHOLD,
-      survivedCount: 0,
-      markdown: '本次变更未命中可变异生产源码文件，已安全跳过增量变异测试。',
+      markdown: '本次变更未命中可变异 unit 生产源码文件，已安全跳过增量变异测试。',
     };
   }
 
@@ -900,6 +920,7 @@ export async function runVerifyEvidenceCli(
       visual = {
         executed: true,
         passed: false,
+        error: message,
         totalCaptures: 0,
         seriousA11yTotal: 0,
         maxOverflowPx: 0,

@@ -14,8 +14,8 @@
 /out/
 /playwright-report/
 /test-results/
-.stryker-tmp/
-reports/
+/.stryker-tmp/
+/reports/
 /next-env.d.ts
 /package-lock.json
 *.tsbuildinfo

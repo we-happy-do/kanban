@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  assertIsolatedIntegrationTestDb,
   buildStrykerArgs,
   filterMutationReport,
   formatMutationSummary,
@@ -194,6 +195,8 @@ describe('mutate-diff', () => {
     expect(unitArgs).toContain('src/shared/quick-filters.ts,src/lib/dev-config.ts');
     expect(unitArgs).toContain('--testFiles');
     expect(unitArgs).toContain('tests/unit/**/*.test.ts');
+    expect(unitArgs).toContain('--incrementalFile');
+    expect(unitArgs).toContain('.stryker-tmp/incremental-unit.json');
     expect(unitArgs).not.toContain('--concurrency');
 
     const integrationArgs = buildStrykerArgs(['src/server/work-items/commands.ts'], 'integration');
@@ -201,6 +204,8 @@ describe('mutate-diff', () => {
     expect(integrationArgs).toContain('src/server/work-items/commands.ts');
     expect(integrationArgs).toContain('--testFiles');
     expect(integrationArgs).toContain('tests/integration/**/*.test.ts');
+    expect(integrationArgs).toContain('--incrementalFile');
+    expect(integrationArgs).toContain('.stryker-tmp/incremental-integration.json');
     expect(integrationArgs).toContain('--concurrency');
     expect(integrationArgs).toContain('1');
   });
@@ -324,5 +329,31 @@ describe('mutate-diff', () => {
     // 最近一次提交（HEAD~1...HEAD）仅删除 .ts 文件且工作区干净时，应优雅跳过（返回空数组）
     expect(resolveChangedFiles({ scope: 'unit', threshold: 75 }, repoDir)).toEqual([]);
     expect(selectMutationTargets(resolveChangedFiles({ scope: 'unit', threshold: 75 }, repoDir), 'unit')).toEqual([]);
+  });
+
+  it('rejects_missing_explicit_files_and_formats_chinese_integration_db_error', () => {
+    const repoDir = mkdtempSync(path.join(tmpdir(), 'mutate-missing-files-'));
+    tempRepos.push(repoDir);
+    mkdirSync(path.join(repoDir, 'src/shared'), { recursive: true });
+    writeFileSync(path.join(repoDir, 'src/shared/exists.ts'), 'export const x = 1;\n', 'utf8');
+
+    expect(resolveChangedFiles({ files: ['src/shared/exists.ts'], scope: 'unit', threshold: 75 }, repoDir)).toEqual([
+      'src/shared/exists.ts',
+    ]);
+    expect(() =>
+      resolveChangedFiles(
+        { files: ['src/shared/exists.ts', 'src/shared/typo-missing.ts'], scope: 'unit', threshold: 75 },
+        repoDir,
+      ),
+    ).toThrow(/目标文件不存在.*typo-missing\.ts/);
+
+    const prevTestDb = process.env.TEST_DATABASE_URL;
+    delete process.env.TEST_DATABASE_URL;
+    try {
+      expect(() => assertIsolatedIntegrationTestDb()).toThrow(/必须设置 TEST_DATABASE_URL/);
+    } finally {
+      if (prevTestDb === undefined) delete process.env.TEST_DATABASE_URL;
+      else process.env.TEST_DATABASE_URL = prevTestDb;
+    }
   });
 });

@@ -1359,9 +1359,10 @@ describe('OpenAPI 3.1 契约守卫与三方对齐', () => {
     const targetFiles = [
       'src/server/integrations/read-model.ts',
       'src/server/integrations/mcp.ts',
+      'src/app/api/mcp/route.ts',
       ...listFiles('src/app/api/v1', (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx')),
     ];
-    expect(targetFiles.length).toBeGreaterThanOrEqual(3);
+    expect(targetFiles.length).toBeGreaterThanOrEqual(4);
 
     const violations: string[] = [];
     for (const relPath of targetFiles) {

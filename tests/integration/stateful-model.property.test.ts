@@ -1021,29 +1021,33 @@ describe('有状态 fast-check 领域模型检验', () => {
   test(
     '随机领域写操作序列保持内存参考模型与全局数据库不变量一致',
     async () => {
-      const replayCmd = `FUZZ_SEED=${seed} FUZZ_RUNS=1 npm run test:integration -- tests/integration/stateful-model.property.test.ts`;
-      try {
-        await fc.assert(
-          fc.asyncProperty(fc.commands(commandArbs, { maxCommands: 20, size: 'medium' }), async (cmds) => {
-            let state: { model: Model; real: Real } | undefined;
-            await fc.asyncModelRun(async () => {
-              state = await resetProjectState(sandbox);
-              return state;
-            }, cmds);
-            await assertDatabaseInvariants();
-            if (state) {
-              await assertModelMatchesDatabase(state.model, state.real);
-            }
-          }),
-          {
-            numRuns,
-            seed,
-            ...(path ? { path } : {}),
-          },
-        );
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        throw new Error(`有状态模型检验失败。\n复现命令：${replayCmd}\n${detail}`, { cause: error });
+      const details = await fc.check(
+        fc.asyncProperty(fc.commands(commandArbs, { maxCommands: 20, size: 'medium' }), async (cmds) => {
+          let state: { model: Model; real: Real } | undefined;
+          await fc.asyncModelRun(async () => {
+            state = await resetProjectState(sandbox);
+            return state;
+          }, cmds);
+          await assertDatabaseInvariants();
+          if (state) {
+            await assertModelMatchesDatabase(state.model, state.real);
+          }
+        }),
+        {
+          numRuns,
+          seed,
+          ...(path ? { path } : {}),
+        },
+      );
+      if (details.failed) {
+        const counterexamplePath = details.counterexamplePath?.trim();
+        const replayCmd = counterexamplePath
+          ? `FUZZ_SEED=${details.seed} FUZZ_PATH="${counterexamplePath}" FUZZ_RUNS=1 npm run test:integration -- tests/integration/stateful-model.property.test.ts`
+          : `FUZZ_SEED=${details.seed} FUZZ_RUNS=${numRuns} npm run test:integration -- tests/integration/stateful-model.property.test.ts`;
+        const detail = fc.defaultReportMessage(details);
+        throw new Error(`有状态模型检验失败。\n复现命令：${replayCmd}\n${detail}`, {
+          cause: details.errorInstance,
+        });
       }
     },
     timeoutMs,

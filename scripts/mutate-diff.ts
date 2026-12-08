@@ -188,11 +188,41 @@ export function selectMutationTargets(changedFiles: readonly string[], scope: Mu
 
 export function buildStrykerArgs(targets: readonly string[], scope: MutateScope): string[] {
   const testFilesPattern = scope === 'unit' ? 'tests/unit/**/*.test.ts' : 'tests/integration/**/*.test.ts';
-  const args = ['run', '--mutate', targets.join(','), '--testFiles', testFilesPattern];
+  const args = [
+    'run',
+    '--mutate',
+    targets.join(','),
+    '--testFiles',
+    testFilesPattern,
+    '--incrementalFile',
+    `.stryker-tmp/incremental-${scope}.json`,
+  ];
   if (scope === 'integration') {
     args.push('--concurrency', '1');
   }
   return args;
+}
+
+export function assertIsolatedIntegrationTestDb(): string {
+  try {
+    return testDatabaseUrl();
+  } catch (error) {
+    const rawMessage = error instanceof Error ? error.message : String(error);
+    if (rawMessage === 'TEST_DATABASE_URL is required') {
+      throw new Error(
+        '执行 integration 作用域变异测试必须设置 TEST_DATABASE_URL（指向本地隔离测试库 kanban_test），请先执行 set -a; . ./.env.example; set +a。',
+      );
+    }
+    if (rawMessage === 'TEST_DATABASE_URL must target the dedicated local kanban_test database and role') {
+      throw new Error(
+        'TEST_DATABASE_URL 必须指向本地隔离测试库 kanban_test 与角色 kanban_test（如 127.0.0.1:55433/kanban_test），严禁指向业务库。',
+      );
+    }
+    if (rawMessage === 'DATABASE_URL and TEST_DATABASE_URL must use distinct database names') {
+      throw new Error('DATABASE_URL 与 TEST_DATABASE_URL 不能指向同名数据库，请先隔离测试库环境变量后再试。');
+    }
+    throw new Error(`TEST_DATABASE_URL 校验失败，无法安全执行 integration 变异测试：${rawMessage}`);
+  }
 }
 
 type RawReportPosition = { line?: number; column?: number };
@@ -444,7 +474,12 @@ function hasWorkingTreeActivity(repoRoot: string): boolean {
 
 export function resolveChangedFiles(options: MutateOptions, repoRoot = process.cwd()): string[] {
   if (options.files !== undefined) {
-    return [...options.files];
+    const normalizedFiles = options.files.map((filePath) => normalizeRepoRelPath(filePath)).filter(Boolean);
+    const missingFiles = normalizedFiles.filter((relPath) => !existsSync(path.resolve(repoRoot, relPath)));
+    if (missingFiles.length > 0) {
+      throw new Error(`参数 --files 指定的目标文件不存在，已中止变异测试以防误报通过：${missingFiles.join('、')}`);
+    }
+    return normalizedFiles;
   }
 
   const workingTreeChanges = collectWorkingTreeChanges(repoRoot);
@@ -482,7 +517,7 @@ function runMutateCli(argv: readonly string[], repoRoot = process.cwd()): number
   }
 
   if (options.scope === 'integration') {
-    testDatabaseUrl();
+    assertIsolatedIntegrationTestDb();
   }
 
   const reportAbsPath = path.resolve(repoRoot, REPORT_RELATIVE_PATH);

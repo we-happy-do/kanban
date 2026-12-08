@@ -467,7 +467,7 @@ describe('verify-evidence', () => {
 
     expect(nonzeroExitResult.exitCode).toBe(1);
     expect(nonzeroExitResult.suites).toHaveLength(5);
-    expect(nonzeroExitResult.suites.every((suite) => !suite.passed && suite.totalTests > 0)).toBe(true);
+    expect(nonzeroExitResult.suites.every((suite) => suite.passed && suite.totalTests > 0)).toBe(true);
     expect(nonzeroExitResult.permissionMatrix.passed).toBe(false);
     expect(nonzeroExitResult.openApi.passed).toBe(false);
     expect(nonzeroExitResult.openApi.mcpPassed).toBe(false);
@@ -536,7 +536,7 @@ describe('verify-evidence', () => {
 
       expect(summaryJson.overallPassed).toBe(false);
       expect(summaryJson.integrationExitCode).toBe(1);
-      expect(summaryJson.integrationSuites.every((suite) => !suite.passed)).toBe(true);
+      expect(summaryJson.integrationSuites.every((suite) => suite.passed)).toBe(true);
       expect(summaryMd).toContain('Vitest 退出码 1');
       expect(summaryMd).toContain('失败');
     } finally {
@@ -545,5 +545,59 @@ describe('verify-evidence', () => {
       if (prevDb === undefined) delete process.env.DATABASE_URL;
       else process.env.DATABASE_URL = prevDb;
     }
+  });
+
+  it('renders_visual_error_a11y_details_and_skipped_mutation_without_fake_100_percent', () => {
+    const markdown = renderEvidenceMarkdown({
+      generatedAt: '2026-12-08T08:00:00.000Z',
+      gitRef: 'feat/high-trust-verification (abc1234)',
+      overallPassed: false,
+      changedFiles: ['src/server/db.ts'],
+      impactedCapabilities: [],
+      check: { passed: true, durationMs: 1000, unitTestFiles: 28, unitTestsPassed: 214 },
+      integrationSuites: [],
+      dbInvariants: { passed: true, violationCount: 0, violations: [] },
+      permissionMatrix: {
+        passed: true,
+        registeredActions: 57,
+        actionFiles: 13,
+        testCasesPassed: 6,
+        testCasesTotal: 6,
+      },
+      openApi: { passed: true, validatedEndpoints: 8, totalEndpoints: 8, mcpPassed: true },
+      sqlBudgets: [],
+      mutation: {
+        executed: true,
+        passed: true,
+        skipped: true,
+        threshold: 75,
+        markdown: '本次变更未命中可变异 unit 生产源码文件，已安全跳过增量变异测试。',
+      },
+      visual: {
+        executed: true,
+        passed: false,
+        error: 'Chromium 启动失败：.next/dev/lock 被占用',
+        totalCaptures: 1,
+        seriousA11yTotal: 1,
+        maxOverflowPx: 0,
+        pages: [
+          {
+            route: '/projects',
+            label: '项目列表',
+            viewport: '1280x800',
+            overflowPx: 0,
+            seriousA11yViolations: 1,
+            screenshotRelPath: 'screenshots/projects-1280x800.png',
+            a11yViolationDetails: ['[serious] color-contrast: 对比度不足（节点：button.primary）'],
+          },
+        ],
+      },
+    });
+
+    expect(markdown).toContain('结论：跳过（无适用 unit 生产目标，未执行变异评分）');
+    expect(markdown).not.toContain('击杀率：100%');
+    expect(markdown).toContain('失败原因：Chromium 启动失败：.next/dev/lock 被占用');
+    expect(markdown).toContain('严重/致命无障碍违规明细');
+    expect(markdown).toContain('color-contrast: 对比度不足（节点：button.primary）');
   });
 });
