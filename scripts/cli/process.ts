@@ -313,6 +313,16 @@ export function inspectWorkspaceServers(
         holdsDevLock: true,
         command: sanitizeCommand(w.args),
       });
+    } else if (isNextWorker(w.args) && isExactWorkspaceCwd(cwds.get(w.pid) ?? '', realCwd, true)) {
+      topLevel.set(w.pid, {
+        mode: 'prod',
+        kind: 'standalone',
+        pid: w.pid,
+        childPids: [],
+        ports: wPorts,
+        holdsDevLock: false,
+        command: sanitizeCommand(w.args),
+      });
     }
   }
 

@@ -207,6 +207,30 @@ describe('cli-process: workspace dev/prod inspection & grouping', () => {
     });
   });
 
+  it('detects Next.js 16 standalone prod server when process.title is rewritten to next-server (v...)', () => {
+    const repoRoot = '/srv/kanban';
+    const deps = createMockDeps({
+      lockExists: false,
+      psLines: ['3501 1 next-server (v16.4.6)'],
+      procCwds: { 3501: repoRoot },
+      lsofListenOutput: ['p3501', 'n127.0.0.1:3200'].join('\n'),
+    });
+
+    const status = inspectWorkspaceServers(repoRoot, { port: 3200, deps });
+    expect(status.running).toBe(true);
+    expect(status.portConflict).toBeNull();
+    expect(status.instances).toEqual([
+      expect.objectContaining({
+        mode: 'prod',
+        kind: 'standalone',
+        pid: 3501,
+        childPids: [],
+        ports: [3200],
+        holdsDevLock: false,
+      }),
+    ]);
+  });
+
   it('isolates .worktrees/* sub-worktrees and test runners, marking unheld lock as stale', () => {
     const repoRoot = '/srv/kanban';
     const wtRoot = `${repoRoot}/.worktrees/feat-x`;
