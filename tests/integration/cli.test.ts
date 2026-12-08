@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -87,6 +87,35 @@ async function getFreePort(): Promise<number> {
       server.close((err) => (err ? reject(err) : resolve(port)));
     });
   });
+}
+
+function latestMtimeMs(targetPath: string): number {
+  if (!existsSync(targetPath)) return 0;
+  const stats = statSync(targetPath);
+  if (!stats.isDirectory()) return stats.mtimeMs;
+  let latest = stats.mtimeMs;
+  for (const entry of readdirSync(targetPath, { withFileTypes: true })) {
+    latest = Math.max(latest, latestMtimeMs(path.join(targetPath, entry.name)));
+  }
+  return latest;
+}
+
+function needsStandaloneRebuild(repoRoot: string): boolean {
+  const standaloneEntry = path.join(repoRoot, '.next', 'standalone', 'server.js');
+  const buildIdPath = path.join(repoRoot, '.next', 'BUILD_ID');
+  if (!existsSync(standaloneEntry) || !existsSync(buildIdPath)) return true;
+
+  const buildMtimeMs = Math.min(statSync(standaloneEntry).mtimeMs, statSync(buildIdPath).mtimeMs);
+  const inputs = [
+    'src',
+    'public',
+    'next.config.ts',
+    'package.json',
+    'package-lock.json',
+    'tsconfig.json',
+    'postcss.config.mjs',
+  ];
+  return inputs.some((relPath) => latestMtimeMs(path.join(repoRoot, relPath)) > buildMtimeMs);
 }
 
 function buildIsolatedServerCliEnv(): NodeJS.ProcessEnv {
@@ -225,9 +254,7 @@ describe('CLI 数据库隔离、非交互管理员操作与轻量 prod 全链路
     const baseUrl = `http://127.0.0.1:${port}`;
     const tempDir = mkdtempSync(path.join(tmpdir(), 'cli-prod-test-'));
     const readyFile = path.join(tempDir, 'ready.json');
-    const needsBuild =
-      !existsSync(path.join(REPO_ROOT, '.next', 'standalone', 'server.js')) ||
-      !existsSync(path.join(REPO_ROOT, '.next', 'BUILD_ID'));
+    const needsBuild = needsStandaloneRebuild(REPO_ROOT);
 
     const args = [
       CLI_ENTRY,
