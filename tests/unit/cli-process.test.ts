@@ -1,0 +1,392 @@
+import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  findConflictingWorkspaceServers,
+  formatServerInstanceSummary,
+  formatWorkspaceServerStatusLine,
+  hasActiveNextDevLock,
+  inspectWorkspaceServers,
+  stopWorkspaceServers,
+  type ProcessProbeDeps,
+} from '../../scripts/cli/process';
+
+const tempDirs: string[] = [];
+const children: ChildProcess[] = [];
+
+function makeTempDir(prefix = 'cli-process-test-'): string {
+  const dir = mkdtempSync(path.join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+async function waitForFile(filePath: string, timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (existsSync(filePath)) return;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  }
+  throw new Error(`等待文件生成超时: ${filePath}`);
+}
+
+function makeSpawnResult(stdout: string, status = 0, error?: Error) {
+  return {
+    status,
+    stdout,
+    stderr: '',
+    error,
+  };
+}
+
+function createMockDeps(config: {
+  psLines: string[];
+  lockExists?: boolean;
+  lsofLockPids?: number[];
+  fuserLockPids?: number[];
+  lsofListenOutput?: string;
+  ssListenOutput?: string;
+  procCwds?: Record<number, string>;
+  lsofCwdOutput?: string;
+  platform?: NodeJS.Platform;
+  selfPid?: number;
+  kill?: ProcessProbeDeps['kill'];
+  rmSync?: ProcessProbeDeps['rmSync'];
+}): Partial<ProcessProbeDeps> {
+  const lockExists = config.lockExists ?? false;
+  const procCwds = config.procCwds ?? {};
+  return {
+    platform: config.platform ?? 'linux',
+    selfPid: config.selfPid ?? 99999,
+    realpathSync: (p: string) => p,
+    existsSync: (p: string) => (p.endsWith(path.join('.next', 'dev', 'lock')) ? lockExists : false),
+    rmSync: config.rmSync ?? vi.fn(),
+    readProcCwd: (pid: number) => (config.platform === 'darwin' ? '' : (procCwds[pid] ?? '')),
+    readProcCmdline: () => '',
+    readProcStat: () => '',
+    kill: config.kill ?? vi.fn(),
+    delay: async () => undefined,
+    spawnSync: (cmd: string, args: readonly string[]) => {
+      if (cmd === 'ps') {
+        return makeSpawnResult(config.psLines.join('\n'));
+      }
+      if (cmd === 'lsof' && args[0] === '-t') {
+        if (config.lsofLockPids === undefined) {
+          return makeSpawnResult('', 1);
+        }
+        return makeSpawnResult(config.lsofLockPids.join('\n'), config.lsofLockPids.length > 0 ? 0 : 1);
+      }
+      if (cmd === 'fuser') {
+        if (config.fuserLockPids === undefined) {
+          return makeSpawnResult('', 1);
+        }
+        return makeSpawnResult(config.fuserLockPids.join(' '), config.fuserLockPids.length > 0 ? 0 : 1);
+      }
+      if (cmd === 'lsof' && args.includes('-iTCP')) {
+        if (config.lsofListenOutput === undefined && config.ssListenOutput !== undefined) {
+          return makeSpawnResult('', 1, new Error('ENOENT'));
+        }
+        const out = config.lsofListenOutput ?? '';
+        return makeSpawnResult(out, out ? 0 : 1);
+      }
+      if (cmd === 'ss') {
+        const out = config.ssListenOutput ?? '';
+        return makeSpawnResult(out, out ? 0 : 1);
+      }
+      if (cmd === 'lsof' && args.includes('cwd')) {
+        const out = config.lsofCwdOutput ?? '';
+        return makeSpawnResult(out, out ? 0 : 1);
+      }
+      return makeSpawnResult('', 1);
+    },
+  };
+}
+
+afterEach(() => {
+  while (children.length > 0) {
+    const child = children.pop();
+    if (child && !child.killed && child.exitCode === null) {
+      child.kill('SIGKILL');
+    }
+  }
+  while (tempDirs.length > 0) {
+    rmSync(tempDirs.pop()!, { recursive: true, force: true });
+  }
+  vi.restoreAllMocks();
+});
+
+describe('cli-process: workspace dev/prod inspection & grouping', () => {
+  it('merges next dev parent with next-server child and detects orphan next-server independently', () => {
+    const repoRoot = '/srv/kanban';
+    const deps = createMockDeps({
+      lockExists: true,
+      lsofLockPids: [2002],
+      psLines: [
+        '2001 1000 node node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port 3000',
+        '2002 2001 next-server (v16.4.6)',
+      ],
+      procCwds: { 2001: repoRoot, 2002: repoRoot },
+      lsofListenOutput: ['p2002', 'n127.0.0.1:3000'].join('\n'),
+    });
+
+    const status = inspectWorkspaceServers(repoRoot, { port: 3000, deps });
+    expect(status.running).toBe(true);
+    expect(status.devLock).toMatchObject({
+      exists: true,
+      active: true,
+      stale: false,
+      holderPids: [2002],
+    });
+    expect(status.portConflict).toBeNull();
+    expect(status.instances).toHaveLength(1);
+    expect(status.instances[0]).toMatchObject({
+      mode: 'dev',
+      kind: 'next-dev',
+      pid: 2001,
+      childPids: [2002],
+      ports: [3000],
+      holdsDevLock: true,
+    });
+    expect(hasActiveNextDevLock(repoRoot, deps)).toBe(true);
+
+    const orphanDeps = createMockDeps({
+      lockExists: true,
+      lsofLockPids: [2002],
+      psLines: ['2002 1 next-server (v16.4.6)'],
+      procCwds: { 2002: repoRoot },
+      lsofListenOutput: ['p2002', 'n*:3000'].join('\n'),
+    });
+    const orphanStatus = inspectWorkspaceServers(repoRoot, { port: 3000, deps: orphanDeps });
+    expect(orphanStatus.running).toBe(true);
+    expect(orphanStatus.instances).toHaveLength(1);
+    expect(orphanStatus.instances[0]).toMatchObject({
+      mode: 'dev',
+      kind: 'next-dev',
+      pid: 2002,
+      childPids: [],
+      ports: [3000],
+      holdsDevLock: true,
+    });
+  });
+
+  it('detects prod standalone and next start instances on macOS without /proc via lsof cwd fallback', () => {
+    const repoRoot = '/Users/dev/kanban';
+    const deps = createMockDeps({
+      platform: 'darwin',
+      psLines: [
+        `3001 1 node ${repoRoot}/.next/standalone/server.js`,
+        '3002 1 node node_modules/next/dist/bin/next start --port 3100',
+        '3003 3002 next-server (v16.4.6)',
+      ],
+      lsofCwdOutput: [`p3001`, `n${repoRoot}/.next/standalone`, `p3002`, `n${repoRoot}`, `p3003`, `n${repoRoot}`].join(
+        '\n',
+      ),
+      lsofListenOutput: ['p3001', 'n*:3000', 'p3003', 'n127.0.0.1:3100'].join('\n'),
+    });
+
+    const status = inspectWorkspaceServers(repoRoot, { port: 3000, deps });
+    expect(status.running).toBe(true);
+    expect(status.portConflict).toBeNull();
+    expect(status.instances).toHaveLength(2);
+    expect(status.instances.find((i) => i.pid === 3001)).toMatchObject({
+      mode: 'prod',
+      kind: 'standalone',
+      pid: 3001,
+      childPids: [],
+      ports: [3000],
+      holdsDevLock: false,
+    });
+    expect(status.instances.find((i) => i.pid === 3002)).toMatchObject({
+      mode: 'prod',
+      kind: 'next-start',
+      pid: 3002,
+      childPids: [3003],
+      ports: [3100],
+      holdsDevLock: false,
+    });
+  });
+
+  it('isolates .worktrees/* sub-worktrees and test runners, marking unheld lock as stale', () => {
+    const repoRoot = '/srv/kanban';
+    const wtRoot = `${repoRoot}/.worktrees/feat-x`;
+    const deps = createMockDeps({
+      lockExists: true,
+      lsofLockPids: [],
+      fuserLockPids: [],
+      psLines: [
+        `4001 1 node ${wtRoot}/node_modules/next/dist/bin/next dev --port 3001`,
+        `4002 1 node ${wtRoot}/.next/standalone/server.js`,
+        `4003 1 node ${repoRoot}/node_modules/.bin/vitest run next dev`,
+      ],
+      procCwds: { 4001: wtRoot, 4002: wtRoot, 4003: repoRoot },
+      lsofListenOutput: ['p4001', 'n127.0.0.1:3001', 'p4002', 'n127.0.0.1:3002'].join('\n'),
+    });
+
+    const status = inspectWorkspaceServers(repoRoot, { port: 3000, deps });
+    expect(status.running).toBe(false);
+    expect(status.instances).toEqual([]);
+    expect(status.devLock).toMatchObject({
+      exists: true,
+      active: false,
+      stale: true,
+      holderPids: [],
+    });
+    expect(hasActiveNextDevLock(repoRoot, deps)).toBe(false);
+  });
+
+  it('never matches or signals self PID or any ancestor PID', async () => {
+    const repoRoot = '/srv/kanban';
+    const killMock = vi.fn();
+    const deps = createMockDeps({
+      selfPid: 101,
+      lockExists: false,
+      psLines: ['100 1 bash -c node node_modules/next/dist/bin/next dev', '101 100 tsx scripts/cli.ts server stop'],
+      procCwds: { 100: repoRoot, 101: repoRoot },
+      kill: killMock,
+    });
+
+    const status = inspectWorkspaceServers(repoRoot, { deps });
+    expect(status.running).toBe(false);
+    expect(status.instances).toEqual([]);
+
+    const stopped = await stopWorkspaceServers(repoRoot, { mode: 'all', deps });
+    expect(stopped.stopped).toEqual([]);
+    expect(killMock).not.toHaveBeenCalled();
+  });
+
+  it('reports external port conflict as read-only and computes mode/port conflict matrix', async () => {
+    const repoRoot = '/srv/kanban';
+    const killMock = vi.fn();
+    const deps = createMockDeps({
+      psLines: [
+        '5001 1 node node_modules/next/dist/bin/next dev --port 3000',
+        `5002 1 node ${repoRoot}/.next/standalone/server.js`,
+        '9001 1 python3 -m http.server 3200',
+      ],
+      procCwds: { 5001: repoRoot, 5002: repoRoot, 9001: '/tmp/other' },
+      lsofListenOutput: ['p5001', 'n127.0.0.1:3000', 'p5002', 'n127.0.0.1:3100', 'p9001', 'n*:3200'].join('\n'),
+      kill: killMock,
+    });
+
+    const status = inspectWorkspaceServers(repoRoot, { port: 3200, deps });
+    expect(status.portConflict).toEqual({
+      port: 3200,
+      pid: 9001,
+      command: 'python3 -m http.server 3200',
+    });
+
+    // Launching dev on 3100 conflicts with both dev(3000) and prod(3100)
+    expect(
+      findConflictingWorkspaceServers(status, 'dev', 3100)
+        .map((i) => i.pid)
+        .sort(),
+    ).toEqual([5001, 5002]);
+    // Launching prod on 3100 conflicts ONLY with prod(3100)
+    expect(findConflictingWorkspaceServers(status, 'prod', 3100).map((i) => i.pid)).toEqual([5002]);
+    // Launching prod on free port 4000 has NO workspace conflict
+    expect(findConflictingWorkspaceServers(status, 'prod', 4000)).toEqual([]);
+
+    // Stopping port 3200 must NEVER signal external PID 9001
+    const stopRes = await stopWorkspaceServers(repoRoot, { mode: 'all', port: 3200, deps });
+    expect(stopRes.stopped).toEqual([]);
+    expect(killMock).not.toHaveBeenCalledWith(9001, expect.anything());
+  });
+});
+
+describe('cli-process: real child lock cleanup, SIGTERM graceful stop & SIGKILL fallback', () => {
+  it('cleans stale lock, gracefully stops SIGTERM-aware holder, and SIGKILLs stubborn holder', async () => {
+    const dir = makeTempDir();
+    const lockDir = path.join(dir, '.next', 'dev');
+    mkdirSync(lockDir, { recursive: true });
+    const lockPath = path.join(lockDir, 'lock');
+
+    // 1. Stale lock file (no active holder)
+    writeFileSync(lockPath, 'stale', 'utf8');
+    const staleStatus = inspectWorkspaceServers(dir);
+    expect(staleStatus.devLock).toMatchObject({ exists: true, active: false, stale: true, holderPids: [] });
+    const staleRes = await stopWorkspaceServers(dir, { mode: 'dev' });
+    expect(staleRes.cleanedStaleLock).toBe(true);
+    expect(existsSync(lockPath)).toBe(false);
+
+    // 2. Graceful SIGTERM holder
+    writeFileSync(lockPath, 'live', 'utf8');
+    const ready1 = path.join(dir, 'graceful.ready');
+    const graceful = nodeSpawn(
+      process.execPath,
+      [
+        '-e',
+        `const fs=require('node:fs');fs.openSync(${JSON.stringify(lockPath)},'r+');process.on('SIGTERM',()=>process.exit(0));fs.writeFileSync(${JSON.stringify(ready1)},'1');setInterval(()=>{},1000);`,
+      ],
+      { stdio: 'ignore' },
+    );
+    children.push(graceful);
+    await waitForFile(ready1);
+
+    const liveStatus = inspectWorkspaceServers(dir);
+    expect(liveStatus.running).toBe(true);
+    expect(liveStatus.devLock.active).toBe(true);
+    expect(liveStatus.instances.some((i) => i.pid === graceful.pid)).toBe(true);
+
+    const stopGraceful = await stopWorkspaceServers(dir, { mode: 'dev', timeoutMs: 3_000 });
+    expect(stopGraceful.stopped.some((i) => i.pid === graceful.pid)).toBe(true);
+    expect(stopGraceful.forcedKillPids).toEqual([]);
+    expect(stopGraceful.remaining).toEqual([]);
+    expect(stopGraceful.cleanedStaleLock).toBe(true);
+    expect(existsSync(lockPath)).toBe(false);
+
+    // 3. Stubborn SIGTERM-ignoring holder -> SIGKILL fallback
+    writeFileSync(lockPath, 'stubborn', 'utf8');
+    const ready2 = path.join(dir, 'stubborn.ready');
+    const stubborn = nodeSpawn(
+      process.execPath,
+      [
+        '-e',
+        `const fs=require('node:fs');fs.openSync(${JSON.stringify(lockPath)},'r+');process.on('SIGTERM',()=>{});fs.writeFileSync(${JSON.stringify(ready2)},'1');setInterval(()=>{},1000);`,
+      ],
+      { stdio: 'ignore' },
+    );
+    children.push(stubborn);
+    await waitForFile(ready2);
+
+    const stopStubborn = await stopWorkspaceServers(dir, { mode: 'dev', timeoutMs: 300 });
+    expect(stopStubborn.stopped.some((i) => i.pid === stubborn.pid)).toBe(true);
+    expect(stopStubborn.forcedKillPids).toContain(stubborn.pid);
+    expect(stopStubborn.remaining).toEqual([]);
+    expect(stopStubborn.cleanedStaleLock).toBe(true);
+    expect(existsSync(lockPath)).toBe(false);
+  });
+
+  it('formats concise Chinese status summaries for idle, stale lock, and running instances', () => {
+    const idle = formatWorkspaceServerStatusLine({
+      running: false,
+      instances: [],
+      devLock: { path: '/repo/.next/dev/lock', exists: false, active: false, stale: false, holderPids: [] },
+      portConflict: null,
+    });
+    expect(idle).toBe('应用服务：未运行');
+
+    const stale = formatWorkspaceServerStatusLine({
+      running: false,
+      instances: [],
+      devLock: { path: '/repo/.next/dev/lock', exists: true, active: false, stale: true, holderPids: [] },
+      portConflict: null,
+    });
+    expect(stale).toContain('未运行');
+    expect(stale).toContain('.next/dev/lock');
+
+    const summary = formatServerInstanceSummary({
+      mode: 'dev',
+      kind: 'next-dev',
+      pid: 41820,
+      childPids: [41821],
+      ports: [3000],
+      holdsDevLock: true,
+      command: 'node next dev',
+    });
+    expect(summary).toContain('dev');
+    expect(summary).toContain('PID 41820');
+    expect(summary).toContain(':3000');
+    expect(summary).toContain('dev 锁');
+  });
+});

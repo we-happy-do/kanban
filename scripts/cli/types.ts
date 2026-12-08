@@ -1,6 +1,51 @@
+import type { ServerRunMode } from '../../src/lib/dev-config';
+
 export type DbTarget = 'dev' | 'test';
 
 export type DbTargetSelector = DbTarget | 'all';
+
+export type ServerModeSelector = ServerRunMode | 'all';
+
+export type WorkspaceServerKind = 'next-dev' | 'standalone' | 'next-start';
+
+export type WorkspaceServerInstance = {
+  mode: ServerRunMode;
+  kind: WorkspaceServerKind;
+  pid: number;
+  childPids: number[];
+  ports: number[];
+  holdsDevLock: boolean;
+  command: string;
+};
+
+export type DevLockStatus = {
+  path: string;
+  exists: boolean;
+  active: boolean;
+  stale: boolean;
+  holderPids: number[];
+};
+
+export type ExternalPortConflict = {
+  port: number;
+  pid: number | null;
+  command: string;
+};
+
+export type WorkspaceServerStatus = {
+  running: boolean;
+  instances: WorkspaceServerInstance[];
+  devLock: DevLockStatus;
+  portConflict: ExternalPortConflict | null;
+};
+
+export type StopWorkspaceServersResult = {
+  mode: ServerModeSelector;
+  stopped: WorkspaceServerInstance[];
+  forcedKillPids: number[];
+  remaining: WorkspaceServerInstance[];
+  cleanedStaleLock: boolean;
+};
 
 export type TargetDatabaseSpec = {
   target: DbTarget;
