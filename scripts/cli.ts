@@ -24,10 +24,22 @@ import {
   resolveTargetDatabase,
 } from './cli/db';
 import { detectLanIpv4Addresses } from './cli/network';
+import {
+  formatServerInstanceSummary,
+  formatWorkspaceServerStatusLine,
+  inspectWorkspaceServers,
+  stopWorkspaceServers,
+} from './cli/process';
 import { hasStandaloneBuild, prepareCliServerLaunch, startCliServer, type CliServerStartOptions } from './cli/server';
 import { runTestInvariantsProbe, runTestSeedProbe } from './cli/test-probe';
 import { runInteractiveAdminInit, runInteractiveAdminReset, runTui } from './cli/tui';
-import { CliError, type AdminStatusResult, type DbTarget, type DbTargetSelector } from './cli/types';
+import {
+  CliError,
+  type AdminStatusResult,
+  type DbTarget,
+  type DbTargetSelector,
+  type ServerModeSelector,
+} from './cli/types';
 
 export type CliContext = {
   repoRoot?: string;
@@ -41,7 +53,7 @@ export type CliContext = {
 type ParsedCliOptions = {
   help?: boolean;
   json?: boolean;
-  mode?: ServerRunMode;
+  mode?: ServerModeSelector;
   port?: number;
   hostname?: string;
   appBaseUrl?: string;
@@ -80,6 +92,8 @@ const USAGE_TEXT = [
   '  db status|start|stop|migrate [--target dev|test|all] [--allow-dev-db] [--json]',
   '  admin status|init|reset-password [--login <l>] [--name <n>] [--target dev|test] [--allow-dev-db] [--json]',
   '  server start [--mode dev|prod] [--port <n>] [--hostname <h>] [--app-base-url <url>] [--allow-lan-http <true|false>] [--target dev|test] [--allow-dev-db] [--config <path>] [--build] [--no-migrate] [--no-db] [--ready-file <path>] [--json]',
+  '  server status [--mode dev|prod|all] [--port <n>] [--config <path>] [--json]',
+  '  server stop [--mode dev|prod|all] [--port <n>] [--json]',
   '  test seed [--scenario default|complex-workspace|archived-project] [--json]',
   '  test check-invariants [--json]',
   '  deps install [--json]',
@@ -152,7 +166,7 @@ function parseCliArgs(argv: readonly string[]): { positionals: string[]; options
     const val = inlineValue !== undefined ? inlineValue : i + 1 < argv.length ? argv[++i] : undefined;
     if (val === undefined) throw new CliError(2, 'invalid_arguments', `参数 ${flag} 缺少参数值。`);
     if (flag in STRING_FLAGS) options[STRING_FLAGS[flag as keyof typeof STRING_FLAGS]] = parseNonEmptyValue(val, flag);
-    else if (flag === '--mode') options.mode = parseEnumValue(val, flag, ['dev', 'prod'] as const);
+    else if (flag === '--mode') options.mode = parseEnumValue(val, flag, ['dev', 'prod', 'all'] as const);
     else if (flag === '-p' || flag === '--port') options.port = parsePortValue(val, flag);
     else if (flag === '--lan') options.lan = parseBoolValue(val, flag);
     else if (flag === '--allow-lan-http') options.allowLanHttp = parseBoolValue(val, flag);
@@ -177,6 +191,13 @@ function resolveSingleTarget(ctx: RuntimeCtx, label: string): DbTarget {
   return resolveDefaultDbTarget(ctx.options.target, ctx.env);
 }
 
+function resolveSingleMode(mode: ServerModeSelector | undefined, label: string): ServerRunMode | undefined {
+  if (mode === 'all') {
+    throw new CliError(2, 'invalid_arguments', `${label} 仅支持 --mode dev 或 prod，不支持 all。`);
+  }
+  return mode;
+}
+
 function loadConfigState(ctx: RuntimeCtx) {
   const configPath = ctx.options.configPath
     ? path.resolve(ctx.repoRoot, ctx.options.configPath)
@@ -196,10 +217,11 @@ function toServerOptions(
   ctx: RuntimeCtx,
   target: DbTarget,
   overrides: Partial<CliServerStartOptions> = {},
+  label = 'server start',
 ): CliServerStartOptions {
   const o = ctx.options;
   return {
-    mode: o.mode,
+    mode: resolveSingleMode(o.mode, label),
     port: o.port,
     hostname: o.hostname,
     appBaseUrl: o.appBaseUrl,
@@ -227,19 +249,26 @@ async function handleStatus(ctx: RuntimeCtx): Promise<number> {
   }
   const { configPath, exists, resolved } = loadConfigState(ctx);
   const built = hasStandaloneBuild(ctx.repoRoot);
+  const server = inspectWorkspaceServers(ctx.repoRoot, { port: resolved.port });
   const detectedLanIps = detectLanIpv4Addresses();
   const payload = {
     databases,
     admins,
     config: { configPath, exists, resolved },
     build: { hasStandaloneBuild: built },
+    server,
     detectedLanIps,
   };
+  const conflictLine = server.portConflict
+    ? `端口冲突：端口 ${server.portConflict.port} 已被外部进程占用（${server.portConflict.pid ? `PID ${server.portConflict.pid}, ` : ''}${server.portConflict.command}）`
+    : null;
   const text = [
     ...databases.map(
       (d) =>
         `数据库 ${d.target} (${d.host}:${d.port}/${d.database}): ${d.healthy ? '运行中（健康）' : d.running ? '运行中（未就绪）' : '已停止'}`,
     ),
+    formatWorkspaceServerStatusLine(server),
+    ...(conflictLine ? [conflictLine] : []),
     `配置 (${configPath}): mode=${resolved.mode}, listen=${resolved.hostname}:${resolved.port}, url=${resolved.appBaseUrl}`,
     `生产构建产物 (.next/standalone): ${built ? '已就绪' : '未构建'}`,
   ].join('\n');
@@ -257,8 +286,9 @@ function handleConfig(sub: string | undefined, ctx: RuntimeCtx): number {
   }
   if (sub !== 'set') unknownSub('config', sub, 'show 或 set');
   const o = ctx.options;
+  const singleMode = resolveSingleMode(o.mode, 'config set');
   const patch: ConfigSetPatch = {
-    ...(o.mode !== undefined ? { mode: o.mode } : {}),
+    ...(singleMode !== undefined ? { mode: singleMode } : {}),
     ...(o.port !== undefined ? { port: o.port } : {}),
     ...(o.hostname !== undefined ? { hostname: o.hostname } : {}),
     ...(o.appBaseUrl !== undefined ? { appBaseUrl: o.appBaseUrl } : {}),
@@ -452,6 +482,50 @@ async function handleTest(sub: string | undefined, ctx: RuntimeCtx): Promise<num
   return unknownSub('test', sub, 'seed 或 check-invariants');
 }
 
+async function handleServer(sub: string | undefined, ctx: RuntimeCtx): Promise<number> {
+  if (sub === 'start') {
+    const code = await startCliServer(
+      toServerOptions(ctx, resolveSingleTarget(ctx, 'server start'), { quiet: ctx.options.json }, 'server start'),
+    );
+    if (ctx.options.json) ctx.out(JSON.stringify({ ok: code === 0, exitCode: code }));
+    return code;
+  }
+  if (sub === 'status') {
+    const port = ctx.options.port ?? loadConfigState(ctx).resolved.port;
+    const server = inspectWorkspaceServers(ctx.repoRoot, { mode: ctx.options.mode ?? 'all', port });
+    const lines = [formatWorkspaceServerStatusLine(server)];
+    if (server.portConflict) {
+      lines.push(
+        `端口冲突：端口 ${server.portConflict.port} 已被外部进程占用（${server.portConflict.pid ? `PID ${server.portConflict.pid}, ` : ''}${server.portConflict.command}）`,
+      );
+    }
+    emitResult(ctx, { server }, lines.join('\n'));
+    return 0;
+  }
+  if (sub === 'stop') {
+    const result = await stopWorkspaceServers(ctx.repoRoot, {
+      mode: ctx.options.mode ?? 'all',
+      port: ctx.options.port,
+    });
+    if (result.remaining.length > 0) {
+      throw new CliError(
+        1,
+        'server_stop_failed',
+        `以下工作区服务未能停止：${result.remaining.map(formatServerInstanceSummary).join('；')}`,
+      );
+    }
+    const text =
+      result.stopped.length > 0
+        ? `已停止工作区服务：${result.stopped.map(formatServerInstanceSummary).join('；')}${result.cleanedStaleLock ? '（已清理 .next/dev/lock）' : ''}`
+        : result.cleanedStaleLock
+          ? '已清理残留的 .next/dev/lock 锁文件。'
+          : '当前工作区没有运行中的服务。';
+    emitResult(ctx, { ...result }, text);
+    return 0;
+  }
+  return unknownSub('server', sub, 'start、status 或 stop');
+}
+
 /**
  * 统一 CLI 主入口，支持全量非交互 `--json` 子命令及 TTY 下自动进入 TUI 控制台。
  */
@@ -486,14 +560,7 @@ export async function runCli(argv: readonly string[], context: CliContext = {}):
     if (command === 'deps')
       return subcommand === 'install' ? handleDepsInstall(ctx) : unknownSub('deps', subcommand, 'install');
     if (command === 'launch') return await handleLaunch(ctx);
-    if (command === 'server') {
-      if (subcommand !== 'start') unknownSub('server', subcommand, 'start');
-      const code = await startCliServer(
-        toServerOptions(ctx, resolveSingleTarget(ctx, 'server start'), { quiet: options.json }),
-      );
-      if (options.json) out(JSON.stringify({ ok: code === 0, exitCode: code }));
-      return code;
-    }
+    if (command === 'server') return await handleServer(subcommand, ctx);
     throw new CliError(2, 'unknown_command', `未知子命令：${command}（可执行 --help 查看用法）。`);
   } catch (error) {
     const cliError =
