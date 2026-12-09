@@ -173,7 +173,10 @@ export default async function SettingsPage({
                     <li className="mgmt-empty-row">暂无迭代，可在上方创建第一个迭代。</li>
                   ) : (
                     iterations.map((i) => (
-                      <li key={i.id} className={i.archivedAt ? 'mgmt-row mgmt-row-muted' : 'mgmt-row'}>
+                      <li
+                        key={i.id}
+                        className={i.archivedAt ? 'mgmt-row mgmt-row-muted items-end' : 'mgmt-row items-end'}
+                      >
                         <form action={action('iteration', i.id)} className="app-inline-form mgmt-inline-edit">
                           {iterationFields(i)}
                           <button type="submit" className="ws-btn">
@@ -268,7 +271,7 @@ export default async function SettingsPage({
                 </div>
                 <ol className="mgmt-list">
                   {visibleStatuses.map((s) => (
-                    <li key={s.id} className={s.enabled ? 'mgmt-row' : 'mgmt-row mgmt-row-muted'}>
+                    <li key={s.id} className={s.enabled ? 'mgmt-row items-end' : 'mgmt-row mgmt-row-muted items-end'}>
                       <form action={action('status', s.id)} className="app-inline-form mgmt-inline-edit">
                         <label className="app-field mgmt-field-grow">
                           <span className="app-label">状态名</span>

@@ -110,6 +110,7 @@ export function DatePicker({
         className={cn(
           'relative inline-flex items-center rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card transition-colors focus-within:border-[var(--ws-primary)] focus-within:ring-2 focus-within:ring-[var(--ws-primary)]/20 has-[>input:disabled]:cursor-not-allowed has-[>input:disabled]:bg-[var(--ws-surface-subtle)] has-[>input:disabled]:opacity-70',
           compact ? 'h-7 w-[8.25rem]' : 'h-9 w-full',
+          open && !disabled && 'border-[var(--ws-primary)] ring-2 ring-[var(--ws-primary)]/20',
           disabled && 'cursor-not-allowed bg-[var(--ws-surface-subtle)] opacity-70',
           className,
         )}
