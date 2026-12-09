@@ -16,7 +16,6 @@ import { listViews, resolveScope, urlScope, viewSelection } from '@/server/views
 import { TableToolbar } from '@/ui/table/toolbar';
 import { WorkTable } from '@/ui/table/work-table';
 import { tableMutation } from '@/actions/table';
-import { CreateItemDialog } from '@/ui/workspace/create-item-dialog';
 import { resolveEffectiveViewConfig } from '@/shared/view-config';
 import { ArchivedProjectBanner } from '@/ui/workspace/archived-project-banner';
 import { ProjectHeader } from '@/ui/workspace/project-header';
@@ -206,18 +205,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
             readOnly={projectArchived}
             canCreate={!projectArchived && !selected?.archivedAt}
             createItem={createItemAction}
-            createButton={
-              !projectArchived && !selected?.archivedAt ? (
-                <CreateItemDialog
-                  project={project}
-                  statuses={statuses}
-                  workflow={workflow}
-                  members={members}
-                  itemTemplates={itemTemplates}
-                  createAction={createItemAction}
-                />
-              ) : undefined
-            }
+            itemTemplates={itemTemplates}
           />
         ) : (
           <>

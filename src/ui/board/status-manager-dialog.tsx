@@ -135,7 +135,7 @@ export function StatusManagerDialog({
           </button>
         </DialogHeader>
 
-        <div className="ws-dialog-body board-status-dialog-body">
+        <div className="ws-dialog-body board-status-dialog-body" tabIndex={0}>
           {error && (
             <p role="alert" className="ws-alert m-0">
               {error}
@@ -290,36 +290,43 @@ function StatusManagerRow({
       customHandle
       className={status.enabled ? 'board-status-row' : 'board-status-row board-status-row-muted'}
     >
-      <div className="board-status-row-top">
-        <SortableHandle />
-        <form key={status.applicableTypes.join()} className="board-status-rename-form" onSubmit={saveRename}>
-          <span className="ws-status-dot" data-status-color={effectiveColor} aria-hidden="true" />
-          <input
-            type="text"
-            className="board-status-input board-status-name-input"
-            aria-label={`状态名称 ${status.name}`}
-            maxLength={120}
-            value={draftName}
-            disabled={pending}
-            onChange={(event) => setDraftName(event.currentTarget.value)}
-          />
-          <StatusTypeFields types={status.applicableTypes} disabled={pending} />
-          <button type="submit" className="ws-btn board-btn-sm" disabled={pending}>
-            保存
-          </button>
+      <div className="board-status-row-top flex-col items-stretch gap-2">
+        <form
+          key={status.applicableTypes.join()}
+          className="board-status-rename-form flex-none basis-auto flex-col items-stretch gap-2"
+          onSubmit={saveRename}
+        >
+          <div className="flex items-center gap-2">
+            <SortableHandle />
+            <span className="ws-status-dot shrink-0" data-status-color={effectiveColor} aria-hidden="true" />
+            <input
+              type="text"
+              className="board-status-input board-status-name-input min-w-0 flex-1"
+              aria-label={`状态名称 ${status.name}`}
+              maxLength={120}
+              value={draftName}
+              disabled={pending}
+              onChange={(event) => setDraftName(event.currentTarget.value)}
+            />
+            <button type="submit" className="ws-btn board-btn-sm shrink-0" disabled={pending}>
+              保存
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pl-7">
+            <StatusTypeFields types={status.applicableTypes} disabled={pending} />
+            <div className="board-status-badges">
+              <span className="ws-status-pill" data-category={status.category} data-status-color={effectiveColor}>
+                {categoryNames[status.category]}
+              </span>
+              {defaultTypes.map((type) => (
+                <span key={type} className="board-status-chip board-status-chip-primary">
+                  {typeLabels[type]}默认
+                </span>
+              ))}
+              {!status.enabled && <span className="board-status-chip board-status-chip-muted">已停用</span>}
+            </div>
+          </div>
         </form>
-
-        <div className="board-status-badges">
-          <span className="ws-status-pill" data-category={status.category} data-status-color={effectiveColor}>
-            {categoryNames[status.category]}
-          </span>
-          {defaultTypes.map((type) => (
-            <span key={type} className="board-status-chip board-status-chip-primary">
-              {typeLabels[type]}默认
-            </span>
-          ))}
-          {!status.enabled && <span className="board-status-chip board-status-chip-muted">已停用</span>}
-        </div>
       </div>
 
       <div className="board-status-row-bottom">

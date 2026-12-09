@@ -29,7 +29,7 @@ test('renders_headings_lists_code_blockquote_and_inline_emphasis', () => {
   expect(html).toContain('<h3>三级</h3>');
   expect(html).toContain('<strong>粗体</strong>、<em>斜体</em>、<del>删除线</del>、<code>&lt;tag&gt;</code>');
   expect(html).toMatch(
-    /<pre><code[^>]*class="language-ts"[^>]*>const value = &quot;&lt;tag&gt;&quot;;\n?<\/code><\/pre>/,
+    /<pre tabindex="0"><code[^>]*class="language-ts"[^>]*>const value = &quot;&lt;tag&gt;&quot;;\n?<\/code><\/pre>/,
   );
   expect(html).toMatch(/<ul>\s*<li>第一项<\/li>\s*<li>第二项<\/li>\s*<\/ul>/);
   expect(html).toMatch(/<ol>\s*<li>第一步<\/li>\s*<li>第二步<\/li>\s*<\/ol>/);
@@ -134,11 +134,11 @@ test('renders_gfm_tables_task_lists_and_nested_lists', () => {
   ].join('\n');
   const html = renderToStaticMarkup(createElement(SafeMarkdown, { source }));
 
-  expect(html).toContain('<div class="item-md-table-scroll"><table>');
+  expect(html).toContain('<div class="item-md-table-scroll" tabindex="0"><table>');
   expect(html).toContain('<th>字段名</th>');
   expect(html).toContain('<td><code>out_trade_no</code></td>');
-  expect(html).toMatch(/<input\b[^>]*type="checkbox"[^>]*checked=""[^>]*\/>/);
-  expect(html).toMatch(/<input\b[^>]*type="checkbox"[^>]*disabled=""[^>]*\/>/);
+  expect(html).toMatch(/<input\b[^>]*type="checkbox"[^>]*aria-label="已完成任务项"[^>]*checked=""[^>]*\/>/);
+  expect(html).toMatch(/<input\b[^>]*type="checkbox"[^>]*disabled=""[^>]*aria-label="未完成任务项"[^>]*\/>/);
   expect(html).toMatch(
     /<li>\s*(?:<p>)?父级列表(?:<\/p>)?[\s\S]*<ul>[\s\S]*<li>嵌套子项<\/li>[\s\S]*<\/ul>[\s\S]*<\/li>/,
   );
@@ -196,7 +196,7 @@ test('renders_code_block_copy_button_outside_pre_element', () => {
   expect(html).toContain('<div class="item-md-code-bar">');
   expect(html).toContain('>ts<');
   expect(html).toMatch(/<button\b[^>]*type="button"[^>]*>[\s\S]*复制[\s\S]*<\/button>/);
-  const preMatch = html.match(/<pre>([\s\S]*?)<\/pre>/);
+  const preMatch = html.match(/<pre\b[^>]*>([\s\S]*?)<\/pre>/);
   expect(preMatch).not.toBeNull();
   expect(preMatch![1]).not.toContain('<button');
   expect(preMatch![1]).toContain('const answer = 42;');
@@ -251,7 +251,7 @@ test('does_not_swallow_following_body_when_quoted_tilde_fence_contains_unclosed_
   const source = ['> ~~~', '> <!-- unclosed comment', '> ~~~', '', '后续正文'].join('\n');
   const html = renderToStaticMarkup(createElement(SafeMarkdown, { source }));
 
-  const preMatch = html.match(/<pre>([\s\S]*?)<\/pre>/);
+  const preMatch = html.match(/<pre\b[^>]*>([\s\S]*?)<\/pre>/);
   expect(preMatch).not.toBeNull();
   expect(preMatch![1]).toContain('&lt;!-- unclosed comment');
   expect(preMatch![1]).not.toContain('后续正文');

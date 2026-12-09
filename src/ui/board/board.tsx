@@ -44,6 +44,7 @@ import type { Id } from '@/shared/contracts';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { ViewConfig } from '@/server/views/queries';
 import type { QuickFilterKey } from '@/shared/quick-filters';
+import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import type { CustomFieldDef, Status } from '@/shared/work-item-types';
 import { priorityLabels, typeLabels } from '../table/config';
 import { formatCustomFieldDisplay } from '@/shared/view-config';
@@ -108,7 +109,7 @@ type Props = {
   readOnly?: boolean;
   canCreate?: boolean;
   createItem?: CreateItemAction;
-  createButton?: ReactNode;
+  itemTemplates?: ProjectItemTemplatesMap;
   firstHref?: string;
   nextHref?: string;
 };
@@ -135,7 +136,7 @@ export function Board({
   readOnly = false,
   canCreate = false,
   createItem,
-  createButton,
+  itemTemplates,
   firstHref,
   nextHref,
 }: Props) {
@@ -367,7 +368,12 @@ export function Board({
         onChangeCardFields={updateCardFields}
         admin={admin && !!manageStatus}
         onOpenStatusManager={() => openStatusManager(false)}
-        createButton={createButton}
+        project={project}
+        statuses={statuses}
+        workflow={workflow}
+        canCreate={canCreate}
+        createItem={createItem}
+        itemTemplates={itemTemplates}
       />
 
       {error && (
@@ -839,13 +845,14 @@ function Card({
 
       {!readOnly && (
         <div className="board-card-status">
-          <span>流转状态</span>
+          <span className="shrink-0 whitespace-nowrap">流转状态</span>
           <StatusSelect
             compact
             statuses={options}
             value={source.statusId}
             ariaLabel={`流转状态 ${short}`}
             disabled={busy}
+            className="max-w-[9.5rem] min-w-0"
             onValueChange={(statusId) => move(item, source, { ...source, statusId })}
           />
         </div>

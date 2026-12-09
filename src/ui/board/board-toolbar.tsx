@@ -3,12 +3,16 @@
 import { Columns3, Layers, Search, Settings, SlidersHorizontal, X } from 'lucide-react';
 import Link from 'next/link';
 import { useQueryStates } from 'nuqs';
-import { useState, type ReactNode } from 'react';
-import type { ProjectMember } from '@/server/projects/access';
+import { useState } from 'react';
+import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/project';
+import type { ProjectMember, ProjectRef } from '@/server/projects/access';
+import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import { serializeFiltersKey, type Filters, type ViewConfig } from '@/shared/view-config';
 import type { QuickFilterKey } from '@/shared/quick-filters';
-import type { CustomFieldDef } from '@/shared/work-item-types';
+import type { CustomFieldDef, Status } from '@/shared/work-item-types';
+import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
+import { CreateItemDialog } from '@/ui/workspace/create-item-dialog';
 import { WorkspacePopover } from '@/ui/workspace/popover';
 import { SERVER_QUERY_OPTIONS, workspaceQueryParsers } from '@/ui/workspace/query-parsers';
 import { QuickFilterBar } from '@/ui/workspace/quick-filter-bar';
@@ -31,7 +35,12 @@ export type BoardToolbarProps = {
   onChangeCardFields: (next: CardFieldPrefs) => void;
   admin: boolean;
   onOpenStatusManager?: () => void;
-  createButton?: ReactNode;
+  project: ProjectRef;
+  statuses: Status[];
+  workflow?: ProjectWorkflowConfig;
+  canCreate?: boolean;
+  createItem?: (raw: CreateItemInlineInput) => Promise<CreateItemInlineResult>;
+  itemTemplates?: ProjectItemTemplatesMap;
 };
 
 type BoardFilterDraft = {
@@ -89,7 +98,12 @@ export function BoardToolbar({
   onChangeCardFields,
   admin,
   onOpenStatusManager,
-  createButton,
+  project,
+  statuses,
+  workflow,
+  canCreate = false,
+  createItem,
+  itemTemplates,
 }: BoardToolbarProps) {
   const [workspaceQuery, setWorkspaceQuery] = useQueryStates(workspaceQueryParsers, SERVER_QUERY_OPTIONS);
   const filtersKey = serializeFiltersKey(config.filters);
@@ -181,7 +195,7 @@ export function BoardToolbar({
         >
           {(close) => (
             <div className="board-popover-body">
-              <div className="board-filter-scroll">
+              <div className="board-filter-scroll" tabIndex={0}>
                 <fieldset className="board-fieldset">
                   <legend className="board-legend">负责人</legend>
                   <div className="board-check-list">
@@ -361,7 +375,7 @@ export function BoardToolbar({
         {ignoredFilter && <span className="board-toolbar-note">表格的状态筛选不作用于看板</span>}
       </div>
 
-      {(admin || createButton) && (
+      {(admin || (canCreate && createItem)) && (
         <div className="board-toolbar-right">
           {admin && onOpenStatusManager && (
             <button type="button" className="ws-btn" onClick={onOpenStatusManager}>
@@ -369,7 +383,16 @@ export function BoardToolbar({
               管理状态
             </button>
           )}
-          {createButton}
+          {canCreate && createItem && (
+            <CreateItemDialog
+              project={project}
+              statuses={statuses}
+              workflow={workflow}
+              members={members}
+              itemTemplates={itemTemplates}
+              createAction={createItem}
+            />
+          )}
         </div>
       )}
     </div>

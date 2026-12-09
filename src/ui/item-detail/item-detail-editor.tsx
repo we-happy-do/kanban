@@ -134,6 +134,7 @@ export function ItemDetailEditor({
   const dueDateId = `${baseId}-due-date`;
   const estimateDaysId = `${baseId}-estimate-days`;
   const restoreStatusId = `${baseId}-restore-status`;
+  const editFormId = `${baseId}-edit-form`;
 
   const drawerLayout = mode === 'drawer' ? ' item-detail-grid-drawer' : '';
   const gridClass = `item-detail-grid${drawerLayout}`;
@@ -196,10 +197,10 @@ export function ItemDetailEditor({
     const patch: WorkItemEditPatch = {
       title,
       description,
-      statusId: String(form.get('statusId') ?? ''),
-      assigneeId: String(form.get('assigneeId') ?? '') || null,
-      type: String(form.get('type') ?? item.type) as ItemType,
-      priority: String(form.get('priority') ?? item.priority) as Priority,
+      statusId: selected.statusId,
+      assigneeId: selectedAssigneeId,
+      type: selected.type,
+      priority: selectedPriority,
       startDate: String(form.get('startDate') ?? '') || null,
       dueDate: String(form.get('dueDate') ?? '') || null,
       estimateDays,
@@ -295,6 +296,44 @@ export function ItemDetailEditor({
     </span>
   ) : null;
 
+  const collaborationSections = (
+    <>
+      <HierarchySection
+        mode={mode}
+        projectId={project.id}
+        projectCode={project.code}
+        item={item}
+        iterations={iterations}
+        parent={initialDetail.parent}
+        childrenItems={initialDetail.children}
+        childProgress={initialDetail.childProgress}
+        saveAction={saveAction}
+        readOnly={effectiveReadOnly}
+        onItemUpdated={(next) => {
+          setOverrideItem(next);
+          onItemChange?.(next);
+        }}
+      />
+      <ChecklistSection
+        projectId={project.id}
+        itemId={item.id}
+        checklists={initialDetail.checklists}
+        readOnly={effectiveReadOnly}
+      />
+      <ActivitySection
+        projectId={project.id}
+        itemId={item.id}
+        members={members}
+        comments={initialDetail.comments}
+        commentsNextCursor={initialDetail.commentsNextCursor}
+        activities={initialDetail.activities}
+        currentUserId={initialDetail.currentUserId}
+        isProjectAdmin={initialDetail.isProjectAdmin}
+        readOnly={effectiveReadOnly}
+      />
+    </>
+  );
+
   return (
     <>
       {mode === 'page' ? (
@@ -335,147 +374,157 @@ export function ItemDetailEditor({
             <span className="ws-badge ws-badge-archived">只读模式</span>
           </div>
 
-          <div className={gridClass}>
-            <section className="app-card item-detail-main">
-              <div className="app-card-header">
-                <h2 className="app-card-title">详情描述</h2>
-                <span className="app-card-meta">
-                  {project.code}-{item.number}
-                </span>
-              </div>
-              <div className="app-card-body">
-                {mode === 'drawer' && <h3 className="item-readonly-title">{item.title}</h3>}
-                {item.description ? (
-                  <SafeMarkdown source={item.description} className="item-markdown item-readonly-desc" />
-                ) : (
-                  <p className="item-readonly-desc item-readonly-desc-empty">暂无详情描述</p>
-                )}
-              </div>
-            </section>
-
-            {projectArchived ? (
-              <section className="app-card item-detail-props">
+          <div className={gridClass} data-readonly="true">
+            <div className="flex min-w-0 flex-col gap-4 max-[900px]:contents">
+              <section className="app-card item-detail-main max-[900px]:-order-3">
                 <div className="app-card-header">
-                  <h2 className="app-card-title">只读说明</h2>
+                  <h2 className="app-card-title">详情描述</h2>
+                  <span className="app-card-meta">
+                    {project.code}-{item.number}
+                  </span>
                 </div>
-                <div className="app-card-body item-archive-body">
-                  <p className="item-archive-note">
-                    所属项目已归档，当前处于只读模式，无法修改字段、状态或恢复工作项。如需编辑，请先由项目管理员在项目设置中恢复该项目。
-                  </p>
+                <div className="app-card-body">
+                  {mode === 'drawer' && <h3 className="item-readonly-title">{item.title}</h3>}
+                  {item.description ? (
+                    <SafeMarkdown source={item.description} className="item-markdown item-readonly-desc" />
+                  ) : (
+                    <p className="item-readonly-desc item-readonly-desc-empty">暂无详情描述</p>
+                  )}
                 </div>
               </section>
-            ) : (
-              <form
-                key={`restore-${item.id}:${item.version}`}
-                onSubmit={handleRestore}
-                className="app-card item-detail-props"
-              >
-                <div className="app-card-header">
-                  <h2 className="app-card-title">恢复操作</h2>
-                </div>
-                <div className="app-card-body item-archive-body">
-                  {!stage?.enabled || !stage.applicableTypes.includes(item.type) ? (
-                    <>
-                      <p className="item-archive-note">
-                        原状态「{stage?.name ?? '当前状态'}」已停用或不再适用，恢复前请选择适用于该类型的启用状态。
-                      </p>
-                      <div className="app-field">
-                        <label className="app-label" htmlFor={restoreStatusId}>
-                          恢复后状态
-                        </label>
-                        <StatusSelect
-                          id={restoreStatusId}
-                          name="statusId"
-                          statuses={allowedStatusOptions(statuses, undefined, item.type)}
-                          value={selectedRestoreStatus}
-                          ariaLabel="恢复后状态"
-                          placeholder="请选择启用的状态"
-                          required
-                          disabled={pending}
-                          onValueChange={(value) => setRestoreStatusDraft({ version: item.version, value })}
-                        />
-                      </div>
-                    </>
-                  ) : (
-                    <p className="item-archive-note">恢复后工作项将重新回到所属范围并恢复为可编辑状态。</p>
-                  )}
-                  <button type="submit" className="ws-btn ws-btn-primary item-archive-btn" disabled={pending}>
-                    恢复工作项
-                  </button>
-                </div>
-              </form>
-            )}
+              {collaborationSections}
+            </div>
 
-            <aside className="app-card item-detail-archive">
-              <div className="app-card-header">
-                <h2 className="app-card-title">工作项属性</h2>
-              </div>
-              <div className="app-card-body item-props-body">
-                <div className="app-field">
-                  <span className="app-label">状态</span>
-                  <div className="item-readonly-value">{stage?.name ?? '未知状态'}</div>
-                </div>
-                <div className="app-field">
-                  <span className="app-label">负责人</span>
-                  <div className="item-readonly-value">{assigneeLabel}</div>
-                </div>
-                <div className="app-field">
-                  <span className="app-label">类型</span>
-                  <div className="item-readonly-value">{typeLabels[item.type]}</div>
-                </div>
-                <div className="app-field">
-                  <span className="app-label">优先级</span>
-                  <div className="item-readonly-value">{priorityLabels[item.priority]}</div>
-                </div>
-                <div className="app-field">
-                  <span className="app-label">计划开始日期</span>
-                  <div className="item-readonly-value">{item.startDate ?? '未设置'}</div>
-                </div>
-                <div className="app-field">
-                  <span className="app-label">截止日期</span>
-                  <div className="item-readonly-value">{item.dueDate ?? '未设置'}</div>
-                </div>
-                <div className="app-field">
-                  <span className="app-label">预估人天</span>
-                  <div className="item-readonly-value">
-                    {item.estimateDays !== null ? `${item.estimateDays} 人天` : '未设置'}
+            <div className="flex min-w-0 flex-col gap-4 max-[900px]:contents">
+              {projectArchived ? (
+                <section className="app-card item-detail-props max-[900px]:-order-2">
+                  <div className="app-card-header">
+                    <h2 className="app-card-title">只读说明</h2>
                   </div>
-                </div>
-                <div className="app-field">
-                  <span className="app-label">所属范围</span>
-                  <div className="item-readonly-value">
-                    <span>{scopeLabel}</span>
-                    {currentIteration && (
-                      <span className="item-readonly-meta">
-                        {currentIteration.startsOn} ~ {currentIteration.endsOn}
-                      </span>
-                    )}
+                  <div className="app-card-body item-archive-body">
+                    <p className="item-archive-note">
+                      所属项目已归档，当前处于只读模式，无法修改字段、状态或恢复工作项。如需编辑，请先由项目管理员在项目设置中恢复该项目。
+                    </p>
                   </div>
-                </div>
-                {visibleCustomFields.length > 0 && (
-                  <div className="item-cf-section">
-                    <h3 className="item-cf-heading">自定义字段</h3>
-                    {visibleCustomFields.map((field) => (
-                      <div key={field.id} className="app-field">
-                        <span className="app-label">
-                          {field.name}
-                          {field.enabled ? '' : '（已停用）'}
-                        </span>
-                        <div className="item-readonly-value">
-                          {formatCustomFieldReadonly(field, savedCustomValues[field.id])}
+                </section>
+              ) : (
+                <form
+                  key={`restore-${item.id}:${item.version}`}
+                  onSubmit={handleRestore}
+                  className="app-card item-detail-props max-[900px]:-order-2"
+                >
+                  <div className="app-card-header">
+                    <h2 className="app-card-title">恢复操作</h2>
+                  </div>
+                  <div className="app-card-body item-archive-body">
+                    {!stage?.enabled || !stage.applicableTypes.includes(item.type) ? (
+                      <>
+                        <p className="item-archive-note">
+                          原状态「{stage?.name ?? '当前状态'}」已停用或不再适用，恢复前请选择适用于该类型的启用状态。
+                        </p>
+                        <div className="app-field">
+                          <label className="app-label" htmlFor={restoreStatusId}>
+                            恢复后状态
+                          </label>
+                          <StatusSelect
+                            id={restoreStatusId}
+                            name="statusId"
+                            statuses={allowedStatusOptions(statuses, undefined, item.type)}
+                            value={selectedRestoreStatus}
+                            ariaLabel="恢复后状态"
+                            placeholder="请选择启用的状态"
+                            required
+                            disabled={pending}
+                            onValueChange={(value) => setRestoreStatusDraft({ version: item.version, value })}
+                          />
                         </div>
-                      </div>
-                    ))}
+                      </>
+                    ) : (
+                      <p className="item-archive-note">恢复后工作项将重新回到所属范围并恢复为可编辑状态。</p>
+                    )}
+                    <button type="submit" className="ws-btn ws-btn-primary item-archive-btn" disabled={pending}>
+                      恢复工作项
+                    </button>
                   </div>
-                )}
-              </div>
-            </aside>
+                </form>
+              )}
+
+              <aside className="app-card item-detail-archive max-[900px]:-order-1">
+                <div className="app-card-header">
+                  <h2 className="app-card-title">工作项属性</h2>
+                </div>
+                <div className="app-card-body item-props-body">
+                  <div className="app-field">
+                    <span className="app-label">状态</span>
+                    <div className="item-readonly-value">{stage?.name ?? '未知状态'}</div>
+                  </div>
+                  <div className="app-field">
+                    <span className="app-label">负责人</span>
+                    <div className="item-readonly-value">{assigneeLabel}</div>
+                  </div>
+                  <div className="app-field">
+                    <span className="app-label">类型</span>
+                    <div className="item-readonly-value">{typeLabels[item.type]}</div>
+                  </div>
+                  <div className="app-field">
+                    <span className="app-label">优先级</span>
+                    <div className="item-readonly-value">{priorityLabels[item.priority]}</div>
+                  </div>
+                  <div className="app-field">
+                    <span className="app-label">计划开始日期</span>
+                    <div className="item-readonly-value">{item.startDate ?? '未设置'}</div>
+                  </div>
+                  <div className="app-field">
+                    <span className="app-label">截止日期</span>
+                    <div className="item-readonly-value">{item.dueDate ?? '未设置'}</div>
+                  </div>
+                  <div className="app-field">
+                    <span className="app-label">预估人天</span>
+                    <div className="item-readonly-value">
+                      {item.estimateDays !== null ? `${item.estimateDays} 人天` : '未设置'}
+                    </div>
+                  </div>
+                  <div className="app-field">
+                    <span className="app-label">所属范围</span>
+                    <div className="item-readonly-value">
+                      <span>{scopeLabel}</span>
+                      {currentIteration && (
+                        <span className="item-readonly-meta">
+                          {currentIteration.startsOn} ~ {currentIteration.endsOn}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {visibleCustomFields.length > 0 && (
+                    <div className="item-cf-section">
+                      <h3 className="item-cf-heading">自定义字段</h3>
+                      {visibleCustomFields.map((field) => (
+                        <div key={field.id} className="app-field">
+                          <span className="app-label">
+                            {field.name}
+                            {field.enabled ? '' : '（已停用）'}
+                          </span>
+                          <div className="item-readonly-value">
+                            {formatCustomFieldReadonly(field, savedCustomValues[field.id])}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </aside>
+            </div>
           </div>
         </>
       ) : (
         <div className={gridClass}>
-          <form key={`edit-${item.id}:${item.version}`} onSubmit={handleSave} className="item-detail-form">
-            <section className="app-card item-detail-main">
+          <div className="flex min-w-0 flex-col gap-4 max-[900px]:contents">
+            <form
+              id={editFormId}
+              key={`edit-${item.id}:${item.version}`}
+              onSubmit={handleSave}
+              className="app-card item-detail-main max-[900px]:-order-3"
+            >
               <div className="app-card-header">
                 <h2 className="app-card-title">内容详情</h2>
                 <span className="app-card-meta">
@@ -546,9 +595,12 @@ export function ItemDetailEditor({
                   保存工作项
                 </button>
               </div>
-            </section>
+            </form>
+            {collaborationSections}
+          </div>
 
-            <aside className="app-card item-detail-props">
+          <div className="flex min-w-0 flex-col gap-4 max-[900px]:contents">
+            <aside className="app-card item-detail-props max-[900px]:-order-2">
               <div className="app-card-header">
                 <h2 className="app-card-title">工作项属性</h2>
               </div>
@@ -559,7 +611,6 @@ export function ItemDetailEditor({
                   </label>
                   <StatusSelect
                     id={statusId}
-                    name="statusId"
                     statuses={statusOptions}
                     value={selected.statusId}
                     ariaLabel="状态"
@@ -575,7 +626,6 @@ export function ItemDetailEditor({
                   </label>
                   <MemberCombobox
                     id={assigneeId}
-                    name="assigneeId"
                     members={members}
                     value={selectedAssigneeId}
                     currentFormer={
@@ -594,7 +644,6 @@ export function ItemDetailEditor({
                   </label>
                   <ItemTypeSelect
                     id={typeId}
-                    name="type"
                     value={selected.type}
                     ariaLabel="类型"
                     disabled={pending}
@@ -607,7 +656,6 @@ export function ItemDetailEditor({
                   </label>
                   <PrioritySelect
                     id={priorityId}
-                    name="priority"
                     value={selectedPriority}
                     ariaLabel="优先级"
                     disabled={pending}
@@ -621,6 +669,7 @@ export function ItemDetailEditor({
                   <DatePicker
                     id={startDateId}
                     name="startDate"
+                    form={editFormId}
                     defaultValue={item.startDate ?? ''}
                     ariaLabel="计划开始日期"
                     disabled={pending}
@@ -633,6 +682,7 @@ export function ItemDetailEditor({
                   <DatePicker
                     id={dueDateId}
                     name="dueDate"
+                    form={editFormId}
                     defaultValue={item.dueDate ?? ''}
                     ariaLabel="截止日期"
                     disabled={pending}
@@ -644,6 +694,7 @@ export function ItemDetailEditor({
                   </label>
                   <input
                     id={estimateDaysId}
+                    form={editFormId}
                     className="app-input"
                     type="number"
                     name="estimateDays"
@@ -808,68 +859,32 @@ export function ItemDetailEditor({
                 )}
               </div>
             </aside>
-          </form>
 
-          <form
-            key={`archive-${item.id}:${item.version}`}
-            onSubmit={handleArchive}
-            className="app-card item-detail-archive"
-          >
-            <div className="app-card-header">
-              <h2 className="app-card-title">归档操作</h2>
-            </div>
-            <div className="app-card-body item-archive-body">
-              <p className="item-archive-note">
-                归档后该工作项将移出当前默认列表与看板，历史记录仍会保留并可随时恢复。
-              </p>
-              {initialDetail.childProgress && initialDetail.childProgress.total > 0 && (
-                <p className="item-archive-warning" role="note">
-                  该工作项下仍有 {initialDetail.childProgress.total} 个活跃子工作项，归档父项不会自动归档子项。
+            <form
+              key={`archive-${item.id}:${item.version}`}
+              onSubmit={handleArchive}
+              className="app-card item-detail-archive max-[900px]:-order-1"
+            >
+              <div className="app-card-header">
+                <h2 className="app-card-title">归档操作</h2>
+              </div>
+              <div className="app-card-body item-archive-body">
+                <p className="item-archive-note">
+                  归档后该工作项将移出当前默认列表与看板，历史记录仍会保留并可随时恢复。
                 </p>
-              )}
-              <button type="submit" className="ws-btn app-btn-danger item-archive-btn" disabled={pending}>
-                归档工作项
-              </button>
-            </div>
-          </form>
+                {initialDetail.childProgress && initialDetail.childProgress.total > 0 && (
+                  <p className="item-archive-warning" role="note">
+                    该工作项下仍有 {initialDetail.childProgress.total} 个活跃子工作项，归档父项不会自动归档子项。
+                  </p>
+                )}
+                <button type="submit" className="ws-btn app-btn-danger item-archive-btn" disabled={pending}>
+                  归档工作项
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
-
-      <div className={`item-detail-collaboration${drawerLayout}`}>
-        <HierarchySection
-          mode={mode}
-          projectId={project.id}
-          projectCode={project.code}
-          item={item}
-          iterations={iterations}
-          parent={initialDetail.parent}
-          childrenItems={initialDetail.children}
-          childProgress={initialDetail.childProgress}
-          saveAction={saveAction}
-          readOnly={effectiveReadOnly}
-          onItemUpdated={(next) => {
-            setOverrideItem(next);
-            onItemChange?.(next);
-          }}
-        />
-        <ChecklistSection
-          projectId={project.id}
-          itemId={item.id}
-          checklists={initialDetail.checklists}
-          readOnly={effectiveReadOnly}
-        />
-        <ActivitySection
-          projectId={project.id}
-          itemId={item.id}
-          members={members}
-          comments={initialDetail.comments}
-          commentsNextCursor={initialDetail.commentsNextCursor}
-          activities={initialDetail.activities}
-          currentUserId={initialDetail.currentUserId}
-          isProjectAdmin={initialDetail.isProjectAdmin}
-          readOnly={effectiveReadOnly}
-        />
-      </div>
     </>
   );
 }

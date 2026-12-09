@@ -258,6 +258,7 @@ export function MyTasksWorkbench({
             value={row.statusId}
             ariaLabel={`修改 ${row.projectCode}-${row.number} 状态`}
             disabled={Boolean(pendingIds[row.id])}
+            className="ml-auto max-w-[10rem]"
             onValueChange={(nextStatusId) => handleStatusChange(row, nextStatusId)}
           />
         </div>

@@ -450,7 +450,7 @@
   color: var(--ws-text-secondary);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 640px) {
   .mt-kpi-grid {
     grid-template-columns: 1fr;
     gap: 10px;
@@ -479,7 +479,7 @@
   }
 
   .mt-row-meta {
-    justify-content: space-between;
+    justify-content: flex-start;
   }
 
   .mt-row-scope {
