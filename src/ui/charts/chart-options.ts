@@ -7,6 +7,9 @@ import type {
 import type { BurndownPoint, DailyTrendPoint } from '@/server/reporting/burndown';
 import type { WorkloadMemberRow } from '@/server/reporting/workload';
 import type { EChartsCoreOption } from './echarts-setup';
+import { formatWorkloadEndLabel, wrapWorkloadStackedResponsive } from './workload-chart-media';
+
+export { formatWorkloadEndLabel } from './workload-chart-media';
 
 export const CHART_COLORS = {
   primary: '#2563eb',
@@ -103,7 +106,7 @@ export function buildBurndownOption(params: {
   return {
     animation: false,
     textStyle: { fontFamily: CHART_FONT, color: CHART_COLORS.textSecondary },
-    grid: { top: 20, right: 20, bottom: 42, left: 48, containLabel: false },
+    grid: { top: 20, right: 20, bottom: 56, left: 48, containLabel: false },
     tooltip: {
       trigger: 'axis',
       backgroundColor: CHART_COLORS.surface,
@@ -116,7 +119,7 @@ export function buildBurndownOption(params: {
       },
     },
     legend: {
-      bottom: 4,
+      bottom: 2,
       right: 12,
       icon: 'roundRect',
       itemWidth: 12,
@@ -201,7 +204,7 @@ export function buildBurnupOption(params: {
   return {
     animation: false,
     textStyle: { fontFamily: CHART_FONT, color: CHART_COLORS.textSecondary },
-    grid: { top: 20, right: 20, bottom: 42, left: 48, containLabel: false },
+    grid: { top: 20, right: 20, bottom: 56, left: 48, containLabel: false },
     tooltip: {
       trigger: 'axis',
       backgroundColor: CHART_COLORS.surface,
@@ -214,7 +217,7 @@ export function buildBurnupOption(params: {
       },
     },
     legend: {
-      bottom: 4,
+      bottom: 2,
       right: 12,
       icon: 'roundRect',
       itemWidth: 12,
@@ -297,7 +300,7 @@ export function buildDailyTrendOption(params: {
   return {
     animation: false,
     textStyle: { fontFamily: CHART_FONT, color: CHART_COLORS.textSecondary },
-    grid: { top: 20, right: 20, bottom: 42, left: 48, containLabel: false },
+    grid: { top: 20, right: 20, bottom: 56, left: 48, containLabel: false },
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
@@ -311,7 +314,7 @@ export function buildDailyTrendOption(params: {
       },
     },
     legend: {
-      bottom: 4,
+      bottom: 2,
       right: 12,
       itemWidth: 10,
       itemHeight: 10,
@@ -521,7 +524,7 @@ export function buildMemberStackedBarOption(params: {
   return {
     animation: false,
     textStyle: { fontFamily: CHART_FONT, color: CHART_COLORS.textSecondary },
-    grid: { top: 28, right: 24, bottom: 26, left: 10, containLabel: true },
+    grid: { top: 44, right: 24, bottom: 26, left: 10, containLabel: true },
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
@@ -609,7 +612,7 @@ export function buildMemberStackedBarOption(params: {
                 lineStyle: { color: CHART_COLORS.danger, type: 'dashed', width: 1.5 },
                 label: {
                   show: true,
-                  position: 'end',
+                  position: 'start',
                   formatter: `${formatDaysValue(benchmarkCapacityDays)} 天基准`,
                   color: CHART_COLORS.danger,
                   backgroundColor: '#fef2f2',
@@ -651,22 +654,6 @@ export type WorkloadChartProject = {
   color?: string;
 };
 
-export function formatWorkloadEndLabel(row: WorkloadMemberRow): string {
-  const assigned = formatDaysValue(row.assignedDays);
-  if (row.capacityDays === null) {
-    return `${assigned} 天`;
-  }
-  const cap = formatDaysValue(row.capacityDays);
-  if (row.status === 'overloaded') {
-    if (row.loadRate === null) {
-      return `${assigned} / ${cap} 天 (超标)`;
-    }
-    return `${assigned} / ${cap} 天 (${Math.round(row.loadRate * 100)}% · 超标)`;
-  }
-  const pct = row.loadRate === null ? 0 : Math.round(row.loadRate * 100);
-  return `${assigned} / ${cap} 天 (${pct}%)`;
-}
-
 export function buildProjectStackedWorkloadOption(params: {
   members: readonly WorkloadMemberRow[];
   projects: readonly WorkloadChartProject[];
@@ -698,7 +685,7 @@ export function buildProjectStackedWorkloadOption(params: {
         lineStyle: { color: CHART_COLORS.danger, type: 'dashed' as const, width: 1.5 },
         label: {
           show: true,
-          position: 'end' as const,
+          position: 'start' as const,
           formatter: `${formatDaysValue(companyStandardDays)} 天标准线`,
           color: CHART_COLORS.danger,
           backgroundColor: '#fef2f2',
@@ -729,6 +716,7 @@ export function buildProjectStackedWorkloadOption(params: {
   });
 
   const summarySeries = {
+    id: '__summary__',
     name: '__summary__',
     type: 'bar' as const,
     stack: 'workload',
@@ -752,84 +740,89 @@ export function buildProjectStackedWorkloadOption(params: {
     ...(benchmarkMarkLine ? { markLine: benchmarkMarkLine } : {}),
   };
 
-  return {
-    animation: false,
-    textStyle: { fontFamily: CHART_FONT, color: CHART_COLORS.textSecondary },
-    grid: { top: 36, right: 175, bottom: 26, left: 10, containLabel: true },
-    tooltip: {
-      trigger: 'axis',
-      axisPointer: { type: 'shadow' },
-      backgroundColor: CHART_COLORS.surface,
-      borderColor: CHART_COLORS.border,
-      borderWidth: 1,
-      textStyle: { color: CHART_COLORS.text, fontSize: 12 },
-      formatter: (raw: unknown) => {
-        const list = Array.isArray(raw) ? raw : [];
-        const first = list[0] as { dataIndex?: number } | undefined;
-        const idx = first?.dataIndex ?? -1;
-        const row = idx >= 0 ? members[idx] : undefined;
-        if (!row) return '';
-        const lines: string[] = [
-          `<strong>${escapeHtml(row.displayName)}${row.assigneeId !== null && !row.active ? '（已退出）' : ''}</strong>`,
-        ];
-        for (const proj of seriesProjects) {
-          const days = row.byProject[proj.id] ?? 0;
-          if (days > 0) {
-            lines.push(`${escapeHtml(proj.code)} ${escapeHtml(proj.name)}：${formatDaysValue(days)} 天`);
+  return wrapWorkloadStackedResponsive(
+    {
+      animation: false,
+      textStyle: { fontFamily: CHART_FONT, color: CHART_COLORS.textSecondary },
+      grid: { top: 48, right: 175, bottom: 26, left: 10, containLabel: true },
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        backgroundColor: CHART_COLORS.surface,
+        borderColor: CHART_COLORS.border,
+        borderWidth: 1,
+        textStyle: { color: CHART_COLORS.text, fontSize: 12 },
+        formatter: (raw: unknown) => {
+          const list = Array.isArray(raw) ? raw : [];
+          const first = list[0] as { dataIndex?: number } | undefined;
+          const idx = first?.dataIndex ?? -1;
+          const row = idx >= 0 ? members[idx] : undefined;
+          if (!row) return '';
+          const lines: string[] = [
+            `<strong>${escapeHtml(row.displayName)}${row.assigneeId !== null && !row.active ? '（已退出）' : ''}</strong>`,
+          ];
+          for (const proj of seriesProjects) {
+            const days = row.byProject[proj.id] ?? 0;
+            if (days > 0) {
+              lines.push(`${escapeHtml(proj.code)} ${escapeHtml(proj.name)}：${formatDaysValue(days)} 天`);
+            }
           }
-        }
-        if (row.capacityDays !== null) {
-          const rateText =
-            row.loadRate === null
-              ? '超标'
-              : `${Math.round(row.loadRate * 100)}%${row.status === 'overloaded' ? ' · 超标' : ''}`;
-          lines.push(
-            `合计 / 容量：${formatDaysValue(row.assignedDays)} / ${formatDaysValue(row.capacityDays)} 天（${rateText}）`,
-          );
-          if (row.hasPersonalOverride && row.capacityNote) {
-            lines.push(`个人微调备注：${escapeHtml(row.capacityNote)}`);
+          if (row.capacityDays !== null) {
+            const rateText =
+              row.loadRate === null
+                ? '超标'
+                : `${Math.round(row.loadRate * 100)}%${row.status === 'overloaded' ? ' · 超标' : ''}`;
+            lines.push(
+              `合计 / 容量：${formatDaysValue(row.assignedDays)} / ${formatDaysValue(row.capacityDays)} 天（${rateText}）`,
+            );
+            if (row.hasPersonalOverride && row.capacityNote) {
+              lines.push(`个人微调备注：${escapeHtml(row.capacityNote)}`);
+            }
+          } else {
+            lines.push(`当期已排：${formatDaysValue(row.assignedDays)} 天（${row.itemCount} 项）`);
           }
-        } else {
-          lines.push(`当期已排：${formatDaysValue(row.assignedDays)} 天（${row.itemCount} 项）`);
-        }
-        return lines.join('<br/>');
+          return lines.join('<br/>');
+        },
       },
-    },
-    legend: {
-      top: 0,
-      right: 8,
-      type: 'scroll',
-      itemWidth: 10,
-      itemHeight: 10,
-      data: projectSeries.map((s) => s.name),
-      textStyle: { fontSize: 12, color: CHART_COLORS.textSecondary },
-    },
-    xAxis: {
-      type: 'value',
-      min: 0,
-      max: xAxisMax,
-      splitLine: { lineStyle: { color: CHART_COLORS.gridLine } },
-      axisLabel: {
-        color: CHART_COLORS.textMuted,
-        fontSize: 11,
-        formatter: (value: number) => `${formatDaysValue(value)}天`,
+      legend: {
+        top: 0,
+        left: 8,
+        right: 8,
+        type: 'scroll',
+        itemWidth: 10,
+        itemHeight: 10,
+        data: projectSeries.map((s) => s.name),
+        textStyle: { fontSize: 12, color: CHART_COLORS.textSecondary },
       },
-    },
-    yAxis: {
-      type: 'category',
-      inverse: true,
-      data: categories,
-      axisLine: { lineStyle: { color: CHART_COLORS.border } },
-      axisTick: { show: false },
-      axisLabel: {
-        color: CHART_COLORS.text,
-        fontSize: 12,
-        width: 120,
-        overflow: 'truncate',
+      xAxis: {
+        type: 'value',
+        min: 0,
+        max: xAxisMax,
+        splitLine: { lineStyle: { color: CHART_COLORS.gridLine } },
+        axisLabel: {
+          color: CHART_COLORS.textMuted,
+          fontSize: 11,
+          formatter: (value: number) => `${formatDaysValue(value)}天`,
+        },
       },
+      yAxis: {
+        type: 'category',
+        inverse: true,
+        data: categories,
+        axisLine: { lineStyle: { color: CHART_COLORS.border } },
+        axisTick: { show: false },
+        axisLabel: {
+          color: CHART_COLORS.text,
+          fontSize: 12,
+          width: 120,
+          overflow: 'truncate',
+        },
+      },
+      series: [...projectSeries, summarySeries],
     },
-    series: [...projectSeries, summarySeries],
-  };
+    members,
+    companyStandardDays,
+  );
 }
 
 export type WorkloadDonutSlice = {

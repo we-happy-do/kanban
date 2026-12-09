@@ -222,7 +222,7 @@ export function CapacityModal({ open, month, snapshot, activeMembers, saveAction
     <Dialog open={open} preventClose={submitting} onOpenChange={handleOpenChange}>
       <DialogContent className="max-h-[calc(100vh-3rem)] w-[calc(100vw-2rem)] max-w-[640px]">
         <form className="wl-modal-form" noValidate onSubmit={handleSubmit}>
-          <DialogHeader className="wl-modal-header items-start px-6 pt-5 pb-4">
+          <DialogHeader className="wl-modal-header items-start px-4 pt-5 pb-4 sm:px-6">
             <div>
               <DialogTitle className="wl-modal-title text-lg font-bold">容量与工作日设置</DialogTitle>
               <DialogDescription className="wl-modal-subtitle mt-1 text-xs">
@@ -240,7 +240,7 @@ export function CapacityModal({ open, month, snapshot, activeMembers, saveAction
             </button>
           </DialogHeader>
 
-          <div className="wl-modal-body">
+          <div className="wl-modal-body px-4 sm:px-6" tabIndex={0}>
             {error && (
               <div className="wl-modal-error" role="alert">
                 {error}
@@ -333,7 +333,7 @@ export function CapacityModal({ open, month, snapshot, activeMembers, saveAction
               {activeMembers.length === 0 ? (
                 <div className="wl-modal-box wl-modal-empty">当前项目范围内暂无有效成员。</div>
               ) : (
-                <div className="ws-scroll-x wl-modal-table-wrap">
+                <div className="ws-scroll-x wl-modal-table-wrap" tabIndex={0}>
                   <table className="wl-modal-table">
                     <thead>
                       <tr>
@@ -405,9 +405,9 @@ export function CapacityModal({ open, month, snapshot, activeMembers, saveAction
             </section>
           </div>
 
-          <DialogFooter className="wl-modal-footer flex-wrap justify-between gap-2.5 px-6 py-3.5">
+          <DialogFooter className="wl-modal-footer flex-wrap justify-between gap-2.5 px-4 py-3.5 sm:px-6">
             <span className="wl-modal-footer-hint">工作区管理员可修改公司基准；项目管理员可微调同项目成员个人上限</span>
-            <div className="wl-modal-footer-actions">
+            <div className="wl-modal-footer-actions ml-auto">
               <button type="button" className="ws-btn" disabled={submitting} onClick={handleRequestClose}>
                 取消
               </button>

@@ -498,14 +498,14 @@
 
 .wl-heatmap-table {
   width: 100%;
-  min-width: 580px;
+  min-width: 520px;
   border-collapse: separate;
   border-spacing: 0;
   font-size: 13px;
 }
 
 .wl-heatmap-table thead th {
-  padding: 10px 8px;
+  padding: 8px 4px;
   text-align: center;
   font-weight: 600;
   color: var(--ws-text-secondary);
@@ -516,12 +516,12 @@
 
 .wl-heatmap-table thead th.wl-hm-member-col {
   text-align: left;
-  padding-left: 16px;
+  padding-left: 12px;
 }
 
 .wl-heatmap-table thead th.wl-hm-total-col {
   text-align: right;
-  padding-right: 16px;
+  padding-right: 12px;
 }
 
 .wl-hm-week-title {
@@ -551,7 +551,7 @@
 
 .wl-heatmap-table tbody th,
 .wl-heatmap-table tbody td {
-  padding: 8px 6px;
+  padding: 7px 4px;
   border-bottom: 1px solid var(--ws-border);
   vertical-align: middle;
 }
@@ -563,7 +563,7 @@
 
 .wl-hm-member-cell {
   text-align: left;
-  padding-left: 16px !important;
+  padding-left: 12px !important;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -588,7 +588,7 @@
 }
 
 .wl-hm-member-name {
-  max-width: 110px;
+  max-width: 88px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -620,11 +620,11 @@
 
 .wl-hm-cell {
   width: 100%;
-  min-width: 74px;
-  padding: 7px 8px;
+  min-width: 58px;
+  padding: 6px 4px;
   border-radius: var(--ws-radius-sm);
   border: 1px solid transparent;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
@@ -678,7 +678,7 @@
 
 .wl-hm-total-cell {
   text-align: right;
-  padding-right: 16px !important;
+  padding-right: 12px !important;
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -1129,24 +1129,6 @@
   color: var(--ws-text-secondary);
 }
 
-/* Capacity Modal (<dialog>) */
-.wl-modal {
-  padding: 0;
-  border: 1px solid var(--ws-border);
-  border-radius: var(--ws-radius-lg);
-  box-shadow: var(--ws-shadow-md);
-  width: calc(100vw - 32px);
-  max-width: 640px;
-  max-height: calc(100vh - 48px);
-  background: var(--ws-surface);
-  color: var(--ws-text);
-  overflow: hidden;
-}
-
-.wl-modal::backdrop {
-  background: rgba(15, 23, 42, 0.45);
-}
-
 .wl-modal-form {
   display: flex;
   flex-direction: column;
@@ -1296,7 +1278,8 @@
 .wl-month-pill {
   display: inline-flex;
   align-items: center;
-  padding: 5px 10px;
+  height: 36px;
+  padding: 0 10px;
   border-radius: var(--ws-radius-sm);
   border: 1px solid var(--ws-border);
   background: var(--ws-surface);
