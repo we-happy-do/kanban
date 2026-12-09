@@ -8,6 +8,7 @@ import { listCustomFields } from '@/server/work-items/custom-fields';
 import { listProjectItemTemplates } from '@/server/projects/item-templates';
 import { CustomFieldsPanel } from '@/ui/settings/custom-fields-panel';
 import { ItemTemplatesPanel } from '@/ui/settings/item-templates-panel';
+import { DatePicker } from '@/ui/date/date-picker';
 import { ProjectDangerPanel } from '@/ui/settings/project-danger-panel';
 import { ProjectGeneralPanel } from '@/ui/settings/project-general-panel';
 import { WorkflowSettingsPanel } from '@/ui/settings/workflow-settings-panel';
@@ -71,22 +72,47 @@ export default async function SettingsPage({
   const activeMembersCount = members.filter((m) => m.active).length;
   const projectArchived = Boolean(project.archivedAt);
 
-  const iterationFields = (i?: Iteration) => (
-    <>
-      <label className="app-field mgmt-field-grow">
-        <span className="app-label">迭代名称</span>
-        <input className="app-input" name="name" defaultValue={i?.name} required maxLength={120} />
-      </label>
-      <label className="app-field mgmt-field-date">
-        <span className="app-label">开始日期</span>
-        <input className="app-input" type="date" name="startsOn" defaultValue={i?.startsOn} required />
-      </label>
-      <label className="app-field mgmt-field-date">
-        <span className="app-label">结束日期</span>
-        <input className="app-input" type="date" name="endsOn" defaultValue={i?.endsOn} required />
-      </label>
-    </>
-  );
+  const iterationFields = (i?: Iteration) => {
+    const prefix = i ? `iter-${i.id}` : 'iter-new';
+    const startsOnId = `${prefix}-starts-on`;
+    const endsOnId = `${prefix}-ends-on`;
+    return (
+      <>
+        <label className="app-field mgmt-field-grow">
+          <span className="app-label">迭代名称</span>
+          <input className="app-input" name="name" defaultValue={i?.name} required maxLength={120} />
+        </label>
+        <div className="app-field mgmt-field-date">
+          <label htmlFor={startsOnId} className="app-label">
+            开始日期
+          </label>
+          <DatePicker
+            key={i ? `iter-${i.id}-starts-${i.startsOn}` : `iter-new-starts-${iterations.length}`}
+            id={startsOnId}
+            name="startsOn"
+            defaultValue={i?.startsOn ?? ''}
+            ariaLabel="开始日期"
+            required
+            disabled={projectArchived}
+          />
+        </div>
+        <div className="app-field mgmt-field-date">
+          <label htmlFor={endsOnId} className="app-label">
+            结束日期
+          </label>
+          <DatePicker
+            key={i ? `iter-${i.id}-ends-${i.endsOn}` : `iter-new-ends-${iterations.length}`}
+            id={endsOnId}
+            name="endsOn"
+            defaultValue={i?.endsOn ?? ''}
+            ariaLabel="结束日期"
+            required
+            disabled={projectArchived}
+          />
+        </div>
+      </>
+    );
+  };
 
   return (
     <div className="ws-page">
