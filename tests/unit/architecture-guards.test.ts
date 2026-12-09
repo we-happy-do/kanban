@@ -3,6 +3,7 @@ import path from 'node:path';
 import { ESLint } from 'eslint';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { parse as parseYaml } from 'yaml';
 import { readInputs } from '../../src/server/integrations/read-model';
 import { ACTION_PERMISSION_MATRIX, type ActionPermissionEntry } from '../support/action-permission-matrix';
 import { listOpenApiOperationIds, validateOpenApiResponse } from '../support/openapi-validator';
@@ -1229,5 +1230,102 @@ describe('OpenAPI 3.1 契约守卫与三方对齐', () => {
     const workItemResult = validateOpenApiResponse('list_items', leakedWorkItem);
     expect(workItemResult.valid).toBe(false);
     expect(workItemResult.errors.length).toBeGreaterThan(0);
+  });
+});
+
+describe('CI 速度与测试隔离棘轮守卫', () => {
+  const PLAYWRIGHT_PKG_PATTERN = /^(?:@playwright\/|playwright(?:\/|$))/;
+
+  it('forbids_playwright_in_integration_tests', () => {
+    const integrationFiles = listFiles('tests/integration', (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx'));
+    const violations: string[] = [];
+
+    for (const relPath of integrationFiles) {
+      const content = readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+      for (const imp of collectExternalImports(relPath, content)) {
+        if (PLAYWRIGHT_PKG_PATTERN.test(imp.specifier)) {
+          violations.push(
+            `${relPath}:${imp.line}：集成测试禁止引入 ${imp.specifier}。浏览器相关用例请放在 tests/e2e/*.spec.ts，以保持 CI integration job 与 Playwright 彻底解耦。`,
+          );
+        }
+      }
+
+      const sourceFile = ts.createSourceFile(relPath, content, ts.ScriptTarget.Latest, true);
+      const visit = (node: ts.Node) => {
+        if (ts.isCallExpression(node) && node.arguments.length >= 1) {
+          const arg = node.arguments[0];
+          const isDynamicImport = node.expression.kind === ts.SyntaxKind.ImportKeyword;
+          const isRequire = ts.isIdentifier(node.expression) && node.expression.text === 'require';
+          if ((isDynamicImport || isRequire) && ts.isStringLiteral(arg) && PLAYWRIGHT_PKG_PATTERN.test(arg.text)) {
+            const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+            violations.push(
+              `${relPath}:${line}：集成测试禁止动态引入 ${arg.text}。浏览器相关用例请放在 tests/e2e/*.spec.ts。`,
+            );
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sourceFile);
+    }
+
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+
+  it('enforces_ci_playwright_isolation_and_zero_apt_on_cache_hit', () => {
+    const ciPath = path.join(REPO_ROOT, '.github/workflows/ci.yml');
+    const ciDoc = parseYaml(readFileSync(ciPath, 'utf8')) as {
+      jobs?: Record<
+        string,
+        {
+          steps?: Array<{
+            name?: string;
+            if?: string;
+            uses?: string;
+            run?: string;
+            with?: Record<string, unknown>;
+          }>;
+        }
+      >;
+    };
+
+    const integrationSteps = ciDoc.jobs?.integration?.steps ?? [];
+    const integrationPlaywrightSteps = integrationSteps.filter((step) => {
+      const blob = JSON.stringify(step).toLowerCase();
+      return blob.includes('playwright');
+    });
+    expect(
+      integrationPlaywrightSteps,
+      '.github/workflows/ci.yml 的 integration job 禁止安装或缓存 Playwright（浏览器测试应归入 e2e job）',
+    ).toEqual([]);
+
+    const e2eSteps = ciDoc.jobs?.e2e?.steps ?? [];
+    const cacheStep = e2eSteps.find(
+      (step) =>
+        typeof step.uses === 'string' &&
+        step.uses.startsWith('actions/cache@') &&
+        String(step.with?.path ?? '').includes('ms-playwright'),
+    );
+    expect(cacheStep, 'e2e job 必须通过 actions/cache 同时缓存 Playwright 浏览器与中文字体目录').toBeDefined();
+    const cachedPaths = String(cacheStep?.with?.path ?? '');
+    expect(cachedPaths).toContain('~/.cache/ms-playwright');
+    expect(cachedPaths).toContain('~/.local/share/fonts');
+
+    const cacheHitSteps = e2eSteps.filter(
+      (step) => typeof step.if === 'string' && step.if.includes("cache-hit == 'true'"),
+    );
+    expect(cacheHitSteps.length, 'e2e job 必须显式配置缓存命中后的快速验证步骤').toBeGreaterThan(0);
+
+    for (const step of cacheHitSteps) {
+      const runScript = step.run ?? '';
+      if (runScript.includes('install-deps')) {
+        expect(
+          runScript,
+          'e2e 缓存命中分支禁止无条件运行 playwright install-deps（避免 apt 镜像限速抖动）；仅允许在 ldd 检测到缺失共享库或缺少缓存中文字体时回退安装',
+        ).toContain('ldd');
+        expect(runScript).toContain('not found');
+        expect(runScript).toContain('wqy-zenhei.ttc');
+        expect(runScript.trim()).not.toMatch(/^npx\s+playwright\s+install-deps\b/);
+      }
+    }
   });
 });
