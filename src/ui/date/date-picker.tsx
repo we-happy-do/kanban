@@ -1,7 +1,7 @@
 'use client';
 
 import { Calendar as CalendarIcon } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
@@ -18,6 +18,7 @@ export type DatePickerProps = {
   ariaLabel?: string;
   placeholder?: string;
   disabled?: boolean;
+  required?: boolean;
   compact?: boolean;
   className?: string;
 };
@@ -33,9 +34,11 @@ export function DatePicker({
   ariaLabel,
   placeholder = 'YYYY-MM-DD',
   disabled = false,
+  required = false,
   compact = false,
   className,
 }: DatePickerProps) {
+  const shellRef = useRef<HTMLDivElement>(null);
   const isControlled = value !== undefined;
   const [internalValue, setInternalValue] = useState(defaultValue);
   const [draftText, setDraftText] = useState<string | null>(null);
@@ -101,12 +104,14 @@ export function DatePicker({
   }
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
+    <Popover open={open && !disabled} onOpenChange={handleOpenChange}>
       <div
+        ref={shellRef}
         className={cn(
-          'relative inline-flex items-center rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card transition-colors focus-within:border-[var(--ws-primary)] focus-within:ring-2 focus-within:ring-[var(--ws-primary)]/15',
+          'relative inline-flex items-center rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card transition-colors focus-within:border-[var(--ws-primary)] focus-within:ring-2 focus-within:ring-[var(--ws-primary)]/20 has-[>input:disabled]:cursor-not-allowed has-[>input:disabled]:bg-[var(--ws-surface-subtle)] has-[>input:disabled]:opacity-70',
           compact ? 'h-7 w-[8.25rem]' : 'h-9 w-full',
-          disabled && 'cursor-not-allowed opacity-60',
+          open && !disabled && 'border-[var(--ws-primary)] ring-2 ring-[var(--ws-primary)]/20',
+          disabled && 'cursor-not-allowed bg-[var(--ws-surface-subtle)] opacity-70',
           className,
         )}
       >
@@ -120,6 +125,7 @@ export function DatePicker({
           aria-label={ariaLabel}
           placeholder={placeholder}
           disabled={disabled}
+          required={required}
           value={displayValue}
           onChange={(event) => handleInputChange(event.currentTarget.value)}
           onBlur={commitDraft}
@@ -135,7 +141,7 @@ export function DatePicker({
             }
           }}
           className={cn(
-            'h-full w-full min-w-0 bg-transparent text-foreground outline-none placeholder:text-muted-foreground/70 tabular-nums',
+            'h-full w-full min-w-0 bg-transparent text-foreground outline-none placeholder:text-muted-foreground/70 focus-visible:shadow-none tabular-nums',
             compact ? 'pl-2 pr-7 text-xs' : 'pl-2.5 pr-8 text-[13px]',
           )}
         />
@@ -144,7 +150,7 @@ export function DatePicker({
           disabled={disabled}
           aria-label="打开日历"
           className={cn(
-            'absolute right-0.5 inline-flex cursor-pointer items-center justify-center rounded-[var(--ws-radius-sm)] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40',
+            'absolute right-0.5 inline-flex cursor-pointer items-center justify-center rounded-[var(--ws-radius-sm)] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-primary)] focus-visible:shadow-none disabled:pointer-events-none disabled:opacity-40',
             compact ? 'size-6' : 'size-7',
           )}
         >
@@ -153,12 +159,14 @@ export function DatePicker({
       </div>
 
       <PopoverContent
+        anchor={shellRef}
         align="start"
         className="w-auto max-w-[calc(100vw-24px)] p-2.5"
         aria-label={ariaLabel ? `${ariaLabel}日历` : '日期选择'}
       >
         <Calendar
           mode="single"
+          required
           selected={selectedDate}
           month={month}
           onMonthChange={setMonth}
@@ -194,16 +202,18 @@ export function DatePicker({
               );
             })}
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              applyValue('', true);
-              setOpen(false);
-            }}
-            className="cursor-pointer rounded-[var(--ws-radius-sm)] px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            清除
-          </button>
+          {!required && (
+            <button
+              type="button"
+              onClick={() => {
+                applyValue('', true);
+                setOpen(false);
+              }}
+              className="cursor-pointer rounded-[var(--ws-radius-sm)] px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              清除
+            </button>
+          )}
         </div>
       </PopoverContent>
     </Popover>

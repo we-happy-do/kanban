@@ -66,6 +66,10 @@ export function DateRangePicker({
 }: DateRangePickerProps) {
   const isDesktop = useMediaQuery('(min-width: 640px)');
   const [open, setOpen] = useState(false);
+  const [activeAnchor, setActiveAnchor] = useState<'start' | 'end'>('start');
+  const containerRef = useRef<HTMLDivElement>(null);
+  const startShellRef = useRef<HTMLDivElement>(null);
+  const endShellRef = useRef<HTMLDivElement>(null);
   const endTriggerWasOpenRef = useRef<boolean | null>(null);
   const [startDraft, setStartDraft] = useState<string | null>(null);
   const [endDraft, setEndDraft] = useState<string | null>(null);
@@ -200,20 +204,21 @@ export function DateRangePicker({
   }
 
   const inputShellClass = cn(
-    'relative inline-flex h-9 w-full items-center rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card transition-colors focus-within:border-[var(--ws-primary)] focus-within:ring-2 focus-within:ring-[var(--ws-primary)]/15',
-    open && 'border-[var(--ws-primary)] ring-2 ring-[var(--ws-primary)]/15',
-    disabled && 'cursor-not-allowed opacity-60',
+    'relative inline-flex h-9 w-full items-center rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card transition-colors focus-within:border-[var(--ws-primary)] focus-within:ring-2 focus-within:ring-[var(--ws-primary)]/20 has-[>input:disabled]:cursor-not-allowed has-[>input:disabled]:bg-[var(--ws-surface-subtle)] has-[>input:disabled]:opacity-70',
+    open && !disabled && 'border-[var(--ws-primary)] ring-2 ring-[var(--ws-primary)]/20',
+    disabled && 'cursor-not-allowed bg-[var(--ws-surface-subtle)] opacity-70',
   );
 
   const inputClass =
-    'h-full w-full min-w-0 bg-transparent pl-2.5 pr-8 text-[13px] text-foreground outline-none placeholder:text-muted-foreground/70 tabular-nums';
+    'h-full w-full min-w-0 bg-transparent pl-2.5 pr-8 text-[13px] text-foreground outline-none placeholder:text-muted-foreground/70 focus-visible:shadow-none tabular-nums';
 
   const triggerBtnClass =
-    'absolute right-0.5 inline-flex size-7 cursor-pointer items-center justify-center rounded-[var(--ws-radius-sm)] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40';
+    'absolute right-0.5 inline-flex size-7 cursor-pointer items-center justify-center rounded-[var(--ws-radius-sm)] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-primary)] focus-visible:shadow-none disabled:pointer-events-none disabled:opacity-40';
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
+    <Popover open={open && !disabled} onOpenChange={handleOpenChange}>
       <div
+        ref={containerRef}
         className={cn(
           'grid min-w-0 grid-cols-1 items-end gap-2 sm:col-span-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]',
           className,
@@ -223,7 +228,7 @@ export function DateRangePicker({
           <label htmlFor={startId} className="app-label">
             开始日期
           </label>
-          <div className={inputShellClass}>
+          <div ref={startShellRef} className={inputShellClass}>
             <input type="hidden" name="startDate" value={startDate} />
             <input
               ref={startInputRef}
@@ -248,7 +253,13 @@ export function DateRangePicker({
               }}
               className={inputClass}
             />
-            <PopoverTrigger type="button" disabled={disabled} aria-label="打开日期范围日历" className={triggerBtnClass}>
+            <PopoverTrigger
+              type="button"
+              disabled={disabled}
+              aria-label="打开日期范围日历"
+              onClick={() => setActiveAnchor('start')}
+              className={triggerBtnClass}
+            >
               <CalendarIcon size={14} strokeWidth={1.75} aria-hidden="true" />
             </PopoverTrigger>
           </div>
@@ -265,7 +276,7 @@ export function DateRangePicker({
           <label htmlFor={endId} className="app-label">
             结束日期
           </label>
-          <div className={inputShellClass}>
+          <div ref={endShellRef} className={inputShellClass}>
             <input type="hidden" name="endDate" value={endDate} />
             <input
               id={endId}
@@ -299,6 +310,9 @@ export function DateRangePicker({
               onClick={() => {
                 const wasOpen = endTriggerWasOpenRef.current ?? open;
                 endTriggerWasOpenRef.current = null;
+                if (!wasOpen) {
+                  setActiveAnchor('end');
+                }
                 handleOpenChange(!wasOpen);
               }}
               className={triggerBtnClass}
@@ -310,6 +324,7 @@ export function DateRangePicker({
       </div>
 
       <PopoverContent
+        anchor={isDesktop ? containerRef : activeAnchor === 'end' ? endShellRef : startShellRef}
         align="start"
         className="w-auto max-w-[calc(100vw-24px)] p-3"
         aria-label="选择日期范围"
@@ -318,6 +333,7 @@ export function DateRangePicker({
         <Calendar
           mode="range"
           numberOfMonths={isDesktop ? 2 : 1}
+          showOutsideDays={!isDesktop}
           selected={selectedRange}
           month={month}
           onMonthChange={setMonth}

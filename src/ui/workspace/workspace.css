@@ -983,7 +983,7 @@ body:has(.ws-page) {
 
 .ws-rollover-control {
   width: 100%;
-  height: 34px;
+  height: 36px;
   padding: 0 10px;
   border: 1px solid var(--ws-border-strong);
   border-radius: var(--ws-radius-sm);

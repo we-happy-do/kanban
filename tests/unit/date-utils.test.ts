@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   formatIsoDate,
   formatItemDateRange,
+  formatLocalIsoDateTime,
   formatRelativeZh,
   formatShortWeekRange,
+  formatTimezoneOffset,
+  parseDateTimeDraft,
   parseIsoDateStrict,
   quickDatePresets,
   stepIsoDate,
@@ -48,6 +51,9 @@ describe('date-utils', () => {
     const thirtySecondsAgo = new Date(now.getTime() - 30_000).toISOString();
     expect(formatRelativeZh(thirtySecondsAgo, now)).toBe('刚刚');
 
+    const slightlyFuture = new Date(now.getTime() + 15_000).toISOString();
+    expect(formatRelativeZh(slightlyFuture, now)).toBe('刚刚');
+
     const fiveMinutesAgo = new Date(now.getTime() - 5 * 60_000).toISOString();
     expect(formatRelativeZh(fiveMinutesAgo, now)).toBe('5 分钟前');
 
@@ -81,5 +87,58 @@ describe('date-utils', () => {
       { label: '本周五', value: '2026-12-04' },
       { label: '本月末', value: '2026-12-31' },
     ]);
+  });
+
+  it('formats_timezone_offsets_and_local_iso_datetimes', () => {
+    expect(formatTimezoneOffset(-480)).toBe('+08:00');
+    expect(formatTimezoneOffset(-330)).toBe('+05:30');
+    expect(formatTimezoneOffset(210)).toBe('-03:30');
+    expect(formatTimezoneOffset(300)).toBe('-05:00');
+    expect(formatTimezoneOffset(0)).toBe('+00:00');
+
+    const sampleDate = new Date(2026, 11, 9, 10, 0, 0);
+    expect(formatLocalIsoDateTime(sampleDate, 23, 59, -480)).toBe('2026-12-09T23:59:00+08:00');
+    expect(formatLocalIsoDateTime(sampleDate, 9, 5, 300)).toBe('2026-12-09T09:05:00-05:00');
+    expect(formatLocalIsoDateTime(sampleDate, 0, 30, 'Z')).toBe('2026-12-09T00:30:00Z');
+    expect(formatLocalIsoDateTime(sampleDate, 14, 15, '+05:30')).toBe('2026-12-09T14:15:00+05:30');
+
+    const targetMoment = new Date(2026, 6, 15, 23, 59);
+    expect(formatLocalIsoDateTime(new Date(2026, 6, 15), 23, 59)).toBe(
+      `2026-07-15T23:59:00${formatTimezoneOffset(targetMoment.getTimezoneOffset())}`,
+    );
+  });
+
+  it('parses_datetime_drafts_and_preserves_explicit_offsets', () => {
+    const utcDraft = parseDateTimeDraft('2027-06-01T00:00:00Z');
+    expect(utcDraft.date ? formatIsoDate(utcDraft.date) : null).toBe('2027-06-01');
+    expect(utcDraft.hour).toBe('00');
+    expect(utcDraft.minute).toBe('00');
+    expect(utcDraft.offset).toBe('Z');
+
+    const minusFive = parseDateTimeDraft('2027-06-01T14:30:00-05:00');
+    expect(minusFive.hour).toBe('14');
+    expect(minusFive.minute).toBe('30');
+    expect(minusFive.offset).toBe('-05:00');
+
+    const fractionalIndia = parseDateTimeDraft('2027-06-01T09:15:45.500+05:30');
+    expect(fractionalIndia.hour).toBe('09');
+    expect(fractionalIndia.minute).toBe('15');
+    expect(fractionalIndia.offset).toBe('+05:30');
+
+    const dateOnly = parseDateTimeDraft('2027-06-01');
+    expect(dateOnly.date ? formatIsoDate(dateOnly.date) : null).toBe('2027-06-01');
+    expect(dateOnly.hour).toBe('23');
+    expect(dateOnly.minute).toBe('59');
+    expect(dateOnly.offset).toBeNull();
+
+    const impossibleDate = parseDateTimeDraft('2027-02-30T12:00:00Z');
+    expect(impossibleDate.date).toBeNull();
+    expect(impossibleDate.offset).toBeNull();
+
+    const invalidOffset = parseDateTimeDraft('2027-06-01T12:00:00+99:99');
+    expect(invalidOffset.date ? formatIsoDate(invalidOffset.date) : null).toBe('2027-06-01');
+    expect(invalidOffset.offset).toBeNull();
+
+    expect(parseDateTimeDraft('invalid')).toEqual({ date: null, hour: '23', minute: '59', offset: null });
   });
 });

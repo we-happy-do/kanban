@@ -651,9 +651,18 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       await expect(memberCard).toBeVisible();
       await expect(memberCard.getByRole('listitem').filter({ hasText: '项目成员甲 · 成员' })).toBeVisible();
 
+      // Iteration forms use unified DatePicker instead of native <input type="date">
+      await expect(iterCard.locator('input[type="date"]')).toHaveCount(0);
+
       // Create new iteration
       const createIterForm = iterCard.locator('form').first();
       await createIterForm.getByLabel('迭代名称').fill('Q4 新迭代');
+      await createIterForm.getByLabel('开始日期').locator('..').getByRole('button', { name: '打开日历' }).click();
+      const iterCalPopover = page.locator('[data-slot="popover-content"]').last();
+      await expect(iterCalPopover).toBeVisible();
+      await iterCalPopover.getByRole('button', { name: '今天', exact: true }).click();
+      await expect(iterCalPopover).toBeHidden();
+      await expect(createIterForm.getByLabel('开始日期')).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
       await createIterForm.getByLabel('开始日期').fill('2026-12-01');
       await createIterForm.getByLabel('结束日期').fill('2026-12-14');
       await createIterForm.getByRole('button', { name: '新建迭代', exact: true }).click();
@@ -695,12 +704,31 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       await expect(page.getByRole('heading', { level: 1, name: 'CFG · AI 只读令牌' })).toBeVisible();
 
       await page.getByLabel('令牌名称').fill('周报只读脚本');
-      await page.getByLabel('到期时间（含时区）').fill('2027-06-01T00:00:00+08:00');
+      const expiresInput = page.getByLabel('到期时间（含时区）', { exact: true });
+      await expiresInput.fill('2027-06-01T00:00:00Z');
+      await page.getByRole('button', { name: '打开日期时间日历' }).click();
+      const tokenCalPopover = page.locator('[data-slot="popover-content"]').last();
+      await expect(tokenCalPopover).toBeVisible();
+      await expect(tokenCalPopover).toContainText('Z');
+
+      await tokenCalPopover.getByLabel('分钟').selectOption('30');
+      await expect(expiresInput).toHaveValue('2027-06-01T00:30:00Z');
+
+      await tokenCalPopover.locator('td[data-day="2027-06-01"] button').click();
+      await expect(tokenCalPopover).toBeHidden();
+      await expect(expiresInput).toHaveValue('2027-06-01T00:30:00Z');
+
+      await page.getByRole('button', { name: '打开日期时间日历' }).click();
+      await expect(tokenCalPopover).toBeVisible();
+      await tokenCalPopover.getByRole('button', { name: '30 天后', exact: true }).click();
+      await expect(tokenCalPopover).toBeHidden();
+      await expect(expiresInput).toHaveValue(/^\d{4}-\d{2}-\d{2}T00:30:00[+-]\d{2}:\d{2}$/);
       await page.getByRole('button', { name: '签发只读令牌', exact: true }).click();
 
       const secretBox = page.locator('.app-secret-box');
       await expect(secretBox).toBeVisible();
       await expect(secretBox).toContainText('请立即保存');
+      await expect(expiresInput).toHaveValue('');
 
       // Narrow 390x844 check with secret box & token table visible
       await page.setViewportSize({ width: 390, height: 844 });

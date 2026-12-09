@@ -750,8 +750,79 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await expect(calendarDialog).toBeVisible();
       await expect(calendarDialog).toHaveAttribute('data-months', '2');
       await expect(calendarDialog.locator('table')).toHaveCount(2);
+
+      // Keyboard focus inside Calendar must not stack a native/Tailwind outline onto --ws-focus-ring
+      const firstCalDay = calendarDialog.locator('tbody td:not([data-outside="true"]) button').first();
+      await firstCalDay.focus();
+      await page.keyboard.press('ArrowRight');
+      const focusedDayOutline = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        return el ? getComputedStyle(el).outlineStyle : null;
+      });
+      expect(focusedDayOutline).toBe('none');
+
       await page.getByRole('button', { name: '展开日期范围日历' }).click();
       await expect(calendarDialog).toBeHidden();
+
+      // Cross-month selection on dual-month calendar must not double-highlight outside days or collapse column alignment
+      await page.getByLabel('开始日期').fill('2026-12-28');
+      await page.getByLabel('开始日期').blur();
+      await page.getByLabel('结束日期').fill('2027-01-03');
+      await page.getByLabel('结束日期').blur();
+      await page.getByRole('button', { name: '打开日期范围日历' }).click();
+      await expect(calendarDialog).toBeVisible();
+      await expect(calendarDialog.locator('td[data-outside="true"][data-selected="true"]:visible')).toHaveCount(0);
+      await expect(calendarDialog.locator('td[data-outside="true"] button')).toHaveCount(0);
+      const janTable = calendarDialog.locator('table').nth(1);
+      const janFridayHeader = janTable.locator('thead th').nth(4);
+      const janFirstCell = janTable.locator('td[data-day="2027-01-01"]');
+      const [friBox, janFirstBox] = await Promise.all([janFridayHeader.boundingBox(), janFirstCell.boundingBox()]);
+      expect(friBox).not.toBeNull();
+      expect(janFirstBox).not.toBeNull();
+      expect(Math.abs(janFirstBox!.x - friBox!.x)).toBeLessThanOrEqual(2);
+      await page.keyboard.press('Escape');
+      await expect(calendarDialog).toBeHidden();
+
+      // Keyboard focus on date input must not show an inner rectangular boxShadow inside rounded shell
+      await page.getByLabel('开始日期').focus();
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Shift+Tab');
+      const inputFocusShadow = await page.getByLabel('开始日期').evaluate((el) => getComputedStyle(el).boxShadow);
+      const hasVisibleFocusShadow =
+        inputFocusShadow !== 'none' &&
+        inputFocusShadow.split(/,(?![^(]*\))/).some((layer) => layer.trim() !== 'rgba(0, 0, 0, 0) 0px 0px 0px 0px');
+      expect(hasVisibleFocusShadow).toBe(false);
+
+      // Exact 640px breakpoint keeps balanced 2-column selects and full-width submit row without overflow
+      await page.setViewportSize({ width: 640, height: 800 });
+      await expectNoPageOverflow(page);
+      const layout640 = await page.evaluate(() => {
+        const form = document.querySelector('.report-changes-form')!;
+        const typeBox = document.getElementById('changes-type')!.closest('.app-field')!.getBoundingClientRect();
+        const catBox = document.getElementById('changes-category')!.closest('.app-field')!.getBoundingClientRect();
+        const submitBox = form.querySelector('.report-filter-submit')!.getBoundingClientRect();
+        return {
+          formWidth: form.getBoundingClientRect().width,
+          typeWidth: typeBox.width,
+          catWidth: catBox.width,
+          submitWidth: submitBox.width,
+        };
+      });
+      expect(Math.abs(layout640.typeWidth - layout640.catWidth)).toBeLessThanOrEqual(2);
+      expect(Math.abs(layout640.submitWidth - layout640.formWidth)).toBeLessThanOrEqual(2);
+
+      // Mobile 390px end-date trigger anchors popover below end-date input without covering it
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.getByRole('button', { name: '展开日期范围日历' }).click();
+      await expect(calendarDialog).toBeVisible();
+      const endInputBox = await page.getByLabel('结束日期').boundingBox();
+      const endPopBox = await calendarDialog.boundingBox();
+      expect(endInputBox).not.toBeNull();
+      expect(endPopBox).not.toBeNull();
+      expect(endPopBox!.y).toBeGreaterThanOrEqual(endInputBox!.y + endInputBox!.height - 1);
+      await page.keyboard.press('Escape');
+      await expect(calendarDialog).toBeHidden();
+      await page.setViewportSize({ width: 1280, height: 800 });
 
       // Invalid date range via date picker inputs shows role="alert"
       await page.getByLabel('开始日期').fill('2026-12-10');

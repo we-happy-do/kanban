@@ -1,9 +1,11 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useActionState, useId, useState } from 'react';
 import { issueProjectToken, revokeProjectToken } from '@/actions/project-tokens';
+import { DateTimePicker } from '@/ui/date/date-time-picker';
 
 export function IssueToken({ projectId }: { projectId: string }) {
+  const expiresAtId = useId();
   const [state, action, pending] = useActionState(issueProjectToken.bind(null, projectId), {});
   const [hidden, setHidden] = useState<string>();
 
@@ -14,17 +16,21 @@ export function IssueToken({ projectId }: { projectId: string }) {
           <span className="app-label">令牌名称</span>
           <input className="app-input" name="name" maxLength={120} required />
         </label>
-        <label className="app-field mgmt-field-grow">
-          <span className="app-label">到期时间（含时区）</span>
-          <input
-            className="app-input"
+        <div className="app-field mgmt-field-grow sm:min-w-[16.5rem]">
+          <label htmlFor={expiresAtId} className="app-label">
+            到期时间（含时区）
+          </label>
+          <DateTimePicker
+            id={expiresAtId}
             name="expiresAt"
             placeholder="2027-01-01T00:00:00+08:00"
             maxLength={40}
             required
+            disabled={pending}
+            ariaLabel="到期时间（含时区）"
           />
-        </label>
-        <label>
+        </div>
+        <label className="mgmt-workflow-check">
           <input type="checkbox" name="allowComments" /> 允许读取评论
         </label>
         <button type="submit" className="ws-btn ws-btn-primary" disabled={pending}>

@@ -12,6 +12,7 @@ import {
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_MONTH_RE = /^\d{4}-\d{2}$/;
+const DATETIME_DRAFT_RE = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/i;
 
 export function parseIsoDateStrict(raw: string): Date | null {
   const trimmed = raw.trim();
@@ -21,6 +22,74 @@ export function parseIsoDateStrict(raw: string): Date | null {
     return null;
   }
   return parsed;
+}
+
+export function formatTimezoneOffset(offsetMinutes: number): string {
+  const totalMinutes = -offsetMinutes;
+  const sign = totalMinutes >= 0 ? '+' : '-';
+  const abs = Math.abs(totalMinutes);
+  const hh = String(Math.floor(abs / 60)).padStart(2, '0');
+  const mm = String(abs % 60).padStart(2, '0');
+  return `${sign}${hh}:${mm}`;
+}
+
+export function formatLocalIsoDateTime(
+  date: Date,
+  hour: number,
+  minute: number,
+  offsetOrMinutes?: number | string,
+): string {
+  const hh = String(hour).padStart(2, '0');
+  const mm = String(minute).padStart(2, '0');
+  const offset =
+    typeof offsetOrMinutes === 'string'
+      ? offsetOrMinutes
+      : formatTimezoneOffset(
+          offsetOrMinutes ??
+            new Date(date.getFullYear(), date.getMonth(), date.getDate(), hour, minute).getTimezoneOffset(),
+        );
+  return `${formatIsoDate(date)}T${hh}:${mm}:00${offset}`;
+}
+
+export function parseDateTimeDraft(raw: string): {
+  date: Date | null;
+  hour: string;
+  minute: string;
+  offset: string | null;
+} {
+  const match = DATETIME_DRAFT_RE.exec(raw.trim());
+  if (!match) return { date: null, hour: '23', minute: '59', offset: null };
+  const date = parseIsoDateStrict(match[1] ?? '');
+  if (!date) return { date: null, hour: '23', minute: '59', offset: null };
+  const hourNum = Number(match[2]);
+  const minNum = Number(match[3]);
+  const validTime =
+    match[2] !== undefined &&
+    match[3] !== undefined &&
+    Number.isInteger(hourNum) &&
+    hourNum >= 0 &&
+    hourNum <= 23 &&
+    Number.isInteger(minNum) &&
+    minNum >= 0 &&
+    minNum <= 59;
+  let offset: string | null = null;
+  if (validTime && match[4]) {
+    const rawOffset = match[4].toUpperCase();
+    if (rawOffset === 'Z') {
+      offset = 'Z';
+    } else {
+      const [oh, om] = rawOffset.slice(1).split(':').map(Number);
+      if (Number.isInteger(oh) && oh >= 0 && oh <= 23 && Number.isInteger(om) && om >= 0 && om <= 59) {
+        offset = rawOffset;
+      }
+    }
+  }
+  return {
+    date,
+    hour: validTime ? String(hourNum).padStart(2, '0') : '23',
+    minute: validTime ? String(minNum).padStart(2, '0') : '59',
+    offset,
+  };
 }
 
 export function formatIsoDate(date: Date): string {
@@ -62,7 +131,7 @@ export function formatRelativeZh(value: string, now: Date = new Date()): string 
   if (!isValid(date)) return value;
 
   const diffSeconds = Math.floor((now.getTime() - date.getTime()) / 1000);
-  if (diffSeconds >= 0 && diffSeconds < 60) {
+  if (diffSeconds > -60 && diffSeconds < 60) {
     return '刚刚';
   }
   if (diffSeconds >= 60 && diffSeconds < 3600) {

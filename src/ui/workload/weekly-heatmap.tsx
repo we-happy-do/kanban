@@ -4,6 +4,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import type { MonthWeekBucket } from '@/server/reporting/capacity-math';
 import type { WorkloadMemberRow } from '@/server/reporting/workload';
 import { formatDaysValue } from '@/ui/charts/chart-options';
+import { formatShortWeekRange } from '@/ui/date/date-utils';
 
 type Props = {
   month: string;
@@ -14,14 +15,6 @@ type Props = {
   onSelectCell: (memberKey: string, weekIndex: number) => void;
   onSelectMember: (memberKey: string) => void;
 };
-
-function formatShortWeekRange(startIso: string, endIso: string): string {
-  const fmt = (iso: string) => {
-    if (iso.length < 10) return iso;
-    return `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
-  };
-  return `${fmt(startIso)}–${fmt(endIso)}`;
-}
 
 export function WeeklyHeatmap({
   month,
