@@ -34,7 +34,7 @@ export function TooltipContent({
         align={align}
         alignOffset={alignOffset}
         collisionPadding={collisionPadding}
-        className={cn('z-[70] outline-none', positionerClassName)}
+        className={cn('z-[80] outline-none', positionerClassName)}
       >
         <TooltipPrimitive.Popup
           data-slot="tooltip-content"

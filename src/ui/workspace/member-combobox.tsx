@@ -185,7 +185,7 @@ export function MemberCombobox({
           role="combobox"
           aria-label={ariaLabel}
           className={cn(
-            compact ? 'h-7 min-w-[6rem] px-2 text-xs' : 'h-[34px] w-full text-[13px]',
+            compact ? 'h-7 min-w-[6rem] px-2 text-xs' : 'h-9 w-full text-[13px]',
             selected?.isFormer && 'text-muted-foreground',
             className,
           )}

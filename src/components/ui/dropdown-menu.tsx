@@ -31,7 +31,7 @@ export function DropdownMenuContent({
         align={align}
         alignOffset={alignOffset}
         collisionPadding={collisionPadding}
-        className={cn('z-50 outline-none', positionerClassName)}
+        className={cn('z-[65] outline-none', positionerClassName)}
       >
         <MenuPrimitive.Popup
           data-slot="dropdown-menu-content"

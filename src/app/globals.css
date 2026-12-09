@@ -130,4 +130,45 @@
     border: 1px solid var(--ws-border);
     text-align: left;
   }
+
+  .item-markdown .item-md-table-scroll table {
+    margin: 0;
+  }
+
+  .item-markdown .item-md-table-scroll th,
+  .item-markdown .item-md-table-scroll td {
+    border-top: 0;
+    border-left: 0;
+  }
+
+  .item-markdown .item-md-table-scroll th:last-child,
+  .item-markdown .item-md-table-scroll td:last-child {
+    border-right: 0;
+  }
+
+  .item-markdown .item-md-table-scroll tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .app-input:disabled,
+  .app-select:disabled,
+  .app-textarea:disabled {
+    background: var(--ws-surface-subtle);
+    color: var(--ws-text-muted);
+    opacity: 0.72;
+    cursor: not-allowed;
+  }
+
+  .app-inline-form > .ws-btn {
+    height: 36px;
+  }
+
+  .app-inline-form > .mgmt-workflow-check {
+    min-height: 36px;
+  }
+
+  :where([data-slot='dialog-content'], [data-slot='sheet-content'], [data-slot='popover-content']) :focus-visible {
+    outline: none;
+    box-shadow: var(--ws-focus-ring);
+  }
 }

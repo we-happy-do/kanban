@@ -200,7 +200,7 @@ export function DateRangePicker({
   }
 
   const inputShellClass = cn(
-    'relative inline-flex h-[34px] w-full items-center rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card transition-colors focus-within:border-[var(--ws-primary)] focus-within:ring-2 focus-within:ring-[var(--ws-primary)]/15',
+    'relative inline-flex h-9 w-full items-center rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card transition-colors focus-within:border-[var(--ws-primary)] focus-within:ring-2 focus-within:ring-[var(--ws-primary)]/15',
     open && 'border-[var(--ws-primary)] ring-2 ring-[var(--ws-primary)]/15',
     disabled && 'cursor-not-allowed opacity-60',
   );
@@ -256,7 +256,7 @@ export function DateRangePicker({
 
         <span
           aria-hidden="true"
-          className="hidden h-[34px] items-center justify-center text-muted-foreground sm:inline-flex"
+          className="hidden h-9 items-center justify-center text-muted-foreground sm:inline-flex"
         >
           <ArrowRight size={14} strokeWidth={1.75} />
         </span>

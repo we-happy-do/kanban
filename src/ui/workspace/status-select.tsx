@@ -111,7 +111,7 @@ export function StatusSelect({
           data-status-category={selected?.category}
           data-status-color={selected?.color}
           className={cn(
-            compact ? 'h-7 min-w-[5.5rem] px-2 text-xs' : 'h-[34px] w-full text-[13px]',
+            compact ? 'h-7 w-auto min-w-[5.5rem] px-2 text-xs' : 'h-9 w-full text-[13px]',
             selected?.isDisabledCurrent && 'text-muted-foreground',
             className,
           )}

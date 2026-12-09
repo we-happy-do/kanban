@@ -10,6 +10,7 @@ import { formatIsoDate, parseIsoDateStrict, quickDatePresets } from './date-util
 export type DatePickerProps = {
   id?: string;
   name?: string;
+  form?: string;
   value?: string;
   defaultValue?: string;
   onChange?: (value: string) => void;
@@ -24,6 +25,7 @@ export type DatePickerProps = {
 export function DatePicker({
   id,
   name,
+  form,
   value,
   defaultValue = '',
   onChange,
@@ -102,15 +104,16 @@ export function DatePicker({
     <Popover open={open} onOpenChange={handleOpenChange}>
       <div
         className={cn(
-          'relative inline-flex w-full items-center rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card transition-colors focus-within:border-[var(--ws-primary)] focus-within:ring-2 focus-within:ring-[var(--ws-primary)]/15',
-          compact ? 'h-7 min-w-[7.75rem]' : 'h-[34px]',
+          'relative inline-flex items-center rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card transition-colors focus-within:border-[var(--ws-primary)] focus-within:ring-2 focus-within:ring-[var(--ws-primary)]/15',
+          compact ? 'h-7 w-[8.25rem]' : 'h-9 w-full',
           disabled && 'cursor-not-allowed opacity-60',
           className,
         )}
       >
-        {name ? <input type="hidden" name={name} value={committedValue} /> : null}
+        {name ? <input type="hidden" name={name} form={form} value={committedValue} /> : null}
         <input
           id={id}
+          form={form}
           type="text"
           inputMode="numeric"
           autoComplete="off"
