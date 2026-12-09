@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, useTransition } from 'react';
+import { useEffect, useId, useState, useTransition } from 'react';
+import type { WorkItemAttachment } from '@/shared/attachments';
 import type { Id, Page } from '@/shared/contracts';
 import type { ProjectMember } from '@/server/projects/access';
 import type { RichItemEvent, WorkItemComment } from '@/server/work-items/comments';
@@ -13,255 +14,9 @@ import {
   updateCommentAction,
   type CollaborationResult,
 } from '@/actions/collaboration';
-
-type CommentInput = { body: string; mentionedUserIds: Id[] };
-type Mention = Pick<ProjectMember, 'id' | 'displayName'>;
-
-function mentionPattern(mentions: Mention[]) {
-  const names = [...new Set(mentions.map(({ displayName }) => `@${displayName}`))]
-    .sort((a, b) => b.length - a.length)
-    .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  return names.length ? new RegExp(`(${names.join('|')})(?=$|[\\s\\p{P}\\p{S}])`, 'gu') : null;
-}
-
-type MentionRange = { id: Id; start: number; end: number };
-type CommentDraft = { body: string; mentions: MentionRange[] };
-
-function initialDraft(members: ProjectMember[], comment?: WorkItemComment): CommentDraft {
-  if (!comment) return { body: '', mentions: [] };
-
-  const idsByName = new Map<string, Id[]>();
-  for (const id of comment.mentionedUserIds) {
-    const member = members.find((member) => member.id === id);
-    if (!member) continue;
-    const name = '@' + member.displayName;
-    idsByName.set(name, [...(idsByName.get(name) ?? []), id]);
-  }
-  const pattern = mentionPattern(members.filter((member) => comment.mentionedUserIds.includes(member.id)));
-  const mentions: MentionRange[] = [];
-  if (pattern) {
-    for (const { 0: text, index } of comment.body.matchAll(pattern)) {
-      const ids = idsByName.get(text);
-      if (!ids?.length) continue;
-      // The stored IDs are unique and ordered by their first occurrence.
-      const id = ids.length > 1 ? ids.shift()! : ids[0];
-      mentions.push({ id, start: index, end: index + text.length });
-    }
-  }
-  return { body: comment.body, mentions };
-}
-
-function rebaseMentions(
-  mentions: MentionRange[],
-  body: string,
-  start: number,
-  end: number,
-  insertedLength: number,
-): MentionRange[] {
-  const offset = insertedLength - (end - start);
-  return mentions.flatMap((mention) => {
-    if (mention.end > start && mention.start < end) return [];
-    const next =
-      mention.start >= end ? { ...mention, start: mention.start + offset, end: mention.end + offset } : mention;
-    return next.end === body.length || /^[\s\p{P}\p{S}]/u.test(body.slice(next.end)) ? [next] : [];
-  });
-}
-
-function updateDraft(draft: CommentDraft, body: string, cursor: number): CommentDraft {
-  // The caret limits the unchanged prefix and suffix when equal mention text repeats.
-  let start = 0;
-  let oldEnd = draft.body.length;
-  let newEnd = body.length;
-  const prefixLimit = Math.min(cursor, oldEnd, newEnd);
-  while (start < prefixLimit && draft.body[start] === body[start]) start++;
-  while (newEnd > cursor && oldEnd > start && body[newEnd - 1] === draft.body[oldEnd - 1]) {
-    oldEnd--;
-    newEnd--;
-  }
-  return { body, mentions: rebaseMentions(draft.mentions, body, start, oldEnd, newEnd - start) };
-}
-
-function CommentBody({ comment, members }: { comment: WorkItemComment; members: ProjectMember[] }) {
-  const pattern = mentionPattern(members.filter(({ id }) => comment.mentionedUserIds.includes(id)));
-  return (
-    <p className="item-comment-body">
-      {pattern
-        ? comment.body.split(pattern).map((part, index) =>
-            index % 2 ? (
-              <span key={index} className="item-comment-mention">
-                {part}
-              </span>
-            ) : (
-              part
-            ),
-          )
-        : comment.body}
-    </p>
-  );
-}
-
-function CommentForm({
-  members,
-  initial,
-  pending,
-  onSubmit,
-  onCancel,
-}: {
-  members: ProjectMember[];
-  initial?: WorkItemComment;
-  pending: boolean;
-  onSubmit: (input: CommentInput) => void;
-  onCancel?: () => void;
-}) {
-  const id = useId();
-  const listId = `${id}-mentions`;
-  const inputRef = useRef<HTMLTextAreaElement>(null);
-  const listRef = useRef<HTMLUListElement>(null);
-  const [{ body, mentions }, setDraft] = useState(() => initialDraft(members, initial));
-  const [trigger, setTrigger] = useState<{ start: number; end: number; query: string } | null>(null);
-  const [activeOption, setActiveOption] = useState(-1);
-  const activeMembers = members.filter((member) => member.active);
-  const candidates = trigger
-    ? activeMembers.filter((member) => member.displayName.toLocaleLowerCase().includes(trigger.query)).slice(0, 8)
-    : [];
-  const optionId = (member: ProjectMember) => `${listId}-${member.id}`;
-
-  function setTriggerAt(value: string, cursor: number) {
-    const start = value.lastIndexOf('@', cursor - 1);
-    const query = value.slice(start + 1, cursor);
-    const next =
-      start >= 0 && cursor > start && !query.includes('\n')
-        ? { start, end: cursor, query: query.toLocaleLowerCase() }
-        : null;
-    setTrigger(next);
-    setActiveOption(-1);
-  }
-
-  function candidateLabel(member: ProjectMember) {
-    const peers = activeMembers.filter((peer) => peer.id !== member.id && peer.displayName === member.displayName);
-    if (!peers.length) return member.displayName;
-    let length = 8;
-    while (peers.some((peer) => peer.id.slice(0, length) === member.id.slice(0, length))) length++;
-    return member.displayName + '（成员 ' + member.id.slice(0, length) + '）';
-  }
-
-  function selectMention(member: ProjectMember) {
-    if (!trigger) return;
-    const { start } = trigger;
-    const previous = mentions.find((mention) => mention.start === start);
-    const end = Math.max(trigger.end, previous?.end ?? 0);
-    const text = '@' + member.displayName;
-    const insert = text + (body[end] === ' ' ? '' : ' ');
-    const nextBody = body.slice(0, start) + insert + body.slice(end);
-    const nextMentions = rebaseMentions(mentions, nextBody, start, end, insert.length);
-    nextMentions.push({ id: member.id, start, end: start + text.length });
-    setDraft({ body: nextBody, mentions: nextMentions });
-    setTrigger(null);
-    const cursor = start + text.length + 1;
-    requestAnimationFrame(() => {
-      inputRef.current?.focus();
-      inputRef.current?.setSelectionRange(cursor, cursor);
-    });
-  }
-
-  function highlightOption(direction: 1 | -1) {
-    const first = direction === 1 ? 0 : candidates.length - 1;
-    const next = activeOption < 0 ? first : (activeOption + direction + candidates.length) % candidates.length;
-    setActiveOption(next);
-    const list = listRef.current;
-    const option = list?.children[next];
-    if (!list || !(option instanceof HTMLElement)) return;
-    const top = option.offsetTop;
-    const bottom = top + option.offsetHeight;
-    if (top < list.scrollTop) list.scrollTop = top;
-    else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
-  }
-
-  return (
-    <form
-      className="item-comment-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const ordered = mentions.toSorted((a, b) => a.start - b.start);
-        onSubmit({ body, mentionedUserIds: [...new Set(ordered.map(({ id }) => id))] });
-      }}
-    >
-      <label className="app-label" htmlFor={id}>
-        {initial ? '编辑评论' : '发表评论'}
-      </label>
-      <div className="item-comment-input">
-        <textarea
-          id={id}
-          ref={inputRef}
-          className="app-textarea"
-          aria-autocomplete="list"
-          aria-controls={candidates.length ? listId : undefined}
-          aria-activedescendant={candidates[activeOption] ? optionId(candidates[activeOption]) : undefined}
-          autoFocus={Boolean(initial)}
-          placeholder="输入评论，使用 @ 提及项目成员"
-          value={body}
-          rows={3}
-          maxLength={10_000}
-          required
-          disabled={pending}
-          onChange={(event) => {
-            const { value, selectionStart } = event.currentTarget;
-            setDraft((draft) => updateDraft(draft, value, selectionStart));
-            setTriggerAt(value, selectionStart);
-          }}
-          onClick={(event) => setTriggerAt(body, event.currentTarget.selectionStart)}
-          onBlur={() => setTrigger(null)}
-          onKeyDown={(event) => {
-            if (!candidates.length || event.nativeEvent.isComposing) return;
-            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-              event.preventDefault();
-              highlightOption(event.key === 'ArrowDown' ? 1 : -1);
-            } else if (event.key === 'Enter' && candidates[activeOption]) {
-              event.preventDefault();
-              selectMention(candidates[activeOption]);
-            } else if (event.key === 'Escape') {
-              event.preventDefault();
-              setTrigger(null);
-            } else if (
-              event.key === 'ArrowLeft' ||
-              event.key === 'ArrowRight' ||
-              event.key === 'Home' ||
-              event.key === 'End'
-            ) {
-              setTrigger(null);
-            }
-          }}
-        />
-        {candidates.length > 0 && (
-          <ul ref={listRef} role="listbox" id={listId} aria-label="可提及的项目成员" className="item-mention-options">
-            {candidates.map((member, index) => (
-              <li
-                key={member.id}
-                id={optionId(member)}
-                role="option"
-                aria-selected={activeOption === index}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => selectMention(member)}
-              >
-                {candidateLabel(member)}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-      <div className="item-collaboration-controls item-comment-form-actions">
-        {onCancel && (
-          <button type="button" className="ws-btn" disabled={pending} onClick={onCancel}>
-            取消
-          </button>
-        )}
-        <button type="submit" className="ws-btn ws-btn-primary" disabled={pending || !body.trim()}>
-          {initial ? '保存评论' : '发表评论'}
-        </button>
-      </div>
-    </form>
-  );
-}
+import type { LightboxImage } from './attachment-lightbox';
+import { CommentBody } from './comment-body';
+import { CommentForm } from './comment-form';
 
 function describeEvent(event: RichItemEvent) {
   const assignee = '未分配';
@@ -308,6 +63,8 @@ type Props = {
   currentUserId: Id;
   isProjectAdmin: boolean;
   readOnly: boolean;
+  onAttachmentUploaded?: (attachment: WorkItemAttachment) => void;
+  onPreviewImage?: (image: LightboxImage) => void;
 };
 
 export function ActivitySection({
@@ -320,6 +77,8 @@ export function ActivitySection({
   currentUserId,
   isProjectAdmin,
   readOnly,
+  onAttachmentUploaded,
+  onPreviewImage,
 }: Props) {
   const headingId = useId();
   const [filter, setFilter] = useState<Filter>('all');
@@ -482,9 +241,12 @@ export function ActivitySection({
                   </div>
                   {activeEdit === comment.id ? (
                     <CommentForm
+                      projectId={projectId}
+                      itemId={itemId}
                       members={members}
                       initial={comment}
                       pending={pending}
+                      onAttachmentUploaded={onAttachmentUploaded}
                       onCancel={() => setEditing(null)}
                       onSubmit={(input) =>
                         run(
@@ -498,7 +260,12 @@ export function ActivitySection({
                     />
                   ) : (
                     <>
-                      <CommentBody comment={comment} members={members} />
+                      <CommentBody
+                        projectId={projectId}
+                        comment={comment}
+                        members={members}
+                        onPreviewImage={onPreviewImage}
+                      />
                       {canEdit(comment) && (
                         <div className="item-collaboration-controls">
                           <button
@@ -559,8 +326,11 @@ export function ActivitySection({
         {!readOnly && (
           <CommentForm
             key={composerVersion}
+            projectId={projectId}
+            itemId={itemId}
             members={members}
             pending={pending}
+            onAttachmentUploaded={onAttachmentUploaded}
             onSubmit={(input) =>
               run(
                 () => createCommentAction(projectId, itemId, input),

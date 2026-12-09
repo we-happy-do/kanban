@@ -1,4 +1,5 @@
-import type { CustomFieldDef, CustomFieldValue } from '@/shared/work-item-types';
+import type { Id } from '@/shared/contracts';
+import type { CustomFieldDef, CustomFieldPatch, CustomFieldValue } from '@/shared/work-item-types';
 
 export function formatCustomFieldReadonly(field: CustomFieldDef, value: CustomFieldValue | undefined): string {
   if (value === undefined) return '未设置';
@@ -25,4 +26,42 @@ export function sameCustomFieldValue(a: CustomFieldValue | null, b: CustomFieldV
     return a.length === b.length && a.every((v, i) => v === b[i]);
   }
   return a === b;
+}
+
+export function buildCustomFieldPatch(
+  customFields: CustomFieldDef[],
+  customDrafts: Record<Id, string | Id[]>,
+  savedCustomValues: Record<Id, CustomFieldValue>,
+): { ok: true; patch: CustomFieldPatch } | { ok: false; error: string } {
+  const patch: CustomFieldPatch = {};
+  for (const field of customFields) {
+    if (!field.enabled || !Object.hasOwn(customDrafts, field.id)) continue;
+    const draftValue = customDrafts[field.id];
+    const beforeValue: CustomFieldValue | null = savedCustomValues[field.id] ?? null;
+    let parsedValue: CustomFieldValue | null;
+
+    if (field.fieldType === 'single_select') {
+      const str = typeof draftValue === 'string' ? draftValue : '';
+      parsedValue = str || null;
+    } else if (field.fieldType === 'multi_select') {
+      const arr = Array.isArray(draftValue) ? [...new Set(draftValue)] : [];
+      parsedValue = arr.length > 0 ? arr : null;
+    } else {
+      const str = typeof draftValue === 'string' ? draftValue.trim() : '';
+      if (str === '') {
+        parsedValue = null;
+      } else {
+        const num = Number(str);
+        if (!Number.isFinite(num)) {
+          return { ok: false, error: `字段「${field.name}」请输入有效数字。` };
+        }
+        parsedValue = num;
+      }
+    }
+
+    if (!sameCustomFieldValue(beforeValue, parsedValue)) {
+      patch[field.id] = parsedValue;
+    }
+  }
+  return { ok: true, patch };
 }

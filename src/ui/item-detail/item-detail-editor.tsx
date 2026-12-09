@@ -3,9 +3,9 @@
 import { useRouter } from 'next/navigation';
 import { useId, useState, useTransition, type FormEvent } from 'react';
 import type { ItemDetailPayload } from '@/actions/project';
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import type { Id, ItemType, Priority } from '@/shared/contracts';
-import type { CustomFieldPatch, CustomFieldValue, WorkItem, WorkItemEditPatch } from '@/shared/work-item-types';
+import { buildAttachmentUrl, type WorkItemAttachment } from '@/shared/attachments';
+import type { CustomFieldValue, WorkItem, WorkItemEditPatch } from '@/shared/work-item-types';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
 import { DatePicker } from '@/ui/date/date-picker';
 import { ItemTypeSelect } from '@/ui/workspace/item-type-select';
@@ -16,10 +16,15 @@ import { allowedStatusOptions, pickRemappedStatus } from '@/shared/workflow-help
 import { resolveStatusColor } from '@/ui/workspace/status-colors';
 import { notifySuccess } from '@/ui/workspace/toast';
 import { ActivitySection } from './activity-section';
+import { AttachmentLightbox, type LightboxImage } from './attachment-lightbox';
+import { mergeUploadedAttachment, removeAttachmentById } from './attachment-upload';
+import { AttachmentsSection } from './attachments-section';
 import { ChecklistSection } from './checklist-section';
-import { formatCustomFieldReadonly, sameCustomFieldValue } from './custom-field-helpers';
+import { buildCustomFieldPatch, formatCustomFieldReadonly } from './custom-field-helpers';
+import { CustomFieldsSection } from './custom-fields-section';
+import { DescriptionField } from './description-field';
 import { HierarchySection } from './hierarchy-section';
-import { SafeMarkdown } from './safe-markdown';
+import { DeletedAttachmentUrlsProvider, SafeMarkdown } from './safe-markdown';
 
 export type SaveItemAction = (
   itemId: Id,
@@ -68,6 +73,12 @@ export function ItemDetailEditor({
   const [pending, startTransition] = useTransition();
   const [draft, setDraft] = useState<string | null>(null);
   const [preview, setPreview] = useState(false);
+  const [attachmentsOverride, setAttachmentsOverride] = useState<{
+    source: WorkItemAttachment[];
+    items: WorkItemAttachment[];
+  }>();
+  const [deletedAttachmentUrls, setDeletedAttachmentUrls] = useState<ReadonlySet<string>>(() => new Set());
+  const [previewImage, setPreviewImage] = useState<LightboxImage | null>(null);
 
   const [selection, setSelection] = useState<{ version: number; type: ItemType; statusId: Id }>();
   const [assigneeDraft, setAssigneeDraft] = useState<{ version: number; value: Id | null }>();
@@ -86,6 +97,48 @@ export function ItemDetailEditor({
   );
 
   const description = draft ?? item.description;
+  const attachments =
+    attachmentsOverride?.source === initialDetail.attachments ? attachmentsOverride.items : initialDetail.attachments;
+  const resolvedPreviewImage = previewImage
+    ? (() => {
+        const matched = attachments.find((att) => att.url === previewImage.src);
+        return matched
+          ? {
+              ...previewImage,
+              filename: previewImage.filename ?? matched.filename,
+              sizeBytes: previewImage.sizeBytes ?? matched.sizeBytes,
+            }
+          : previewImage;
+      })()
+    : null;
+  function replaceAttachments(next: WorkItemAttachment[]) {
+    setAttachmentsOverride({ source: initialDetail.attachments, items: next });
+  }
+  function appendAttachment(attachment: WorkItemAttachment) {
+    setAttachmentsOverride((current) => {
+      const base = current?.source === initialDetail.attachments ? current.items : initialDetail.attachments;
+      return {
+        source: initialDetail.attachments,
+        items: mergeUploadedAttachment(base, attachment),
+      };
+    });
+  }
+  function removeAttachment(attachmentId: Id) {
+    setAttachmentsOverride((current) => {
+      const base = current?.source === initialDetail.attachments ? current.items : initialDetail.attachments;
+      return {
+        source: initialDetail.attachments,
+        items: removeAttachmentById(base, attachmentId),
+      };
+    });
+    const url = buildAttachmentUrl(project.id, attachmentId).toLowerCase();
+    setDeletedAttachmentUrls((current) => {
+      if (current.has(url)) return current;
+      const next = new Set(current);
+      next.add(url);
+      return next;
+    });
+  }
   const stage = statuses.find((s) => s.id === item.statusId);
   const selected = selection?.version === item.version ? selection : { type: item.type, statusId: item.statusId };
   const selectedAssigneeId = assigneeDraft?.version === item.version ? assigneeDraft.value : (item.assigneeId ?? null);
@@ -149,38 +202,13 @@ export function ItemDetailEditor({
       return;
     }
 
-    const customPatch: CustomFieldPatch = {};
-    for (const field of customFields) {
-      if (!field.enabled || !Object.hasOwn(customDrafts, field.id)) continue;
-      const draftValue = customDrafts[field.id];
-      const beforeValue: CustomFieldValue | null = savedCustomValues[field.id] ?? null;
-      let parsedValue: CustomFieldValue | null;
-
-      if (field.fieldType === 'single_select') {
-        const str = typeof draftValue === 'string' ? draftValue : '';
-        parsedValue = str || null;
-      } else if (field.fieldType === 'multi_select') {
-        const arr = Array.isArray(draftValue) ? [...new Set(draftValue)] : [];
-        parsedValue = arr.length > 0 ? arr : null;
-      } else {
-        const str = typeof draftValue === 'string' ? draftValue.trim() : '';
-        if (str === '') {
-          parsedValue = null;
-        } else {
-          const num = Number(str);
-          if (!Number.isFinite(num)) {
-            setError(`字段「${field.name}」请输入有效数字。`);
-            setSavedNotice(null);
-            return;
-          }
-          parsedValue = num;
-        }
-      }
-
-      if (!sameCustomFieldValue(beforeValue, parsedValue)) {
-        customPatch[field.id] = parsedValue;
-      }
+    const customResult = buildCustomFieldPatch(customFields, customDrafts, savedCustomValues);
+    if (!customResult.ok) {
+      setError(customResult.error);
+      setSavedNotice(null);
+      return;
     }
+    const customPatch = customResult.patch;
 
     const rawEstimate = String(form.get('estimateDays') ?? '').trim();
     let estimateDays: number | null = null;
@@ -330,12 +358,29 @@ export function ItemDetailEditor({
         currentUserId={initialDetail.currentUserId}
         isProjectAdmin={initialDetail.isProjectAdmin}
         readOnly={effectiveReadOnly}
+        onAttachmentUploaded={appendAttachment}
+        onPreviewImage={setPreviewImage}
       />
     </>
   );
 
+  const attachmentsSection = (
+    <AttachmentsSection
+      projectId={project.id}
+      itemId={item.id}
+      attachments={attachments}
+      currentUserId={initialDetail.currentUserId}
+      isProjectAdmin={initialDetail.isProjectAdmin}
+      readOnly={effectiveReadOnly}
+      onAttachmentsChange={replaceAttachments}
+      onAttachmentAdded={appendAttachment}
+      onAttachmentRemoved={removeAttachment}
+      onPreviewImage={setPreviewImage}
+    />
+  );
+
   return (
-    <>
+    <DeletedAttachmentUrlsProvider urls={deletedAttachmentUrls}>
       {mode === 'page' ? (
         <div className="item-detail-header">
           <h1 className="item-detail-heading">
@@ -386,12 +431,18 @@ export function ItemDetailEditor({
                 <div className="app-card-body">
                   {mode === 'drawer' && <h3 className="item-readonly-title">{item.title}</h3>}
                   {item.description ? (
-                    <SafeMarkdown source={item.description} className="item-markdown item-readonly-desc" />
+                    <SafeMarkdown
+                      source={item.description}
+                      className="item-markdown item-readonly-desc"
+                      attachmentProjectId={project.id}
+                      onPreviewImage={setPreviewImage}
+                    />
                   ) : (
                     <p className="item-readonly-desc item-readonly-desc-empty">暂无详情描述</p>
                   )}
                 </div>
               </section>
+              {attachmentsSection}
               {collaborationSections}
             </div>
 
@@ -546,42 +597,20 @@ export function ItemDetailEditor({
                     disabled={pending}
                   />
                 </div>
-                <div className="app-field">
-                  <div className="item-description-header">
-                    <label id={`${descId}-label`} className="app-label" htmlFor={preview ? undefined : descId}>
-                      详情描述
-                    </label>
-                    <div className="item-description-toggle" role="group" aria-label="描述显示模式">
-                      <button type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>
-                        编辑
-                      </button>
-                      <button type="button" aria-pressed={preview} onClick={() => setPreview(true)}>
-                        预览
-                      </button>
-                    </div>
-                  </div>
-                  {preview ? (
-                    <div className="item-description-preview" role="region" aria-labelledby={`${descId}-label`}>
-                      {description.trim() ? (
-                        <SafeMarkdown source={description} className="item-markdown" />
-                      ) : (
-                        <p className="item-collaboration-empty">暂无详情描述</p>
-                      )}
-                    </div>
-                  ) : (
-                    <textarea
-                      id={descId}
-                      className="app-textarea item-detail-desc-textarea"
-                      name="description"
-                      value={description}
-                      onChange={(event) => setDraft(event.currentTarget.value)}
-                      rows={mode === 'drawer' ? 8 : 10}
-                      maxLength={50_000}
-                      placeholder="输入工作项详情描述、背景说明或验收标准..."
-                      disabled={pending}
-                    />
-                  )}
-                </div>
+                <DescriptionField
+                  projectId={project.id}
+                  itemId={item.id}
+                  descId={descId}
+                  mode={mode}
+                  description={description}
+                  preview={preview}
+                  disabled={pending}
+                  onPreviewChange={setPreview}
+                  onChange={setDraft}
+                  onApplyDescription={(transform) => setDraft((prev) => transform(prev ?? item.description))}
+                  onAttachmentUploaded={appendAttachment}
+                  onPreviewImage={setPreviewImage}
+                />
               </div>
               <div className="app-card-footer">
                 {savedNotice && !error ? (
@@ -596,6 +625,7 @@ export function ItemDetailEditor({
                 </button>
               </div>
             </form>
+            {attachmentsSection}
             {collaborationSections}
           </div>
 
@@ -720,142 +750,14 @@ export function ItemDetailEditor({
                     )}
                   </div>
                 </div>
-                {visibleCustomFields.length > 0 && (
-                  <div className="item-cf-section">
-                    <h3 className="item-cf-heading">自定义字段</h3>
-                    {visibleCustomFields.map((field) => {
-                      const controlId = `${baseId}-cf-${field.id}`;
-                      if (!field.enabled) {
-                        return (
-                          <div key={field.id} className="app-field">
-                            <span className="app-label">{field.name}（已停用）</span>
-                            <div className="item-readonly-value">
-                              {formatCustomFieldReadonly(field, savedCustomValues[field.id])}
-                            </div>
-                          </div>
-                        );
-                      }
-                      if (field.fieldType === 'single_select') {
-                        const savedVal =
-                          typeof savedCustomValues[field.id] === 'string'
-                            ? (savedCustomValues[field.id] as string)
-                            : '';
-                        const currentVal = Object.hasOwn(customDrafts, field.id)
-                          ? String(customDrafts[field.id] ?? '')
-                          : savedVal;
-                        const visibleOptions = field.options.filter((opt) => opt.enabled || opt.id === savedVal);
-                        const selectedOpt = visibleOptions.find((opt) => opt.id === currentVal);
-                        return (
-                          <div key={field.id} className="app-field">
-                            <label className="app-label" htmlFor={controlId}>
-                              {field.name}
-                            </label>
-                            <Select
-                              value={currentVal || '__empty__'}
-                              disabled={pending}
-                              onValueChange={(next) => {
-                                if (next === null) return;
-                                const value = next === '__empty__' ? '' : next;
-                                setCustomDrafts((prev) => ({ ...prev, [field.id]: value }));
-                              }}
-                            >
-                              <SelectTrigger id={controlId} aria-label={field.name} className="h-9 w-full text-[13px]">
-                                {selectedOpt
-                                  ? `${selectedOpt.label}${selectedOpt.enabled ? '' : '（已停用）'}`
-                                  : '未设置'}
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="__empty__">未设置</SelectItem>
-                                {visibleOptions.map((opt) => (
-                                  <SelectItem key={opt.id} value={opt.id} disabled={!opt.enabled}>
-                                    {opt.label}
-                                    {opt.enabled ? '' : '（已停用）'}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </div>
-                        );
-                      }
-                      if (field.fieldType === 'multi_select') {
-                        const savedArr = Array.isArray(savedCustomValues[field.id])
-                          ? (savedCustomValues[field.id] as Id[])
-                          : [];
-                        const currentArr = Object.hasOwn(customDrafts, field.id)
-                          ? ((customDrafts[field.id] as Id[]) ?? [])
-                          : savedArr;
-                        const selectableOptions = field.options.filter(
-                          (opt) => opt.enabled || savedArr.includes(opt.id),
-                        );
-                        return (
-                          <div key={field.id} className="app-field">
-                            <span className="app-label" id={`${controlId}-label`}>
-                              {field.name}
-                            </span>
-                            <div className="item-cf-multi" role="group" aria-labelledby={`${controlId}-label`}>
-                              {selectableOptions.length === 0 ? (
-                                <span className="item-readonly-meta">暂无可用选项</span>
-                              ) : (
-                                selectableOptions.map((opt) => {
-                                  const checked = currentArr.includes(opt.id);
-                                  return (
-                                    <label key={opt.id} className="item-cf-check">
-                                      <input
-                                        type="checkbox"
-                                        checked={checked}
-                                        disabled={pending}
-                                        onChange={(event) => {
-                                          const isChecked = event.currentTarget.checked;
-                                          setCustomDrafts((prev) => {
-                                            const base = Object.hasOwn(prev, field.id)
-                                              ? ((prev[field.id] as Id[]) ?? [])
-                                              : savedArr;
-                                            const next = isChecked
-                                              ? [...new Set([...base, opt.id])]
-                                              : base.filter((id) => id !== opt.id);
-                                            return { ...prev, [field.id]: next };
-                                          });
-                                        }}
-                                      />
-                                      <span>
-                                        {opt.label}
-                                        {opt.enabled ? '' : '（已停用）'}
-                                      </span>
-                                    </label>
-                                  );
-                                })
-                              )}
-                            </div>
-                          </div>
-                        );
-                      }
-                      const savedNum =
-                        typeof savedCustomValues[field.id] === 'number' ? String(savedCustomValues[field.id]) : '';
-                      const currentStr = Object.hasOwn(customDrafts, field.id)
-                        ? String(customDrafts[field.id] ?? '')
-                        : savedNum;
-                      return (
-                        <div key={field.id} className="app-field">
-                          <label className="app-label" htmlFor={controlId}>
-                            {field.name}
-                          </label>
-                          <input
-                            id={controlId}
-                            type="number"
-                            step="any"
-                            className="app-input"
-                            value={currentStr}
-                            disabled={pending}
-                            onChange={(event) => {
-                              const value = event.currentTarget.value;
-                              setCustomDrafts((prev) => ({ ...prev, [field.id]: value }));
-                            }}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+                <CustomFieldsSection
+                  baseId={baseId}
+                  fields={visibleCustomFields}
+                  savedValues={savedCustomValues}
+                  drafts={customDrafts}
+                  disabled={pending}
+                  onDraftsChange={setCustomDrafts}
+                />
               </div>
             </aside>
 
@@ -884,6 +786,7 @@ export function ItemDetailEditor({
           </div>
         </div>
       )}
-    </>
+      <AttachmentLightbox image={resolvedPreviewImage} onClose={() => setPreviewImage(null)} />
+    </DeletedAttachmentUrlsProvider>
   );
 }

@@ -1,6 +1,6 @@
-import 'server-only';
 import type { Actor, Id } from '@/shared/contracts';
 import { getProject, listProjectMembers } from '../projects/access';
+import { listItemAttachments } from './attachments';
 import { getItem } from './commands';
 import { listItemChecklists, listItemComments, listRichItemEvents } from './comments';
 import { listCustomFields, loadItemFieldValues } from './custom-fields';
@@ -25,6 +25,7 @@ export async function loadItemDetailPayload(actor: Extract<Actor, { kind: 'user'
     children,
     customFields,
     fieldValuesMap,
+    attachments,
   ] = await Promise.all([
     getProject(actor, projectId),
     listStatuses(actor, projectId),
@@ -38,6 +39,7 @@ export async function loadItemDetailPayload(actor: Extract<Actor, { kind: 'user'
     listItemChildren(actor, projectId, itemId),
     listCustomFields(actor, projectId),
     loadItemFieldValues(actor, projectId, [itemId]),
+    listItemAttachments(actor, projectId, itemId),
   ]);
   const activeChildren = children.filter((child) => !child.archivedAt);
   const childProgress: ItemProgress | null =
@@ -65,5 +67,6 @@ export async function loadItemDetailPayload(actor: Extract<Actor, { kind: 'user'
     childProgress,
     customFields,
     customFieldValues: fieldValuesMap.get(itemId) ?? {},
+    attachments,
   };
 }
