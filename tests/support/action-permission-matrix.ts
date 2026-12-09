@@ -41,6 +41,13 @@ export const ACTION_PERMISSION_MATRIX: Record<string, Record<string, ActionPermi
         'src/server/accounts/admin.ts#createAccount,resetAccount,disableAccount,setWorkspaceAdmin,supplementProjectAdmin;src/server/projects/access.ts#createProject',
     },
   },
+  'src/actions/attachments.ts': {
+    deleteAttachmentAction: {
+      authTier: 'project-write',
+      archivedPolicy: 'reject',
+      domainTarget: 'src/server/work-items/attachments.ts#deleteItemAttachment',
+    },
+  },
   'src/actions/collaboration.ts': {
     createCommentAction: {
       authTier: 'project-write',
