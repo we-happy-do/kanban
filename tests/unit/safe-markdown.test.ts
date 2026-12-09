@@ -1,6 +1,9 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
+import type { ProjectMember } from '../../src/server/projects/access';
+import type { WorkItemComment } from '../../src/server/work-items/comments';
+import { CommentBody } from '../../src/ui/item-detail/comment-body';
 import { isSafeMarkdownHref, SafeMarkdown } from '../../src/ui/item-detail/safe-markdown';
 
 test('renders_headings_lists_code_blockquote_and_inline_emphasis', () => {
@@ -278,4 +281,94 @@ test.each([
   'mailto:user@example.com',
 ])('rejects %s as a link', (href) => {
   expect(isSafeMarkdownHref(href)).toBe(false);
+});
+
+const p1 = '11111111-1111-4111-8111-111111111111';
+const p2 = '22222222-2222-4222-8222-222222222222';
+const a1 = '33333333-3333-4333-8333-333333333333';
+const u1 = '44444444-4444-4444-8444-444444444444';
+
+test('degrades_same_project_attachment_image_to_span_without_attachmentProjectId', () => {
+  const html = renderToStaticMarkup(
+    createElement(SafeMarkdown, { source: `![截图](/projects/${p1}/attachments/${a1})` }),
+  );
+
+  expect(html).toContain('<span>截图</span>');
+  expect(html).not.toMatch(/<img\b/i);
+});
+
+test('renders_same_project_attachment_image_when_attachmentProjectId_matches', () => {
+  const html = renderToStaticMarkup(
+    createElement(SafeMarkdown, {
+      source: `![截图](/projects/${p1}/attachments/${a1})`,
+      attachmentProjectId: p1,
+      onPreviewImage: () => {},
+    }),
+  );
+
+  expect(html).toMatch(new RegExp(`<img\\b(?=[^>]*src="/projects/${p1}/attachments/${a1}")(?=[^>]*alt="截图")[^>]*>`));
+  expect(html).toMatch(/<button\b[^>]*type="button"[^>]*>[\s\S]*<img\b[\s\S]*<\/button>/);
+});
+
+test('degrades_cross_project_query_external_and_data_images_to_span', () => {
+  const source = [
+    `![越权](/projects/${p2}/attachments/${a1})`,
+    '',
+    `![参数](/projects/${p1}/attachments/${a1}?download=1)`,
+    '',
+    '![外链](https://evil.example/x.png)',
+    '',
+    '![内联](data:image/png;base64,AA==)',
+  ].join('\n');
+  const html = renderToStaticMarkup(createElement(SafeMarkdown, { source, attachmentProjectId: p1 }));
+
+  expect(html).toContain('<span>越权</span>');
+  expect(html).toContain('<span>参数</span>');
+  expect(html).toContain('<span>外链</span>');
+  expect(html).toContain('<span>内联</span>');
+  expect(html).not.toMatch(/<img\b/i);
+  expect(html).not.toContain('evil.example');
+  expect(html).not.toContain('data:image');
+});
+
+test('keeps_markdown_links_restricted_to_external_http_urls_even_with_attachmentProjectId', () => {
+  const html = renderToStaticMarkup(
+    createElement(SafeMarkdown, {
+      source: `[附件链接](/projects/${p1}/attachments/${a1})`,
+      attachmentProjectId: p1,
+    }),
+  );
+
+  expect(html).toContain('附件链接');
+  expect(html).not.toMatch(/<a\b/i);
+});
+
+test('comment_body_highlights_mentions_and_renders_only_same_project_images', () => {
+  const members: ProjectMember[] = [{ id: u1, displayName: '成员', role: 'member', active: true }];
+  const comment: WorkItemComment = {
+    id: '55555555-5555-4555-8555-555555555555',
+    projectId: p1,
+    itemId: '66666666-6666-4666-8666-666666666666',
+    author: { id: u1, displayName: '成员' },
+    body: `请 @成员 查看 ![复现](/projects/${p1}/attachments/${a1}) 越权 ![越权](/projects/${p2}/attachments/${a1}) 外链 ![外链](https://evil.example/x.png) <script>alert(1)</script>`,
+    mentionedUserIds: [u1],
+    createdAt: '2026-12-09T00:00:00.000Z',
+    updatedAt: '2026-12-09T00:00:00.000Z',
+  };
+  const html = renderToStaticMarkup(
+    createElement(CommentBody, {
+      projectId: p1,
+      comment,
+      members,
+      onPreviewImage: () => {},
+    }),
+  );
+
+  expect(html).toContain('<span class="item-comment-mention">@成员</span>');
+  expect(html).toMatch(new RegExp(`<img\\b(?=[^>]*src="/projects/${p1}/attachments/${a1}")(?=[^>]*alt="复现")[^>]*>`));
+  expect(html.match(/<img\b/gi)).toHaveLength(1);
+  expect(html).toContain(`![越权](/projects/${p2}/attachments/${a1})`);
+  expect(html).toContain('![外链](https://evil.example/x.png)');
+  expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+  expect(html).not.toMatch(/<script\b/i);
 });

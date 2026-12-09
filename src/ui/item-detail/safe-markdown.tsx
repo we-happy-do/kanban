@@ -1,9 +1,11 @@
 'use client';
 
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, ImageOff } from 'lucide-react';
 import { isValidElement, useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { parseSameProjectAttachmentUrl } from '@/shared/attachments';
+import type { Id } from '@/shared/contracts';
 
 const tagStartPattern = /<\/?[a-zA-Z][a-zA-Z0-9_.:-]*(?=[\s/>])/y;
 const fenceOpenPattern = /^((?:[ \t]*>[ \t]?)*) {0,3}(`{3,}|~{3,})/;
@@ -228,7 +230,13 @@ function restorePlaceholders(value: string, placeholders: Map<string, string>): 
   return out;
 }
 
-function createRemarkSafeHtmlAndLinks(placeholders: Map<string, string>) {
+type PreviewImageHandler = (image: { src: string; alt: string }) => void;
+
+function isSameProjectAttachment(url: unknown, projectId?: Id): url is string {
+  return Boolean(projectId && typeof url === 'string' && parseSameProjectAttachmentUrl(url, projectId) !== null);
+}
+
+function createRemarkSafeHtmlAndLinks(placeholders: Map<string, string>, attachmentProjectId?: Id) {
   return function remarkSafeHtmlAndLinks() {
     return function transform(tree: MdastNode): void {
       const visit = (node: MdastNode): void => {
@@ -237,20 +245,14 @@ function createRemarkSafeHtmlAndLinks(placeholders: Map<string, string>) {
 
         for (const child of node.children) {
           if (child.type === 'html') {
-            nextChildren.push({
-              type: 'text',
-              value: restorePlaceholders(child.value ?? '', placeholders),
-            });
+            nextChildren.push({ type: 'text', value: restorePlaceholders(child.value ?? '', placeholders) });
             continue;
           }
 
           if (child.type === 'link') {
             const url = restorePlaceholders(child.url ?? '', placeholders);
             if (!isSafeMarkdownHref(url)) {
-              nextChildren.push({
-                type: 'text',
-                value: restorePlaceholders(extractMdastText(child), placeholders),
-              });
+              nextChildren.push({ type: 'text', value: restorePlaceholders(extractMdastText(child), placeholders) });
               continue;
             }
             child.url = url;
@@ -259,11 +261,18 @@ function createRemarkSafeHtmlAndLinks(placeholders: Map<string, string>) {
             continue;
           }
 
-          if (child.type === 'image' || child.type === 'imageReference') {
+          if (child.type === 'image') {
+            const url = restorePlaceholders(child.url ?? '', placeholders);
             nextChildren.push({
-              type: 'text',
-              value: restorePlaceholders(child.alt ?? '', placeholders),
+              ...child,
+              url: isSameProjectAttachment(url, attachmentProjectId) ? url : '',
+              alt: restorePlaceholders(child.alt ?? '', placeholders),
             });
+            continue;
+          }
+
+          if (child.type === 'imageReference') {
+            nextChildren.push({ type: 'text', value: restorePlaceholders(child.alt ?? '', placeholders) });
             continue;
           }
 
@@ -326,46 +335,81 @@ function CopyCodeButton({ text }: { text: string }): ReactElement {
   );
 }
 
-const markdownComponents: Components = {
-  a({ href, children }) {
-    if (!href || !isSafeMarkdownHref(href)) {
-      return <span>{children}</span>;
-    }
+export function AttachmentInlineImage({
+  src,
+  alt,
+  compact,
+  onPreviewImage,
+}: {
+  src: string;
+  alt: string;
+  compact?: boolean;
+  onPreviewImage?: PreviewImageHandler;
+}): ReactElement {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  if (failedSrc === src) {
     return (
+      <span className="my-1.5 inline-flex items-center gap-1.5 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-surface-subtle)] px-2.5 py-1.5 text-xs text-[var(--ws-text-muted)]">
+        <ImageOff className="size-3.5 shrink-0" aria-hidden="true" />
+        <span>图片已删除或无法加载{alt ? `（${alt}）` : ''}</span>
+      </span>
+    );
+  }
+  const sizeClass = compact ? 'max-h-[200px]' : 'max-h-[360px]';
+  const imgElement = (
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      onError={() => setFailedSrc(src)}
+      className={`block ${sizeClass} max-w-full rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-surface-subtle)] object-contain`}
+    />
+  );
+  if (!onPreviewImage) return <span className="my-1.5 inline-block max-w-full align-middle">{imgElement}</span>;
+  return (
+    <button
+      type="button"
+      onClick={() => onPreviewImage({ src, alt })}
+      aria-label={alt ? `查看大图：${alt}` : '查看大图'}
+      className="my-1.5 inline-block max-w-full cursor-zoom-in rounded-[var(--ws-radius-sm)] border-0 bg-transparent p-0 text-left align-middle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ws-primary)]"
+    >
+      {imgElement}
+    </button>
+  );
+}
+
+const baseMarkdownComponents: Components = {
+  a({ href, children }) {
+    return href && isSafeMarkdownHref(href) ? (
       <a href={href} target="_blank" rel="noopener noreferrer">
         {children}
       </a>
+    ) : (
+      <span>{children}</span>
     );
   },
-  img({ alt }) {
-    return <span>{alt ?? ''}</span>;
-  },
   input({ type, checked, disabled }) {
-    if (type === 'checkbox') {
-      return (
-        <input
-          type="checkbox"
-          checked={Boolean(checked)}
-          disabled={disabled ?? true}
-          readOnly
-          aria-label={checked ? '已完成任务项' : '未完成任务项'}
-        />
-      );
-    }
-    return null;
+    if (type !== 'checkbox') return null;
+    return (
+      <input
+        type="checkbox"
+        checked={Boolean(checked)}
+        disabled={disabled ?? true}
+        readOnly
+        aria-label={checked ? '已完成任务项' : '未完成任务项'}
+      />
+    );
   },
   pre({ children }) {
     const codeProps = isValidElement<{ className?: string; children?: ReactNode }>(children)
       ? children.props
       : undefined;
     const langMatch = codeProps?.className?.match(/language-([^\s]+)/);
-    const language = langMatch ? langMatch[1] : '';
     const codeText = extractReactText(codeProps?.children ?? children).replace(/\n$/, '');
-
     return (
       <div className="item-md-code-wrap">
         <div className="item-md-code-bar">
-          <span className="item-md-code-lang">{language || '代码'}</span>
+          <span className="item-md-code-lang">{langMatch ? langMatch[1] : '代码'}</span>
           <CopyCodeButton text={codeText} />
         </div>
         <pre tabIndex={0}>{children}</pre>
@@ -381,17 +425,34 @@ const markdownComponents: Components = {
   },
 };
 
-export function SafeMarkdown({ source, className }: { source: string; className?: string }): ReactElement {
+export function SafeMarkdown({
+  source,
+  className,
+  attachmentProjectId,
+  onPreviewImage,
+}: {
+  source: string;
+  className?: string;
+  attachmentProjectId?: Id;
+  onPreviewImage?: PreviewImageHandler;
+}): ReactElement {
   const { masked, placeholders } = maskRawHtmlOutsideCode(source);
-  const remarkSafe = createRemarkSafeHtmlAndLinks(placeholders);
+  const remarkSafe = createRemarkSafeHtmlAndLinks(placeholders, attachmentProjectId);
+  const components: Components = {
+    ...baseMarkdownComponents,
+    img: ({ src, alt }) =>
+      isSameProjectAttachment(src, attachmentProjectId) ? (
+        <AttachmentInlineImage src={src} alt={alt ?? ''} onPreviewImage={onPreviewImage} />
+      ) : (
+        <span>{alt ?? ''}</span>
+      ),
+  };
+  const transformUrl = (url: string) =>
+    isSafeMarkdownHref(url) || isSameProjectAttachment(url, attachmentProjectId) ? url : '';
 
   return (
     <div className={className}>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkSafe]}
-        urlTransform={(url) => (isSafeMarkdownHref(url) ? url : '')}
-        components={markdownComponents}
-      >
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkSafe]} urlTransform={transformUrl} components={components}>
         {masked}
       </ReactMarkdown>
     </div>
