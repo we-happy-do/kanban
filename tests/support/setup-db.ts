@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { runner } from 'node-pg-migrate';
 import { Client } from 'pg';
+import { createMigrationLogger } from '../../scripts/db-migrate';
 
 export function testDatabaseUrl(): string {
   const value = process.env.TEST_DATABASE_URL;
@@ -41,7 +42,7 @@ export async function withTestDatabase(): Promise<() => Promise<void>> {
       direction: 'up',
       dir: resolve('db/migrations'),
       migrationsTable: 'pgmigrations',
-      logger: { info() {}, warn: console.warn, error: console.error },
+      logger: createMigrationLogger({ info() {}, warn: console.warn, error: console.error }),
     });
     process.env.DATABASE_URL = url;
     return async () => {
