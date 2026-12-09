@@ -11,7 +11,13 @@ import type { Id } from '@/shared/contracts';
 import { LocalTime } from '@/ui/reporting/local-time';
 import { notifySuccess } from '@/ui/workspace/toast';
 import type { LightboxImage } from './attachment-lightbox';
-import { extractDroppedFiles, hasTransferFiles, uploadItemAttachment } from './attachment-upload';
+import {
+  extractDroppedFiles,
+  hasTransferFiles,
+  mergeUploadedAttachment,
+  removeAttachmentById,
+  uploadItemAttachment,
+} from './attachment-upload';
 
 type Props = {
   projectId: Id;
@@ -21,6 +27,8 @@ type Props = {
   isProjectAdmin: boolean;
   readOnly: boolean;
   onAttachmentsChange: (attachments: WorkItemAttachment[]) => void;
+  onAttachmentAdded?: (attachment: WorkItemAttachment) => void;
+  onAttachmentRemoved?: (attachmentId: Id) => void;
   onPreviewImage?: (image: LightboxImage) => void;
 };
 
@@ -77,10 +85,13 @@ export function AttachmentsSection({
   isProjectAdmin,
   readOnly,
   onAttachmentsChange,
+  onAttachmentAdded,
+  onAttachmentRemoved,
   onPreviewImage,
 }: Props) {
   const headingId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadingRef = useRef(false);
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
@@ -94,7 +105,8 @@ export function AttachmentsSection({
   const canDelete = (att: WorkItemAttachment) => !readOnly && (att.uploadedBy.id === currentUserId || isProjectAdmin);
 
   async function uploadFiles(files: File[]) {
-    if (readOnly || files.length === 0) return;
+    if (readOnly || uploadingRef.current || files.length === 0) return;
+    uploadingRef.current = true;
     setError('');
     setUploading(true);
     let current = attachments;
@@ -107,8 +119,12 @@ export function AttachmentsSection({
         }
         const result = await uploadItemAttachment(projectId, itemId, file);
         if (result.ok) {
-          current = [...current, result.attachment];
-          onAttachmentsChange(current);
+          current = mergeUploadedAttachment(current, result.attachment);
+          if (onAttachmentAdded) {
+            onAttachmentAdded(result.attachment);
+          } else {
+            onAttachmentsChange(current);
+          }
         } else {
           errors.push(files.length === 1 ? result.error : `${file.name}：${result.error}`);
         }
@@ -117,6 +133,7 @@ export function AttachmentsSection({
         setError(errors.join('；'));
       }
     } finally {
+      uploadingRef.current = false;
       setUploading(false);
     }
   }
@@ -124,11 +141,12 @@ export function AttachmentsSection({
   function handleFileInputChange(event: ChangeEvent<HTMLInputElement>) {
     const selected = event.currentTarget.files ? Array.from(event.currentTarget.files) : [];
     event.currentTarget.value = '';
+    if (readOnly || uploading || uploadingRef.current) return;
     void uploadFiles(selected);
   }
 
   function handleDragEnter(event: DragEvent<HTMLElement>) {
-    if (readOnly || !hasTransferFiles(event.dataTransfer)) return;
+    if (readOnly || uploading || uploadingRef.current || !hasTransferFiles(event.dataTransfer)) return;
     event.preventDefault();
     setDragging(true);
   }
@@ -136,6 +154,11 @@ export function AttachmentsSection({
   function handleDragOver(event: DragEvent<HTMLElement>) {
     if (readOnly || !hasTransferFiles(event.dataTransfer)) return;
     event.preventDefault();
+    if (uploading || uploadingRef.current) {
+      event.dataTransfer.dropEffect = 'none';
+      setDragging(false);
+      return;
+    }
     event.dataTransfer.dropEffect = 'copy';
     setDragging(true);
   }
@@ -152,6 +175,7 @@ export function AttachmentsSection({
     if (files.length === 0) return;
     event.preventDefault();
     setDragging(false);
+    if (uploading || uploadingRef.current) return;
     void uploadFiles(files);
   }
 
@@ -166,7 +190,11 @@ export function AttachmentsSection({
         setDeleteError(result.error);
         return;
       }
-      onAttachmentsChange(attachments.filter((att) => att.id !== target.id));
+      if (onAttachmentRemoved) {
+        onAttachmentRemoved(target.id);
+      } else {
+        onAttachmentsChange(removeAttachmentById(attachments, target.id));
+      }
       setConfirmTarget(null);
       notifySuccess('已删除附件');
     } catch {

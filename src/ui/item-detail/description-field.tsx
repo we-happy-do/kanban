@@ -46,53 +46,58 @@ export function DescriptionField({
   onPreviewImage,
 }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const [uploading, setUploading] = useState(false);
+  const uploadQueueRef = useRef(Promise.resolve());
+  const [activeUploads, setActiveUploads] = useState(0);
   const [draggingFile, setDraggingFile] = useState(false);
   const [uploadError, setUploadError] = useState('');
+  const uploading = activeUploads > 0;
 
-  async function handleUploadImages(files: File[]) {
+  function handleUploadImages(files: File[]) {
     if (disabled || files.length === 0) return;
     setUploadError('');
-    setUploading(true);
-    const errors: string[] = [];
-    const snippets: string[] = [];
-    try {
-      for (const file of files) {
-        const result = await uploadItemAttachment(projectId, itemId, file);
-        if (!result.ok) {
-          errors.push(files.length === 1 ? result.error : `${file.name}：${result.error}`);
-          continue;
+    setActiveUploads((count) => count + 1);
+    const task = uploadQueueRef.current.then(async () => {
+      const errors: string[] = [];
+      const snippets: string[] = [];
+      try {
+        for (const file of files) {
+          const result = await uploadItemAttachment(projectId, itemId, file);
+          if (!result.ok) {
+            errors.push(files.length === 1 ? result.error : `${file.name}：${result.error}`);
+            continue;
+          }
+          onAttachmentUploaded(result.attachment);
+          snippets.push(formatMarkdownImageInsert(result.attachment.filename, result.attachment.url));
         }
-        onAttachmentUploaded(result.attachment);
-        snippets.push(formatMarkdownImageInsert(result.attachment.filename, result.attachment.url));
+        if (snippets.length > 0) {
+          const combined = snippets.join('\n');
+          const el = textareaRef.current;
+          const rawStart = el?.selectionStart;
+          const rawEnd = el?.selectionEnd;
+          let nextCursor = 0;
+          onApplyDescription((current) => {
+            const safeStart = Math.min(rawStart ?? current.length, current.length);
+            const safeEnd = Math.min(Math.max(safeStart, rawEnd ?? safeStart), current.length);
+            const block = formatDescriptionImageBlock(current, combined, safeStart, safeEnd);
+            const inserted = insertTextAtSelection(current, block, safeStart, safeEnd);
+            nextCursor = inserted.cursor;
+            return inserted.value;
+          });
+          requestAnimationFrame(() => {
+            const target = textareaRef.current;
+            if (!target) return;
+            target.focus();
+            target.setSelectionRange(nextCursor, nextCursor);
+          });
+        }
+        if (errors.length > 0) {
+          setUploadError(errors.join('；'));
+        }
+      } finally {
+        setActiveUploads((count) => Math.max(0, count - 1));
       }
-      if (snippets.length > 0) {
-        const combined = snippets.join('\n');
-        const el = textareaRef.current;
-        const start = el?.selectionStart ?? description.length;
-        const end = el?.selectionEnd ?? start;
-        let nextCursor = 0;
-        onApplyDescription((current) => {
-          const safeStart = Math.min(start, current.length);
-          const safeEnd = Math.min(Math.max(safeStart, end), current.length);
-          const block = formatDescriptionImageBlock(current, combined, safeStart, safeEnd);
-          const inserted = insertTextAtSelection(current, block, safeStart, safeEnd);
-          nextCursor = inserted.cursor;
-          return inserted.value;
-        });
-        requestAnimationFrame(() => {
-          const target = textareaRef.current;
-          if (!target) return;
-          target.focus();
-          target.setSelectionRange(nextCursor, nextCursor);
-        });
-      }
-      if (errors.length > 0) {
-        setUploadError(errors.join('；'));
-      }
-    } finally {
-      setUploading(false);
-    }
+    });
+    uploadQueueRef.current = task.catch(() => {});
   }
 
   function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {

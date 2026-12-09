@@ -94,11 +94,13 @@ export function CommentForm({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
+  const uploadQueueRef = useRef(Promise.resolve());
   const [{ body, mentions }, setDraft] = useState(() => initialDraft(members, initial));
   const [trigger, setTrigger] = useState<{ start: number; end: number; query: string } | null>(null);
   const [activeOption, setActiveOption] = useState(-1);
-  const [uploadingImage, setUploadingImage] = useState(false);
+  const [activeUploads, setActiveUploads] = useState(0);
   const [uploadError, setUploadError] = useState('');
+  const uploadingImage = activeUploads > 0;
   const activeMembers = members.filter((member) => member.active);
   const candidates = trigger
     ? activeMembers.filter((member) => member.displayName.toLocaleLowerCase().includes(trigger.query)).slice(0, 8)
@@ -156,52 +158,56 @@ export function CommentForm({
     else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
   }
 
-  async function uploadCommentImages(files: File[]) {
+  function uploadCommentImages(files: File[]) {
     if (pending || files.length === 0) return;
     setUploadError('');
-    setUploadingImage(true);
-    const snippets: string[] = [];
-    const errors: string[] = [];
-    try {
-      for (const file of files) {
-        const result = await uploadItemAttachment(projectId, itemId, file);
-        if (!result.ok) {
-          errors.push(files.length === 1 ? result.error : `${file.name}：${result.error}`);
-          continue;
+    setActiveUploads((count) => count + 1);
+    const task = uploadQueueRef.current.then(async () => {
+      const snippets: string[] = [];
+      const errors: string[] = [];
+      try {
+        for (const file of files) {
+          const result = await uploadItemAttachment(projectId, itemId, file);
+          if (!result.ok) {
+            errors.push(files.length === 1 ? result.error : `${file.name}：${result.error}`);
+            continue;
+          }
+          onAttachmentUploaded?.(result.attachment);
+          snippets.push(formatMarkdownImageInsert(result.attachment.filename, result.attachment.url));
         }
-        onAttachmentUploaded?.(result.attachment);
-        snippets.push(formatMarkdownImageInsert(result.attachment.filename, result.attachment.url));
+        if (snippets.length > 0) {
+          const insertText = snippets.join(' ');
+          const el = inputRef.current;
+          const rawStart = el?.selectionStart;
+          const rawEnd = el?.selectionEnd;
+          let nextCursor = 0;
+          setDraft((current) => {
+            const safeStart = Math.min(rawStart ?? current.body.length, current.body.length);
+            const safeEnd = Math.min(Math.max(safeStart, rawEnd ?? safeStart), current.body.length);
+            const inserted = insertTextAtSelection(current.body, insertText, safeStart, safeEnd);
+            nextCursor = inserted.cursor;
+            return updateDraft(current, inserted.value, inserted.cursor);
+          });
+          setTrigger(null);
+          requestAnimationFrame(() => {
+            inputRef.current?.focus();
+            inputRef.current?.setSelectionRange(nextCursor, nextCursor);
+          });
+        }
+        if (errors.length > 0) {
+          setUploadError(errors.join('；'));
+        }
+      } finally {
+        setActiveUploads((count) => Math.max(0, count - 1));
       }
-      if (snippets.length > 0) {
-        const insertText = snippets.join(' ');
-        const el = inputRef.current;
-        const start = el?.selectionStart ?? body.length;
-        const end = el?.selectionEnd ?? start;
-        let nextCursor = 0;
-        setDraft((current) => {
-          const safeStart = Math.min(start, current.body.length);
-          const safeEnd = Math.min(Math.max(safeStart, end), current.body.length);
-          const inserted = insertTextAtSelection(current.body, insertText, safeStart, safeEnd);
-          nextCursor = inserted.cursor;
-          return updateDraft(current, inserted.value, inserted.cursor);
-        });
-        setTrigger(null);
-        requestAnimationFrame(() => {
-          inputRef.current?.focus();
-          inputRef.current?.setSelectionRange(nextCursor, nextCursor);
-        });
-      }
-      if (errors.length > 0) {
-        setUploadError(errors.join('；'));
-      }
-    } finally {
-      setUploadingImage(false);
-    }
+    });
+    uploadQueueRef.current = task.catch(() => {});
   }
 
   function handleImageSelect(event: ChangeEvent<HTMLInputElement>) {
     const selected = event.currentTarget.files ? Array.from(event.currentTarget.files) : [];
     event.currentTarget.value = '';
+    if (uploadingImage) return;
     void uploadCommentImages(selected);
   }
 
@@ -210,6 +216,7 @@ export function CommentForm({
       className="item-comment-form"
       onSubmit={(event) => {
         event.preventDefault();
+        if (pending || uploadingImage) return;
         const ordered = mentions.toSorted((a, b) => a.start - b.start);
         onSubmit({ body, mentionedUserIds: [...new Set(ordered.map(({ id }) => id))] });
       }}

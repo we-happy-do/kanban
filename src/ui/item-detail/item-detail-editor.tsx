@@ -17,6 +17,7 @@ import { resolveStatusColor } from '@/ui/workspace/status-colors';
 import { notifySuccess } from '@/ui/workspace/toast';
 import { ActivitySection } from './activity-section';
 import { AttachmentLightbox, type LightboxImage } from './attachment-lightbox';
+import { mergeUploadedAttachment, removeAttachmentById } from './attachment-upload';
 import { AttachmentsSection } from './attachments-section';
 import { ChecklistSection } from './checklist-section';
 import { buildCustomFieldPatch, formatCustomFieldReadonly } from './custom-field-helpers';
@@ -117,7 +118,16 @@ export function ItemDetailEditor({
       const base = current?.source === initialDetail.attachments ? current.items : initialDetail.attachments;
       return {
         source: initialDetail.attachments,
-        items: base.some((entry) => entry.id === attachment.id) ? base : [...base, attachment],
+        items: mergeUploadedAttachment(base, attachment),
+      };
+    });
+  }
+  function removeAttachment(attachmentId: Id) {
+    setAttachmentsOverride((current) => {
+      const base = current?.source === initialDetail.attachments ? current.items : initialDetail.attachments;
+      return {
+        source: initialDetail.attachments,
+        items: removeAttachmentById(base, attachmentId),
       };
     });
   }
@@ -355,6 +365,8 @@ export function ItemDetailEditor({
       isProjectAdmin={initialDetail.isProjectAdmin}
       readOnly={effectiveReadOnly}
       onAttachmentsChange={replaceAttachments}
+      onAttachmentAdded={appendAttachment}
+      onAttachmentRemoved={removeAttachment}
       onPreviewImage={setPreviewImage}
     />
   );

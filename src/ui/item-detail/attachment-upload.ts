@@ -132,3 +132,14 @@ export function formatDescriptionImageBlock(current: string, markdown: string, s
   const suffix = after.length === 0 || !after.startsWith('\n') ? '\n' : '';
   return `${prefix}${markdown}${suffix}`;
 }
+
+export function mergeUploadedAttachment(
+  items: readonly WorkItemAttachment[],
+  attachment: WorkItemAttachment,
+): WorkItemAttachment[] {
+  return items.some((entry) => entry.id === attachment.id) ? [...items] : [...items, attachment];
+}
+
+export function removeAttachmentById(items: readonly WorkItemAttachment[], attachmentId: Id): WorkItemAttachment[] {
+  return items.filter((entry) => entry.id !== attachmentId);
+}

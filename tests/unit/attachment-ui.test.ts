@@ -6,6 +6,8 @@ import {
   extractClipboardImages,
   formatDescriptionImageBlock,
   insertTextAtSelection,
+  mergeUploadedAttachment,
+  removeAttachmentById,
   uploadItemAttachment,
 } from '@/ui/item-detail/attachment-upload';
 import { AttachmentsSection } from '@/ui/item-detail/attachments-section';
@@ -92,6 +94,19 @@ describe('attachment upload helpers', () => {
       error: '附件大小不能超过 10 MB',
     });
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('merges uploaded attachments without duplication and removes by id cleanly', () => {
+    const first = makeAttachment({ id: '66666666-6666-4666-8666-666666666666', filename: 'first.png' });
+    const second = makeAttachment({ id: '77777777-7777-4777-8777-777777777777', filename: 'second.png' });
+    const third = makeAttachment({ id: '88888888-8888-4888-8888-888888888888', filename: 'third.png' });
+
+    const afterAdd = mergeUploadedAttachment([first], second);
+    expect(afterAdd).toEqual([first, second]);
+    expect(mergeUploadedAttachment(afterAdd, second)).toEqual([first, second]);
+
+    const afterConcurrentAdd = mergeUploadedAttachment(afterAdd, third);
+    expect(removeAttachmentById(afterConcurrentAdd, first.id)).toEqual([second, third]);
   });
 
   it('posts multipart FormData and handles server success, error, and network failures', async () => {
