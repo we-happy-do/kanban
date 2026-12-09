@@ -201,6 +201,11 @@ export async function deleteProject(
       throw new DomainError('invalid', '输入的项目代号不匹配，请核对后重试');
     }
 
+    await client.query(
+      'delete from attachment_blobs where attachment_id in (select id from work_item_attachments where project_id=$1)',
+      [projectId],
+    );
+    await client.query('delete from work_item_attachments where project_id=$1', [projectId]);
     await client.query('delete from work_item_comments where project_id=$1', [projectId]);
     await client.query('delete from work_item_checklists where project_id=$1', [projectId]);
     await client.query('delete from work_item_events where project_id=$1', [projectId]);
