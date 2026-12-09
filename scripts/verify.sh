@@ -3,9 +3,9 @@ set -euo pipefail
 
 usage() {
   echo '用法：bash scripts/verify.sh [--skip-build]'
-  echo '启动测试数据库并依次执行静态检查、集成测试、端到端测试与生产构建。'
+  echo '启动测试数据库并依次执行静态检查、生产构建、集成测试与端到端测试。'
   echo '选项：'
-  echo '  --skip-build  跳过最后的 npm run build 生产构建步骤'
+  echo '  --skip-build  跳过生产构建步骤，并以默认测试服务模式运行集成与端到端测试'
   echo '  -h, --help    显示此帮助信息'
   echo '需要 Node.js 24；可用 NODE24_BIN 指定其 bin 目录（也会自动探测 fnm）。'
 }
@@ -95,23 +95,27 @@ set -a
 source ./.env.example
 set +a
 
-total_steps=4
-if [[ "$skip_build" -eq 1 ]]; then
-  total_steps=3
-fi
-
-echo "==> [1/${total_steps}] 静态检查与单元测试 (npm run check)"
-npm run check
-
-echo "==> [2/${total_steps}] 集成测试 (npm run test:integration)"
-npm run test:integration
-
-echo "==> [3/${total_steps}] 端到端测试 (npm run test:e2e)"
-npm run test:e2e
-
 if [[ "$skip_build" -eq 0 ]]; then
-  echo "==> [4/${total_steps}] 生产构建 (npm run build)"
+  echo '==> [1/4] 静态检查与单元测试 (npm run check)'
+  npm run check
+
+  echo '==> [2/4] 生产构建 (npm run build)'
   npm run build
+
+  echo '==> [3/4] 集成测试 (TEST_WEB_MODE=prod npm run test:integration)'
+  TEST_WEB_MODE=prod npm run test:integration
+
+  echo '==> [4/4] 端到端测试 (TEST_WEB_MODE=prod npm run test:e2e)'
+  TEST_WEB_MODE=prod npm run test:e2e
+else
+  echo '==> [1/3] 静态检查与单元测试 (npm run check)'
+  npm run check
+
+  echo '==> [2/3] 集成测试 (npm run test:integration)'
+  npm run test:integration
+
+  echo '==> [3/3] 端到端测试 (npm run test:e2e)'
+  npm run test:e2e
 fi
 
 echo '==> 全量验证通过'

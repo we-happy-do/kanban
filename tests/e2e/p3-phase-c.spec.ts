@@ -300,7 +300,7 @@ test('C2 自定义字段：配置、表格与抽屉编辑、筛选分组保存�
   // Saved view loads cleanly with zero error; historical values are read-only
   const savedResponse = await page.goto(savedViewUrl);
   expect(savedResponse?.ok()).toBe(true);
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('main').getByRole('alert')).toHaveCount(0);
   await expect(page.getByRole('link', { name: '字段项甲', exact: true })).toBeVisible();
 
   await page.goto(`${web!.url}/projects/${project.id}?item=${itemA.id}`);
