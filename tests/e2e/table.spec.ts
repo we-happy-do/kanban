@@ -161,7 +161,7 @@ test('three groups, reorder, pin, inline title edit, conflict, archive/restore a
     const conflictInput = page.getByLabel('标题输入 BOARD-2');
     await conflictInput.fill('旧版本覆盖尝试');
     await page.getByRole('button', { name: '保存' }).click();
-    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(page.locator('main').getByRole('alert')).toBeVisible();
     expect((await getItem(actor, p.id, second.id)).title).toBe('他人并发更新');
     await expect(conflictInput).toBeVisible();
     await page.getByRole('button', { name: '取消' }).click();

@@ -287,7 +287,7 @@ test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控�
     await page.goto(`${web!.url}/projects/${alphaId}?scope=${alphaActiveIterId}&tab=board`);
     await expect(page.locator('.board-drag')).toHaveCount(0);
     await page.goto(`${web!.url}/projects/${alphaId}?scope=${alphaActiveIterId}&item=${alphaItemId}`);
-    await expect(page.getByText('项目已归档')).toBeVisible();
+    await expect(page.getByRole('dialog').getByText('项目已归档', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '恢复工作项' })).toHaveCount(0);
 
     // /my-tasks for projAdmin no longer shows Alpha's task

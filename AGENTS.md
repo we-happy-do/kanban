@@ -17,7 +17,7 @@
 ## 构建、校验与门禁
 
 - **内循环**：`npm run check`（`format:check` + `lint` + `typecheck` + `test:unit`；`typecheck` 执行 `next typegen && tsc --noEmit`，勿裸跑 `tsc`）。
-- **全量门禁**：`npm run verify`（含 `--skip-build`，校验 Node 24 与 `.next/dev/lock`，启库并跑 `check`→ 集成 →E2E→`build`）。
+- **全量门禁**：`npm run verify`（含 `--skip-build`，校验 Node 24 与 `.next/dev/lock`，启库并跑 `check`→`build`→ 集成 →E2E）。
 - **Hook 与演练**：`npm run build`（`output: 'standalone'`）、`npm run db:migrate`；`.husky/pre-commit` 自动跑 `lint-staged` 与 `architecture-guards.test.ts` / `css-layers.test.ts`；`.github/workflows/ci.yml` 跑全套门禁；部署/备份/鉴权改动演练 `tests/ops/restore-credentials.sh kanban-restore-test-source-<id> kanban-restore-test-target-<id>`。
 - **按需工具**：`npm run cli -- test seed|check-invariants`（硬隔离 `kanban_test`）；`npm run verify:evidence`（关键门禁汇总与按需双视口截图，支持 `--skip-screenshots` / `--screenshots-only` / `--routes`）；高危纯逻辑按需跑原生变异 `npm run test:mutate -- -m <file>`。
 

@@ -300,7 +300,7 @@ test('C2 自定义字段：配置、表格与抽屉编辑、筛选分组保存�
   // Saved view loads cleanly with zero error; historical values are read-only
   const savedResponse = await page.goto(savedViewUrl);
   expect(savedResponse?.ok()).toBe(true);
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('main').getByRole('alert')).toHaveCount(0);
   await expect(page.getByRole('link', { name: '字段项甲', exact: true })).toBeVisible();
 
   await page.goto(`${web!.url}/projects/${project.id}?item=${itemA.id}`);
@@ -469,6 +469,7 @@ test('C3 我的工作台：登录后默认进项目页、顶部与面包屑导�
   // 5. Inline status change obeys Stage B transition rules
   const statusSelectB = page.getByRole('combobox', { name: `修改 ${projB.code}-${reqB.number} 状态`, exact: true });
   await statusSelectB.click();
+  await expect(page.getByRole('option').first()).toBeVisible();
   const optionLabels = await page.getByRole('option').allInnerTexts();
   expect(optionLabels).toContain('待评估');
   expect(optionLabels).toContain('待开发');
