@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useId, useState, useTransition, type FormEvent } from 'react';
 import type { ItemDetailPayload } from '@/actions/project';
 import type { Id, ItemType, Priority } from '@/shared/contracts';
-import type { WorkItemAttachment } from '@/shared/attachments';
+import { buildAttachmentUrl, type WorkItemAttachment } from '@/shared/attachments';
 import type { CustomFieldValue, WorkItem, WorkItemEditPatch } from '@/shared/work-item-types';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
 import { DatePicker } from '@/ui/date/date-picker';
@@ -24,7 +24,7 @@ import { buildCustomFieldPatch, formatCustomFieldReadonly } from './custom-field
 import { CustomFieldsSection } from './custom-fields-section';
 import { DescriptionField } from './description-field';
 import { HierarchySection } from './hierarchy-section';
-import { SafeMarkdown } from './safe-markdown';
+import { DeletedAttachmentUrlsProvider, SafeMarkdown } from './safe-markdown';
 
 export type SaveItemAction = (
   itemId: Id,
@@ -77,6 +77,7 @@ export function ItemDetailEditor({
     source: WorkItemAttachment[];
     items: WorkItemAttachment[];
   }>();
+  const [deletedAttachmentUrls, setDeletedAttachmentUrls] = useState<ReadonlySet<string>>(() => new Set());
   const [previewImage, setPreviewImage] = useState<LightboxImage | null>(null);
 
   const [selection, setSelection] = useState<{ version: number; type: ItemType; statusId: Id }>();
@@ -129,6 +130,13 @@ export function ItemDetailEditor({
         source: initialDetail.attachments,
         items: removeAttachmentById(base, attachmentId),
       };
+    });
+    const url = buildAttachmentUrl(project.id, attachmentId).toLowerCase();
+    setDeletedAttachmentUrls((current) => {
+      if (current.has(url)) return current;
+      const next = new Set(current);
+      next.add(url);
+      return next;
     });
   }
   const stage = statuses.find((s) => s.id === item.statusId);
@@ -372,7 +380,7 @@ export function ItemDetailEditor({
   );
 
   return (
-    <>
+    <DeletedAttachmentUrlsProvider urls={deletedAttachmentUrls}>
       {mode === 'page' ? (
         <div className="item-detail-header">
           <h1 className="item-detail-heading">
@@ -779,6 +787,6 @@ export function ItemDetailEditor({
         </div>
       )}
       <AttachmentLightbox image={resolvedPreviewImage} onClose={() => setPreviewImage(null)} />
-    </>
+    </DeletedAttachmentUrlsProvider>
   );
 }

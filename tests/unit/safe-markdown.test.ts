@@ -4,7 +4,11 @@ import { expect, test } from 'vitest';
 import type { ProjectMember } from '../../src/server/projects/access';
 import type { WorkItemComment } from '../../src/server/work-items/comments';
 import { CommentBody } from '../../src/ui/item-detail/comment-body';
-import { isSafeMarkdownHref, SafeMarkdown } from '../../src/ui/item-detail/safe-markdown';
+import {
+  DeletedAttachmentUrlsProvider,
+  isSafeMarkdownHref,
+  SafeMarkdown,
+} from '../../src/ui/item-detail/safe-markdown';
 
 test('renders_headings_lists_code_blockquote_and_inline_emphasis', () => {
   const source = [
@@ -371,4 +375,21 @@ test('comment_body_highlights_mentions_and_renders_only_same_project_images', ()
   expect(html).toContain('![外链](https://evil.example/x.png)');
   expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
   expect(html).not.toMatch(/<script\b/i);
+});
+
+test('renders_deleted_attachment_fallback_immediately_when_marked_deleted_in_context', () => {
+  const deletedUrl = `/projects/${p1}/attachments/${a1}`;
+  const html = renderToStaticMarkup(
+    createElement(
+      DeletedAttachmentUrlsProvider,
+      { urls: new Set([deletedUrl]) },
+      createElement(SafeMarkdown, {
+        source: `![已删截图](${deletedUrl})`,
+        attachmentProjectId: p1,
+      }),
+    ),
+  );
+
+  expect(html).toContain('图片已删除或无法加载（已删截图）');
+  expect(html).not.toMatch(/<img\b/i);
 });

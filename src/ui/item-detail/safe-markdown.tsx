@@ -1,11 +1,31 @@
 'use client';
 
 import { Check, Copy, ImageOff } from 'lucide-react';
-import { isValidElement, useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import {
+  createContext,
+  isValidElement,
+  useContext,
+  useEffect,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { parseSameProjectAttachmentUrl } from '@/shared/attachments';
 import type { Id } from '@/shared/contracts';
+
+const DeletedAttachmentUrlsContext = createContext<ReadonlySet<string> | null>(null);
+
+export function DeletedAttachmentUrlsProvider({
+  urls,
+  children,
+}: {
+  urls: ReadonlySet<string>;
+  children?: ReactNode;
+}): ReactElement {
+  return <DeletedAttachmentUrlsContext.Provider value={urls}>{children}</DeletedAttachmentUrlsContext.Provider>;
+}
 
 const tagStartPattern = /<\/?[a-zA-Z][a-zA-Z0-9_.:-]*(?=[\s/>])/y;
 const fenceOpenPattern = /^((?:[ \t]*>[ \t]?)*) {0,3}(`{3,}|~{3,})/;
@@ -346,8 +366,9 @@ export function AttachmentInlineImage({
   compact?: boolean;
   onPreviewImage?: PreviewImageHandler;
 }): ReactElement {
+  const deletedUrls = useContext(DeletedAttachmentUrlsContext);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  if (failedSrc === src) {
+  if (failedSrc === src || deletedUrls?.has(src.toLowerCase())) {
     return (
       <span className="my-1.5 inline-flex items-center gap-1.5 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-surface-subtle)] px-2.5 py-1.5 text-xs text-[var(--ws-text-muted)]">
         <ImageOff className="size-3.5 shrink-0" aria-hidden="true" />
