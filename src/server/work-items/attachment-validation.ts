@@ -126,10 +126,12 @@ function detectMagicFormat(buffer: Buffer): DetectedFormat | null {
     return {
       kind: 'zip',
       canonicalExt: '.zip',
-      allowedExts: ['.zip', '.docx'],
+      allowedExts: ['.zip', '.docx', '.xlsx', '.pptx'],
       mimeTypeByExt: {
         '.zip': 'application/zip',
         '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
       },
     };
   }

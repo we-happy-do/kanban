@@ -111,7 +111,7 @@ describe('shared attachment contract', () => {
 });
 
 describe('validateAttachmentUpload', () => {
-  it('accepts genuine magic-byte images, PDF, ZIP/DOCX, and valid UTF-8 text files', () => {
+  it('accepts genuine magic-byte images, PDF, ZIP/Office OpenXML, and valid UTF-8 text files', () => {
     const png = validateAttachmentUpload({ filename: 'shot.png', buffer: PNG_BYTES });
     expect(png).toEqual({
       filename: 'shot.png',
@@ -129,6 +129,12 @@ describe('validateAttachmentUpload', () => {
     expect(validateAttachmentUpload({ filename: 'bundle.zip', buffer: ZIP_BYTES }).mimeType).toBe('application/zip');
     expect(validateAttachmentUpload({ filename: 'doc.docx', buffer: ZIP_BYTES }).mimeType).toBe(
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    );
+    expect(validateAttachmentUpload({ filename: 'sheet.xlsx', buffer: ZIP_BYTES }).mimeType).toBe(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    expect(validateAttachmentUpload({ filename: 'slides.pptx', buffer: ZIP_BYTES }).mimeType).toBe(
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation',
     );
 
     const utf8Text = Buffer.from('日志内容：第一行\n{"ok":true}\n', 'utf8');
@@ -176,6 +182,10 @@ describe('validateAttachmentUpload', () => {
     );
     expectInvalid(() => validateAttachmentUpload({ filename: 'fake.pdf', buffer: PNG_BYTES }));
     expectInvalid(() => validateAttachmentUpload({ filename: 'fake.txt', buffer: PNG_BYTES }));
+    expectInvalid(() =>
+      validateAttachmentUpload({ filename: 'fake.xlsx', buffer: Buffer.from('not-openxml-content', 'utf8') }),
+    );
+    expectInvalid(() => validateAttachmentUpload({ filename: 'fake.pptx', buffer: PNG_BYTES }));
     expectInvalid(() => validateAttachmentUpload({ filename: 'nul.txt', buffer: Buffer.from('abc\x00def', 'utf8') }));
     expectInvalid(() =>
       validateAttachmentUpload({ filename: 'bad.log', buffer: Buffer.from([0xff, 0xfe, 0x80, 0x81]) }),
