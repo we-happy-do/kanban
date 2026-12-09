@@ -44,26 +44,30 @@ export function AdminCreateProjectForm({ readyAccounts, templates, sourceProject
 
       <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="项目初始化方式">
         <span className="app-label mr-1">初始化方式</span>
-        <button
-          type="button"
-          role="radio"
-          aria-checked={initMode === 'template'}
-          className={initMode === 'template' ? 'ws-btn ws-btn-primary' : 'ws-btn'}
-          disabled={pending}
-          onClick={() => setInitMode('template')}
-        >
-          使用流程模板
-        </button>
-        <button
-          type="button"
-          role="radio"
-          aria-checked={initMode === 'clone'}
-          className={initMode === 'clone' ? 'ws-btn ws-btn-primary' : 'ws-btn'}
-          disabled={pending || sourceProjects.length === 0}
-          onClick={() => setInitMode('clone')}
-        >
-          复制已有项目配置
-        </button>
+        <div className="report-segment">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={initMode === 'template'}
+            className="report-segment-btn"
+            data-active={initMode === 'template' ? 'true' : undefined}
+            disabled={pending}
+            onClick={() => setInitMode('template')}
+          >
+            使用流程模板
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={initMode === 'clone'}
+            className="report-segment-btn"
+            data-active={initMode === 'clone' ? 'true' : undefined}
+            disabled={pending || sourceProjects.length === 0}
+            onClick={() => setInitMode('clone')}
+          >
+            复制已有项目配置
+          </button>
+        </div>
       </div>
 
       <div className="app-inline-form">

@@ -436,15 +436,14 @@ export function WorkloadDashboard({
         </div>
       </div>
 
-      {/* Filter & Capacity Control Card */}
       <section className="app-card wl-filter-card" aria-label="人力筛选条件">
         <div className="wl-filter-row">
           <div className="wl-filter-left">
-            {/* Period switch */}
-            <div className="ws-seg" role="group" aria-label="统计周期">
+            <div className="report-segment" role="group" aria-label="统计周期">
               <button
                 type="button"
-                className={workload.period === 'month' ? 'ws-seg-btn is-active' : 'ws-seg-btn'}
+                className="report-segment-btn"
+                data-active={workload.period === 'month' ? 'true' : undefined}
                 aria-pressed={workload.period === 'month'}
                 onClick={() => navigate({ period: 'month', weekIdx: null })}
               >
@@ -452,7 +451,8 @@ export function WorkloadDashboard({
               </button>
               <button
                 type="button"
-                className={workload.period === 'week' ? 'ws-seg-btn is-active' : 'ws-seg-btn'}
+                className="report-segment-btn"
+                data-active={workload.period === 'week' ? 'true' : undefined}
                 aria-pressed={workload.period === 'week'}
                 onClick={() => navigate({ period: 'week', weekIdx: null })}
               >
@@ -460,7 +460,6 @@ export function WorkloadDashboard({
               </button>
             </div>
 
-            {/* Period stepper */}
             <div className="wl-stepper" aria-label="周期切换">
               <button
                 type="button"
@@ -571,11 +570,11 @@ export function WorkloadDashboard({
               </select>
             </label>
 
-            {/* Status scope toggle */}
-            <div className="ws-seg" role="group" aria-label="状态范围">
+            <div className="report-segment" role="group" aria-label="状态范围">
               <button
                 type="button"
-                className={workload.statusScope === 'active' ? 'ws-seg-btn is-active' : 'ws-seg-btn'}
+                className="report-segment-btn"
+                data-active={workload.statusScope === 'active' ? 'true' : undefined}
                 aria-pressed={workload.statusScope === 'active'}
                 onClick={() => navigate({ status: 'active' })}
               >
@@ -583,7 +582,8 @@ export function WorkloadDashboard({
               </button>
               <button
                 type="button"
-                className={workload.statusScope === 'open' ? 'ws-seg-btn is-active' : 'ws-seg-btn'}
+                className="report-segment-btn"
+                data-active={workload.statusScope === 'open' ? 'true' : undefined}
                 aria-pressed={workload.statusScope === 'open'}
                 onClick={() => navigate({ status: 'open' })}
               >
@@ -591,7 +591,6 @@ export function WorkloadDashboard({
               </button>
             </div>
 
-            {/* Only overloaded pill */}
             <button
               type="button"
               className={`wl-overloaded-pill${workload.onlyOverloaded ? ' is-active' : ''}`}

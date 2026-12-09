@@ -56,7 +56,7 @@ export function SelectContent({
         alignOffset={alignOffset}
         collisionPadding={collisionPadding}
         alignItemWithTrigger={alignItemWithTrigger}
-        className={cn('z-[60] outline-none', positionerClassName)}
+        className={cn('z-[70] outline-none', positionerClassName)}
       >
         <SelectPrimitive.Popup
           data-slot="select-content"

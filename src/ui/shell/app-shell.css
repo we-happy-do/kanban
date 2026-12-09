@@ -381,17 +381,17 @@
 }
 
 /* Button modifiers & disabled states */
-.ws-page .ws-btn:disabled {
+.ws-btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
 
-.ws-page .ws-btn:disabled:hover {
+.ws-btn:disabled:hover {
   background: var(--ws-surface);
   border-color: var(--ws-border);
 }
 
-.ws-page .ws-btn.ws-btn-primary:disabled:hover {
+.ws-btn.ws-btn-primary:disabled:hover {
   background: var(--ws-primary);
   border-color: var(--ws-primary);
 }
@@ -413,7 +413,7 @@
   border-color: #fca5a5;
 }
 
-.ws-page .ws-btn.app-btn-danger:disabled:hover {
+.ws-btn.app-btn-danger:disabled:hover {
   background: var(--ws-surface);
   border-color: var(--ws-danger-border);
 }

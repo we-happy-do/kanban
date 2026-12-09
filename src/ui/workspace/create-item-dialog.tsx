@@ -37,7 +37,7 @@ type Props = {
 const fieldClass = 'flex min-w-0 flex-col gap-1.5 text-[13px] font-medium text-foreground';
 const gridClass = 'grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-3';
 const controlClass =
-  'h-[34px] w-full rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card px-2.5 text-sm text-foreground';
+  'h-9 w-full rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card px-2.5 text-sm text-foreground';
 
 export function CreateItemDialog({
   project,
@@ -187,7 +187,7 @@ export function CreateItemDialog({
                 <X size={15} strokeWidth={1.75} aria-hidden="true" />
               </button>
             </DialogHeader>
-            <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4.5 py-4">
+            <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4.5 py-4" tabIndex={0}>
               {submitError && (
                 <p role="alert" className="ws-alert m-0">
                   {submitError}

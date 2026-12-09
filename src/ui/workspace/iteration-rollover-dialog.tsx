@@ -226,7 +226,7 @@ export function IterationRolloverButton({
               </button>
             </DialogHeader>
 
-            <div className="ws-dialog-body ws-rollover-body">
+            <div className="ws-dialog-body ws-rollover-body" tabIndex={0}>
               {error && (
                 <p role="alert" className="ws-alert m-0">
                   {error}
@@ -271,7 +271,7 @@ export function IterationRolloverButton({
                             已选 {selectedIds.size} / {preview.candidates.length} 项
                           </span>
                         </div>
-                        <div className="ws-rollover-table-wrap">
+                        <div className="ws-rollover-table-wrap" tabIndex={0}>
                           <table className="ws-rollover-table">
                             <thead>
                               <tr>
@@ -317,6 +317,11 @@ export function IterationRolloverButton({
                                         data-category="started"
                                         data-status-color={item.statusColor ?? undefined}
                                       >
+                                        <span
+                                          className="ws-status-dot"
+                                          data-status-color={item.statusColor ?? undefined}
+                                          aria-hidden="true"
+                                        />
                                         {item.statusName}
                                       </span>
                                     </td>

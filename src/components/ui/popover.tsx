@@ -34,7 +34,7 @@ export function PopoverContent({
         align={align}
         alignOffset={alignOffset}
         collisionPadding={collisionPadding}
-        className={cn('z-[70] outline-none', positionerClassName)}
+        className={cn('z-[60] outline-none', positionerClassName)}
       >
         <PopoverPrimitive.Popup
           data-slot="popover-content"

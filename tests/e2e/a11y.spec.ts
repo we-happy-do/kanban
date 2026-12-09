@@ -99,7 +99,20 @@ test.describe.serial('WCAG 2 A/AA automated accessibility gate across core route
       const parent = await createItem(root, project.id, {
         title: '核心视觉与无障碍升级主需求',
         type: 'requirement',
-        description: '- [x] 父级任务\n  - 子步骤一\n  - 子步骤二',
+        description: [
+          '- [x] 父级任务',
+          '  - 子步骤一',
+          '  - 子步骤二',
+          '- [ ] 待验收任务',
+          '',
+          '| 维度 | 桌面端 | 移动端 |',
+          '| --- | --- | --- |',
+          '| 溢出 | 0px | 0px |',
+          '',
+          '```ts',
+          'export const gate = "wcag-2-aa";',
+          '```',
+        ].join('\n'),
         scope: { kind: 'iteration', iterationId: activeIter.id },
         statusId: started.id,
         priority: 'high',
@@ -238,6 +251,7 @@ test.describe.serial('WCAG 2 A/AA automated accessibility gate across core route
     expect(checkboxBox).not.toBeNull();
     expect(nestedListBox).not.toBeNull();
     expect(nestedListBox!.y).toBeGreaterThanOrEqual(checkboxBox!.y + checkboxBox!.height);
+    await expectNoSeriousA11yViolations(page, '/projects/<id>?item=<id> (detail drawer preview)');
 
     // Verify no horizontal overflow at 390x844 mobile viewport with nested task list
     await page.setViewportSize({ width: 390, height: 844 });

@@ -840,7 +840,7 @@
 
 /* Changes Summary Subset & Event Audit Cells */
 .report-summary-table {
-  min-width: 420px;
+  min-width: 0;
 }
 
 .report-summary-table tbody tr[data-subset='true'] {

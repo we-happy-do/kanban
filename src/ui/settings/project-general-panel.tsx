@@ -60,7 +60,7 @@ export function ProjectGeneralPanel({ project }: ProjectGeneralPanelProps) {
       </div>
       <div className="app-card-body">
         {isArchived && (
-          <p className="m-0 rounded-[var(--ws-radius-sm)] border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          <p className="mt-0 mb-4 rounded-[var(--ws-radius-sm)] border border-[var(--ws-warn-border)] bg-[var(--ws-warn-bg)] px-3 py-2 text-xs text-[var(--ws-warn-fg)]">
             项目已归档，请先在下方恢复项目后再编辑基本信息。
           </p>
         )}

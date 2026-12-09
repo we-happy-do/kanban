@@ -340,6 +340,20 @@ const markdownComponents: Components = {
   img({ alt }) {
     return <span>{alt ?? ''}</span>;
   },
+  input({ type, checked, disabled }) {
+    if (type === 'checkbox') {
+      return (
+        <input
+          type="checkbox"
+          checked={Boolean(checked)}
+          disabled={disabled ?? true}
+          readOnly
+          aria-label={checked ? '已完成任务项' : '未完成任务项'}
+        />
+      );
+    }
+    return null;
+  },
   pre({ children }) {
     const codeProps = isValidElement<{ className?: string; children?: ReactNode }>(children)
       ? children.props
@@ -354,13 +368,13 @@ const markdownComponents: Components = {
           <span className="item-md-code-lang">{language || '代码'}</span>
           <CopyCodeButton text={codeText} />
         </div>
-        <pre>{children}</pre>
+        <pre tabIndex={0}>{children}</pre>
       </div>
     );
   },
   table({ children }) {
     return (
-      <div className="item-md-table-scroll">
+      <div className="item-md-table-scroll" tabIndex={0}>
         <table>{children}</table>
       </div>
     );

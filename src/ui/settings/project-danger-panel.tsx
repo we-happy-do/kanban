@@ -44,7 +44,7 @@ export function ProjectDangerPanel({ project, workspaceAdmin }: ProjectDangerPan
         <h2 className="app-card-title">项目状态与危险操作</h2>
       </div>
       <div className="app-card-body flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-4">
+        <div className="flex flex-col items-start gap-3 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 flex-1">
             <h3 className="m-0 text-sm font-semibold text-[var(--ws-text)]">
               {isArchived ? '恢复已归档项目' : '归档此项目'}
@@ -77,7 +77,7 @@ export function ProjectDangerPanel({ project, workspaceAdmin }: ProjectDangerPan
         )}
 
         {workspaceAdmin && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--ws-radius-sm)] border border-rose-200 bg-rose-50/70 p-4">
+          <div className="flex flex-col items-start gap-3 rounded-[var(--ws-radius-sm)] border border-rose-200 bg-rose-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0 flex-1">
               <h3 className="m-0 text-sm font-semibold text-rose-800">永久删除项目</h3>
               <p className="mt-1 mb-0 text-xs leading-relaxed text-rose-700">

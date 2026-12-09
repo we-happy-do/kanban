@@ -170,7 +170,7 @@ export function ChangesFilterBar({
             );
           })}
         </div>
-        <span className="report-tz-badge">
+        <span className="report-tz-badge gap-1.5">
           <Globe size={14} strokeWidth={1.75} aria-hidden="true" />
           本地时区 {base.timeZone}
         </span>
@@ -229,7 +229,7 @@ export function ChangesFilterBar({
           </select>
         </div>
         <div className="report-filter-submit">
-          <button type="submit" className="ws-btn ws-btn-primary">
+          <button type="submit" className="ws-btn ws-btn-primary h-9">
             <Search size={14} strokeWidth={1.75} aria-hidden="true" />
             查询变更
           </button>

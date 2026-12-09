@@ -267,7 +267,7 @@ export function TableToolbar({
           >
             {(close) => (
               <div className="flex min-w-[17rem] flex-col gap-2.5">
-                <div className="flex max-h-[22rem] flex-col gap-2.5 overflow-y-auto pr-0.5">
+                <div className="flex max-h-[22rem] flex-col gap-2.5 overflow-y-auto pr-0.5 pb-1" tabIndex={0}>
                   <fieldset className={fieldsetClass}>
                     <legend className={legendClass}>状态</legend>
                     <div className="mt-1 flex flex-col gap-1">
