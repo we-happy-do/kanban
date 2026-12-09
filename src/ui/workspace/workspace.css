@@ -6,9 +6,9 @@
   --ws-surface-hover: #f1f5f9;
   --ws-border: #e2e5ec;
   --ws-border-strong: #cbd5e1;
-  --ws-text: #111827;
-  --ws-text-secondary: #4b5563;
-  --ws-text-muted: #5c6470;
+  --ws-text: #0f172a;
+  --ws-text-secondary: #374151;
+  --ws-text-muted: #4b5563;
   --ws-primary: #2563eb;
   --ws-primary-hover: #1d4ed8;
   --ws-primary-soft: #eff6ff;
@@ -49,15 +49,7 @@ body:has(.ws-page) {
   overflow-x: clip;
   background: var(--ws-bg);
   color: var(--ws-text);
-  font-family:
-    'Inter Variable',
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    'PingFang SC',
-    'Hiragino Sans GB',
-    'Microsoft YaHei',
-    sans-serif;
+  font-family: var(--font-sans);
   font-size: 14px;
   line-height: 1.5;
 }

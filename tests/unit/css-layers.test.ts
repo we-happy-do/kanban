@@ -95,6 +95,15 @@ describe('CSS cascade layers, token elevation, and WCAG AA contrast', () => {
     expect(css).toContain('--color-primary: var(--ws-primary);');
     expect(css).toContain('--color-muted-foreground: var(--ws-text-muted);');
     expect(css).not.toContain('https://fonts.googleapis.com');
+
+    const fontSansMatch = css.match(/--font-sans:\s*([\s\S]*?);/);
+    expect(fontSansMatch, 'Expected --font-sans declaration in globals.css').not.toBeNull();
+    const fontSans = fontSansMatch?.[1] ?? '';
+    expect(fontSans.indexOf("'HarmonyOS Sans SC'")).toBeGreaterThanOrEqual(0);
+    expect(fontSans.indexOf("'HarmonyOS Sans SC'")).toBeLessThan(fontSans.indexOf("'Segoe UI'"));
+    expect(fontSans.indexOf("'Segoe UI'")).toBeLessThan(fontSans.indexOf("'Inter Variable'"));
+    expect(fontSans.indexOf("'Microsoft YaHei UI'")).toBeGreaterThanOrEqual(0);
+    expect(fontSans.indexOf("'Microsoft YaHei UI'")).toBeLessThan(fontSans.indexOf("'Microsoft YaHei'"));
   });
 
   it('exposes_ws_tokens_on_root_with_wcag_aa_muted_contrast', () => {
@@ -106,13 +115,16 @@ describe('CSS cascade layers, token elevation, and WCAG AA contrast', () => {
 
     expect(rootBlock).toContain('--ws-bg: #f5f6f8;');
     expect(rootBlock).toContain('--ws-surface-hover: #f1f5f9;');
-    expect(rootBlock).toContain('--ws-text-muted: #5c6470;');
+    expect(rootBlock).toContain('--ws-text: #0f172a;');
+    expect(rootBlock).toContain('--ws-text-secondary: #374151;');
+    expect(rootBlock).toContain('--ws-text-muted: #4b5563;');
+    expect(workspaceCss).toContain('font-family: var(--font-sans);');
 
     expect(workspaceCss).not.toMatch(/\.ws-page\s+\[data-status-color=/);
     expect(workspaceCss).toContain("[data-status-color='blue']");
 
-    const mutedOnHover = contrastRatio('#5c6470', '#f1f5f9');
-    const mutedOnBg = contrastRatio('#5c6470', '#f5f6f8');
+    const mutedOnHover = contrastRatio('#4b5563', '#f1f5f9');
+    const mutedOnBg = contrastRatio('#4b5563', '#f5f6f8');
     expect(mutedOnHover).toBeGreaterThanOrEqual(4.5);
     expect(mutedOnBg).toBeGreaterThanOrEqual(4.5);
   });
