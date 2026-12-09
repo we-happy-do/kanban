@@ -71,6 +71,7 @@ test('three groups, reorder, pin, inline title edit, conflict, archive/restore a
     await page.getByRole('button', { name: /^分组/ }).click();
     await expect(page.getByLabel('第 2 级分组')).toHaveValue('priority');
     await page.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(page.getByLabel('第 2 级分组')).toBeHidden();
 
     // Pin title column via 更多 popover -> 列设置
     await page.getByRole('button', { name: /^更多/ }).click();
