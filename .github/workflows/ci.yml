@@ -85,21 +85,6 @@ jobs:
         run: |
           tar -xmf /tmp/next-build/next-build.tar
           rm -rf /tmp/next-build
-      - name: Resolve Playwright version
-        id: playwright-version
-        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - name: Cache Playwright browsers
-        id: playwright-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
-      - name: Install Playwright system dependencies (cache hit)
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
-      - name: Install Playwright Chromium and dependencies (cache miss)
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
       - run: docker compose -f compose.dev.yaml up -d --wait --wait-timeout 60 postgres-test
       - name: Run integration tests
         run: |
@@ -136,18 +121,40 @@ jobs:
       - name: Resolve Playwright version
         id: playwright-version
         run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - name: Cache Playwright browsers
+      - name: Cache Playwright browsers and CJK font
         id: playwright-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
-      - name: Install Playwright system dependencies (cache hit)
+          path: |
+            ~/.cache/ms-playwright
+            ~/.local/share/fonts
+          key: playwright-cjk-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
+      - name: Verify Playwright runtime deps and CJK font (cache hit)
         if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
-      - name: Install Playwright Chromium and dependencies (cache miss)
+        run: |
+          mkdir -p ~/.local/share/fonts
+          if [ -f ~/.local/share/fonts/wqy-zenhei.ttc ]; then
+            fc-cache -f ~/.local/share/fonts
+          fi
+          MISSING_LIBS="$(
+            find ~/.cache/ms-playwright -type f \( -name chrome -o -name chrome-headless-shell \) -print0 \
+              | xargs -0 -r ldd 2>/dev/null \
+              | grep 'not found' || true
+          )"
+          if [ -n "$MISSING_LIBS" ] || [ ! -f ~/.local/share/fonts/wqy-zenhei.ttc ]; then
+            echo "Playwright 缺少运行库或中文字体，回退安装系统依赖"
+            echo "$MISSING_LIBS"
+            npx playwright install-deps chromium
+            cp /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc ~/.local/share/fonts/wqy-zenhei.ttc
+            fc-cache -f ~/.local/share/fonts
+          fi
+      - name: Install Playwright Chromium, deps, and cache CJK font (cache miss)
         if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
+        run: |
+          npx playwright install --with-deps chromium
+          mkdir -p ~/.local/share/fonts
+          cp /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc ~/.local/share/fonts/wqy-zenhei.ttc
+          fc-cache -f ~/.local/share/fonts
       - run: docker compose -f compose.dev.yaml up -d --wait --wait-timeout 60 postgres-test
       - name: Run E2E tests (shard ${{ matrix.shard }}/3)
         run: |
