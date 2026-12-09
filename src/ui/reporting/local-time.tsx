@@ -19,7 +19,7 @@ export function LocalTime({ value, mode = 'exact' }: { value: string; mode?: 're
 
   if (!browser) {
     return (
-      <time dateTime={value} title={value}>
+      <time dateTime={value} title={value} className="tabular-nums">
         {value}
       </time>
     );
@@ -39,7 +39,7 @@ export function LocalTime({ value, mode = 'exact' }: { value: string; mode?: 're
   }
 
   return (
-    <time dateTime={value} title={value}>
+    <time dateTime={value} title={exact} className="tabular-nums">
       {exact}
     </time>
   );

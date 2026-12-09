@@ -1,4 +1,4 @@
-import { formatIsoDate, stepIsoDate } from '@/ui/date/date-utils';
+import { formatIsoDate, formatTimezoneOffset, stepIsoDate } from '@/ui/date/date-utils';
 
 export type RangePreset = 'today' | '7d' | 'week' | 'iteration' | 'custom';
 
@@ -6,15 +6,6 @@ export type IterationBounds = {
   startsOn: string;
   endsOn: string;
 };
-
-function formatOffset(offsetMinutes: number): string {
-  const totalMinutes = -offsetMinutes;
-  const sign = totalMinutes >= 0 ? '+' : '-';
-  const abs = Math.abs(totalMinutes);
-  const hh = String(Math.floor(abs / 60)).padStart(2, '0');
-  const mm = String(abs % 60).padStart(2, '0');
-  return `${sign}${hh}:${mm}`;
-}
 
 export function formatLocalDate(date: Date): string {
   return formatIsoDate(date);
@@ -25,7 +16,7 @@ export function localDatesToIsoRange(
   endDate: string,
   offsetMinutes: number,
 ): { from: string; to: string } {
-  const offset = formatOffset(offsetMinutes);
+  const offset = formatTimezoneOffset(offsetMinutes);
   const nextDay = stepIsoDate(endDate, 1);
   return {
     from: `${startDate}T00:00:00${offset}`,
