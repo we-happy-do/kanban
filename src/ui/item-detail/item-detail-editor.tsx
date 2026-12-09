@@ -667,6 +667,7 @@ export function ItemDetailEditor({
                     计划开始日期
                   </label>
                   <DatePicker
+                    key={`start-${item.id}:${item.startDate ?? ''}`}
                     id={startDateId}
                     name="startDate"
                     form={editFormId}
@@ -680,6 +681,7 @@ export function ItemDetailEditor({
                     截止日期
                   </label>
                   <DatePicker
+                    key={`due-${item.id}:${item.dueDate ?? ''}`}
                     id={dueDateId}
                     name="dueDate"
                     form={editFormId}
@@ -693,6 +695,7 @@ export function ItemDetailEditor({
                     预估人天
                   </label>
                   <input
+                    key={`est-${item.id}:${item.estimateDays ?? ''}`}
                     id={estimateDaysId}
                     form={editFormId}
                     className="app-input"
@@ -756,11 +759,7 @@ export function ItemDetailEditor({
                                 setCustomDrafts((prev) => ({ ...prev, [field.id]: value }));
                               }}
                             >
-                              <SelectTrigger
-                                id={controlId}
-                                aria-label={field.name}
-                                className="h-[34px] w-full text-[13px]"
-                              >
+                              <SelectTrigger id={controlId} aria-label={field.name} className="h-9 w-full text-[13px]">
                                 {selectedOpt
                                   ? `${selectedOpt.label}${selectedOpt.enabled ? '' : '（已停用）'}`
                                   : '未设置'}

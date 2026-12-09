@@ -255,9 +255,19 @@ test.describe.serial('P4 Phase 1: schedule estimates & /stats analytics dashboar
       const fieldsPopover = page.locator('.board-fields-popover');
       await expect(fieldsPopover).toBeVisible();
 
-      // Enable 计划开始
+      // Enable 计划开始 (deduplicates separate dueDate badge)
       await fieldsPopover.getByLabel('计划开始', { exact: true }).check();
       await expect(card.locator('.board-chip-schedule')).toBeVisible();
+      await expect(card.locator('.board-chip-schedule')).toContainText(`${taskStart} ~ ${taskDue}`);
+      await expect(card.locator('.board-card-due')).toHaveCount(0);
+
+      // Uncheck 截止日期 while 计划开始 stays enabled -> hides dueDate from schedule chip
+      await fieldsPopover.getByLabel('截止日期', { exact: true }).uncheck();
+      await expect(card.locator('.board-chip-schedule')).toHaveText(`始 ${taskStart}`);
+      await expect(card.locator('.board-card-due')).toHaveCount(0);
+
+      // Re-check 截止日期
+      await fieldsPopover.getByLabel('截止日期', { exact: true }).check();
       await expect(card.locator('.board-chip-schedule')).toContainText(`${taskStart} ~ ${taskDue}`);
 
       // Disable 预估人天
@@ -267,6 +277,28 @@ test.describe.serial('P4 Phase 1: schedule estimates & /stats analytics dashboar
       // Re-enable 预估人天
       await fieldsPopover.getByLabel('预估人天', { exact: true }).check();
       await expect(card.locator('.board-chip-estimate')).toContainText('4天');
+
+      // Overdue card on stats board merges overdue badge when 计划开始 + 截止日期 are both enabled,
+      // and drops overdue styling + dueDate when 截止日期 is disabled
+      await page.goto(`${web!.url}/projects/${statsProjectId}?scope=${statsIterId}&tab=board`);
+      const overdueCard = page.locator('article.board-card').filter({ hasText: '已逾期进行中任务' });
+      await expect(overdueCard).toBeVisible();
+      await page.getByRole('button', { name: '卡片字段' }).click();
+      const statsFieldsPopover = page.locator('.board-fields-popover');
+      await expect(statsFieldsPopover).toBeVisible();
+      await statsFieldsPopover.getByLabel('计划开始', { exact: true }).setChecked(true);
+      await statsFieldsPopover.getByLabel('截止日期', { exact: true }).setChecked(true);
+      const overdueScheduleChip = overdueCard.locator(
+        '.board-chip-schedule.board-card-due-overdue[data-overdue="true"]',
+      );
+      await expect(overdueScheduleChip).toBeVisible();
+      await expect(overdueScheduleChip).toContainText(`已逾期 · ${iterStart} ~ ${overdueDue}`);
+      await expect(overdueCard.locator('.board-card-due')).toHaveCount(0);
+
+      await statsFieldsPopover.getByLabel('截止日期', { exact: true }).setChecked(false);
+      await expect(overdueCard.locator('.board-chip-schedule')).toHaveText(`始 ${iterStart}`);
+      await expect(overdueCard.locator('.board-chip-schedule.board-card-due-overdue')).toHaveCount(0);
+      await expect(overdueCard.locator('.board-chip-schedule[data-overdue="true"]')).toHaveCount(0);
     } finally {
       await ctx.close();
     }

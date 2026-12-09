@@ -47,16 +47,17 @@ import type { QuickFilterKey } from '@/shared/quick-filters';
 import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import type { CustomFieldDef, Status } from '@/shared/work-item-types';
 import { priorityLabels, typeLabels } from '../table/config';
-import { formatCustomFieldDisplay } from '@/shared/view-config';
 import { allowedStatusOptions, pickQuickCreateType, type ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 import { resolveStatusColor } from '../workspace/status-colors';
 import { StatusSelect } from '../workspace/status-select';
 import { notifySuccess } from '../workspace/toast';
 import { BoardToolbar } from './board-toolbar';
+import { CardScheduleBadges } from './card-schedule-badges';
 import {
   boardFieldsChangeEvent,
   detailHref,
   emptyConfig,
+  getCardBadgeInfo,
   getServerBoardFields,
   subscribeBoardFields,
 } from './board-helpers';
@@ -64,7 +65,6 @@ import {
   boardFieldsStorageKey,
   canDrop,
   formatDays,
-  isCardOverdue,
   optimisticMove,
   parseCardFieldPrefs,
   type BoardCard,
@@ -724,22 +724,13 @@ function Card({
     disabled: busy,
   });
   const short = `${project.code}-${item.number}`;
-  const overdue = isCardOverdue(item.dueDate, statusCategory, todayIso);
-  const customChips = customFields
-    .filter((def) => def.enabled && def.showInBoard && (cardFields.customFields[def.id] ?? true))
-    .map((def) => ({
-      def,
-      display: formatCustomFieldDisplay(def, item.customFields?.[def.id]),
-    }))
-    .filter((entry) => entry.display.length > 0);
-  const showBadges =
-    cardFields.type ||
-    cardFields.priority ||
-    (cardFields.estimateDays && item.estimateDays !== null) ||
-    (cardFields.startDate && Boolean(item.startDate)) ||
-    (cardFields.dueDate && Boolean(item.dueDate)) ||
-    (cardFields.childProgress && Boolean(item.childProgress)) ||
-    customChips.length > 0;
+  const { overdue, customChips, showBadges } = getCardBadgeInfo(
+    item,
+    statusCategory,
+    todayIso,
+    cardFields,
+    customFields,
+  );
 
   return (
     <article
@@ -787,25 +778,7 @@ function Card({
               <TooltipContent>预估人天：{item.estimateDays} 天</TooltipContent>
             </Tooltip>
           )}
-          {cardFields.startDate && item.startDate && (
-            <Tooltip>
-              <TooltipTrigger render={<span className="board-chip board-chip-schedule" />}>
-                {item.dueDate ? `${item.startDate} ~ ${item.dueDate}` : `始 ${item.startDate}`}
-              </TooltipTrigger>
-              <TooltipContent>
-                计划开始：{item.startDate}
-                {item.dueDate ? `，截止：${item.dueDate}` : ''}
-              </TooltipContent>
-            </Tooltip>
-          )}
-          {cardFields.dueDate && item.dueDate && (
-            <span
-              className={overdue ? 'board-card-due board-card-due-overdue' : 'board-card-due'}
-              data-overdue={overdue ? 'true' : undefined}
-            >
-              {overdue ? `已逾期 · ${item.dueDate}` : item.dueDate}
-            </span>
-          )}
+          <CardScheduleBadges item={item} cardFields={cardFields} overdue={overdue} withTooltip />
           {cardFields.childProgress && item.childProgress && (
             <Tooltip>
               <TooltipTrigger
@@ -877,22 +850,13 @@ function BoardCardOverlay({
   customFields: CustomFieldDef[];
 }) {
   const short = `${project.code}-${item.number}`;
-  const overdue = isCardOverdue(item.dueDate, statusCategory, todayIso);
-  const customChips = customFields
-    .filter((def) => def.enabled && def.showInBoard && (cardFields.customFields[def.id] ?? true))
-    .map((def) => ({
-      def,
-      display: formatCustomFieldDisplay(def, item.customFields?.[def.id]),
-    }))
-    .filter((entry) => entry.display.length > 0);
-  const showBadges =
-    cardFields.type ||
-    cardFields.priority ||
-    (cardFields.estimateDays && item.estimateDays !== null) ||
-    (cardFields.startDate && Boolean(item.startDate)) ||
-    (cardFields.dueDate && Boolean(item.dueDate)) ||
-    (cardFields.childProgress && Boolean(item.childProgress)) ||
-    customChips.length > 0;
+  const { overdue, customChips, showBadges } = getCardBadgeInfo(
+    item,
+    statusCategory,
+    todayIso,
+    cardFields,
+    customFields,
+  );
 
   return (
     <div className="board-card board-card-overlay" data-testid="board-drag-overlay">
@@ -921,19 +885,7 @@ function BoardCardOverlay({
           {cardFields.estimateDays && item.estimateDays !== null && (
             <span className="board-chip board-chip-estimate">{formatDays(item.estimateDays)}天</span>
           )}
-          {cardFields.startDate && item.startDate && (
-            <span className="board-chip board-chip-schedule">
-              {item.dueDate ? `${item.startDate} ~ ${item.dueDate}` : `始 ${item.startDate}`}
-            </span>
-          )}
-          {cardFields.dueDate && item.dueDate && (
-            <span
-              className={overdue ? 'board-card-due board-card-due-overdue' : 'board-card-due'}
-              data-overdue={overdue ? 'true' : undefined}
-            >
-              {overdue ? `已逾期 · ${item.dueDate}` : item.dueDate}
-            </span>
-          )}
+          <CardScheduleBadges item={item} cardFields={cardFields} overdue={overdue} withTooltip={false} />
           {cardFields.childProgress && item.childProgress && (
             <span className="board-chip board-chip-progress">
               {item.childProgress.completed}/{item.childProgress.total}

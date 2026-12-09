@@ -448,23 +448,6 @@
   background: var(--ws-surface-hover);
 }
 
-.work-cell-date {
-  height: 28px;
-  padding: 0 6px;
-  border: 1px solid transparent;
-  border-radius: var(--ws-radius-sm);
-  background: transparent;
-  color: var(--ws-text);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-.work-cell-date:hover,
-.work-cell-date:focus-visible {
-  border-color: var(--ws-border-strong);
-  background: var(--ws-surface);
-}
-
 .work-cell-date-text {
   color: var(--ws-text-secondary);
   font-variant-numeric: tabular-nums;
