@@ -11,13 +11,17 @@ export const PopoverTitle = PopoverPrimitive.Title;
 export const PopoverDescription = PopoverPrimitive.Description;
 
 export type PopoverContentProps = PopoverPrimitive.Popup.Props &
-  Pick<PopoverPrimitive.Positioner.Props, 'side' | 'sideOffset' | 'align' | 'alignOffset' | 'collisionPadding'> & {
+  Pick<
+    PopoverPrimitive.Positioner.Props,
+    'anchor' | 'side' | 'sideOffset' | 'align' | 'alignOffset' | 'collisionPadding'
+  > & {
     positionerClassName?: string;
   };
 
 export function PopoverContent({
   className,
   positionerClassName,
+  anchor,
   side = 'bottom',
   sideOffset = 6,
   align = 'start',
@@ -29,6 +33,7 @@ export function PopoverContent({
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Positioner
+        anchor={anchor}
         side={side}
         sideOffset={sideOffset}
         align={align}

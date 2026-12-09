@@ -12,16 +12,19 @@ export type CalendarProps = DayPickerProps;
 export function Calendar({
   className,
   classNames,
-  showOutsideDays = true,
+  showOutsideDays,
+  numberOfMonths,
   locale = zhCN,
   weekStartsOn = 1,
   ...props
 }: CalendarProps) {
+  const resolvedShowOutsideDays = showOutsideDays ?? (numberOfMonths === undefined || numberOfMonths <= 1);
   return (
     <DayPicker
       locale={locale}
       weekStartsOn={weekStartsOn}
-      showOutsideDays={showOutsideDays}
+      numberOfMonths={numberOfMonths}
+      showOutsideDays={resolvedShowOutsideDays}
       formatters={{
         formatCaption: (month) => format(month, 'yyyy年M月', { locale: zhCN }),
         ...props.formatters,
@@ -33,7 +36,7 @@ export function Calendar({
       }}
       className={cn('p-1 text-foreground select-none', className)}
       classNames={{
-        root: 'relative w-fit',
+        root: 'relative mx-auto w-fit',
         months: 'relative flex flex-col gap-4 sm:flex-row',
         month: 'flex flex-col gap-2',
         month_caption: 'relative flex h-8 items-center justify-center px-8',
@@ -48,9 +51,9 @@ export function Calendar({
         weekday: 'w-8 py-1 text-center text-[11px] font-medium text-muted-foreground',
         weeks: 'flex flex-col gap-0.5',
         week: 'flex w-full',
-        day: 'relative p-0 text-center text-[13px] focus-within:relative focus-within:z-20',
+        day: 'relative size-8 p-0 text-center text-[13px] focus-within:relative focus-within:z-20',
         day_button:
-          'inline-flex size-8 cursor-pointer items-center justify-center rounded-[var(--ws-radius-sm)] text-[13px] font-normal text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ws-primary)]',
+          'inline-flex size-8 cursor-pointer items-center justify-center rounded-[var(--ws-radius-sm)] text-[13px] font-normal text-foreground transition-colors hover:bg-muted focus-visible:rounded-[var(--ws-radius-sm)] focus-visible:outline-none focus-visible:shadow-[var(--ws-focus-ring)]',
         selected:
           '[&:not(.rdp-range-middle)>button]:bg-[var(--ws-primary)] [&>button]:font-medium [&:not(.rdp-range-middle)>button]:text-white [&:not(.rdp-range-middle)>button]:hover:bg-[var(--ws-primary-hover)]',
         range_start:
@@ -60,7 +63,7 @@ export function Calendar({
         range_middle:
           'rdp-range-middle bg-[var(--ws-primary-soft)] [&>button]:rounded-none [&>button]:bg-transparent [&>button]:text-[var(--ws-primary-hover)]! [&>button]:hover:bg-[var(--ws-primary-soft)]',
         today:
-          '[&>button]:font-semibold [&>button]:text-[var(--ws-primary)] [&>button]:ring-1 [&>button]:ring-[var(--ws-primary)]/40',
+          '[&>button]:font-semibold [&>button]:text-[var(--ws-primary)] [&:not(.rdp-range-middle)>button]:ring-1 [&:not(.rdp-range-middle)>button]:ring-[var(--ws-primary)]/40 [&.rdp-range-middle>button]:rounded-[var(--ws-radius-sm)] [&.rdp-range-middle>button]:ring-1 [&.rdp-range-middle>button]:ring-inset [&.rdp-range-middle>button]:ring-[var(--ws-primary)]/45',
         outside: '[&>button]:text-muted-foreground',
         disabled: '[&>button]:pointer-events-none [&>button]:opacity-40',
         hidden: 'invisible',
