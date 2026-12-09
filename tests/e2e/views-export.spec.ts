@@ -66,7 +66,7 @@ test('isolates personal views, restricts team edits, falls back after deletion, 
     await page.getByLabel('当前视图名称').fill('全组例会更新');
     const updateResp = page.waitForResponse((res) => res.request().method() === 'POST');
     await page.getByRole('button', { name: '更新当前视图' }).click();
-    await (await updateResp).finished();
+    await updateResp;
     await expect(adminViewsBtn).toHaveAttribute('aria-expanded', 'false');
     await expect
       .poll(async () => {

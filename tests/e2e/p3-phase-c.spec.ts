@@ -469,6 +469,7 @@ test('C3 我的工作台：登录后默认进项目页、顶部与面包屑导�
   // 5. Inline status change obeys Stage B transition rules
   const statusSelectB = page.getByRole('combobox', { name: `修改 ${projB.code}-${reqB.number} 状态`, exact: true });
   await statusSelectB.click();
+  await expect(page.getByRole('option').first()).toBeVisible();
   const optionLabels = await page.getByRole('option').allInnerTexts();
   expect(optionLabels).toContain('待评估');
   expect(optionLabels).toContain('待开发');
