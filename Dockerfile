@@ -21,6 +21,7 @@ COPY db/migrations ./db/migrations
 COPY src/shared ./src/shared
 COPY src/server ./src/server
 COPY scripts/bootstrap-admin.ts ./scripts/bootstrap-admin.ts
+COPY scripts/db-migrate.ts ./scripts/db-migrate.ts
 USER node
 CMD ["npm", "run", "db:migrate"]
 
