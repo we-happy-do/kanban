@@ -1329,3 +1329,43 @@ describe('CI 速度与测试隔离棘轮守卫', () => {
     }
   });
 });
+
+describe('PR Commit 卫生三道卡点守卫', () => {
+  it('enforces_pr_commit_hygiene_across_npm_pre_push_and_ci', () => {
+    const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as {
+      scripts?: Record<string, string>;
+    };
+    expect(pkg.scripts?.['check:pr-commits'], 'package.json 必须保留 check:pr-commits 唯一校验入口').toBe(
+      'tsx scripts/check-pr-commits.ts',
+    );
+
+    const prePushPath = path.join(REPO_ROOT, '.husky/pre-push');
+    expect(existsSync(prePushPath), '.husky/pre-push 必须存在，在推送特性分支前拦截未整理的过程提交').toBe(true);
+    const prePushContent = readFileSync(prePushPath, 'utf8');
+    expect(prePushContent).toContain('npm run check:pr-commits');
+
+    const ciDoc = parseYaml(readFileSync(path.join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8')) as {
+      jobs?: Record<
+        string,
+        {
+          steps?: Array<{
+            if?: string;
+            run?: string;
+          }>;
+        }
+      >;
+    };
+    const staticSteps = ciDoc.jobs?.['static-and-unit']?.steps ?? [];
+    const prCommitStep = staticSteps.find(
+      (step) =>
+        typeof step.if === 'string' &&
+        step.if.includes("github.event_name == 'pull_request'") &&
+        typeof step.run === 'string' &&
+        step.run.includes('npm run check:pr-commits'),
+    );
+    expect(
+      prCommitStep,
+      '.github/workflows/ci.yml 的 static-and-unit job 必须在 pull_request 事件执行 npm run check:pr-commits',
+    ).toBeDefined();
+  });
+});
