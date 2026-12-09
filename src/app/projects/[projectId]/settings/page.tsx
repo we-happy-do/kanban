@@ -259,27 +259,29 @@ export default async function SettingsPage({
                             ))}
                           </select>
                         </label>
-                        <span
-                          className="ws-status-pill"
-                          data-category={s.category}
-                          data-status-color={resolveStatusColor(s.color, s.category)}
-                        >
+                        <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-center">
                           <span
-                            className="ws-status-dot"
+                            className="ws-status-pill"
+                            data-category={s.category}
                             data-status-color={resolveStatusColor(s.color, s.category)}
-                            aria-hidden="true"
-                          />
-                          {categoryNames[s.category]}
-                        </span>
+                          >
+                            <span
+                              className="ws-status-dot"
+                              data-status-color={resolveStatusColor(s.color, s.category)}
+                              aria-hidden="true"
+                            />
+                            {categoryNames[s.category]}
+                          </span>
+                          {itemTypeSchema.options
+                            .filter((type) => workflow.typeDefaults[type] === s.id)
+                            .map((type) => (
+                              <span key={type} className="app-chip app-chip-primary">
+                                {typeLabels[type]}默认
+                              </span>
+                            ))}
+                          {!s.enabled && <span className="app-chip app-chip-muted">已停用</span>}
+                        </div>
                         <StatusTypeFields key={s.applicableTypes.join()} types={s.applicableTypes} />
-                        {itemTypeSchema.options
-                          .filter((type) => workflow.typeDefaults[type] === s.id)
-                          .map((type) => (
-                            <span key={type} className="app-chip app-chip-primary">
-                              {typeLabels[type]}默认
-                            </span>
-                          ))}
-                        {!s.enabled && <span className="app-chip app-chip-muted">已停用</span>}
                         <button type="submit" className="ws-btn">
                           保存名称
                         </button>

@@ -103,7 +103,7 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
               );
             }}
           >
-            <label className="app-field">
+            <label className="app-field mgmt-field-compact">
               <span className="app-label">{typeLabels[type]}默认状态</span>
               <select
                 name="defaultStatus"
@@ -304,7 +304,7 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
               <DialogHeader>
                 <DialogTitle>应用模板「{preview.templateName}」</DialogTitle>
               </DialogHeader>
-              <div className="ws-dialog-body mgmt-workflow">
+              <div className="ws-dialog-body mgmt-workflow" tabIndex={0}>
                 {previewError && (
                   <p role="alert" className="ws-alert m-0">
                     {previewError}
@@ -384,7 +384,7 @@ function PreviewList({ title, values }: { title: string; values: string[] }) {
     <div>
       <h3 className="app-card-title">{title}</h3>
       {values.length ? (
-        <ul>
+        <ul className="my-1 list-disc space-y-1 pl-5 text-[13px]">
           {values.map((value, index) => (
             <li key={`${index}:${value}`}>{value}</li>
           ))}

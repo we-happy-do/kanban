@@ -62,7 +62,7 @@ export default async function TokensPage({ params }: { params: Promise<{ project
             <span className="app-card-meta">共 {tokens.length} 条记录</span>
           </div>
           <div className="ws-scroll-x">
-            <table className="app-table">
+            <table className="app-table min-w-[680px]">
               <thead>
                 <tr>
                   <th>名称</th>
@@ -83,17 +83,19 @@ export default async function TokensPage({ params }: { params: Promise<{ project
                 ) : (
                   tokens.map((t) => (
                     <tr key={t.id}>
-                      <th scope="row">{t.name}</th>
+                      <th scope="row" className="whitespace-nowrap">
+                        {t.name}
+                      </th>
                       <td>
                         <span className={t.allowComments ? 'app-chip app-chip-primary' : 'app-chip app-chip-muted'}>
                           {t.allowComments ? '含评论' : '仅元数据'}
                         </span>
                       </td>
-                      <td>{t.issuedBy}</td>
-                      <td>
+                      <td className="whitespace-nowrap">{t.issuedBy}</td>
+                      <td className="whitespace-nowrap">
                         <LocalTime value={t.createdAt.toISOString()} />
                       </td>
-                      <td>
+                      <td className="whitespace-nowrap">
                         <LocalTime value={t.expiresAt.toISOString()} />
                       </td>
                       <td>

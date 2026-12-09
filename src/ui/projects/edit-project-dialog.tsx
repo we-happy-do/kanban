@@ -107,7 +107,7 @@ export function EditProjectDialog({
                   <X size={15} strokeWidth={1.75} aria-hidden="true" />
                 </button>
               </DialogHeader>
-              <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
+              <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-5 py-4" tabIndex={0}>
                 <div className="flex items-center justify-between rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-bg)] px-3 py-2 text-xs">
                   <span className="text-[var(--ws-text-secondary)]">项目代号（创建后不可修改）</span>
                   <span className="ws-project-code">{project.code}</span>

@@ -178,7 +178,7 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
             return (
               <li
                 key={project.id}
-                className={`project-card relative overflow-hidden before:hidden ${project.archivedAt ? 'opacity-85' : ''}`}
+                className={`project-card relative overflow-hidden before:hidden ${project.archivedAt ? 'bg-[var(--ws-surface-subtle)]' : ''}`}
               >
                 <div
                   className={`absolute inset-x-0 top-0 h-[3px] ${resolveProjectColorBgClass(project.color)}`}
