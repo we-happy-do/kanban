@@ -16,6 +16,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm run test:unit",
     "check:pr-commits": "tsx scripts/check-pr-commits.ts",
+    "check:pr-ui-evidence": "tsx scripts/check-pr-ui-evidence.ts",
     "prepare": "node .husky/install.mjs",
     "admin:bootstrap": "tsx scripts/bootstrap-admin.ts",
     "admin:reset-password": "tsx scripts/reset-admin-password.ts",
