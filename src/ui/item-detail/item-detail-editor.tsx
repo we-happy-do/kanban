@@ -659,7 +659,7 @@ export function ItemDetailEditor({
               key={`edit-${item.id}:${item.version}`}
               noValidate
               onSubmit={handleSave}
-              className="app-card item-detail-main max-[900px]:-order-3"
+              className={`app-card item-detail-main max-[900px]:-order-3${mode === 'drawer' ? ' overflow-visible' : ''}`}
             >
               <div className="app-card-header">
                 <h2 className="app-card-title">内容详情</h2>
@@ -698,7 +698,9 @@ export function ItemDetailEditor({
                   onPreviewImage={setPreviewImage}
                 />
               </div>
-              <div className="app-card-footer">
+              <div
+                className={mode === 'drawer' ? 'app-card-footer sticky bottom-0 z-10 bg-card/95' : 'app-card-footer'}
+              >
                 {savedNotice && !error ? (
                   <span role="status" className="item-detail-hint">
                     {savedNotice}
@@ -706,7 +708,7 @@ export function ItemDetailEditor({
                 ) : (
                   <span className="item-detail-hint">修改后点击保存立即同步团队视图</span>
                 )}
-                <button type="submit" className="ws-btn ws-btn-primary" disabled={pending}>
+                <button type="submit" className="ws-btn ws-btn-primary h-[38px] px-4 text-sm" disabled={pending}>
                   保存工作项
                 </button>
               </div>

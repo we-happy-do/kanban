@@ -129,7 +129,7 @@ function ItemDetailDrawerPanel({
         role="dialog"
         aria-modal="true"
         aria-labelledby={headingId}
-        className="item-drawer-panel overflow-y-auto overflow-x-hidden bg-background max-md:w-screen max-md:border-l-0"
+        className="item-drawer-panel w-[min(900px,92vw)] max-w-none overflow-x-hidden overflow-y-auto rounded-l-xl bg-background max-md:w-screen max-md:rounded-none max-md:border-l-0"
       >
         <header className="item-drawer-header">
           <div className="item-drawer-header-left">

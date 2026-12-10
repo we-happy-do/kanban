@@ -1,0 +1,173 @@
+'use client';
+
+import {
+  AlertTriangle,
+  Calendar,
+  FileText,
+  GitBranch,
+  History,
+  KeyRound,
+  ListPlus,
+  SlidersHorizontal,
+  Users,
+} from 'lucide-react';
+import Link from 'next/link';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+
+export type SettingsNavIcon =
+  'general' | 'iterations' | 'statuses' | 'fields' | 'templates' | 'members' | 'tokens' | 'audit' | 'danger';
+
+export type SettingsNavItem = {
+  id: string;
+  label: string;
+  icon: SettingsNavIcon;
+  badge?: number;
+  tone?: 'default' | 'danger';
+  href?: string;
+};
+
+export type SettingsNavShellProps = {
+  items: SettingsNavItem[];
+  initialSectionId?: string;
+  autoScrollSectionId?: string;
+  children: ReactNode;
+};
+
+const iconMap: Record<SettingsNavIcon, typeof SlidersHorizontal> = {
+  general: SlidersHorizontal,
+  iterations: Calendar,
+  statuses: GitBranch,
+  fields: ListPlus,
+  templates: FileText,
+  members: Users,
+  tokens: KeyRound,
+  audit: History,
+  danger: AlertTriangle,
+};
+
+export function SettingsNavShell({ items, initialSectionId, autoScrollSectionId, children }: SettingsNavShellProps) {
+  const anchorIdsKey = items
+    .filter((item) => !item.href)
+    .map((item) => item.id)
+    .join(',');
+  const anchorIds = useMemo(() => (anchorIdsKey ? anchorIdsKey.split(',') : []), [anchorIdsKey]);
+  const firstId = anchorIds[0] ?? '';
+  const [activeId, setActiveId] = useState<string>(initialSectionId ?? firstId);
+
+  useEffect(() => {
+    if (!autoScrollSectionId) return;
+    const target = document.getElementById(autoScrollSectionId);
+    if (target) {
+      target.scrollIntoView({ behavior: 'auto', block: 'start' });
+    }
+  }, [autoScrollSectionId]);
+
+  useEffect(() => {
+    const elements = anchorIds.map((id) => document.getElementById(id)).filter((el): el is HTMLElement => el !== null);
+    if (elements.length === 0) return;
+
+    const visibleIds = new Set<string>();
+    const pickActive = () => {
+      const atBottom = window.innerHeight + window.scrollY >= Math.max(document.documentElement.scrollHeight - 24, 0);
+      if (atBottom && elements.length > 0) {
+        const lastId = elements[elements.length - 1]?.id;
+        if (lastId) {
+          setActiveId(lastId);
+          return;
+        }
+      }
+      for (const id of anchorIds) {
+        if (visibleIds.has(id)) {
+          setActiveId(id);
+          return;
+        }
+      }
+    };
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const id = entry.target.id;
+          if (!id) continue;
+          if (entry.isIntersecting) visibleIds.add(id);
+          else visibleIds.delete(id);
+        }
+        pickActive();
+      },
+      { rootMargin: '-80px 0px -55% 0px', threshold: 0 },
+    );
+
+    for (const el of elements) {
+      observer.observe(el);
+    }
+    window.addEventListener('scroll', pickActive, { passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', pickActive);
+    };
+  }, [anchorIds]);
+
+  function scrollToSection(id: string) {
+    setActiveId(id);
+    const target = document.getElementById(id);
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
+  return (
+    <div className="mx-auto grid w-full max-w-[1160px] grid-cols-1 items-start gap-7 px-5 py-6 lg:grid-cols-[240px_minmax(0,1fr)]">
+      <nav
+        aria-label="项目设置分组导航"
+        className="flex gap-1.5 overflow-x-auto pb-1 lg:sticky lg:top-6 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0"
+      >
+        {items.map((item, idx) => {
+          const Icon = iconMap[item.icon];
+          const isDanger = item.tone === 'danger';
+          const isActive = !item.href && activeId === item.id;
+          const showDivider = isDanger && idx > 0;
+          const baseClass = `inline-flex h-[42px] shrink-0 items-center justify-between gap-2.5 rounded-[var(--ws-radius-sm)] px-3 text-sm font-medium transition-colors lg:w-full ${
+            isDanger
+              ? isActive
+                ? 'bg-[var(--ws-danger-bg)] text-[var(--ws-danger-fg)] font-semibold'
+                : 'text-[var(--ws-danger-fg)] hover:bg-[var(--ws-danger-bg)]'
+              : isActive
+                ? 'bg-[var(--ws-primary-soft)] text-[var(--ws-primary)] font-semibold'
+                : 'text-[var(--ws-text-secondary)] hover:bg-muted hover:text-foreground'
+          }`;
+
+          return (
+            <div key={item.id} className={showDivider ? 'lg:mt-2 lg:border-t lg:border-border lg:pt-2' : undefined}>
+              {item.href ? (
+                <Link href={item.href} className={`${baseClass} no-underline`}>
+                  <span className="inline-flex items-center gap-2.5">
+                    <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </span>
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  aria-current={isActive ? 'location' : undefined}
+                  onClick={() => scrollToSection(item.id)}
+                  className={`${baseClass} cursor-pointer border-0 bg-transparent text-left`}
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </span>
+                  {typeof item.badge === 'number' && (
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground tabular-nums">
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </nav>
+      <div className="min-w-0">{children}</div>
+    </div>
+  );
+}

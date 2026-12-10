@@ -34,9 +34,12 @@ export default async function ItemPage({
   return (
     <div className="ws-page">
       <header className="app-subbar">
-        <div className="app-subbar-inner">
+        <div className="app-subbar-inner min-h-[56px]">
           <div className="app-subbar-left">
-            <Link href={`/projects/${projectId}?scope=${scopeValue}`} className="app-subbar-back">
+            <Link
+              href={`/projects/${projectId}?scope=${scopeValue}`}
+              className="app-subbar-back min-h-[36px] px-3 text-sm"
+            >
               ← 返回{scopeLabel}
             </Link>
             <span className="app-subbar-sep" aria-hidden="true">

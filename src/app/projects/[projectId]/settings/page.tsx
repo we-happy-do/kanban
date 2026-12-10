@@ -11,6 +11,7 @@ import { ItemTemplatesPanel } from '@/ui/settings/item-templates-panel';
 import { DatePicker } from '@/ui/date/date-picker';
 import { ProjectDangerPanel } from '@/ui/settings/project-danger-panel';
 import { ProjectGeneralPanel } from '@/ui/settings/project-general-panel';
+import { SettingsNavShell, type SettingsNavItem } from '@/ui/settings/settings-nav-shell';
 import { WorkflowSettingsPanel } from '@/ui/settings/workflow-settings-panel';
 import { StatusTypeFields } from '@/ui/workspace/status-type-fields';
 import { IterationRolloverButton } from '@/ui/workspace/iteration-rollover-dialog';
@@ -71,6 +72,17 @@ export default async function SettingsPage({
     : statuses;
   const activeMembersCount = members.filter((m) => m.active).length;
   const projectArchived = Boolean(project.archivedAt);
+  const navItems: SettingsNavItem[] = [
+    { id: 'settings-general', label: '基本信息', icon: 'general' },
+    { id: 'settings-iterations', label: '迭代管理', icon: 'iterations' },
+    { id: 'settings-statuses', label: '状态管理', icon: 'statuses' },
+    { id: 'settings-members', label: '项目成员', icon: 'members', badge: activeMembersCount },
+    { id: 'settings-workflow', label: '工作流与审计', icon: 'audit' },
+    { id: 'project-custom-fields', label: '自定义字段', icon: 'fields' },
+    { id: 'settings-templates', label: '工作项模板', icon: 'templates' },
+    { id: 'settings-tokens', label: '只读 API 令牌', icon: 'tokens', href: `/projects/${projectId}/settings/tokens` },
+    { id: 'settings-danger', label: '危险操作', icon: 'danger', tone: 'danger' },
+  ];
 
   const iterationFields = (i?: Iteration) => {
     const prefix = i ? `iter-${i.id}` : 'iter-new';
@@ -117,311 +129,332 @@ export default async function SettingsPage({
   return (
     <div className="ws-page">
       <header className="app-subbar">
-        <div className="app-subbar-inner">
+        <div className="app-subbar-inner min-h-[56px] max-w-[1160px]">
           <div className="app-subbar-left">
-            <Link href={`/projects/${projectId}`} className="app-subbar-back">
+            <Link href={`/projects/${projectId}`} className="app-subbar-back min-h-[36px] px-3 text-sm">
               ← 返回项目
             </Link>
             <span className="app-subbar-sep" aria-hidden="true">
               /
             </span>
-            <h1 className="app-subbar-title">{project.name} · 项目设置</h1>
+            <h1 className="app-subbar-title text-base">{project.name} · 项目设置</h1>
             <span className="ws-project-code">{project.code}</span>
             {projectArchived && <span className="app-chip app-chip-warn">已归档</span>}
           </div>
           <div className="app-subbar-right">
-            <Link href={`/projects/${projectId}/settings/tokens`} className="ws-btn">
+            <Link href={`/projects/${projectId}/settings/tokens`} className="ws-btn min-h-[36px] px-3.5 text-sm">
               管理 AI 只读令牌
             </Link>
           </div>
         </div>
       </header>
 
-      <main className="app-container">
-        {error && (
-          <p role="alert" className="ws-alert">
-            {error === 'conflict' ? '操作冲突：请检查管理员、状态或迭代限制。' : '无法保存，请检查输入和权限。'}
-          </p>
-        )}
+      <main className="w-full pb-12">
+        <SettingsNavShell
+          items={navItems}
+          initialSectionId={selectedType ? 'settings-statuses' : 'settings-general'}
+          autoScrollSectionId={selectedType ? 'settings-statuses' : undefined}
+        >
+          {error && (
+            <p role="alert" className="ws-alert mb-4">
+              {error === 'conflict' ? '操作冲突：请检查管理员、状态或迭代限制。' : '无法保存，请检查输入和权限。'}
+            </p>
+          )}
 
-        {projectArchived && (
-          <div role="status" className="app-status-banner app-status-banner-warn mb-4">
-            <span>该项目已归档，当前处于只读状态。如需修改配置或成员，请先在页面底部「恢复项目」。</span>
-          </div>
-        )}
+          {projectArchived && (
+            <div role="status" className="app-status-banner app-status-banner-warn mb-4">
+              <span>该项目已归档，当前处于只读状态。如需修改配置或成员，请先在页面底部「恢复项目」。</span>
+            </div>
+          )}
 
-        <div className="mgmt-stack">
-          <ProjectGeneralPanel project={project} />
+          <div className="mgmt-stack gap-6">
+            <div id="settings-general" className="scroll-mt-20">
+              <ProjectGeneralPanel project={project} />
+            </div>
 
-          <fieldset disabled={projectArchived} className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0">
-            <section className="app-card">
-              <div className="app-card-header">
-                <h2 className="app-card-title">迭代</h2>
-                <span className="app-card-meta">共 {iterations.length} 个迭代</span>
-              </div>
-              <div className="app-card-body">
-                <div className="mgmt-create-strip">
-                  <form action={action('iteration')} className="app-inline-form">
-                    {iterationFields()}
-                    <button type="submit" className="ws-btn ws-btn-primary">
-                      新建迭代
-                    </button>
-                  </form>
+            <fieldset disabled={projectArchived} className="m-0 flex min-w-0 flex-col gap-6 border-0 p-0">
+              <section id="settings-iterations" className="app-card scroll-mt-20">
+                <div className="app-card-header">
+                  <h2 className="app-card-title">迭代</h2>
+                  <span className="app-card-meta">共 {iterations.length} 个迭代</span>
                 </div>
-                <ul className="mgmt-list">
-                  {iterations.length === 0 ? (
-                    <li className="mgmt-empty-row">暂无迭代，可在上方创建第一个迭代。</li>
-                  ) : (
-                    iterations.map((i) => (
-                      <li
-                        key={i.id}
-                        className={i.archivedAt ? 'mgmt-row mgmt-row-muted items-end' : 'mgmt-row items-end'}
-                      >
-                        <form action={action('iteration', i.id)} className="app-inline-form mgmt-inline-edit">
-                          {iterationFields(i)}
-                          <button type="submit" className="ws-btn">
-                            保存迭代
-                          </button>
-                        </form>
-                        <div className="mgmt-actions">
-                          {i.archivedAt && <span className="app-chip app-chip-warn">已归档</span>}
-                          {!i.archivedAt && (
-                            <IterationRolloverButton
-                              projectId={projectId}
-                              projectCode={project.code}
-                              iterationId={i.id}
-                              iterationName={i.name}
-                            />
-                          )}
-                          <form action={action(i.archivedAt ? 'unarchive-iteration' : 'archive-iteration', i.id)}>
+                <div className="app-card-body">
+                  <div className="mgmt-create-strip">
+                    <form action={action('iteration')} className="app-inline-form">
+                      {iterationFields()}
+                      <button type="submit" className="ws-btn ws-btn-primary">
+                        新建迭代
+                      </button>
+                    </form>
+                  </div>
+                  <ul className="mgmt-list">
+                    {iterations.length === 0 ? (
+                      <li className="mgmt-empty-row">暂无迭代，可在上方创建第一个迭代。</li>
+                    ) : (
+                      iterations.map((i) => (
+                        <li
+                          key={i.id}
+                          className={i.archivedAt ? 'mgmt-row mgmt-row-muted items-end' : 'mgmt-row items-end'}
+                        >
+                          <form action={action('iteration', i.id)} className="app-inline-form mgmt-inline-edit">
+                            {iterationFields(i)}
                             <button type="submit" className="ws-btn">
-                              {i.archivedAt ? '取消归档迭代' : '归档迭代'}
+                              保存迭代
                             </button>
                           </form>
-                        </div>
-                      </li>
-                    ))
-                  )}
-                </ul>
-              </div>
-            </section>
+                          <div className="mgmt-actions">
+                            {i.archivedAt && <span className="app-chip app-chip-warn">已归档</span>}
+                            {!i.archivedAt && (
+                              <IterationRolloverButton
+                                projectId={projectId}
+                                projectCode={project.code}
+                                iterationId={i.id}
+                                iterationName={i.name}
+                              />
+                            )}
+                            <form action={action(i.archivedAt ? 'unarchive-iteration' : 'archive-iteration', i.id)}>
+                              <button type="submit" className="ws-btn">
+                                {i.archivedAt ? '取消归档迭代' : '归档迭代'}
+                              </button>
+                            </form>
+                          </div>
+                        </li>
+                      ))
+                    )}
+                  </ul>
+                </div>
+              </section>
 
-            <section className="app-card">
-              <div className="app-card-header">
-                <h2 className="app-card-title" id="project-statuses">
-                  状态
-                </h2>
-                <span className="app-card-meta">
-                  共 {visibleStatuses.length} 个状态 · 按看板列顺序展示
-                  {selectedType ? '（切换至「全部」可调整列顺序）' : ''}
-                </span>
-              </div>
-              <div className="app-card-body">
-                <nav className="mgmt-workflow-types mgmt-status-filter" aria-label="按类型查看状态">
-                  <Link
-                    className="ws-btn"
-                    aria-current={selectedType ? undefined : 'true'}
-                    href={`/projects/${projectId}/settings#project-statuses`}
-                  >
-                    全部
-                  </Link>
-                  {itemTypeSchema.options.map((type) => (
+              <section id="settings-statuses" className="app-card scroll-mt-20">
+                <div className="app-card-header">
+                  <h2 className="app-card-title" id="project-statuses">
+                    状态
+                  </h2>
+                  <span className="app-card-meta">
+                    共 {visibleStatuses.length} 个状态 · 按看板列顺序展示
+                    {selectedType ? '（切换至「全部」可调整列顺序）' : ''}
+                  </span>
+                </div>
+                <div className="app-card-body">
+                  <nav className="mgmt-workflow-types mgmt-status-filter" aria-label="按类型查看状态">
                     <Link
                       className="ws-btn"
-                      key={type}
-                      aria-current={type === selectedType ? 'true' : undefined}
-                      href={`/projects/${projectId}/settings?statusType=${type}#project-statuses`}
+                      aria-current={selectedType ? undefined : 'true'}
+                      href={`/projects/${projectId}/settings#project-statuses`}
                     >
-                      {typeLabels[type]}
+                      全部
                     </Link>
-                  ))}
-                </nav>
-                <div className="mgmt-create-strip">
-                  <form action={action('status')} className="app-inline-form">
-                    <label className="app-field mgmt-field-grow">
-                      <span className="app-label">新状态名称</span>
-                      <input className="app-input" name="name" required maxLength={120} />
-                    </label>
-                    <label className="app-field mgmt-field-compact">
-                      <span className="app-label">状态语义</span>
-                      <select className="app-select" name="category">
-                        {statusCategorySchema.options.map((c) => (
-                          <option key={c} value={c}>
-                            {categoryNames[c]}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="app-field mgmt-field-compact">
-                      <span className="app-label">状态颜色</span>
-                      <select className="app-select" name="color" defaultValue="">
-                        <option value="">按语义默认</option>
-                        {statusColorOptions.map((c) => (
-                          <option key={c.value} value={c.value}>
-                            {c.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <StatusTypeFields types={selectedType ? [selectedType] : undefined} />
-                    <button type="submit" className="ws-btn ws-btn-primary">
-                      添加状态
-                    </button>
-                  </form>
-                </div>
-                <ol className="mgmt-list">
-                  {visibleStatuses.map((s) => (
-                    <li key={s.id} className={s.enabled ? 'mgmt-row items-end' : 'mgmt-row mgmt-row-muted items-end'}>
-                      <form action={action('status', s.id)} className="app-inline-form mgmt-inline-edit">
-                        <label className="app-field mgmt-field-grow">
-                          <span className="app-label">状态名</span>
-                          <input className="app-input" name="name" defaultValue={s.name} required maxLength={120} />
-                        </label>
-                        <label className="app-field mgmt-field-compact">
-                          <span className="app-label">颜色</span>
-                          <select className="app-select" name="color" defaultValue={s.color ?? ''}>
-                            <option value="">按语义默认</option>
-                            {statusColorOptions.map((c) => (
-                              <option key={c.value} value={c.value}>
-                                {c.label}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-center">
-                          <span
-                            className="ws-status-pill"
-                            data-category={s.category}
-                            data-status-color={resolveStatusColor(s.color, s.category)}
-                          >
+                    {itemTypeSchema.options.map((type) => (
+                      <Link
+                        className="ws-btn"
+                        key={type}
+                        aria-current={type === selectedType ? 'true' : undefined}
+                        href={`/projects/${projectId}/settings?statusType=${type}#project-statuses`}
+                      >
+                        {typeLabels[type]}
+                      </Link>
+                    ))}
+                  </nav>
+                  <div className="mgmt-create-strip">
+                    <form action={action('status')} className="app-inline-form">
+                      <label className="app-field mgmt-field-grow">
+                        <span className="app-label">新状态名称</span>
+                        <input className="app-input" name="name" required maxLength={120} />
+                      </label>
+                      <label className="app-field mgmt-field-compact">
+                        <span className="app-label">状态语义</span>
+                        <select className="app-select" name="category">
+                          {statusCategorySchema.options.map((c) => (
+                            <option key={c} value={c}>
+                              {categoryNames[c]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="app-field mgmt-field-compact">
+                        <span className="app-label">状态颜色</span>
+                        <select className="app-select" name="color" defaultValue="">
+                          <option value="">按语义默认</option>
+                          {statusColorOptions.map((c) => (
+                            <option key={c.value} value={c.value}>
+                              {c.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <StatusTypeFields types={selectedType ? [selectedType] : undefined} />
+                      <button type="submit" className="ws-btn ws-btn-primary">
+                        添加状态
+                      </button>
+                    </form>
+                  </div>
+                  <ol className="mgmt-list">
+                    {visibleStatuses.map((s) => (
+                      <li
+                        key={s.id}
+                        className={
+                          s.enabled
+                            ? 'mgmt-row min-h-[56px] items-end py-3.5'
+                            : 'mgmt-row mgmt-row-muted min-h-[56px] items-end py-3.5'
+                        }
+                      >
+                        <form action={action('status', s.id)} className="app-inline-form mgmt-inline-edit">
+                          <label className="app-field mgmt-field-grow">
+                            <span className="app-label">状态名</span>
+                            <input className="app-input" name="name" defaultValue={s.name} required maxLength={120} />
+                          </label>
+                          <label className="app-field mgmt-field-compact">
+                            <span className="app-label">颜色</span>
+                            <select className="app-select" name="color" defaultValue={s.color ?? ''}>
+                              <option value="">按语义默认</option>
+                              {statusColorOptions.map((c) => (
+                                <option key={c.value} value={c.value}>
+                                  {c.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-center">
                             <span
-                              className="ws-status-dot"
+                              className="ws-status-pill"
+                              data-category={s.category}
                               data-status-color={resolveStatusColor(s.color, s.category)}
-                              aria-hidden="true"
-                            />
-                            {categoryNames[s.category]}
-                          </span>
-                          {itemTypeSchema.options
-                            .filter((type) => workflow.typeDefaults[type] === s.id)
-                            .map((type) => (
-                              <span key={type} className="app-chip app-chip-primary">
-                                {typeLabels[type]}默认
-                              </span>
-                            ))}
-                          {!s.enabled && <span className="app-chip app-chip-muted">已停用</span>}
-                        </div>
-                        <StatusTypeFields key={s.applicableTypes.join()} types={s.applicableTypes} />
-                        <button type="submit" className="ws-btn">
-                          保存名称
-                        </button>
-                      </form>
-                      <form className="mgmt-actions">
-                        <button
-                          className="ws-btn"
-                          formAction={action('status-up', s.id)}
-                          disabled={Boolean(selectedType) || s.id === statuses[0]?.id}
-                          title={selectedType ? '切换至全部状态以调整列顺序' : undefined}
-                        >
-                          上移
-                        </button>
-                        <button
-                          className="ws-btn"
-                          formAction={action('status-down', s.id)}
-                          disabled={Boolean(selectedType) || s.id === statuses.at(-1)?.id}
-                          title={selectedType ? '切换至全部状态以调整列顺序' : undefined}
-                        >
-                          下移
-                        </button>
-                        <button
-                          className="ws-btn"
-                          formAction={action(s.enabled ? 'status-disable' : 'status-enable', s.id)}
-                          disabled={Object.values(workflow.typeDefaults).includes(s.id)}
-                        >
-                          {s.enabled ? '停用状态' : '启用状态'}
-                        </button>
-                        {s.category === 'unstarted' &&
-                          s.enabled &&
-                          !s.isDefault &&
-                          s.applicableTypes.includes('task') && (
-                            <button className="ws-btn" formAction={action('status-default', s.id)}>
-                              设为默认
-                            </button>
-                          )}
-                      </form>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            </section>
-
-            <section className="app-card">
-              <div className="app-card-header">
-                <h2 className="app-card-title">成员</h2>
-                <span className="app-card-meta">共 {activeMembersCount} 位有效成员</span>
-              </div>
-              <div className="app-card-body">
-                <div className="mgmt-create-strip">
-                  <form action={action('member-add')} className="app-inline-form">
-                    <label className="app-field mgmt-field-grow">
-                      <span className="app-label">成员登录名</span>
-                      <input className="app-input" name="login" maxLength={120} required />
-                    </label>
-                    <button type="submit" className="ws-btn ws-btn-primary">
-                      添加成员
-                    </button>
-                  </form>
-                </div>
-                <ul className="mgmt-list">
-                  {members.map((m) => {
-                    const roleLabel = m.active ? (m.role === 'admin' ? '项目管理员' : '成员') : '已退出';
-                    return (
-                      <li key={m.id} className={m.active ? 'mgmt-row' : 'mgmt-row mgmt-row-muted'}>
-                        <div className="mgmt-row-main">
-                          <span className="mgmt-row-title">{m.displayName}</span>
-                          <span className="mgmt-dot-sep">{' · '}</span>
-                          <span
-                            className={
-                              m.active
-                                ? m.role === 'admin'
-                                  ? 'app-chip app-chip-primary'
-                                  : 'app-chip'
-                                : 'app-chip app-chip-muted'
-                            }
-                          >
-                            {roleLabel}
-                          </span>
-                        </div>
-                        {m.active && (
-                          <form className="mgmt-actions">
-                            <button
-                              className="ws-btn"
-                              formAction={action(m.role === 'admin' ? 'member-normal' : 'member-admin', m.id)}
                             >
-                              {m.role === 'admin' ? '改为普通成员' : '设为项目管理员'}
-                            </button>
-                            <button className="ws-btn app-btn-danger" formAction={action('member-remove', m.id)}>
-                              移出项目
-                            </button>
-                          </form>
-                        )}
+                              <span
+                                className="ws-status-dot"
+                                data-status-color={resolveStatusColor(s.color, s.category)}
+                                aria-hidden="true"
+                              />
+                              {categoryNames[s.category]}
+                            </span>
+                            {itemTypeSchema.options
+                              .filter((type) => workflow.typeDefaults[type] === s.id)
+                              .map((type) => (
+                                <span key={type} className="app-chip app-chip-primary">
+                                  {typeLabels[type]}默认
+                                </span>
+                              ))}
+                            {!s.enabled && <span className="app-chip app-chip-muted">已停用</span>}
+                          </div>
+                          <StatusTypeFields key={s.applicableTypes.join()} types={s.applicableTypes} />
+                          <button type="submit" className="ws-btn">
+                            保存名称
+                          </button>
+                        </form>
+                        <form className="mgmt-actions">
+                          <button
+                            className="ws-btn"
+                            formAction={action('status-up', s.id)}
+                            disabled={Boolean(selectedType) || s.id === statuses[0]?.id}
+                            title={selectedType ? '切换至全部状态以调整列顺序' : undefined}
+                          >
+                            上移
+                          </button>
+                          <button
+                            className="ws-btn"
+                            formAction={action('status-down', s.id)}
+                            disabled={Boolean(selectedType) || s.id === statuses.at(-1)?.id}
+                            title={selectedType ? '切换至全部状态以调整列顺序' : undefined}
+                          >
+                            下移
+                          </button>
+                          <button
+                            className="ws-btn"
+                            formAction={action(s.enabled ? 'status-disable' : 'status-enable', s.id)}
+                            disabled={Object.values(workflow.typeDefaults).includes(s.id)}
+                          >
+                            {s.enabled ? '停用状态' : '启用状态'}
+                          </button>
+                          {s.category === 'unstarted' &&
+                            s.enabled &&
+                            !s.isDefault &&
+                            s.applicableTypes.includes('task') && (
+                              <button className="ws-btn" formAction={action('status-default', s.id)}>
+                                设为默认
+                              </button>
+                            )}
+                        </form>
                       </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            </section>
-            <WorkflowSettingsPanel {...{ projectId, statuses, workflow, templates, audits, workspaceAdmin }} />
-            <CustomFieldsPanel
-              projectId={projectId}
-              fields={customFields}
-              requiredBuiltinFields={project.requiredBuiltinFields}
-              readOnly={projectArchived}
-            />
-            <ItemTemplatesPanel projectId={projectId} initialTemplates={itemTemplates} disabled={projectArchived} />
-          </fieldset>
+                    ))}
+                  </ol>
+                </div>
+              </section>
 
-          <ProjectDangerPanel project={project} workspaceAdmin={workspaceAdmin} />
-        </div>
+              <section id="settings-members" className="app-card scroll-mt-20">
+                <div className="app-card-header">
+                  <h2 className="app-card-title">成员</h2>
+                  <span className="app-card-meta">共 {activeMembersCount} 位有效成员</span>
+                </div>
+                <div className="app-card-body">
+                  <div className="mgmt-create-strip">
+                    <form action={action('member-add')} className="app-inline-form">
+                      <label className="app-field mgmt-field-grow">
+                        <span className="app-label">成员登录名</span>
+                        <input className="app-input" name="login" maxLength={120} required />
+                      </label>
+                      <button type="submit" className="ws-btn ws-btn-primary">
+                        添加成员
+                      </button>
+                    </form>
+                  </div>
+                  <ul className="mgmt-list">
+                    {members.map((m) => {
+                      const roleLabel = m.active ? (m.role === 'admin' ? '项目管理员' : '成员') : '已退出';
+                      return (
+                        <li key={m.id} className={m.active ? 'mgmt-row' : 'mgmt-row mgmt-row-muted'}>
+                          <div className="mgmt-row-main">
+                            <span className="mgmt-row-title">{m.displayName}</span>
+                            <span className="mgmt-dot-sep">{' · '}</span>
+                            <span
+                              className={
+                                m.active
+                                  ? m.role === 'admin'
+                                    ? 'app-chip app-chip-primary'
+                                    : 'app-chip'
+                                  : 'app-chip app-chip-muted'
+                              }
+                            >
+                              {roleLabel}
+                            </span>
+                          </div>
+                          {m.active && (
+                            <form className="mgmt-actions">
+                              <button
+                                className="ws-btn"
+                                formAction={action(m.role === 'admin' ? 'member-normal' : 'member-admin', m.id)}
+                              >
+                                {m.role === 'admin' ? '改为普通成员' : '设为项目管理员'}
+                              </button>
+                              <button className="ws-btn app-btn-danger" formAction={action('member-remove', m.id)}>
+                                移出项目
+                              </button>
+                            </form>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              </section>
+              <div id="settings-workflow" className="scroll-mt-20">
+                <WorkflowSettingsPanel {...{ projectId, statuses, workflow, templates, audits, workspaceAdmin }} />
+              </div>
+              <CustomFieldsPanel
+                projectId={projectId}
+                fields={customFields}
+                requiredBuiltinFields={project.requiredBuiltinFields}
+                readOnly={projectArchived}
+              />
+              <div id="settings-templates" className="scroll-mt-20">
+                <ItemTemplatesPanel projectId={projectId} initialTemplates={itemTemplates} disabled={projectArchived} />
+              </div>
+            </fieldset>
+
+            <div id="settings-danger" className="scroll-mt-20">
+              <ProjectDangerPanel project={project} workspaceAdmin={workspaceAdmin} />
+            </div>
+          </div>
+        </SettingsNavShell>
       </main>
     </div>
   );
