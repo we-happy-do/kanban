@@ -195,4 +195,59 @@ describe('domain selectors (Review Focus #4)', () => {
     expect(html).toContain('name="assigneeId"');
     expect(html).toContain('value=""');
   });
+
+  test('dropdown_triggers_render_pointer_cursor_class', async () => {
+    const { StatusSelect } = await import('../../src/ui/workspace/status-select');
+    const { MemberCombobox } = await import('../../src/ui/workspace/member-combobox');
+    const { PrioritySelect } = await import('../../src/ui/workspace/priority-select');
+    const { ItemTypeSelect } = await import('../../src/ui/workspace/item-type-select');
+
+    const statusHtml = renderToStaticMarkup(
+      createElement(StatusSelect, {
+        statuses,
+        value: 'st-todo',
+        onValueChange: () => {},
+        ariaLabel: '状态',
+        compact: true,
+      }),
+    );
+    const memberHtml = renderToStaticMarkup(
+      createElement(MemberCombobox, {
+        members,
+        value: null,
+        onValueChange: () => {},
+        ariaLabel: '负责人',
+        compact: true,
+      }),
+    );
+    const priorityHtml = renderToStaticMarkup(
+      createElement(PrioritySelect, {
+        value: 'normal',
+        onValueChange: () => {},
+        ariaLabel: '优先级',
+        compact: true,
+      }),
+    );
+    const typeHtml = renderToStaticMarkup(
+      createElement(ItemTypeSelect, {
+        value: 'task',
+        onValueChange: () => {},
+        ariaLabel: '类型',
+        compact: true,
+      }),
+    );
+
+    expect(statusHtml).toMatch(
+      /data-slot="select-trigger"[^>]*cursor-pointer|cursor-pointer[^>]*data-slot="select-trigger"/,
+    );
+    expect(memberHtml).toMatch(
+      /data-slot="combobox-trigger"[^>]*cursor-pointer|cursor-pointer[^>]*data-slot="combobox-trigger"/,
+    );
+    expect(priorityHtml).toMatch(
+      /data-slot="select-trigger"[^>]*cursor-pointer|cursor-pointer[^>]*data-slot="select-trigger"/,
+    );
+    expect(typeHtml).toMatch(
+      /data-slot="select-trigger"[^>]*cursor-pointer|cursor-pointer[^>]*data-slot="select-trigger"/,
+    );
+  });
 });
