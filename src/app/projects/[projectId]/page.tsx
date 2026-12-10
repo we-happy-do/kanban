@@ -15,8 +15,7 @@ import { parseTimelineGroupBy, parseTimelineScale } from '@/shared/timeline-mode
 import { Board } from '@/ui/board/board';
 import { ItemDetailDrawer } from '@/ui/item-detail/item-detail-drawer';
 import { listViews, resolveScope, urlScope, viewSelection } from '@/server/views/preferences';
-import { TableToolbar } from '@/ui/table/toolbar';
-import { WorkTable } from '@/ui/table/work-table';
+import { TableWorkspaceShell } from '@/ui/table/table-workspace-shell';
 import { TimelineView } from '@/ui/timeline/timeline-view';
 import { tableMutation } from '@/actions/table';
 import { resolveEffectiveViewConfig } from '@/shared/view-config';
@@ -255,54 +254,51 @@ export default async function ProjectPage({ params, searchParams }: Props) {
             itemTemplates={itemTemplates}
           />
         ) : (
-          <>
-            <TableToolbar
-              project={project}
-              path={path}
-              scopeValue={scopeValue}
-              config={effectiveConfig}
-              search={search}
-              quickFilters={quickFilters}
-              href={href}
-              exportHref={exportHref}
-              archived={archived}
-              readOnly={projectArchived}
-              canCreate={canCreate}
-              views={views}
-              selectedView={selectedView}
-              admin={admin}
-              statuses={statuses}
-              workflow={workflow}
-              members={members}
-              customFields={customFields}
-              itemTemplates={itemTemplates}
-              createView={change.bind(null, 'create')}
-              updateView={change.bind(null, 'update')}
-              removeView={change.bind(null, 'delete')}
-              createItem={createItemAction}
-            />
-            <WorkTable
-              key={href}
-              {...{
-                project,
-                scope,
-                statuses,
-                members,
-                iterations,
-                config: effectiveConfig,
-                result,
-                archived,
-                readOnly: projectArchived,
-                canCreate,
-                href,
-                workflow,
-                customFields,
-                itemTemplates,
-              }}
-              mutate={tableMutation.bind(null, projectId)}
-              createItem={createItemAction}
-            />
-          </>
+          <TableWorkspaceShell
+            toolbarProps={{
+              project,
+              path,
+              scopeValue,
+              config: effectiveConfig,
+              search,
+              quickFilters,
+              href,
+              exportHref,
+              archived,
+              readOnly: projectArchived,
+              canCreate,
+              views,
+              selectedView,
+              admin,
+              statuses,
+              workflow,
+              members,
+              customFields,
+              itemTemplates,
+              createView: change.bind(null, 'create'),
+              updateView: change.bind(null, 'update'),
+              removeView: change.bind(null, 'delete'),
+              createItem: createItemAction,
+            }}
+            tableProps={{
+              project,
+              scope,
+              statuses,
+              members,
+              iterations,
+              config: effectiveConfig,
+              result,
+              archived,
+              readOnly: projectArchived,
+              canCreate,
+              href,
+              workflow,
+              customFields,
+              itemTemplates,
+              mutate: tableMutation.bind(null, projectId),
+              createItem: createItemAction,
+            }}
+          />
         )}
       </main>
       <Suspense fallback={null}>

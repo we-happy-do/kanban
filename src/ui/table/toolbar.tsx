@@ -43,7 +43,9 @@ import { SERVER_QUERY_OPTIONS, workspaceQueryParsers } from '@/ui/workspace/quer
 import { QuickFilterBar } from '@/ui/workspace/quick-filter-bar';
 import { SortableList, SortableRow } from '@/ui/workspace/sortable-list';
 import { columnLabels, priorityLabels, typeLabels } from './config';
+import { DensitySwitcher } from './density-switcher';
 import { SavedViews } from './saved-views';
+import type { TableDensity } from './table-density';
 import { cloneFilters, packFilters, toggleCustomFieldDraft, toggleValue, type FilterDraft } from './toolbar-filters';
 
 export type TableToolbarProps = {
@@ -70,6 +72,8 @@ export type TableToolbarProps = {
   updateView: (form: FormData) => Promise<void>;
   removeView: (form: FormData) => Promise<void>;
   createItem: (raw: CreateItemInlineInput) => Promise<CreateItemInlineResult>;
+  density?: TableDensity;
+  onDensityChange?: (next: TableDensity) => void;
 };
 
 type ColumnsDraft = {
@@ -128,6 +132,8 @@ export function TableToolbar({
   updateView,
   removeView,
   createItem,
+  density,
+  onDensityChange,
 }: TableToolbarProps) {
   const [isQueryPending, startQueryTransition] = useTransition();
   const [workspaceQuery, setWorkspaceQuery] = useQueryStates(workspaceQueryParsers, {
@@ -194,11 +200,11 @@ export function TableToolbar({
   return (
     <>
       <div
-        className="ws-toolbar mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-2"
+        className="ws-toolbar mb-1 flex flex-wrap items-center justify-between gap-2.5 rounded-[var(--ws-radius-md)] border border-border bg-card px-3.5 py-2.5 shadow-xs"
         role="toolbar"
         aria-label="表格工具栏"
       >
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <WorkspacePopover
             key={`${href}:${selectedView ? `${selectedView.id}:${selectedView.name}` : 'default-view'}`}
             label="视图"
@@ -240,20 +246,20 @@ export function TableToolbar({
                 onChange={handleSearchChange}
                 onCompositionStart={handleCompositionStart}
                 onCompositionEnd={handleCompositionEnd}
-                className="h-8 w-52 max-w-full rounded-sm border border-border bg-secondary pr-7 pl-7 text-[13px] text-foreground placeholder:text-muted-foreground"
+                className="h-[38px] w-60 max-w-full rounded-[var(--ws-radius-sm)] border border-border bg-secondary pr-8 pl-8 text-sm text-foreground placeholder:text-muted-foreground"
               />
               {searchInput.length > 0 && (
                 <button
                   type="button"
                   aria-label="清空搜索"
                   onClick={clearSearch}
-                  className="absolute right-1.5 inline-flex h-5 w-5 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  className="absolute right-1.5 inline-flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 >
                   <X size={13} strokeWidth={1.75} aria-hidden="true" />
                 </button>
               )}
             </span>
-            <button type="submit" className="ws-btn">
+            <button type="submit" className="ws-btn h-[38px] px-3.5 text-sm">
               搜索
             </button>
           </form>
@@ -717,7 +723,8 @@ export function TableToolbar({
           </WorkspacePopover>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {density && onDensityChange && <DensitySwitcher value={density} onChange={onDensityChange} />}
           {canCreate && (
             <CreateItemDialog
               project={project}

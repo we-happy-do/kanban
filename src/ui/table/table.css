@@ -137,27 +137,32 @@
   border-spacing: 0;
   background: var(--ws-surface);
   color: var(--ws-text);
-  font-size: 13px;
+  font-size: var(--ws-density-font-size, 14px);
 }
 
 .work-table thead th {
-  padding: 8px 10px;
+  padding: 10px var(--ws-density-cell-px, 12px);
   border-bottom: 1px solid var(--ws-border);
   background: var(--ws-surface-subtle);
   color: var(--ws-text-secondary);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   text-align: start;
   white-space: nowrap;
 }
 
 .work-table tbody td {
-  padding: 6px 10px;
+  height: var(--ws-density-row-height, 50px);
+  padding: var(--ws-density-cell-py, 10px) var(--ws-density-cell-px, 12px);
   border-bottom: 1px solid var(--ws-border);
   background: var(--ws-surface);
   color: var(--ws-text);
   vertical-align: middle;
   text-align: start;
+}
+
+.work-table tbody tr[data-clickable-row='true'] {
+  cursor: pointer;
 }
 
 .work-table tbody tr:last-child td {
@@ -229,14 +234,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: var(--ws-density-toggle-size, 28px);
+  height: var(--ws-density-toggle-size, 28px);
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--ws-radius-sm);
   background: transparent;
   color: var(--ws-text-secondary);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1;
   cursor: pointer;
 }
@@ -319,8 +324,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--ws-radius-sm);
@@ -374,14 +379,14 @@
 
 /* Lightweight inline controls */
 .work-cell-select {
-  height: 28px;
+  height: var(--ws-density-control-h, 34px);
   max-width: 13rem;
-  padding: 0 8px;
+  padding: 0 10px;
   border: 1px solid transparent;
   border-radius: var(--ws-radius-sm);
   background: transparent;
   color: var(--ws-text);
-  font-size: 13px;
+  font-size: var(--ws-density-font-size, 14px);
   cursor: pointer;
 }
 

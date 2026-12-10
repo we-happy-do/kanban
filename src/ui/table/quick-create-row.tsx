@@ -2,14 +2,14 @@
 
 import { useRef, useState, type FormEvent } from 'react';
 
-type Props = {
+export type QuickCreateRowProps = {
   groupLabel?: string;
   disabled: boolean;
   onSubmit: (title: string, clear: () => void) => void;
 };
 
 /** Inline quick-create input row displayed at the bottom of table groups or lists. */
-export function QuickCreateRow({ groupLabel, disabled, onSubmit }: Props) {
+export function QuickCreateRow({ groupLabel, disabled, onSubmit }: QuickCreateRowProps) {
   const [title, setTitle] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 

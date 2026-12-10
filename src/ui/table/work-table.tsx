@@ -3,7 +3,7 @@
 import { ChevronDown, ChevronRight, Pencil } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState, useTransition, type ReactNode } from 'react';
+import { useMemo, useState, useTransition, type MouseEvent, type ReactNode } from 'react';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/project';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { Id, ItemType, Scope } from '@/shared/contracts';
@@ -42,10 +42,11 @@ import { columnLabels, priorityLabels, typeLabels } from './config';
 import { CustomFieldCell } from './custom-field-cell';
 import { QuickCreateRow } from './quick-create-row';
 import { TableBulkBar } from './table-bulk-bar';
+import { shouldIgnoreRowClick } from './table-density';
 import { FlatSummaryFooter, GroupSummaryBadge, GroupedSummaryBar } from './table-summary-row';
 import { withQueryParams as link } from './toolbar-filters';
 
-type Props = {
+export type WorkTableProps = {
   project: ProjectRef;
   scope: Scope;
   statuses: Status[];
@@ -81,7 +82,7 @@ export function WorkTable({
   href,
   mutate,
   createItem,
-}: Props) {
+}: WorkTableProps) {
   const locked = archived || readOnly;
   const router = useRouter();
   const [selected, select] = useState<Id[]>([]);
@@ -343,18 +344,28 @@ export function WorkTable({
                 </span>
               )}
             </div>
-            {!locked && (
-              <button
-                type="button"
-                className="work-title-edit-btn"
-                aria-label={`编辑标题 ${short}`}
-                title={`编辑标题 ${short}`}
-                disabled={pending}
-                onClick={() => setEditingId(row.id)}
+            <div className="flex shrink-0 items-center gap-1">
+              <Link
+                href={detail(row.id)}
+                scroll={false}
+                aria-label={`打开 ${short} 详情`}
+                className="hidden h-7 items-center rounded-full border border-border bg-card px-2.5 text-xs font-medium text-primary opacity-0 transition-opacity group-hover:opacity-100 hover:border-primary/40 hover:bg-accent focus-visible:opacity-100 md:inline-flex"
               >
-                <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
-              </button>
-            )}
+                打开详情 →
+              </Link>
+              {!locked && (
+                <button
+                  type="button"
+                  className="work-title-edit-btn"
+                  aria-label={`编辑标题 ${short}`}
+                  title={`编辑标题 ${short}`}
+                  disabled={pending}
+                  onClick={() => setEditingId(row.id)}
+                >
+                  <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              )}
+            </div>
           </div>
         );
       case 'number':
@@ -560,11 +571,20 @@ export function WorkTable({
           <tbody>
             {displayed.map((w) => {
               const hasNestedChildren = parentsWithChildren.has(w.id);
+              const isRowClickable = editingId !== w.id;
+              const handleRowClick = (event: MouseEvent<HTMLTableRowElement>) => {
+                if (!isRowClickable) return;
+                const hasSelection = typeof window !== 'undefined' && Boolean(window.getSelection()?.toString());
+                if (shouldIgnoreRowClick(event.target, hasSelection, event.currentTarget)) return;
+                router.push(detail(w.id), { scroll: false });
+              };
               return (
                 <tr
                   key={`${w.id}:${w.version}`}
-                  className={w.depth === 1 ? 'work-row-child' : undefined}
+                  className={w.depth === 1 ? 'group work-row-child' : 'group'}
                   data-depth={w.depth}
+                  data-clickable-row={isRowClickable ? 'true' : undefined}
+                  onClick={handleRowClick}
                 >
                   {!locked && (
                     <td className="work-col-check">
