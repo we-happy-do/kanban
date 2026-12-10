@@ -490,5 +490,5 @@ export async function allMatchingRows(
       query.params,
     )
   ).rows.map(toBaseTableRow);
-  return hydrateRows(actor, projectId, baseRows);
+  return hydrateRowsRaw(projectId, baseRows);
 }

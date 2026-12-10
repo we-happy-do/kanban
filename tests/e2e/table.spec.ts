@@ -36,7 +36,7 @@ test('three groups, reorder, pin, inline title edit, conflict, archive/restore a
 
     // Default state: no persistent title input and no bulk action bar
     await expect(page.getByLabel('标题输入 BOARD-1')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: '迁移选中项' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '迁移…' })).toHaveCount(0);
     await expect(page.getByRole('region', { name: '批量操作' })).toHaveCount(0);
     const firstRow = page.getByRole('row', { name: /排入迭代/ });
     const assigneeTrigger = firstRow.getByRole('combobox', { name: '负责人', exact: true });
@@ -139,7 +139,7 @@ test('three groups, reorder, pin, inline title edit, conflict, archive/restore a
     await expect(page.getByRole('link', { name: '留在待办池' })).toBeVisible();
 
     // Contextual bulk bar: hidden when unchecked, appears on check, supports 取消选择 and bulk move
-    await expect(page.getByRole('button', { name: '迁移选中项' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '迁移…' })).toHaveCount(0);
     await page.getByLabel('选中 BOARD-1').check();
     const bulkBar = page.getByRole('region', { name: '批量操作' });
     await expect(bulkBar).toBeVisible();
@@ -149,8 +149,9 @@ test('three groups, reorder, pin, inline title edit, conflict, archive/restore a
     await expect(page.getByLabel('选中 BOARD-1')).not.toBeChecked();
 
     await page.getByLabel('选中 BOARD-1').check();
-    await pickOption(page, '迁移到', sprint.name, true);
-    await page.getByRole('button', { name: '迁移选中项' }).click();
+    await page.getByRole('button', { name: '迁移…' }).click();
+    await page.getByLabel('迁移目标范围').selectOption(sprint.id);
+    await page.getByRole('button', { name: '确认迁移' }).click();
     await expect(page.getByRole('status').filter({ hasText: '已迁移 1 项' }).last()).toBeVisible();
     expect((await getItem(actor, p.id, first.id)).scope).toEqual({ kind: 'iteration', iterationId: sprint.id });
     await expect(page.getByLabel('选中 BOARD-1')).toHaveCount(0);

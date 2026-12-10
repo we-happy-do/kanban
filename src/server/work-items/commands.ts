@@ -21,7 +21,6 @@ import { assertParentLinkAllowed } from './hierarchy';
 import { requireScope } from './settings';
 import {
   bulkUpdateOperationSchema,
-  bulkUpdateSchema,
   bulkUpdateVersionsSchema,
   createItemSchema,
   editItemPatchSchema,

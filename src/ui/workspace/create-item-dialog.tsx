@@ -11,7 +11,7 @@ import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { BuiltinRequiredFieldKey, CustomFieldDef, Status } from '@/shared/work-item-types';
 import { DatePicker } from '@/ui/date/date-picker';
 import { typeLabels } from '@/ui/table/config';
-import { CreateItemCustomFields } from './create-item-custom-fields';
+import { CreateItemCustomFields, SelectedParentBanner } from './create-item-custom-fields';
 import { ItemTypeSelect } from './item-type-select';
 import { MemberCombobox } from './member-combobox';
 import { PrioritySelect } from './priority-select';
@@ -37,6 +37,12 @@ export type CreatedItemSummary = {
 
 export type CreateItemPrefill = CreateItemInitialPrefill;
 
+export type SelectedParentRef = {
+  id: Id;
+  number: number;
+  title: string;
+};
+
 type Props = {
   project: ProjectRef;
   statuses: Status[];
@@ -44,6 +50,7 @@ type Props = {
   members?: ProjectMember[];
   customFields?: CustomFieldDef[];
   itemTemplates?: ProjectItemTemplatesMap;
+  defaultParent?: SelectedParentRef | null;
   createAction: (raw: CreateItemInlineInput) => Promise<CreateItemInlineResult>;
   onCreated?: (item: CreatedItemSummary) => void;
   externalOpen?: boolean;
@@ -64,6 +71,7 @@ export function CreateItemDialog({
   members = [],
   customFields = [],
   itemTemplates,
+  defaultParent = null,
   createAction,
   onCreated,
   externalOpen,
@@ -86,12 +94,14 @@ export function CreateItemDialog({
   const [formState, setFormState] = useState<CreateItemFormState>(() =>
     buildInitialCreateDialogState(open ? initialPrefill : null, statuses, customFields, itemTemplates),
   );
+  const [activeParent, setActiveParent] = useState<SelectedParentRef | null>(() => (open ? defaultParent : null));
 
   if (open !== prevOpen) {
     setPrevOpen(open);
     setSubmitError(null);
     if (open) {
       setFormState(buildInitialCreateDialogState(initialPrefill, statuses, customFields, itemTemplates));
+      setActiveParent(defaultParent ?? null);
       setSessionKey((k) => k + 1);
     }
   }
@@ -217,7 +227,7 @@ export function CreateItemDialog({
           startDate: normalizedStartDate,
           dueDate: normalizedDueDate,
           estimateDays: estimateResult.value,
-          ...(parentId !== undefined ? { parentId } : {}),
+          ...(activeParent ? { parentId: activeParent.id } : parentId !== undefined ? { parentId } : {}),
           ...(Object.keys(customPatch).length > 0 ? { customFields: customPatch } : {}),
         },
         onCreated,
@@ -239,9 +249,14 @@ export function CreateItemDialog({
   return (
     <>
       {!hideTrigger && (
-        <button type="button" className="ws-btn ws-btn-primary" onClick={() => setOpen(true)}>
+        <button
+          type="button"
+          className="ws-btn ws-btn-primary"
+          title={defaultParent ? `在 ${project.code}-${defaultParent.number} 下新建子任务` : undefined}
+          onClick={() => setOpen(true)}
+        >
           <Plus size={15} strokeWidth={1.75} aria-hidden="true" />
-          新建工作项
+          {defaultParent ? '新建子任务' : '新建工作项'}
         </button>
       )}
       <Dialog open={open} preventClose={pending} onOpenChange={handleOpenChange}>
@@ -254,7 +269,7 @@ export function CreateItemDialog({
             onSubmit={handleSubmit}
           >
             <DialogHeader>
-              <DialogTitle>新建工作项</DialogTitle>
+              <DialogTitle>{activeParent ? '新建子任务' : '新建工作项'}</DialogTitle>
               <button
                 type="button"
                 className="ws-btn h-7 px-2"
@@ -278,6 +293,14 @@ export function CreateItemDialog({
                 <p role="alert" className="ws-alert m-0">
                   {submitError}
                 </p>
+              )}
+              {activeParent && (
+                <SelectedParentBanner
+                  projectCode={project.code}
+                  parent={activeParent}
+                  pending={pending}
+                  onClear={() => setActiveParent(null)}
+                />
               )}
               <label className={fieldClass}>
                 新建标题

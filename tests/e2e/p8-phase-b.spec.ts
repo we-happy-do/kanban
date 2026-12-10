@@ -331,7 +331,7 @@ test.describe.serial('P8 Phase B E2E: multi_select inline edit, bulk custom tags
     await page.getByRole('button', { name: '应用', exact: true }).click();
     await expect(page.locator('.work-table tfoot td.work-table-pinned')).toHaveCSS('position', 'sticky');
 
-    // Switch to grouped by status: parent (10d) & standalone (2d) in 未开始, child (3d) in 进行中
+    // Switch to grouped by status: parent (rolled up 3d) & standalone (2d) in 未开始, child (3d) in 进行中
     await page.getByRole('button', { name: /^分组/ }).click();
     await page.getByLabel('第 1 级分组').selectOption('status');
     await page.getByRole('button', { name: '应用', exact: true }).click();
@@ -340,7 +340,7 @@ test.describe.serial('P8 Phase B E2E: multi_select inline edit, bulk custom tags
     const todoGroupSummary = page.locator('details.work-group > summary').filter({ hasText: '未开始' });
     const doingGroupSummary = page.locator('details.work-group > summary').filter({ hasText: '进行中' });
     await expect(todoGroupSummary).toContainText('未开始（2）');
-    await expect(todoGroupSummary).toContainText('· 预估 12天');
+    await expect(todoGroupSummary).toContainText('· 预估 5天');
     await expect(doingGroupSummary).toContainText('进行中（1）');
     await expect(doingGroupSummary).toContainText('· 预估 3天');
 

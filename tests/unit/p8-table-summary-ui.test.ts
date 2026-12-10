@@ -98,6 +98,7 @@ function makeRow(overrides: Partial<TableRow> & Pick<TableRow, 'id' | 'number' |
     parentNumber: null,
     parentArchived: false,
     blockedByCount: 0,
+    estimateRolledUp: false,
     depth: 0,
     childProgress: null,
     customFields: {},

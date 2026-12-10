@@ -136,6 +136,7 @@ describe('P8 8-color tags, board helpers, and active filter bar', () => {
       version: 1,
       childProgress: null,
       blockedByCount: 0,
+      estimateRolledUp: false,
       customFields: {
         [fieldSingleId]: optIndigo,
         [fieldMultiId]: [optEmerald],
@@ -272,6 +273,7 @@ describe('P8 8-color tags, board helpers, and active filter bar', () => {
       parentNumber: null,
       parentArchived: false,
       blockedByCount: 0,
+      estimateRolledUp: false,
       depth: 0,
       childProgress: null,
       version: 1,

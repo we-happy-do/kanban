@@ -1,6 +1,10 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
+import type { RowGroup } from '@/server/views/queries';
+import type { Id } from '@/shared/contracts';
+import type { TableRow } from '@/shared/view-config';
+import type { SelectedParentRef } from '@/ui/workspace/create-item-dialog';
 import {
   DEFAULT_TABLE_DENSITY,
   TABLE_DENSITY_STORAGE_KEY,
@@ -41,8 +45,40 @@ function getServerDensitySnapshot(): TableDensity {
   return DEFAULT_TABLE_DENSITY;
 }
 
+function flattenGroups(groups: readonly RowGroup<TableRow>[]): TableRow[] {
+  return groups.flatMap((g) => (g.children.length ? flattenGroups(g.children) : g.rows));
+}
+
 export function TableWorkspaceShell({ toolbarProps, tableProps }: TableWorkspaceShellProps) {
   const density = useSyncExternalStore(subscribeDensity, getDensitySnapshot, getServerDensitySnapshot);
+  const [selectionState, setSelectionState] = useState<{ href: string; ids: Id[] }>({
+    href: tableProps.href,
+    ids: [],
+  });
+  const selected = useMemo(
+    () => (selectionState.href === tableProps.href ? selectionState.ids : []),
+    [selectionState, tableProps.href],
+  );
+
+  function handleSelectedChange(next: Id[]) {
+    setSelectionState({ href: tableProps.href, ids: next });
+  }
+
+  const allRows = useMemo(() => {
+    if (tableProps.result.kind === 'flat') return tableProps.result.items;
+    if (tableProps.result.kind === 'grouped') return flattenGroups(tableProps.result.groups);
+    return [];
+  }, [tableProps.result]);
+
+  const selectedParent: SelectedParentRef | null = useMemo(() => {
+    if (toolbarProps.readOnly || toolbarProps.archived || !toolbarProps.canCreate) return null;
+    const rowById = new Map(allRows.map((row) => [row.id, row]));
+    const pickedRows = selected.map((id) => rowById.get(id)).filter((row): row is TableRow => Boolean(row));
+    if (pickedRows.length !== 1) return null;
+    const candidate = pickedRows[0];
+    if (candidate.parentId !== null || candidate.archivedAt !== null) return null;
+    return { id: candidate.id, number: candidate.number, title: candidate.title };
+  }, [allRows, selected, toolbarProps.archived, toolbarProps.canCreate, toolbarProps.readOnly]);
 
   function handleDensityChange(next: TableDensity) {
     writeStoredTableDensity(next, getSafeLocalStorage());
@@ -53,8 +89,13 @@ export function TableWorkspaceShell({ toolbarProps, tableProps }: TableWorkspace
 
   return (
     <div className="flex flex-col gap-3" data-density={density}>
-      <TableToolbar {...toolbarProps} density={density} onDensityChange={handleDensityChange} />
-      <WorkTable key={tableProps.href} {...tableProps} />
+      <TableToolbar
+        {...toolbarProps}
+        density={density}
+        onDensityChange={handleDensityChange}
+        selectedParent={selectedParent}
+      />
+      <WorkTable key={tableProps.href} {...tableProps} selected={selected} onSelectedChange={handleSelectedChange} />
     </div>
   );
 }

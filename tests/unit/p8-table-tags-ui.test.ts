@@ -256,6 +256,7 @@ describe('P8 Task 10: MultiSelectCell & BulkCustomFieldPopover', () => {
       parentNumber: null,
       parentArchived: false,
       blockedByCount: 0,
+      estimateRolledUp: false,
       depth: 0,
       childProgress: null,
       version: 1,
