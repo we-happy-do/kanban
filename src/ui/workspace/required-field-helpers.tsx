@@ -239,17 +239,20 @@ export function buildQuickCreateFallbackPrefill({
   status,
   filterTypes,
   assigneeId,
+  parentId,
 }: {
   title: string;
   status?: Status;
   filterTypes?: readonly ItemType[];
   assigneeId?: Id | null;
+  parentId?: Id;
 }): CreateItemInitialPrefill {
   return {
     title,
     ...(status ? { statusId: status.id } : {}),
     type: status ? pickQuickCreateType(status, filterTypes) : 'task',
     ...(assigneeId !== undefined ? { assigneeId } : {}),
+    ...(parentId !== undefined ? { parentId } : {}),
     notice: QUICK_CREATE_REQUIRED_NOTICE,
   };
 }

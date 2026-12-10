@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, useTransition, type MouseEvent, type ReactNode } from 'react';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/project';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { cn } from '@/lib/utils';
 import type { Id, ItemType, Scope } from '@/shared/contracts';
 import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
@@ -17,7 +18,7 @@ import { DatePicker } from '@/ui/date/date-picker';
 import { parseCustomFieldKey } from '@/shared/view-config';
 import { isBlockedStatusTransition } from '@/shared/work-item-links';
 import { BlockedBadge } from '../workspace/blocked-badge';
-import { CreateItemDialog } from '../workspace/create-item-dialog';
+import { CreateItemDialog, type SelectedParentRef } from '../workspace/create-item-dialog';
 import { ItemTypeSelect } from '../workspace/item-type-select';
 import { PrioritySelect } from '../workspace/priority-select';
 import {
@@ -48,7 +49,8 @@ import { CustomFieldCell } from './custom-field-cell';
 import { QuickCreateRow } from './quick-create-row';
 import { TriCheckbox } from './table-controls';
 import { shouldIgnoreRowClick } from './table-density';
-import { FlatSummaryFooter, GroupSummaryBadge, GroupedSummaryBar } from './table-summary-row';
+import { GroupSummaryBadge, TableSummaryInline } from './table-summary-row';
+import type { TableSummary } from '@/shared/table-summary';
 import { withQueryParams as link } from './toolbar-filters';
 
 export type WorkTableProps = {
@@ -70,6 +72,10 @@ export type WorkTableProps = {
   createItem?: (raw: CreateItemInlineInput) => Promise<CreateItemInlineResult>;
   selected?: Id[];
   onSelectedChange?: (next: Id[]) => void;
+  /** When exactly one top-level item is selected, quick create adds subtasks under it. */
+  selectedParent?: SelectedParentRef | null;
+  /** Toolbar element that hosts the bulk action bar inline; falls back to a floating bar when absent. */
+  bulkSlot?: HTMLElement | null;
 };
 
 export function WorkTable({
@@ -91,6 +97,8 @@ export function WorkTable({
   createItem,
   selected: controlledSelected,
   onSelectedChange,
+  selectedParent = null,
+  bulkSlot = null,
 }: WorkTableProps) {
   const locked = archived || readOnly;
   const router = useRouter();
@@ -242,6 +250,8 @@ export function WorkTable({
     return columnLabels[c as BuiltinColumnKey];
   };
 
+  const quickCreateParentLabel = selectedParent ? `${project.code}-${selectedParent.number}` : undefined;
+
   function submitQuickCreate(title: string, status: Status | undefined, clear: () => void) {
     if (!createItem) return;
     const trimmed = title.trim();
@@ -256,6 +266,7 @@ export function WorkTable({
           title: trimmed,
           status,
           filterTypes: config.filters.types,
+          parentId: selectedParent?.id,
         }),
         onDone: clear,
       });
@@ -266,6 +277,7 @@ export function WorkTable({
         const res = await createItem({
           title: trimmed,
           ...(status ? { statusId: status.id, type: pickQuickCreateType(status, config.filters.types) } : {}),
+          ...(selectedParent ? { parentId: selectedParent.id } : {}),
         });
         if (!res.ok) {
           setError({ text: res.error });
@@ -511,6 +523,7 @@ export function WorkTable({
         return (
           <DatePicker
             compact
+            className="ws-date-trigger"
             ariaLabel={column === 'startDate' ? `计划开始 ${short}` : '截止日期'}
             value={current ?? ''}
             required={project.requiredBuiltinFields.includes(column)}
@@ -537,7 +550,7 @@ export function WorkTable({
               title={row.estimateRolledUp ? '由子任务预估人天自动汇总，不可直接编辑' : undefined}
               data-rolled-up={row.estimateRolledUp ? 'true' : undefined}
             >
-              {row.estimateDays === null ? '—' : `${row.estimateDays} 天`}
+              {row.estimateDays === null ? '—' : row.estimateDays}
               {row.estimateRolledUp && (
                 <span className="rounded bg-muted px-1 py-0.5 text-[11px] font-normal text-muted-foreground">汇总</span>
               )}
@@ -591,7 +604,26 @@ export function WorkTable({
     }
   }
 
-  function rows(items: TableRow[], footer?: ReactNode) {
+  function tableFooter(showQuickCreate: boolean, summary: TableSummary) {
+    const hasSummary = summary.totalCount > 0;
+    if (!showQuickCreate && !hasSummary) return null;
+    return (
+      <div className="flex shrink-0 items-center gap-3">
+        {showQuickCreate && (
+          <div className="min-w-0 flex-1">
+            <QuickCreateRow
+              parentLabel={quickCreateParentLabel}
+              disabled={pending}
+              onSubmit={(title, clear) => submitQuickCreate(title, undefined, clear)}
+            />
+          </div>
+        )}
+        {hasSummary && <TableSummaryInline summary={summary} className={showQuickCreate ? undefined : 'ml-auto'} />}
+      </div>
+    );
+  }
+
+  function rows(items: TableRow[]) {
     const parentsWithChildren = new Set<Id>();
     for (const item of items) {
       if (item.depth === 1 && item.parentId) parentsWithChildren.add(item.parentId);
@@ -599,7 +631,7 @@ export function WorkTable({
     const displayed = items.filter((w) => !(w.depth === 1 && w.parentId && collapsedParents.has(w.parentId)));
     const sectionIds = displayed.map((w) => w.id);
     return (
-      <div className="work-table-scroll">
+      <div className={cn('work-table-scroll scrollbar-subtle md:min-h-0 md:overflow-y-auto')}>
         <table className="work-table">
           <thead>
             <tr>
@@ -654,7 +686,13 @@ export function WorkTable({
                   data-depth={w.depth}
                 >
                   {!locked && (
-                    <td className="work-col-check">
+                    <td
+                      className="work-col-check"
+                      data-clickable-cell="true"
+                      onClick={(event) => {
+                        if (event.target === event.currentTarget) toggleRowSelection(event);
+                      }}
+                    >
                       <input
                         type="checkbox"
                         aria-label={`选中 ${project.code}-${w.number}`}
@@ -717,7 +755,6 @@ export function WorkTable({
               );
             })}
           </tbody>
-          {footer}
         </table>
       </div>
     );
@@ -749,6 +786,7 @@ export function WorkTable({
           {allowQuickCreate && isTopStatusGroup && enabledStatuses.has(g.key) && (
             <QuickCreateRow
               groupLabel={g.label}
+              parentLabel={quickCreateParentLabel}
               disabled={pending}
               onSubmit={(title, clear) => submitQuickCreate(title, enabledStatuses.get(g.key), clear)}
             />
@@ -759,7 +797,14 @@ export function WorkTable({
   }
 
   return (
-    <section aria-label="工作项表格" className="work-table-section pb-20">
+    <section
+      aria-label="工作项表格"
+      className={cn(
+        'work-table-section md:min-h-0 md:flex-1',
+        result.kind === 'grouped' && 'scrollbar-subtle md:overflow-y-auto',
+        !bulkSlot && picked.length > 0 && 'pb-20',
+      )}
+    >
       <Dialog
         open={Boolean(remap)}
         preventClose={pending}
@@ -821,6 +866,7 @@ export function WorkTable({
       {!locked && (
         <>
           <BulkActionBar
+            slot={bulkSlot}
             pickedCount={picked.length}
             statuses={statuses}
             activeMembers={activeMembers}
@@ -893,6 +939,7 @@ export function WorkTable({
           <p className="work-table-empty">没有匹配的工作项。</p>
           {allowQuickCreate && (
             <QuickCreateRow
+              parentLabel={quickCreateParentLabel}
               disabled={pending}
               onSubmit={(title, clear) => submitQuickCreate(title, undefined, clear)}
             />
@@ -901,33 +948,12 @@ export function WorkTable({
       ) : result.kind === 'grouped' ? (
         <>
           {groups(result.groups, 1)}
-          {result.summary.totalCount > 0 && <GroupedSummaryBar summary={result.summary} />}
-          {allowQuickCreate && config.groupBy[0] !== 'status' && (
-            <QuickCreateRow
-              disabled={pending}
-              onSubmit={(title, clear) => submitQuickCreate(title, undefined, clear)}
-            />
-          )}
+          {tableFooter(allowQuickCreate && config.groupBy[0] !== 'status', result.summary)}
         </>
       ) : (
         <>
-          {rows(
-            result.items,
-            result.summary.totalCount > 0 ? (
-              <FlatSummaryFooter
-                summary={result.summary}
-                columns={columns}
-                titlePinned={config.titlePinned}
-                locked={locked}
-              />
-            ) : undefined,
-          )}
-          {allowQuickCreate && (
-            <QuickCreateRow
-              disabled={pending}
-              onSubmit={(title, clear) => submitQuickCreate(title, undefined, clear)}
-            />
-          )}
+          {rows(result.items)}
+          {tableFooter(allowQuickCreate, result.summary)}
         </>
       )}
 

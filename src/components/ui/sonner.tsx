@@ -6,7 +6,9 @@ import { Toaster as SonnerToaster, type ToasterProps } from 'sonner';
 export function Toaster({ icons, toastOptions, ...props }: ToasterProps) {
   return (
     <SonnerToaster
-      position="bottom-right"
+      position="top-right"
+      offset={{ top: 60, right: 16 }}
+      mobileOffset={{ top: 60, right: 12, left: 12 }}
       closeButton
       richColors={false}
       icons={{

@@ -122,7 +122,7 @@ test.describe.serial('P7A: 工作项附件上传、粘贴截图、灯箱预览�
 
     const drawer = page.locator('section.item-drawer-panel[role="dialog"]');
     await expect(drawer).toBeVisible();
-    await drawer.getByRole('tab', { name: /^附件/ }).click();
+    await drawer.getByRole('tab', { name: /^详情描述/ }).click();
 
     const attachmentsCard = drawer.getByRole('region', { name: '附件', exact: true });
     await expect(attachmentsCard).toContainText('0 / 30');
@@ -170,7 +170,7 @@ test.describe.serial('P7A: 工作项附件上传、粘贴截图、灯箱预览�
     await pastePngInto(descTextarea, 'desc-paste.png');
 
     await expect(descTextarea).toHaveValue(/!\[desc-paste\.png\]\(\/projects\/[0-9a-f-]+\/attachments\/[0-9a-f-]+\)/);
-    await expect(drawer.getByRole('tab', { name: /^附件/ })).toContainText('3');
+    await expect(attachmentsCard).toContainText('3 / 30');
 
     await drawer.getByRole('button', { name: '预览', exact: true }).click();
     const descPreviewImg = drawer.locator('.item-description-preview img[alt="desc-paste.png"]');
@@ -195,11 +195,11 @@ test.describe.serial('P7A: 工作项附件上传、粘贴截图、灯箱预览�
     await expect(commentTextarea).toHaveValue(
       /!\[comment-paste\.png\]\(\/projects\/[0-9a-f-]+\/attachments\/[0-9a-f-]+\)/,
     );
-    await expect(drawer.getByRole('tab', { name: /^附件/ })).toContainText('4');
-
     await drawer.getByRole('button', { name: '发表评论', exact: true }).click();
     const commentImg = drawer.locator('.item-comment-body img[alt="comment-paste.png"]');
     await expectImageLoaded(commentImg);
+    await drawer.getByRole('tab', { name: /^详情描述/ }).click();
+    await expect(attachmentsCard).toContainText('4 / 30');
 
     // 3a. Verify zero horizontal overflow on standalone item detail page while active with all images & attachments
     await page.goto(`${web!.url}/projects/${projectId}/items/${itemId}`);
@@ -218,7 +218,7 @@ test.describe.serial('P7A: 工作项附件上传、粘贴截图、灯箱预览�
     await page.getByRole('link', { name: itemTitle, exact: true }).click();
     await page.waitForURL(new RegExp(`item=${itemId}`));
     await expect(drawer).toBeVisible();
-    await drawer.getByRole('tab', { name: /^附件/ }).click();
+    await drawer.getByRole('tab', { name: /^详情描述/ }).click();
 
     // 1e. Delete desc-paste.png and comment-paste.png -> verify they disappear and fallback placeholder appears
     const deleteAttachment = async (filename: string) => {
@@ -260,7 +260,7 @@ test.describe.serial('P7A: 工作项附件上传、粘贴截图、灯箱预览�
     // 2. Archive work item -> upload and delete buttons hidden, existing attachments viewable/downloadable
     await drawer.getByRole('button', { name: '归档工作项', exact: true }).click();
     await expect(drawer.getByText('工作项已归档', { exact: true })).toBeVisible();
-    await drawer.getByRole('tab', { name: /^附件/ }).click();
+    await drawer.getByRole('tab', { name: /^详情描述/ }).click();
 
     await expect(attachmentsCard.getByRole('button', { name: '上传附件' })).toHaveCount(0);
     await expect(attachmentsCard.getByLabel('选择上传附件文件')).toHaveCount(0);

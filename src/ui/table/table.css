@@ -88,13 +88,13 @@
   margin-left: auto;
 }
 
-.ws-btn-sm {
+.ws-btn.ws-btn-sm {
   height: 28px;
   padding: 0 10px;
   font-size: 12px;
 }
 
-.ws-btn-xs {
+.ws-btn.ws-btn-xs {
   height: 26px;
   padding: 0 8px;
   font-size: 12px;
@@ -483,6 +483,8 @@
 }
 
 .work-cell-estimate-text {
+  /* Align with .work-cell-number-input text (6px padding + 1px border) */
+  padding-left: 7px;
   color: var(--ws-text-secondary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

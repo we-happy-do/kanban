@@ -394,17 +394,37 @@ export function ItemDetailEditor({
     </span>
   ) : null;
 
-  const checklistDone = initialDetail.checklists.filter((c) => c.completed).length;
   const tabCounts = {
     hierarchyLabel: initialDetail.childProgress
       ? `${initialDetail.childProgress.completed}/${initialDetail.childProgress.total}`
       : initialDetail.parent || links.length > 0
         ? String((initialDetail.parent ? 1 : 0) + links.length)
         : null,
-    checklistLabel: initialDetail.checklists.length > 0 ? `${checklistDone}/${initialDetail.checklists.length}` : null,
-    attachmentsCount: attachments.length,
     activityCount: initialDetail.comments.length + initialDetail.activities.length,
   };
+
+  const descriptionExtras = (
+    <div className="mt-4 flex flex-col gap-4 border-t border-border pt-4">
+      <ChecklistSection
+        projectId={project.id}
+        itemId={item.id}
+        checklists={initialDetail.checklists}
+        readOnly={effectiveReadOnly}
+      />
+      <AttachmentsSection
+        projectId={project.id}
+        itemId={item.id}
+        attachments={attachments}
+        currentUserId={initialDetail.currentUserId}
+        isProjectAdmin={initialDetail.isProjectAdmin}
+        readOnly={effectiveReadOnly}
+        onAttachmentsChange={replaceAttachments}
+        onAttachmentAdded={appendAttachment}
+        onAttachmentRemoved={removeAttachment}
+        onPreviewImage={setPreviewImage}
+      />
+    </div>
+  );
 
   const secondaryTabPanels = (
     <>
@@ -438,28 +458,6 @@ export function ItemDetailEditor({
           links={links}
           readOnly={effectiveReadOnly}
           onLinksChange={replaceLinks}
-        />
-      </div>
-      <div className={activeTab === 'checklist' ? undefined : 'hidden'} hidden={activeTab !== 'checklist'}>
-        <ChecklistSection
-          projectId={project.id}
-          itemId={item.id}
-          checklists={initialDetail.checklists}
-          readOnly={effectiveReadOnly}
-        />
-      </div>
-      <div className={activeTab === 'attachments' ? undefined : 'hidden'} hidden={activeTab !== 'attachments'}>
-        <AttachmentsSection
-          projectId={project.id}
-          itemId={item.id}
-          attachments={attachments}
-          currentUserId={initialDetail.currentUserId}
-          isProjectAdmin={initialDetail.isProjectAdmin}
-          readOnly={effectiveReadOnly}
-          onAttachmentsChange={replaceAttachments}
-          onAttachmentAdded={appendAttachment}
-          onAttachmentRemoved={removeAttachment}
-          onPreviewImage={setPreviewImage}
         />
       </div>
       <div className={activeTab === 'activity' ? undefined : 'hidden'} hidden={activeTab !== 'activity'}>
@@ -532,6 +530,7 @@ export function ItemDetailEditor({
                     ) : (
                       <p className="item-readonly-desc item-readonly-desc-empty">暂无详情描述</p>
                     )}
+                    {descriptionExtras}
                   </div>
                   {secondaryTabPanels}
                 </div>
@@ -694,6 +693,7 @@ export function ItemDetailEditor({
                     onAttachmentUploaded={appendAttachment}
                     onPreviewImage={setPreviewImage}
                   />
+                  {descriptionExtras}
                 </div>
                 {secondaryTabPanels}
               </div>

@@ -12,6 +12,8 @@ import { CustomFieldDot } from '../workspace/custom-field-tag';
 export type BulkCustomFieldMode = BulkCustomFieldOperation['mode'];
 
 export type BulkCustomFieldPopoverProps = {
+  /** Trigger button classes; defaults to the small floating-bar size. */
+  triggerClassName?: string;
   customFields: readonly CustomFieldDef[];
   selectedCount: number;
   disabled?: boolean;
@@ -90,6 +92,7 @@ export function BulkCustomFieldPopover({
   selectedCount,
   disabled = false,
   onApply,
+  triggerClassName = 'ws-btn ws-btn-sm',
 }: BulkCustomFieldPopoverProps) {
   const selectableFields = getBulkSelectableCustomFields(customFields);
 
@@ -132,7 +135,7 @@ export function BulkCustomFieldPopover({
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
-      <PopoverTrigger type="button" className="ws-btn ws-btn-sm" disabled={disabled || selectedCount === 0}>
+      <PopoverTrigger type="button" className={triggerClassName} disabled={disabled || selectedCount === 0}>
         <Tag size={13} strokeWidth={1.75} aria-hidden="true" />
         <span>批量改标签</span>
       </PopoverTrigger>

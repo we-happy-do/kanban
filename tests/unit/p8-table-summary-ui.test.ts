@@ -109,8 +109,10 @@ function makeRow(overrides: Partial<TableRow> & Pick<TableRow, 'id' | 'number' |
   };
 }
 
+const textOf = (html: string) => html.replace(/<[^>]+>/g, '');
+
 describe('P8 Task 11: table-summary-row & WorkTable summary mounting', () => {
-  test('GroupSummaryBadge renders only when estimateDaysCount > 0 and includes dedup tooltip', async () => {
+  test('GroupSummaryBadge renders only when estimateDaysCount > 0 without dedup tooltip', async () => {
     const { GroupSummaryBadge } = await import('@/ui/table/table-summary-row');
 
     const emptyEstimate: TableSummary = {
@@ -128,7 +130,7 @@ describe('P8 Task 11: table-summary-row & WorkTable summary mounting', () => {
       dedupedParentCount: 0,
     };
     const noDedupHtml = renderToStaticMarkup(createElement(GroupSummaryBadge, { summary: withoutDedup }));
-    expect(noDedupHtml).toContain('· 预估 3.5天');
+    expect(noDedupHtml).toContain('· 预估人天 3.5');
     expect(noDedupHtml).not.toContain('title=');
 
     const withDedup: TableSummary = {
@@ -138,95 +140,41 @@ describe('P8 Task 11: table-summary-row & WorkTable summary mounting', () => {
       dedupedParentCount: 1,
     };
     const withDedupHtml = renderToStaticMarkup(createElement(GroupSummaryBadge, { summary: withDedup }));
-    expect(withDedupHtml).toContain('· 预估 5天');
-    expect(withDedupHtml).toContain('title="已自动去重 1 个含子任务父项的预估人天"');
+    expect(withDedupHtml).toContain('· 预估人天 5');
+    expect(withDedupHtml).not.toContain('已自动去重');
   });
 
-  test('FlatSummaryFooter aligns totals under title/estimateDays, preserves pinned class, and handles locked/no-estimate', async () => {
-    const { FlatSummaryFooter } = await import('@/ui/table/table-summary-row');
+  test('TableSummaryInline shows totalCount and conditional estimate on one line', async () => {
+    const { TableSummaryInline } = await import('@/ui/table/table-summary-row');
 
     expect(
       renderToStaticMarkup(
-        createElement(FlatSummaryFooter, {
-          summary: { totalCount: 0, estimateDaysSum: 0, estimateDaysCount: 0, dedupedParentCount: 0 },
-          columns: ['title', 'estimateDays'],
-          titlePinned: true,
-          locked: false,
-        }),
-      ),
-    ).toBe('');
-
-    const pinnedHtml = renderToStaticMarkup(
-      createElement(
-        'table',
-        null,
-        createElement(FlatSummaryFooter, {
-          summary: { totalCount: 55, estimateDaysSum: 12, estimateDaysCount: 40, dedupedParentCount: 2 },
-          columns: ['title', 'number', 'estimateDays', 'status'],
-          titlePinned: true,
-          locked: false,
-        }),
-      ),
-    );
-    // 1 checkbox + 4 columns + 1 action = 6 td cells
-    expect(pinnedHtml.match(/<td/g)).toHaveLength(6);
-    expect(pinnedHtml).toContain('work-col-check');
-    expect(pinnedHtml).toContain('work-col-action');
-    expect(pinnedHtml).toContain('work-table-pinned');
-    expect(pinnedHtml).toContain('合计（共 55 项）');
-    expect(pinnedHtml).toContain('12天');
-    expect(pinnedHtml).toContain('title="已自动去重 2 个含子任务父项的预估人天"');
-
-    const lockedNoEstimateHtml = renderToStaticMarkup(
-      createElement(
-        'table',
-        null,
-        createElement(FlatSummaryFooter, {
-          summary: { totalCount: 2, estimateDaysSum: 0, estimateDaysCount: 0, dedupedParentCount: 0 },
-          columns: ['number', 'title', 'estimateDays'],
-          titlePinned: false,
-          locked: true,
-        }),
-      ),
-    );
-    // 0 checkbox + 3 columns + 1 action = 4 td cells
-    expect(lockedNoEstimateHtml.match(/<td/g)).toHaveLength(4);
-    expect(lockedNoEstimateHtml).not.toContain('work-col-check');
-    expect(lockedNoEstimateHtml).not.toContain('work-table-pinned');
-    expect(lockedNoEstimateHtml).toContain('合计（共 2 项）');
-    expect(lockedNoEstimateHtml).toContain('>—<');
-  });
-
-  test('GroupedSummaryBar shows totalCount, conditional estimateDaysSum, and dedup tooltip', async () => {
-    const { GroupedSummaryBar } = await import('@/ui/table/table-summary-row');
-
-    expect(
-      renderToStaticMarkup(
-        createElement(GroupedSummaryBar, {
+        createElement(TableSummaryInline, {
           summary: { totalCount: 0, estimateDaysSum: 0, estimateDaysCount: 0, dedupedParentCount: 0 },
         }),
       ),
     ).toBe('');
 
     const noEstHtml = renderToStaticMarkup(
-      createElement(GroupedSummaryBar, {
+      createElement(TableSummaryInline, {
         summary: { totalCount: 4, estimateDaysSum: 0, estimateDaysCount: 0, dedupedParentCount: 0 },
       }),
     );
-    expect(noEstHtml).toContain('总计：共 4 项');
+    expect(noEstHtml).toContain('aria-label="表格汇总"');
+    expect(textOf(noEstHtml)).toContain('共 4 项');
     expect(noEstHtml).not.toContain('预估');
 
-    const withDedupHtml = renderToStaticMarkup(
-      createElement(GroupedSummaryBar, {
+    const withEstHtml = renderToStaticMarkup(
+      createElement(TableSummaryInline, {
         summary: { totalCount: 3, estimateDaysSum: 5, estimateDaysCount: 2, dedupedParentCount: 1 },
       }),
     );
-    expect(withDedupHtml).toContain('总计：共 3 项');
-    expect(withDedupHtml).toContain('· 预估 5天');
-    expect(withDedupHtml).toContain('title="已自动去重 1 个含子任务父项的预估人天"');
+    expect(textOf(withEstHtml)).toContain('共 3 项');
+    expect(textOf(withEstHtml)).toContain(' · 预估人天 5');
+    expect(withEstHtml).not.toContain('已自动去重');
   });
 
-  test('WorkTable mounts FlatSummaryFooter in flat mode and GroupSummaryBadge + GroupedSummaryBar in grouped mode', async () => {
+  test('WorkTable shows inline summary (no tfoot) in flat mode and GroupSummaryBadge + inline summary in grouped mode', async () => {
     const { WorkTable } = await import('@/ui/table/work-table');
 
     const parent = makeRow({ id: 'item-p', number: 1, title: '父需求', estimateDays: 10 });
@@ -262,10 +210,10 @@ describe('P8 Task 11: table-summary-row & WorkTable summary mounting', () => {
         mutate: vi.fn(async () => ({ ok: true as const })),
       }),
     );
-    expect(flatHtml).toContain('<tfoot>');
-    expect(flatHtml).toContain('合计（共 55 项）');
-    expect(flatHtml).toContain('5天');
-    expect(flatHtml).toContain('title="已自动去重 1 个含子任务父项的预估人天"');
+    expect(flatHtml).not.toContain('<tfoot>');
+    expect(textOf(flatHtml)).toContain('共 55 项');
+    expect(textOf(flatHtml)).toContain(' · 预估人天 5');
+    expect(flatHtml).not.toContain('已自动去重');
 
     const groupedHtml = renderToStaticMarkup(
       createElement(WorkTable, {
@@ -304,11 +252,11 @@ describe('P8 Task 11: table-summary-row & WorkTable summary mounting', () => {
     );
     expect(groupedHtml).not.toContain('<tfoot>');
     expect(groupedHtml).toContain('未开始（2）');
-    expect(groupedHtml).toContain('· 预估 12天');
+    expect(groupedHtml).toContain('· 预估人天 12');
     expect(groupedHtml).toContain('进行中（1）');
-    expect(groupedHtml).toContain('· 预估 3天');
-    expect(groupedHtml).toContain('总计：共 3 项');
-    expect(groupedHtml).toContain('· 预估 5天');
-    expect(groupedHtml).toContain('title="已自动去重 1 个含子任务父项的预估人天"');
+    expect(groupedHtml).toContain('· 预估人天 3');
+    expect(textOf(groupedHtml)).toContain('共 3 项');
+    expect(textOf(groupedHtml)).toContain('共 3 项 · 预估人天 5');
+    expect(groupedHtml).not.toContain('已自动去重');
   });
 });

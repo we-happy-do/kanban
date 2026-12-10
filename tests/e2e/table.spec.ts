@@ -6,6 +6,7 @@ import { bootstrapAdmin } from '../../src/server/accounts/admin';
 import { login, SESSION_COOKIE } from '../../src/server/accounts/auth';
 import { createProject } from '../../src/server/projects/access';
 import { createItem, editItem, getItem } from '../../src/server/work-items/commands';
+import { listItemChildren } from '../../src/server/work-items/hierarchy';
 import { listStatuses, saveIteration } from '../../src/server/work-items/settings';
 
 test('three groups, reorder, pin, inline title edit, conflict, archive/restore and contextual bulk move', async ({
@@ -244,7 +245,7 @@ test('table dropdowns switch directly across triggers and show pointer cursor', 
   }
 });
 
-test('table cells: only title opens detail, number cell toggles selection', async ({ page, context }) => {
+test('table cells: only title opens detail, number and checkbox cells toggle selection', async ({ page, context }) => {
   const clean = await withTestDatabase();
   let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
   try {
@@ -270,8 +271,13 @@ test('table cells: only title opens detail, number cell toggles selection', asyn
     await row.locator('.work-cell-number').click();
     await expect(checkbox).not.toBeChecked();
 
-    // Checkbox cell padding and non-title cells do not navigate
+    // Blank area of the checkbox cell also toggles selection without navigating
     await row.locator('td.work-col-check').click({ position: { x: 2, y: 2 } });
+    await expect(checkbox).toBeChecked();
+    await row.locator('td.work-col-check').click({ position: { x: 2, y: 2 } });
+    await expect(checkbox).not.toBeChecked();
+
+    // Non-title cells do not navigate
     await row.locator('td.work-col-action').click({ position: { x: 2, y: 2 } });
     expect(page.url()).toBe(listUrl);
 
@@ -281,6 +287,89 @@ test('table cells: only title opens detail, number cell toggles selection', asyn
       .filter({ has: page.locator('.work-title-view') })
       .click({ position: { x: 2, y: 2 } });
     await expect.poll(() => page.url()).not.toBe(listUrl);
+  } finally {
+    try {
+      await web?.close();
+    } finally {
+      await clean();
+    }
+  }
+});
+
+test('single top-level selection: quick create adds a subtask and bulk bar stays on one line', async ({
+  page,
+  context,
+}) => {
+  const clean = await withTestDatabase();
+  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
+  try {
+    const password = 'Quick create subtask 2026!';
+    const actor = {
+      kind: 'user' as const,
+      ...(await bootstrapAdmin({ login: 'root', displayName: '工作区管理员', password })),
+    };
+    const p = await createProject(actor, { code: 'QSUB', name: '快速子任务', adminUserId: actor.userId });
+    const parent = await createItem(actor, p.id, { title: '父任务', scope: { kind: 'backlog' } });
+    web = await startTestWeb();
+    await context.addCookies([{ name: SESSION_COOKIE, value: (await login('root', password)).secret, url: web.url }]);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`${web.url}/projects/${p.id}`);
+
+    await page.getByLabel('选中 QSUB-1').check();
+    const bar = page.getByRole('region', { name: '批量操作' });
+    await expect(bar).toBeVisible();
+    const barBox = await bar.boundingBox();
+    const clearBox = await bar.getByRole('button', { name: '取消选择' }).boundingBox();
+    const countBox = await bar.getByText('已选 1 项').boundingBox();
+    expect(Math.abs(clearBox!.y + clearBox!.height / 2 - (countBox!.y + countBox!.height / 2))).toBeLessThan(4);
+    expect(barBox!.height).toBeLessThan(56);
+
+    const quick = page.getByLabel('在 QSUB-1 下快速新建子任务');
+    await quick.fill('快速子任务');
+    await quick.press('Enter');
+    await expect(page.getByRole('link', { name: '快速子任务', exact: true })).toBeVisible();
+    const childRow = page.getByRole('row', { name: /快速子任务/ });
+    await expect(childRow).toHaveAttribute('data-depth', '1');
+    expect((await listItemChildren(actor, p.id, parent.id)).map((c) => c.title)).toEqual(['快速子任务']);
+  } finally {
+    try {
+      await web?.close();
+    } finally {
+      await clean();
+    }
+  }
+});
+
+test('desktop table scrolls inside its card instead of the page', async ({ page, context }) => {
+  const clean = await withTestDatabase();
+  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
+  try {
+    const password = 'Table inner scroll 2026!';
+    const actor = {
+      kind: 'user' as const,
+      ...(await bootstrapAdmin({ login: 'root', displayName: '工作区管理员', password })),
+    };
+    const p = await createProject(actor, { code: 'SCRL', name: '表格内滚动', adminUserId: actor.userId });
+    for (let i = 1; i <= 30; i += 1) {
+      await createItem(actor, p.id, { title: `滚动验证 ${i}`, scope: { kind: 'backlog' } });
+    }
+    web = await startTestWeb();
+    await context.addCookies([{ name: SESSION_COOKIE, value: (await login('root', password)).secret, url: web.url }]);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`${web.url}/projects/${p.id}`);
+    await expect(page.getByRole('link', { name: '滚动验证 30', exact: true })).toBeAttached();
+
+    const scroller = page.locator('.work-table-scroll').first();
+    const metrics = await scroller.evaluate((el) => ({
+      pageOverflow: document.documentElement.scrollHeight - window.innerHeight,
+      inner: el.scrollHeight - el.clientHeight,
+    }));
+    expect(metrics.pageOverflow).toBeLessThanOrEqual(1);
+    expect(metrics.inner).toBeGreaterThan(0);
+
+    await scroller.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+    await expect(page.getByRole('columnheader', { name: '标题' }).first()).toBeInViewport();
+    await expect(page.getByLabel('快速新建工作项')).toBeInViewport();
   } finally {
     try {
       await web?.close();

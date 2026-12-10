@@ -87,7 +87,7 @@ test('详情支持安全预览、清单、评论提及与归档只读', async ({
   await expect(safeLink).toHaveAttribute('href', 'https://example.com/spec');
   await expect(safeLink).toHaveCSS('text-decoration-line', 'underline');
 
-  await drawer.getByRole('tab', { name: /^检查清单/ }).click();
+  await drawer.getByRole('tab', { name: /^详情描述/ }).click();
   const addCheck = async (title: string) => {
     await drawer.getByLabel('新检查项').fill(title);
     await drawer.getByRole('button', { name: '+ 添加检查项', exact: true }).click();
@@ -119,7 +119,7 @@ test('详情支持安全预览、清单、评论提及与归档只读', async ({
     await reloadPage.goto(`${web!.url}/projects/${project.id}?item=${item.id}`);
     await reloadPage
       .getByRole('dialog')
-      .getByRole('tab', { name: /^检查清单/ })
+      .getByRole('tab', { name: /^详情描述/ })
       .click();
     await expect(reloadPage.getByRole('dialog').locator('.item-checklist-row').first()).toContainText('修改后的清单乙');
   } finally {
@@ -167,7 +167,7 @@ test('详情支持安全预览、清单、评论提及与归档只读', async ({
   await expect(drawer.getByText('工作项已归档', { exact: true })).toBeVisible();
   await expect(drawer.getByText('归档后仍可查看', { exact: true })).toBeVisible();
   await expect(composer).toHaveCount(0);
-  await drawer.getByRole('tab', { name: /^检查清单/ }).click();
+  await drawer.getByRole('tab', { name: /^详情描述/ }).click();
   await expect(drawer.getByRole('checkbox', { name: '清单甲' })).toBeDisabled();
   await expect(drawer.getByLabel('新检查项')).toHaveCount(0);
   await drawer.getByRole('tab', { name: /^详情描述/ }).click();
@@ -303,7 +303,7 @@ test('刷新会同步后续评论页，保留仍可编辑的草稿', async ({ pa
   await deleteComment(member, p.id, item.id, removed.id);
   const added = await createComment(member, p.id, item.id, { body: '其他成员新发评论' });
   async function refreshByAddingCheck(title: string) {
-    await page.getByRole('tab', { name: /^检查清单/ }).click();
+    await page.getByRole('tab', { name: /^详情描述/ }).click();
     await page.getByLabel('新检查项').fill(title);
     await page.getByRole('button', { name: '+ 添加检查项' }).click();
     await expect(page.getByRole('checkbox', { name: title, exact: true })).toBeVisible();

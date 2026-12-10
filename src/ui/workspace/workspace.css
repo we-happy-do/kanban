@@ -79,10 +79,9 @@ body:has(.ws-page) {
 .ws-header-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 52px;
-  padding: 10px 0 6px;
+  gap: 8px 12px;
+  min-height: 48px;
+  padding: 6px 0;
   flex-wrap: wrap;
 }
 
@@ -90,7 +89,7 @@ body:has(.ws-page) {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 10px;
+  gap: 6px 8px;
   min-width: 0;
 }
 
@@ -98,9 +97,10 @@ body:has(.ws-page) {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
   max-width: 100%;
+  margin-left: auto;
 }
 
 .ws-breadcrumb {
@@ -135,7 +135,7 @@ body:has(.ws-page) {
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
   line-height: 1.3;
   color: var(--ws-text);
@@ -172,22 +172,19 @@ body:has(.ws-page) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 36px;
-  padding: 6px 14px;
+  height: 28px;
+  padding: 0 10px;
   border-radius: var(--ws-radius-sm);
-  border: 1px solid var(--ws-border);
-  background: var(--ws-surface);
   color: var(--ws-text-secondary);
   text-decoration: none;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
 }
 
 .ws-settings-link:hover {
   color: var(--ws-text);
-  background: var(--ws-surface-subtle);
-  border-color: var(--ws-border-strong);
+  background: var(--ws-surface-hover);
 }
 
 /* Badges & Status Pills */
@@ -316,7 +313,8 @@ body:has(.ws-page) {
 .ws-tabs {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 2px;
+  min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -326,30 +324,36 @@ body:has(.ws-page) {
 }
 
 .ws-tab {
-  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 10px 6px 12px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--ws-radius-sm);
   color: var(--ws-text-secondary);
   text-decoration: none;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
-  border-bottom: 2px solid transparent;
-  transition:
-    color 0.15s ease,
-    border-color 0.15s ease;
+  transition: background-color 0.15s ease;
 }
 
 .ws-tab:hover {
   color: var(--ws-text);
+  background: var(--ws-surface-hover);
 }
 
 .ws-tab[aria-current='page'] {
   color: var(--ws-primary);
+  background: var(--ws-primary-soft);
   font-weight: 600;
-  border-bottom-color: var(--ws-primary);
+}
+
+.ws-header .ws-popover-trigger {
+  height: 28px;
+  padding: 0 8px;
+  border-color: transparent;
+  font-size: 13px;
 }
 
 /* Popover */
