@@ -395,14 +395,6 @@ export function WorkTable({
               )}
             </div>
             <div className="flex shrink-0 items-center gap-1">
-              <Link
-                href={detail(row.id)}
-                scroll={false}
-                aria-label={`打开 ${short} 详情`}
-                className="hidden h-7 items-center rounded-full border border-border bg-card px-2.5 text-xs font-medium text-primary opacity-0 transition-opacity group-hover:opacity-100 hover:border-primary/40 hover:bg-accent focus-visible:opacity-100 md:inline-flex"
-              >
-                打开详情 →
-              </Link>
               {!locked && (
                 <button
                   type="button"
@@ -635,19 +627,31 @@ export function WorkTable({
             {displayed.map((w) => {
               const hasNestedChildren = parentsWithChildren.has(w.id);
               const isRowClickable = editingId !== w.id;
-              const handleRowClick = (event: MouseEvent<HTMLTableRowElement>) => {
+              const handleRowClick = (event: MouseEvent<HTMLTableCellElement>) => {
                 if (!isRowClickable) return;
                 const hasSelection = typeof window !== 'undefined' && Boolean(window.getSelection()?.toString());
                 if (shouldIgnoreRowClick(event.target, hasSelection, event.currentTarget)) return;
                 router.push(detail(w.id), { scroll: false });
+              };
+              const toggleRowSelection = (event: MouseEvent<HTMLTableCellElement>) => {
+                if (locked) return;
+                if (window.getSelection()?.toString()) return;
+                const { next, anchorId } = applyRowCheckboxSelection(
+                  selected,
+                  displayedOrder,
+                  w.id,
+                  !selectedIds.has(w.id),
+                  event.shiftKey,
+                  lastAnchorRef.current,
+                );
+                lastAnchorRef.current = anchorId;
+                select(next);
               };
               return (
                 <tr
                   key={`${w.id}:${w.version}`}
                   className={w.depth === 1 ? 'group work-row-child' : 'group'}
                   data-depth={w.depth}
-                  data-clickable-row={isRowClickable ? 'true' : undefined}
-                  onClick={handleRowClick}
                 >
                   {!locked && (
                     <td className="work-col-check">
@@ -674,7 +678,14 @@ export function WorkTable({
                     </td>
                   )}
                   {columns.map((c) => (
-                    <td key={c} className={cellClass(c)}>
+                    <td
+                      key={c}
+                      className={cellClass(c)}
+                      data-clickable-cell={
+                        (c === 'title' && isRowClickable) || (c === 'number' && !locked) ? 'true' : undefined
+                      }
+                      onClick={c === 'title' ? handleRowClick : c === 'number' ? toggleRowSelection : undefined}
+                    >
                       {value(w, c, hasNestedChildren)}
                     </td>
                   ))}

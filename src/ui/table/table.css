@@ -161,7 +161,7 @@
   text-align: start;
 }
 
-.work-table tbody tr[data-clickable-row='true'] {
+.work-table tbody td[data-clickable-cell='true'] {
   cursor: pointer;
 }
 

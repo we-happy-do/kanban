@@ -243,3 +243,49 @@ test('table dropdowns switch directly across triggers and show pointer cursor', 
     }
   }
 });
+
+test('table cells: only title opens detail, number cell toggles selection', async ({ page, context }) => {
+  const clean = await withTestDatabase();
+  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
+  try {
+    const password = 'Table cell click 2026!';
+    const actor = {
+      kind: 'user' as const,
+      ...(await bootstrapAdmin({ login: 'root', displayName: '工作区管理员', password })),
+    };
+    const p = await createProject(actor, { code: 'CELL', name: '单元格交互', adminUserId: actor.userId });
+    await createItem(actor, p.id, { title: '单元格点击验证', scope: { kind: 'backlog' } });
+    web = await startTestWeb();
+    await context.addCookies([{ name: SESSION_COOKIE, value: (await login('root', password)).secret, url: web.url }]);
+    await page.goto(`${web.url}/projects/${p.id}`);
+    const listUrl = page.url();
+
+    const row = page.getByRole('row', { name: /单元格点击验证/ });
+    const checkbox = row.getByRole('checkbox', { name: '选中 CELL-1' });
+
+    // Number cell toggles selection without navigating
+    await row.locator('.work-cell-number').click();
+    await expect(checkbox).toBeChecked();
+    expect(page.url()).toBe(listUrl);
+    await row.locator('.work-cell-number').click();
+    await expect(checkbox).not.toBeChecked();
+
+    // Checkbox cell padding and non-title cells do not navigate
+    await row.locator('td.work-col-check').click({ position: { x: 2, y: 2 } });
+    await row.locator('td.work-col-action').click({ position: { x: 2, y: 2 } });
+    expect(page.url()).toBe(listUrl);
+
+    // Title cell opens detail
+    await row
+      .locator('td')
+      .filter({ has: page.locator('.work-title-view') })
+      .click({ position: { x: 2, y: 2 } });
+    await expect.poll(() => page.url()).not.toBe(listUrl);
+  } finally {
+    try {
+      await web?.close();
+    } finally {
+      await clean();
+    }
+  }
+});
