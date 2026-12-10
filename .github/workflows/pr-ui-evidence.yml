@@ -1,0 +1,53 @@
+name: PR UI Evidence
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+concurrency:
+  group: pr-ui-evidence-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check-ui-screenshots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check UI changes include visual verification screenshots
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          git fetch --no-tags origin "$BASE_REF"
+          node -e '
+            const { execFileSync } = require("node:child_process");
+            const baseRef = process.env.BASE_REF;
+            const changed = execFileSync("git", ["diff", "--name-only", `origin/${baseRef}...HEAD`], { encoding: "utf8" })
+              .split(/\r?\n/)
+              .map((line) => line.trim())
+              .filter(Boolean);
+            const uiPattern = /^(?:src\/ui\/|src\/components\/ui\/|src\/app\/.*\.(?:tsx|css)$)|\.css$/;
+            const uiFiles = changed.filter((file) => uiPattern.test(file));
+            if (uiFiles.length === 0) {
+              console.log("未检测到 UI/样式改动，跳过视觉巡检截图校验。");
+              process.exit(0);
+            }
+            const body = (process.env.PR_BODY || "").replace(/<!--[\s\S]*?-->/g, "");
+            const hasScreenshot =
+              /<img\b[^>]*\bsrc=["'\'']https?:\/\/[^"'\''\s]+["'\'']/i.test(body) ||
+              /!\[[^\]]*\]\(https?:\/\/[^)\s]+\)/.test(body);
+            if (!hasScreenshot) {
+              console.error("检测到以下 UI/样式改动，但 PR 正文缺少嵌入的视觉巡检截图（<img src=\"https://...\"> 或 Markdown 图片）：");
+              for (const file of uiFiles) console.error(`  - ${file}`);
+              console.error("请先运行 npm run verify:evidence -- --screenshots-only 产出双视口截图，逐张巡检并经 Gist 上传嵌入 PR 正文。");
+              process.exit(1);
+            }
+            console.log(`已检测到 ${uiFiles.length} 个 UI/样式文件改动，且 PR 正文已附带视觉巡检截图。`);
+          '
