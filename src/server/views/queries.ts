@@ -175,26 +175,19 @@ export function sortSql(key: BuiltinColumnKey, direction: 'asc' | 'desc'): { sql
       return { sql: prioritySql, cast: 'int' };
     case 'startDate':
       return {
-        sql:
-          direction === 'asc'
-            ? "coalesce(w.start_date::text,'9999-12-31')"
-            : "coalesce(w.start_date::text,'0000-01-01')",
+        sql: `coalesce(w.start_date::text,'${direction === 'asc' ? '9999-12-31' : '0000-01-01'}')`,
         cast: 'text',
       };
     case 'dueDate':
+      return { sql: `coalesce(w.due_date::text,'${direction === 'asc' ? '9999-12-31' : '0000-01-01'}')`, cast: 'text' };
+    case 'estimateDays': {
+      const eff =
+        'case when exists (select 1 from work_items c where c.project_id=w.project_id and c.parent_id=w.id and c.archived_at is null) then (select sum(c.estimate_days) from work_items c where c.project_id=w.project_id and c.parent_id=w.id and c.archived_at is null) else w.estimate_days end';
       return {
-        sql:
-          direction === 'asc' ? "coalesce(w.due_date::text,'9999-12-31')" : "coalesce(w.due_date::text,'0000-01-01')",
+        sql: `coalesce(lpad(round((${eff})*100)::bigint::text,12,'0'),'${direction === 'asc' ? '999999999999' : ''}')`,
         cast: 'text',
       };
-    case 'estimateDays':
-      return {
-        sql:
-          direction === 'asc'
-            ? 'coalesce(round(w.estimate_days*100)::int,2147483647)'
-            : 'coalesce(round(w.estimate_days*100)::int,-1)',
-        cast: 'int',
-      };
+    }
   }
 }
 export const tableRowSelect = `${workItemSelect},s.name as "statusName",s.color as "statusColor",s.position as "statusPosition",a.display_name as "assigneeName",
@@ -273,6 +266,7 @@ const toBaseTableRow = (row: TableRowDb): TableRow => ({
   parentNumber: null,
   parentArchived: false,
   childProgress: null,
+  estimateRolledUp: false,
   customFields: {},
   depth: 0,
 });
@@ -294,8 +288,11 @@ async function hydrateRowsRaw(projectId: Id, rows: TableRow[]): Promise<TableRow
   ]);
   return rows.map((row) => {
     const summary = summaries.get(row.id);
+    const estimateRolledUp = Boolean(summary?.hasActiveChildren);
     return {
       ...row,
+      estimateDays: estimateRolledUp ? (summary?.activeChildEstimateSum ?? null) : row.estimateDays,
+      estimateRolledUp,
       parentNumber: summary?.parentNumber ?? null,
       parentArchived: summary?.parentArchived ?? false,
       childProgress: summary?.childProgress ?? null,
@@ -493,10 +490,5 @@ export async function allMatchingRows(
       query.params,
     )
   ).rows.map(toBaseTableRow);
-  if (baseRows.length === 0) return baseRows;
-  const fieldValues = await loadItemFieldValuesRaw(
-    projectId,
-    baseRows.map((row) => row.id),
-  );
-  return baseRows.map((row) => ({ ...row, customFields: fieldValues.get(row.id) ?? {} }));
+  return hydrateRows(actor, projectId, baseRows);
 }

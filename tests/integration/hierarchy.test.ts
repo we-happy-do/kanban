@@ -1,8 +1,10 @@
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import type { Actor, Id, Scope } from '@/shared/contracts';
 import { bootstrapAdmin } from '../../src/server/accounts/admin';
 import { createProject } from '../../src/server/projects/access';
 import { withTestDatabase } from '../support/setup-db';
+
+vi.mock('server-only', () => ({}));
 
 const backlog: Scope = { kind: 'backlog' };
 const iteration = (iterationId: Id): Scope => ({ kind: 'iteration', iterationId });
@@ -12,6 +14,11 @@ let actor: Actor;
 let commands: typeof import('../../src/server/work-items/commands');
 let settings: typeof import('../../src/server/work-items/settings');
 let hierarchy: typeof import('../../src/server/work-items/hierarchy');
+let detail: typeof import('../../src/server/work-items/detail');
+let tableQueries: typeof import('../../src/server/views/queries');
+let csvExport: typeof import('../../src/server/views/csv');
+let boardQueries: typeof import('../../src/server/views/board');
+let readModel: typeof import('../../src/server/integrations/read-model');
 let sequence = 0;
 
 beforeAll(async () => {
@@ -25,6 +32,11 @@ beforeAll(async () => {
   commands = await import('../../src/server/work-items/commands');
   settings = await import('../../src/server/work-items/settings');
   hierarchy = await import('../../src/server/work-items/hierarchy');
+  detail = await import('../../src/server/work-items/detail');
+  tableQueries = await import('../../src/server/views/queries');
+  csvExport = await import('../../src/server/views/csv');
+  boardQueries = await import('../../src/server/views/board');
+  readModel = await import('../../src/server/integrations/read-model');
 });
 
 afterAll(async () => {
@@ -148,6 +160,8 @@ test('cross_scope_parent_keeps_archived_history_and_excludes_archived_children_f
     parentTitle: null,
     parentArchived: false,
     childProgress: { completed: 1, total: 2 },
+    hasActiveChildren: true,
+    activeChildEstimateSum: null,
   });
   expect(summaries.get(c2.id)).toEqual({
     parentId: root.id,
@@ -155,6 +169,8 @@ test('cross_scope_parent_keeps_archived_history_and_excludes_archived_children_f
     parentTitle: root.title,
     parentArchived: false,
     childProgress: null,
+    hasActiveChildren: false,
+    activeChildEstimateSum: null,
   });
 
   // listItemChildren returns active children first, then archived children.
@@ -216,4 +232,144 @@ test('list_parent_candidates_excludes_archived_and_children_and_supports_search'
   // Search by title matches only active root r1 (not archived or child).
   const byTitle = await hierarchy.listParentCandidates(actor, p, { search: '登录' });
   expect(byTitle.items.map((x) => x.id)).toEqual([r1.id]);
+});
+
+test('parent_estimate_days_rolls_up_from_active_children_and_locks_manual_edits', async () => {
+  const p = await project();
+  const userActor = actor as Extract<Actor, { kind: 'user' }>;
+
+  const parent = await commands.createItem(actor, p, {
+    title: '父任务 A',
+    scope: backlog,
+    estimateDays: 5,
+  });
+  const c1 = await commands.createItem(actor, p, {
+    title: '子任务 1',
+    scope: backlog,
+    parentId: parent.id,
+  });
+  const c2 = await commands.createItem(actor, p, {
+    title: '子任务 2',
+    scope: backlog,
+    parentId: parent.id,
+  });
+
+  // Active children all have null estimateDays -> rolled up to null (not manual 5) and locked.
+  const table0 = await tableQueries.queryTable(actor, p, backlog, { config: tableQueries.defaultView });
+  expect(table0.kind).toBe('flat');
+  const pRow0 = table0.kind === 'flat' ? table0.items.find((r) => r.id === parent.id) : undefined;
+  expect(pRow0?.estimateDays).toBeNull();
+  expect(pRow0?.estimateRolledUp).toBe(true);
+
+  const board0 = await boardQueries.queryBoard(actor, p, backlog, { filters: {}, swimlanes: false });
+  const pCard0 = board0.lanes.flatMap((l) => l.columns.flatMap((c) => c.items)).find((c) => c.id === parent.id);
+  expect(pCard0?.estimateDays).toBeNull();
+  expect(pCard0?.estimateRolledUp).toBe(true);
+
+  const det0 = await detail.loadItemDetailPayload(userActor, p, parent.id);
+  expect(det0.item.estimateDays).toBeNull();
+  expect(det0.estimateRolledUp).toBe(true);
+
+  // CSV export must also emit empty estimateDays (not raw manual 5) when rolled up to null.
+  const csv0 = await (await csvExport.exportTableCsv(actor, p, backlog, { config: tableQueries.defaultView })).text();
+  const csv0ParentLine = csv0.split('\r\n').find((line) => line.includes('父任务 A'))!;
+  expect(csv0ParentLine.endsWith('""')).toBe(true);
+
+  await expect(commands.editItem(actor, p, parent.id, parent.version, { estimateDays: 8 })).rejects.toMatchObject({
+    code: 'conflict',
+  });
+
+  // Set estimates on children -> parent rolls up to 5.75 across all read models.
+  const c1Updated = await commands.editItem(actor, p, c1.id, c1.version, { estimateDays: 2.5 });
+  const c2Updated = await commands.editItem(actor, p, c2.id, c2.version, { estimateDays: 3.25 });
+
+  const table1 = await tableQueries.queryTable(actor, p, backlog, { config: tableQueries.defaultView });
+  const pRow1 = table1.kind === 'flat' ? table1.items.find((r) => r.id === parent.id) : undefined;
+  expect(pRow1?.estimateDays).toBe(5.75);
+  expect(pRow1?.estimateRolledUp).toBe(true);
+
+  const det1 = await detail.loadItemDetailPayload(userActor, p, parent.id);
+  expect(det1.item.estimateDays).toBe(5.75);
+  expect(det1.estimateRolledUp).toBe(true);
+
+  const csv1 = await (await csvExport.exportTableCsv(actor, p, backlog, { config: tableQueries.defaultView })).text();
+  const csv1ParentLine = csv1.split('\r\n').find((line) => line.includes('父任务 A'))!;
+  expect(csv1ParentLine.endsWith('"5.75"')).toBe(true);
+
+  // Archive c1 -> parent rolls up to 3.25.
+  const c1Archived = await commands.archiveItem(actor, p, c1Updated.id, c1Updated.version);
+  const det2 = await detail.loadItemDetailPayload(userActor, p, parent.id);
+  expect(det2.item.estimateDays).toBe(3.25);
+  expect(det2.estimateRolledUp).toBe(true);
+
+  // Archive c2 -> no active children -> parent restores manual 5 and unlocks editing.
+  await commands.archiveItem(actor, p, c2Updated.id, c2Updated.version);
+  const det3 = await detail.loadItemDetailPayload(userActor, p, parent.id);
+  expect(det3.item.estimateDays).toBe(5);
+  expect(det3.estimateRolledUp).toBe(false);
+
+  const editedParent = await commands.editItem(actor, p, parent.id, parent.version, { estimateDays: 9 });
+  expect(editedParent.estimateDays).toBe(9);
+
+  // Restoring c1 re-enables rollup (2.5).
+  await commands.restoreItem(actor, p, c1Archived.id, c1Archived.version);
+  const det4 = await detail.loadItemDetailPayload(userActor, p, parent.id);
+  expect(det4.item.estimateDays).toBe(2.5);
+  expect(det4.estimateRolledUp).toBe(true);
+});
+
+test('table_sort_and_api_support_rolled_up_estimate_days_above_999', async () => {
+  const p = await project();
+  const bigParent = await commands.createItem(actor, p, { title: '超大汇总父项', scope: backlog, estimateDays: 1 });
+  const smallItem = await commands.createItem(actor, p, { title: '普通项', scope: backlog, estimateDays: 10 });
+  const emptyItem = await commands.createItem(actor, p, { title: '无预估项', scope: backlog });
+
+  for (let i = 1; i <= 3; i += 1) {
+    await commands.createItem(actor, p, {
+      title: `大子任务 ${i}`,
+      scope: backlog,
+      parentId: bigParent.id,
+      estimateDays: 500,
+    });
+  }
+
+  const desc = await tableQueries.queryTable(actor, p, backlog, {
+    config: { ...tableQueries.defaultView, sort: [{ key: 'estimateDays', direction: 'desc' }] },
+  });
+  expect(desc.kind).toBe('flat');
+  if (desc.kind === 'flat') {
+    expect(desc.items[0].id).toBe(bigParent.id);
+    expect(desc.items[0].estimateDays).toBe(1500);
+    expect(desc.items[0].estimateRolledUp).toBe(true);
+    expect(desc.items.at(-1)?.id).toBe(emptyItem.id);
+  }
+
+  const asc = await tableQueries.queryTable(actor, p, backlog, {
+    config: { ...tableQueries.defaultView, sort: [{ key: 'estimateDays', direction: 'asc' }] },
+  });
+  expect(asc.kind).toBe('flat');
+  if (asc.kind === 'flat') {
+    expect(asc.items[0].id).toBe(smallItem.id);
+    const parentIdx = asc.items.findIndex((r) => r.id === bigParent.id);
+    const emptyIdx = asc.items.findIndex((r) => r.id === emptyItem.id);
+    expect(parentIdx).toBeGreaterThan(0);
+    expect(parentIdx).toBeLessThan(emptyIdx);
+  }
+
+  const apiList = (await readModel.read('list_items', actor, { projectId: p, scope: backlog })) as {
+    items: Array<{ id: Id; estimateDays: number | null; estimateRolledUp: boolean }>;
+  };
+  const apiParent = apiList.items.find((i) => i.id === bigParent.id);
+  expect(apiParent?.estimateDays).toBe(1500);
+  expect(apiParent?.estimateRolledUp).toBe(true);
+
+  const apiSingle = (await readModel.read('list_items', actor, {
+    projectId: p,
+    scope: backlog,
+    itemId: bigParent.id,
+  })) as {
+    items: Array<{ id: Id; estimateDays: number | null; estimateRolledUp: boolean }>;
+  };
+  expect(apiSingle.items[0]?.estimateDays).toBe(1500);
+  expect(apiSingle.items[0]?.estimateRolledUp).toBe(true);
 });

@@ -27,6 +27,7 @@ export type BoardCard = Pick<
   | 'startDate'
   | 'dueDate'
   | 'estimateDays'
+  | 'estimateRolledUp'
   | 'createdAt'
   | 'version'
   | 'childProgress'

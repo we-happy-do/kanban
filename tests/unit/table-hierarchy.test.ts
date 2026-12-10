@@ -27,6 +27,7 @@ const makeRow = (id: string, number: number, extra: Partial<TableRow> = {}): Tab
   parentArchived: false,
   childProgress: null,
   blockedByCount: 0,
+  estimateRolledUp: false,
   customFields: {},
   depth: 0,
   version: 1,

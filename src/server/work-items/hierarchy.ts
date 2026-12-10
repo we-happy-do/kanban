@@ -25,6 +25,8 @@ export type HierarchySummary = {
   parentTitle: string | null;
   parentArchived: boolean;
   childProgress: ItemProgress | null;
+  hasActiveChildren: boolean;
+  activeChildEstimateSum: number | null;
 };
 
 export type ParentCandidate = {
@@ -180,6 +182,7 @@ export async function loadHierarchySummariesRaw(
     parentArchived: boolean;
     completed: number;
     total: number;
+    estimateSum: string | number | null;
   }>(
     `with target as (
        select w.id, w.parent_id
@@ -189,7 +192,8 @@ export async function loadHierarchySummariesRaw(
      child_stats as (
        select c.parent_id as id,
               count(*) filter (where c.archived_at is null)::int as total,
-              count(*) filter (where c.archived_at is null and s.category='completed')::int as completed
+              count(*) filter (where c.archived_at is null and s.category='completed')::int as completed,
+              sum(c.estimate_days) filter (where c.archived_at is null)::float8 as "estimateSum"
        from work_items c
        join statuses s on s.project_id=c.project_id and s.id=c.status_id
        where c.project_id=$1 and c.parent_id=any($2::uuid[])
@@ -201,7 +205,8 @@ export async function loadHierarchySummariesRaw(
             p.title as "parentTitle",
             (p.archived_at is not null) as "parentArchived",
             coalesce(cs.completed, 0)::int as completed,
-            coalesce(cs.total, 0)::int as total
+            coalesce(cs.total, 0)::int as total,
+            cs."estimateSum" as "estimateSum"
      from target t
      left join work_items p on p.project_id=$1 and p.id=t.parent_id
      left join child_stats cs on cs.id=t.id`,
@@ -210,12 +215,16 @@ export async function loadHierarchySummariesRaw(
 
   const map = new Map<Id, HierarchySummary>();
   for (const row of rows) {
+    const hasActiveChildren = row.total > 0;
+    const rawSum = row.estimateSum === null ? null : Number(row.estimateSum);
     map.set(row.id, {
       parentId: row.parentId,
       parentNumber: row.parentNumber,
       parentTitle: row.parentTitle,
       parentArchived: row.parentId !== null && Boolean(row.parentArchived),
-      childProgress: row.total > 0 ? { completed: row.completed, total: row.total } : null,
+      childProgress: hasActiveChildren ? { completed: row.completed, total: row.total } : null,
+      hasActiveChildren,
+      activeChildEstimateSum: hasActiveChildren && rawSum !== null ? Math.round(rawSum * 100) / 100 : null,
     });
   }
   return map;

@@ -128,6 +128,7 @@ export const tableRowSchema = z.strictObject({
   parentArchived: z.boolean(),
   childProgress: itemProgressSchema.nullable(),
   blockedByCount: z.number().int().min(0),
+  estimateRolledUp: z.boolean(),
   customFields: z.record(idSchema, customFieldValueSchema),
   depth: z.union([z.literal(0), z.literal(1)]),
 }) satisfies z.ZodType<TableRow>;
