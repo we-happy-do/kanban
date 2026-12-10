@@ -407,7 +407,8 @@ components:
             priority: { type: string, enum: [low, normal, high, urgent] }
             startDate: { type: [string, 'null'], format: date }
             dueDate: { type: [string, 'null'], format: date }
-            estimateDays: { type: [number, 'null'], minimum: 0, maximum: 999 }
+            estimateDays: { type: [number, 'null'], minimum: 0 }
+            estimateRolledUp: { type: boolean }
             parentId: { type: [string, 'null'], format: uuid }
             childProgress: { anyOf: [{ $ref: '#/components/schemas/ItemProgress' }, { type: 'null' }] }
             checklistProgress: { $ref: '#/components/schemas/ItemProgress' }

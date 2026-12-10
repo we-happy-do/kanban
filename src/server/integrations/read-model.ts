@@ -111,6 +111,7 @@ function workItem(
   checklistProgress: ItemProgress,
   customFields: ProjectedCustomField[],
   blockedByCount: number,
+  estimateRolledUp = false,
 ) {
   return {
     id: w.id,
@@ -126,6 +127,7 @@ function workItem(
     startDate: w.startDate,
     dueDate: w.dueDate,
     estimateDays: w.estimateDays,
+    estimateRolledUp,
     scope: w.scope,
     parentId: w.parentId,
     childProgress,
@@ -195,18 +197,22 @@ export async function read(operation: ReadOperation, actor: Actor, raw: unknown)
             loadItemFieldValues(actor, p.id, [w.id]),
             loadBlockedByCounts(actor, p.id, [w.id]),
           ]);
+        const summary = hierarchies.get(w.id);
+        const estimateRolledUp = Boolean(summary?.hasActiveChildren);
+        const effectiveItem = estimateRolledUp ? { ...w, estimateDays: summary?.activeChildEstimateSum ?? null } : w;
         return {
           projectId: p.id,
           scope,
           items: [
             workItem(
               p,
-              w,
+              effectiveItem,
               members.find((m) => m.id === w.assigneeId)?.displayName ?? null,
-              hierarchies.get(w.id)?.childProgress ?? null,
+              summary?.childProgress ?? null,
               checklists.get(w.id) ?? emptyProgress,
               projectCustomFields(customFieldDefs, customFieldValues.get(w.id)),
               blockedByCounts.get(w.id) ?? 0,
+              estimateRolledUp,
             ),
           ],
           nextCursor: null,
@@ -238,6 +244,7 @@ export async function read(operation: ReadOperation, actor: Actor, raw: unknown)
             checklists.get(row.id) ?? emptyProgress,
             projectCustomFields(customFieldDefs, row.customFields),
             row.blockedByCount,
+            row.estimateRolledUp,
           ),
         ),
         nextCursor: page.nextCursor,

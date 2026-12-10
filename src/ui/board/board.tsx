@@ -765,7 +765,11 @@ function Card({
               <TooltipTrigger render={<span className="board-chip board-chip-estimate" />}>
                 {formatDays(item.estimateDays)}天
               </TooltipTrigger>
-              <TooltipContent>预估人天：{item.estimateDays} 天</TooltipContent>
+              <TooltipContent>
+                {item.estimateRolledUp
+                  ? `预估人天：${item.estimateDays} 天（由子任务汇总）`
+                  : `预估人天：${item.estimateDays} 天`}
+              </TooltipContent>
             </Tooltip>
           )}
           <CardScheduleBadges item={item} cardFields={cardFields} overdue={overdue} withTooltip />

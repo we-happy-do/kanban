@@ -280,6 +280,7 @@ describe('work-item-links UI & actions', () => {
       version: 1,
       childProgress: null,
       blockedByCount: 2,
+      estimateRolledUp: false,
       customFields: {},
     };
     expect(getCardBadgeInfo(card, 'unstarted', '2026-12-10', basePrefs, []).showBadges).toBe(true);

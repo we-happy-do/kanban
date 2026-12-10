@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { idSchema, prioritySchema, scopeSchema, type Id, type Scope } from '@/shared/contracts';
+import { idSchema, itemTypeSchema, prioritySchema, scopeSchema, type Id, type Scope } from '@/shared/contracts';
 import { bulkCustomFieldOperationSchema } from '@/shared/custom-field-bulk';
 import {
   customFieldPatchSchema,
@@ -56,6 +56,11 @@ export const bulkUpdateOperationSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('assignee'), assigneeId: idSchema.nullable() }),
   z.object({ kind: z.literal('priority'), priority: prioritySchema }),
   z.object({ kind: z.literal('archive') }),
+  z.object({ kind: z.literal('type'), type: itemTypeSchema, statusId: idSchema.optional() }),
+  z.object({ kind: z.literal('startDate'), startDate: z.iso.date().nullable() }),
+  z.object({ kind: z.literal('dueDate'), dueDate: z.iso.date().nullable() }),
+  z.object({ kind: z.literal('estimateDays'), estimateDays: fieldsSchema.shape.estimateDays }),
+  z.object({ kind: z.literal('customField'), fieldId: idSchema, value: customFieldValueSchema.nullable() }),
   bulkCustomFieldOperationSchema,
 ]);
 export type BulkUpdateOperation = z.infer<typeof bulkUpdateOperationSchema>;

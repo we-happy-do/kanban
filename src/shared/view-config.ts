@@ -94,6 +94,7 @@ export type TableRow = WorkItem & {
   parentArchived: boolean;
   childProgress: ItemProgress | null;
   blockedByCount: number;
+  estimateRolledUp: boolean;
   customFields: Record<Id, CustomFieldValue>;
   depth: 0 | 1;
 };

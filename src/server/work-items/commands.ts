@@ -21,7 +21,6 @@ import { assertParentLinkAllowed } from './hierarchy';
 import { requireScope } from './settings';
 import {
   bulkUpdateOperationSchema,
-  bulkUpdateSchema,
   bulkUpdateVersionsSchema,
   createItemSchema,
   editItemPatchSchema,
@@ -229,6 +228,15 @@ export async function editItem(
       estimateDays = set('estimateDays'),
       description = set('description');
     assertDateOrder(startDate, dueDate);
+    if (patch.estimateDays !== undefined && estimateDays !== before.estimateDays) {
+      const hasActiveChildren = await client.query(
+        'select 1 from work_items where project_id=$1 and parent_id=$2 and archived_at is null limit 1',
+        [projectId, id],
+      );
+      if (hasActiveChildren.rowCount) {
+        throw new DomainError('conflict', '该工作项存在未归档子任务，预估人天由子任务自动汇总，不可直接修改');
+      }
+    }
     if (statusId !== before.statusId || type !== before.type) await enabledStatus(client, projectId, type, statusId);
     if (statusId !== before.statusId && type === before.type)
       await assertTransitions(client, projectId, [before], statusId);
@@ -379,110 +387,4 @@ export async function moveItems(
   });
 }
 
-export async function bulkUpdateItems(
-  actor: Actor,
-  projectId: Id,
-  raw: { ids: Id[]; versions?: Record<Id, number>; operation: BulkUpdateOperation },
-): Promise<{ updated: number }> {
-  const { ids, versions, operation } = parse(bulkUpdateSchema, raw);
-  return withProjectWriteTx(actor, projectId, 'write', async (client) => {
-    if (operation.kind === 'assignee' && operation.assigneeId)
-      await requireAssignee(client, projectId, operation.assigneeId);
-
-    const { rows } = await client.query<WorkItemRow>(
-      `select ${workItemSelect} from ${workItemFrom} where w.project_id=$1
-        and w.id=any($2::uuid[]) order by w.id for update of w`,
-      [projectId, ids],
-    );
-    if (rows.length !== ids.length) throw new DomainError('not_found');
-    const items = rows.map(toWorkItem);
-    if (items.some((w) => w.archivedAt)) throw new DomainError('conflict');
-    if (versions && items.some((w) => !Object.hasOwn(versions, w.id) || w.version !== versions[w.id])) {
-      throw new DomainError('conflict', '所选工作项已被其他人修改，请刷新后重试');
-    }
-    if (operation.kind === 'custom_field') {
-      const changedIds = await cfMutations.applyBulkCustomFieldInTx(
-        client,
-        projectId,
-        items.map((item) => item.id),
-        operation,
-      );
-      if (changedIds.length === 0) return { updated: 0 };
-      await client.query('update work_items set version=version+1 where project_id=$1 and id=any($2::uuid[])', [
-        projectId,
-        changedIds,
-      ]);
-      return { updated: changedIds.length };
-    }
-    if (operation.kind === 'assignee' && !operation.assigneeId) {
-      if ((await cfMutations.readRequiredBuiltinFieldsInTx(client, projectId)).includes('assignee'))
-        throw new DomainError('invalid', '必填字段「负责人」不能为空');
-    }
-
-    if (operation.kind === 'status') {
-      const types = [...new Set(items.map((item) => item.type))];
-      const target = await client.query(
-        `select 1 from statuses where project_id=$1 and id=$2 and enabled
-        and applicable_types @> $3::text[]`,
-        [projectId, operation.statusId, types],
-      );
-      if (!target.rowCount) throw new DomainError('invalid', '请选择适用于全部所选工作项类型的启用状态');
-      await assertTransitions(client, projectId, items, operation.statusId);
-    }
-
-    const changed = items.filter((item) => {
-      switch (operation.kind) {
-        case 'status':
-          return item.statusId !== operation.statusId;
-        case 'assignee':
-          return item.assigneeId !== operation.assigneeId;
-        case 'priority':
-          return item.priority !== operation.priority;
-        case 'archive':
-          return true;
-      }
-    });
-    if (changed.length === 0) return { updated: 0 };
-
-    const changedIds = changed.map((item) => item.id);
-    const colValue: Record<Exclude<BulkUpdateOperation['kind'], 'archive' | 'custom_field'>, [string, unknown]> = {
-      status: ['status_id', operation.kind === 'status' ? operation.statusId : null],
-      assignee: ['assignee_id', operation.kind === 'assignee' ? operation.assigneeId : null],
-      priority: ['priority', operation.kind === 'priority' ? operation.priority : null],
-    };
-    if (operation.kind === 'archive') {
-      await client.query(
-        'update work_items set archived_at=clock_timestamp(),version=version+1 where project_id=$1 and id=any($2::uuid[])',
-        [projectId, changedIds],
-      );
-    } else {
-      const [col, val] = colValue[operation.kind];
-      await client.query(
-        `update work_items set ${col}=$3,version=version+1 where project_id=$1 and id=any($2::uuid[])`,
-        [projectId, changedIds, val],
-      );
-    }
-
-    const eventKind: EventKind | null =
-      operation.kind === 'status' || operation.kind === 'assignee'
-        ? operation.kind
-        : operation.kind === 'archive'
-          ? 'archived'
-          : null;
-    if (eventKind) {
-      const { rows: afterRows } = await client.query<WorkItemRow>(
-        `select ${workItemSelect} from ${workItemFrom} where w.project_id=$1 and w.id=any($2::uuid[]) order by w.id`,
-        [projectId, changedIds],
-      );
-      const afterById = new Map(afterRows.map(toWorkItem).map((item) => [item.id, item]));
-      const changeId = randomUUID(),
-        time = new Date();
-      for (const item of changed) {
-        const after = afterById.get(item.id);
-        if (!after) throw new DomainError('not_found');
-        await appendEvents(client, actor, item, after, [eventKind], changeId, time);
-      }
-    }
-    return { updated: changed.length };
-  });
-}
+export { bulkReparentItems, bulkUpdateItems } from './bulk-commands';

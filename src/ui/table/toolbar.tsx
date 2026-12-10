@@ -35,7 +35,7 @@ import type { QuickFilterKey } from '@/shared/quick-filters';
 import type { CustomFieldDef, Status } from '@/shared/work-item-types';
 import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 import { ActiveFilterBar, CustomFieldFilterFieldsets } from '@/ui/workspace/active-filter-bar';
-import { CreateItemDialog } from '@/ui/workspace/create-item-dialog';
+import { CreateItemDialog, type SelectedParentRef } from '@/ui/workspace/create-item-dialog';
 import { syncHrefSearchQuery, useWorkspaceSearchSync } from '@/ui/workspace/use-workspace-search-sync';
 import { countActiveFilters } from '@/shared/workspace-model';
 import { WorkspacePopover } from '@/ui/workspace/popover';
@@ -74,6 +74,7 @@ export type TableToolbarProps = {
   createItem: (raw: CreateItemInlineInput) => Promise<CreateItemInlineResult>;
   density?: TableDensity;
   onDensityChange?: (next: TableDensity) => void;
+  selectedParent?: SelectedParentRef | null;
 };
 
 type ColumnsDraft = {
@@ -134,6 +135,7 @@ export function TableToolbar({
   createItem,
   density,
   onDensityChange,
+  selectedParent = null,
 }: TableToolbarProps) {
   const [isQueryPending, startQueryTransition] = useTransition();
   const [workspaceQuery, setWorkspaceQuery] = useQueryStates(workspaceQueryParsers, {
@@ -733,6 +735,7 @@ export function TableToolbar({
               members={members}
               customFields={customFields}
               itemTemplates={itemTemplates}
+              defaultParent={selectedParent}
               createAction={createItem}
             />
           )}

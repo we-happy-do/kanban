@@ -61,6 +61,7 @@ function makeTableRow(id: string, number: number, parentId: string | null = null
     parentArchived: false,
     childProgress: null,
     blockedByCount: 0,
+    estimateRolledUp: false,
     customFields: {},
     depth: 0,
     version: 1,

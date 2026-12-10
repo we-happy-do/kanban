@@ -349,7 +349,8 @@ test('exposes_schedule_and_estimate_fields_in_api_and_mcp_without_pii', async ()
   expect(listedParent).toMatchObject({
     startDate: '2026-04-01',
     dueDate: '2026-04-10',
-    estimateDays: 10,
+    estimateDays: 4,
+    estimateRolledUp: true,
   });
   const single = (await read('list_items', tokenActor!, { projectId: p, scope, itemId: childDone.id })) as {
     items: Array<Record<string, unknown>>;

@@ -24,7 +24,10 @@ const sortKeys = [`-(${prioritySql})`, "coalesce(w.due_date,'infinity'::date)", 
 const cardSelect = `w.id,w.number,w.title,w.type,w.status_id as "statusId",w.assignee_id as "assigneeId",a.display_name as "assigneeName",
   case when a.id is not null then m.exited_at is null and a.disabled_at is null end as "assigneeActive",
   w.priority,w.start_date::text as "startDate",w.due_date::text as "dueDate",w.estimate_days as "estimateDays",w.created_at as "createdAt",w.version,${blockedByCountSelectSql}`;
-type BoardRow = Omit<BoardCard, 'createdAt' | 'childProgress' | 'customFields' | 'estimateDays'> & {
+type BoardRow = Omit<
+  BoardCard,
+  'createdAt' | 'childProgress' | 'customFields' | 'estimateDays' | 'estimateRolledUp'
+> & {
   estimateDays: string | number | null;
   createdAt: Date;
 };
@@ -78,13 +81,19 @@ export async function queryBoard(
     loadHierarchySummaries(actor, projectId, pageIds),
     loadItemFieldValues(actor, projectId, pageIds),
   ]);
-  const items = pageRows.map((row) => ({
-    ...row,
-    estimateDays: row.estimateDays === null ? null : Number(row.estimateDays),
-    createdAt: row.createdAt.toISOString(),
-    childProgress: summaries.get(row.id)?.childProgress ?? null,
-    customFields: fieldValues.get(row.id) ?? {},
-  }));
+  const items = pageRows.map((row) => {
+    const summary = summaries.get(row.id);
+    const estimateRolledUp = Boolean(summary?.hasActiveChildren);
+    const ownEstimate = row.estimateDays === null ? null : Number(row.estimateDays);
+    return {
+      ...row,
+      estimateDays: estimateRolledUp ? (summary?.activeChildEstimateSum ?? null) : ownEstimate,
+      estimateRolledUp,
+      createdAt: row.createdAt.toISOString(),
+      childProgress: summary?.childProgress ?? null,
+      customFields: fieldValues.get(row.id) ?? {},
+    };
+  });
   const last = items.at(-1);
   const nextCursor =
     last && rows.length > pageSize
