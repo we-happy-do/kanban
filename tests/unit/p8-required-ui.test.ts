@@ -218,7 +218,9 @@ const sampleWorkflow: ProjectWorkflowConfig = {
   typeDefaults: { task: statusTodoId, requirement: statusTodoId, defect: statusTodoId },
 };
 
-const sampleMembers: ProjectMember[] = [{ id: userId, displayName: '张三', role: 'admin', active: true }];
+const sampleMembers: ProjectMember[] = [
+  { id: userId, displayName: '张三', role: 'admin', active: true, assignable: true },
+];
 
 const sampleFields: CustomFieldDef[] = [
   {

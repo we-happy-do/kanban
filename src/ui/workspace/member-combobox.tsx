@@ -47,16 +47,16 @@ export function buildMemberComboboxOptions({
   includeUnassigned?: boolean;
   query?: string;
 }): MemberOption[] {
-  const activeMembers = members.filter((m) => m.active);
+  const activeMembers = members.filter((m) => m.active && m.assignable);
   const activeIds = new Set(activeMembers.map((m) => m.id));
 
-  let formerEntry: { id: Id; displayName: string } | null = null;
+  let readonlyEntry: { id: Id; displayName: string; isFormer: boolean } | null = null;
   if (currentFormer && !activeIds.has(currentFormer.id) && (!value || value === currentFormer.id)) {
-    formerEntry = currentFormer;
+    readonlyEntry = { ...currentFormer, isFormer: true };
   } else if (value && !activeIds.has(value)) {
-    const inactive = members.find((m) => !m.active && m.id === value);
-    if (inactive) {
-      formerEntry = { id: inactive.id, displayName: inactive.displayName };
+    const fallback = members.find((m) => m.id === value);
+    if (fallback) {
+      readonlyEntry = { id: fallback.id, displayName: fallback.displayName, isFormer: !fallback.active };
     }
   }
 
@@ -74,15 +74,15 @@ export function buildMemberComboboxOptions({
     });
   }
 
-  if (formerEntry) {
+  if (readonlyEntry) {
     options.push({
-      value: formerEntry.id,
-      id: formerEntry.id,
-      displayName: formerEntry.displayName,
-      label: `${formerEntry.displayName}（已退出）`,
-      initial: getMemberInitial(formerEntry.displayName),
+      value: readonlyEntry.id,
+      id: readonlyEntry.id,
+      displayName: readonlyEntry.displayName,
+      label: readonlyEntry.isFormer ? `${readonlyEntry.displayName}（已退出）` : readonlyEntry.displayName,
+      initial: getMemberInitial(readonlyEntry.displayName),
       isUnassigned: false,
-      isFormer: true,
+      isFormer: readonlyEntry.isFormer,
       disabled: true,
     });
   }

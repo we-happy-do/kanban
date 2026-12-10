@@ -27,11 +27,26 @@ export function AssigneeCell({
     assignee.assigneeId && assignee.assigneeActive === false
       ? { id: assignee.assigneeId, displayName: assignee.assigneeName ?? '已退出成员' }
       : null;
+  const comboboxMembers =
+    assignee.assigneeId &&
+    assignee.assigneeActive !== false &&
+    !activeMembers.some((member) => member.id === assignee.assigneeId)
+      ? [
+          ...activeMembers,
+          {
+            id: assignee.assigneeId,
+            displayName: assignee.assigneeName ?? '本地管理员',
+            role: 'admin' as const,
+            active: true,
+            assignable: false,
+          },
+        ]
+      : activeMembers;
 
   return (
     <MemberCombobox
       compact
-      members={activeMembers}
+      members={comboboxMembers}
       value={assignee.assigneeId ?? null}
       currentFormer={currentFormer}
       ariaLabel="负责人"

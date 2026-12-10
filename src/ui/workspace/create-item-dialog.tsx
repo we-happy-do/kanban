@@ -124,7 +124,7 @@ export function CreateItemDialog({
   const enabledStatuses = allowedStatusOptions(statuses, undefined, type);
   const defaultStatus =
     enabledStatuses.find((s) => s.id === workflow?.typeDefaults[type]) ?? enabledStatuses.find((s) => s.isDefault);
-  const activeMembers = members.filter((m) => m.active);
+  const activeMembers = members.filter((m) => m.active && m.assignable);
   const enabledCustomFields = customFields.filter((f) => f.enabled);
   const targetTemplate = itemTemplates?.[type] ?? '';
   const showApplyTemplateButton = targetTemplate.length > 0 && description !== targetTemplate;

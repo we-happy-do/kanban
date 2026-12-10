@@ -73,7 +73,7 @@ const statuses: Status[] = [
 ];
 
 const members: ProjectMember[] = [
-  { id: '33333333-3333-4333-8333-333333333301', displayName: '成员甲', role: 'member', active: true },
+  { id: '33333333-3333-4333-8333-333333333301', displayName: '成员甲', role: 'member', active: true, assignable: true },
 ];
 
 function makeRow(overrides: Partial<TableRow> & Pick<TableRow, 'id' | 'number' | 'title'>): TableRow {

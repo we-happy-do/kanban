@@ -188,6 +188,7 @@ describe('P8 8-color tags, board helpers, and active filter bar', () => {
           displayName: '开发甲',
           role: 'member',
           active: true,
+          assignable: true,
         },
       ],
       customFields: sampleFields,

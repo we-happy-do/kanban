@@ -100,7 +100,7 @@ const statuses: Status[] = [
 ];
 
 const members: ProjectMember[] = [
-  { id: '55555555-5555-4555-8555-555555555501', displayName: '张三', role: 'member', active: true },
+  { id: '55555555-5555-4555-8555-555555555501', displayName: '张三', role: 'member', active: true, assignable: true },
 ];
 
 describe('P8 Task 10: MultiSelectCell & BulkCustomFieldPopover', () => {

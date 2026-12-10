@@ -348,7 +348,7 @@ test('keeps_markdown_links_restricted_to_external_http_urls_even_with_attachment
 });
 
 test('comment_body_highlights_mentions_and_renders_only_same_project_images', () => {
-  const members: ProjectMember[] = [{ id: u1, displayName: '成员', role: 'member', active: true }];
+  const members: ProjectMember[] = [{ id: u1, displayName: '成员', role: 'member', active: true, assignable: true }];
   const comment: WorkItemComment = {
     id: '55555555-5555-4555-8555-555555555555',
     projectId: p1,

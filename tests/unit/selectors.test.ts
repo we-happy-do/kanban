@@ -48,10 +48,11 @@ const statuses: Status[] = [
 ];
 
 const members: ProjectMember[] = [
-  { id: 'u-1', displayName: '张伟', role: 'admin', active: true },
-  { id: 'u-2', displayName: '李娜', role: 'member', active: true },
-  { id: 'u-3', displayName: '王磊', role: 'member', active: false },
-  { id: 'u-4', displayName: '赵敏', role: 'member', active: false },
+  { id: 'u-admin', displayName: '本地管理员', role: 'admin', active: true, assignable: false },
+  { id: 'u-1', displayName: '张伟', role: 'admin', active: true, assignable: true },
+  { id: 'u-2', displayName: '李娜', role: 'member', active: true, assignable: true },
+  { id: 'u-3', displayName: '王磊', role: 'member', active: false, assignable: true },
+  { id: 'u-4', displayName: '赵敏', role: 'member', active: false, assignable: true },
 ];
 
 describe('domain selectors (Review Focus #4)', () => {
@@ -142,6 +143,28 @@ describe('domain selectors (Review Focus #4)', () => {
     expect(withExplicitFormer.find((o) => o.id === 'u-3')).toMatchObject({
       label: '王磊（已退出）',
       isFormer: true,
+      disabled: true,
+    });
+
+    // Non-assignable local admin is excluded from selectable options,
+    // and if historically assigned is retained only as disabled read-only without exited suffix.
+    const normalOptions = buildMemberComboboxOptions({
+      members,
+      value: null,
+      includeUnassigned: true,
+    });
+    expect(normalOptions.map((o) => o.id)).toEqual([null, 'u-1', 'u-2']);
+    expect(normalOptions.find((o) => o.id === 'u-admin')).toBeUndefined();
+
+    const historicalLocalAdmin = buildMemberComboboxOptions({
+      members,
+      value: 'u-admin',
+      includeUnassigned: true,
+    });
+    expect(historicalLocalAdmin.map((o) => o.id)).toEqual([null, 'u-admin', 'u-1', 'u-2']);
+    expect(historicalLocalAdmin.find((o) => o.id === 'u-admin')).toMatchObject({
+      label: '本地管理员',
+      isFormer: false,
       disabled: true,
     });
 

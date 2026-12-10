@@ -202,7 +202,10 @@ export function Board({
     [statuses, shown.lanes],
   );
   const statusById = useMemo(() => new Map(allStatuses.map((s) => [s.id, s])), [allStatuses]);
-  const activeMemberIds = useMemo(() => new Set(members.filter((m) => m.active).map((m) => m.id)), [members]);
+  const activeMemberIds = useMemo(
+    () => new Set(members.filter((m) => m.active && m.assignable).map((m) => m.id)),
+    [members],
+  );
   const hasAnyRequired = hasRequiredFields(project, customFields);
   const [quickCreateFallback, setQuickCreateFallback] = useState<QuickCreateFallbackState | null>(null);
 

@@ -196,7 +196,9 @@ export function TableToolbar({
 
   const assigneeOptions: [string, string][] = [
     ['unassigned', '未分配'],
-    ...members.map((m): [string, string] => [m.id, m.displayName + (m.active ? '' : '（已退出）')]),
+    ...members
+      .filter((m) => m.assignable)
+      .map((m): [string, string] => [m.id, m.displayName + (m.active ? '' : '（已退出）')]),
   ];
 
   return (
