@@ -165,7 +165,7 @@ export async function runVerifyEvidenceCli(
 
   const nodeMajor = Number(process.versions.node.split('.')[0]);
   if (nodeMajor !== 24) {
-    throw new Error(`需要 Node.js 24 LTS（当前为 ${process.versions.node}），请切换版本后重试。`);
+    throw new Error(`需要 Node.js 24 LTS（当前为 ${process.versions.node}），请先运行 fnm use 24 切换版本后重试。`);
   }
 
   const options = parseVerifyEvidenceArgs(argv);

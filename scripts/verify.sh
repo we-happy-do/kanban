@@ -49,7 +49,7 @@ elif [[ ! "$(node_version)" =~ ^v24\. ]]; then
 fi
 
 if [[ ! "$(node_version)" =~ ^v24\. ]]; then
-  echo '需要 Node.js 24 LTS。请切换版本，或设置 NODE24_BIN 后重试。' >&2
+  echo '需要 Node.js 24 LTS。请先运行 fnm use 24（或设置 NODE24_BIN）后重试。' >&2
   exit 1
 fi
 
