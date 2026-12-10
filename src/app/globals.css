@@ -33,9 +33,9 @@
   --color-border: var(--ws-border);
   --color-input: var(--ws-border-strong);
   --color-ring: var(--ws-primary);
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 10px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
   --font-sans:
     'HarmonyOS Sans SC', 'Segoe UI', 'Inter Variable', -apple-system, BlinkMacSystemFont, 'PingFang SC',
     'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
@@ -178,5 +178,47 @@
   :where([data-slot='dialog-content'], [data-slot='sheet-content'], [data-slot='popover-content']) :focus-visible {
     outline: none;
     box-shadow: var(--ws-focus-ring);
+  }
+
+  [data-density='compact'] {
+    --ws-density-row-height: 40px;
+    --ws-density-font-size: 13px;
+    --ws-density-cell-py: 6px;
+    --ws-density-cell-px: 10px;
+    --ws-density-control-h: 28px;
+    --ws-density-toggle-size: 24px;
+  }
+
+  [data-density='comfortable'] {
+    --ws-density-row-height: 50px;
+    --ws-density-font-size: 14px;
+    --ws-density-cell-py: 10px;
+    --ws-density-cell-px: 12px;
+    --ws-density-control-h: 34px;
+    --ws-density-toggle-size: 28px;
+  }
+
+  [data-density='spacious'] {
+    --ws-density-row-height: 60px;
+    --ws-density-font-size: 15px;
+    --ws-density-cell-py: 14px;
+    --ws-density-cell-px: 14px;
+    --ws-density-control-h: 38px;
+    --ws-density-toggle-size: 32px;
+  }
+}
+
+@layer utilities {
+  [data-density] .work-table [data-slot='select-trigger'],
+  [data-density] .work-table [data-slot='combobox-input'],
+  [data-density] .work-table .ws-date-trigger,
+  [data-density] .work-table .work-row-action {
+    height: var(--ws-density-control-h);
+    min-height: var(--ws-density-control-h);
+  }
+
+  [data-density] .work-table .work-title-edit-btn {
+    width: var(--ws-density-toggle-size);
+    height: var(--ws-density-toggle-size);
   }
 }

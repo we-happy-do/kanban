@@ -1,0 +1,47 @@
+'use client';
+
+import { AlignJustify, Rows2, Rows3 } from 'lucide-react';
+import { TABLE_DENSITY_OPTIONS, type TableDensity } from './table-density';
+
+export type DensitySwitcherProps = {
+  value: TableDensity;
+  onChange: (next: TableDensity) => void;
+};
+
+const densityIcons: Record<TableDensity, typeof Rows3> = {
+  compact: AlignJustify,
+  comfortable: Rows3,
+  spacious: Rows2,
+};
+
+export function DensitySwitcher({ value, onChange }: DensitySwitcherProps) {
+  return (
+    <div
+      className="inline-flex items-center gap-0.5 rounded-[var(--ws-radius-sm)] border border-border bg-secondary p-0.5"
+      role="group"
+      aria-label="显示密度"
+    >
+      <span className="hidden px-2 text-xs font-medium text-muted-foreground xl:inline">密度</span>
+      {TABLE_DENSITY_OPTIONS.map((option) => {
+        const active = value === option.value;
+        const Icon = densityIcons[option.value];
+        return (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onChange(option.value)}
+            className={`inline-flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-xs font-medium transition-colors ${
+              active
+                ? 'bg-card text-primary shadow-xs ring-1 ring-border'
+                : 'text-[var(--ws-text-secondary)] hover:bg-card/60 hover:text-foreground'
+            }`}
+          >
+            <Icon size={13} strokeWidth={1.75} aria-hidden="true" />
+            <span>{option.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
