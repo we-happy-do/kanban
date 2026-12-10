@@ -5,7 +5,7 @@ const iterId = '22222222-2222-4222-8222-222222222222';
 
 test('parseQuickFilters deduplicates, drops invalid keys, and returns canonical order', async () => {
   const { parseQuickFilters, formatQuickFilters, quickFilterKeys } = await import('@/shared/quick-filters');
-  expect(quickFilterKeys).toEqual(['mine', 'open', 'overdue', 'high']);
+  expect(quickFilterKeys).toEqual(['mine', 'open', 'overdue', 'high', 'blocked']);
   expect(parseQuickFilters(undefined)).toEqual([]);
   expect(parseQuickFilters('')).toEqual([]);
   expect(parseQuickFilters('mine,overdue,invalid,mine')).toEqual(['mine', 'overdue']);

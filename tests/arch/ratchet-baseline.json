@@ -12,7 +12,8 @@
     "010_workload_capacity.sql": "b8805bff54f16ab869166c2bf210f4236b17468fdc901fca7ca473b0a0c08bc4",
     "011_project_lifecycle.sql": "1229ddcb070b0e4ce7a17754227861887f651467f1cf108b9657a948ed177443",
     "012_project_item_templates.sql": "41483aba1126ab86bf6b0c9e5a685e994295453d2415a5953959aa6394aab50b",
-    "013_work_item_attachments.sql": "fc4ce6f729b4fee815d27de58b5b28c69f3171e5bc8b59d44520f24dbd42e3dc"
+    "013_work_item_attachments.sql": "fc4ce6f729b4fee815d27de58b5b28c69f3171e5bc8b59d44520f24dbd42e3dc",
+    "014_work_item_links.sql": "f285f7c8f67b32a97549cb786d257904ca6155c180bdfb8c337bc4e5283c6143"
   },
   "legacyCssMaxLines": {
     "src/ui/workspace/workspace.css": 1026,

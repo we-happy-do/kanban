@@ -17,6 +17,7 @@ export const EVIDENCE_ROUTES: ReadonlyArray<{ slug: string; label: string }> = [
   { slug: '06-project-stats', label: '项目成员统计' },
   { slug: '07-workload', label: '团队人力总览' },
   { slug: '08-my-tasks', label: '我的工作台' },
+  { slug: '09-project-timeline', label: '项目时间线排期' },
 ];
 
 const VALID_ROUTE_SLUGS = new Set(EVIDENCE_ROUTES.map((r) => r.slug));

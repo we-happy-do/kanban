@@ -108,7 +108,7 @@ async function captureSingleRoute(
 
 /**
  * 在隔离 `kanban_test` 上初始化 `complex-workspace` 场景并采集核心路由双视口截图与 WCAG 2 A/AA 审计证据。
- * 未传 `options.slugs` 时默认采集全部 8 条路由（向后兼容）。
+ * 未传 `options.slugs` 时默认采集全部 9 条路由（向后兼容）。
  */
 export async function captureVisualEvidence(
   outDir: string,
@@ -216,6 +216,18 @@ export async function captureVisualEvidence(
         waitForReady: async (page) => {
           await page.locator('.ws-page').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
           await page.locator('.mt-title').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+        },
+      },
+      {
+        slug: '09-project-timeline',
+        route: `/projects/${seeded.projectId}?scope=${seeded.activeIterationId}&tab=timeline`,
+        label: '项目时间线排期',
+        authenticated: true,
+        waitForReady: async (page) => {
+          await page
+            .getByRole('region', { name: '时间线排期' })
+            .waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+          await page.locator('[data-conflict="true"]').first().waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
         },
       },
     ];

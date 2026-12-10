@@ -30,6 +30,7 @@ export type BoardCard = Pick<
   | 'createdAt'
   | 'version'
   | 'childProgress'
+  | 'blockedByCount'
   | 'customFields'
 >;
 

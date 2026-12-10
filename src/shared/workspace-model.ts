@@ -1,8 +1,9 @@
 import type { Id } from './contracts';
+import type { TimelineGroupBy, TimelineScale } from './timeline-model';
 import type { Filters, ViewConfig } from './view-config';
 import type { Iteration } from './work-item-types';
 
-export type WorkspaceTab = 'table' | 'board' | 'stats' | 'changes';
+export type WorkspaceTab = 'table' | 'board' | 'timeline' | 'stats' | 'changes';
 
 export type ScopeRedirectQuery = {
   q?: string;
@@ -10,6 +11,8 @@ export type ScopeRedirectQuery = {
   view?: string;
   override?: ViewConfig;
   swimlanes?: boolean;
+  scale?: TimelineScale;
+  group?: TimelineGroupBy;
   type?: string;
   period?: string;
   unit?: string;
@@ -66,6 +69,11 @@ export function resolveScopeRedirect(
   if (preserved.view) query.set('view', preserved.view);
   if (preserved.override) query.set('config', JSON.stringify(preserved.override));
   if (tab === 'board') query.set('tab', 'board');
-  if (preserved.swimlanes) query.set('lanes', '1');
+  if (tab === 'timeline') {
+    query.set('tab', 'timeline');
+    if (preserved.scale) query.set('scale', preserved.scale);
+    if (preserved.group) query.set('group', preserved.group);
+  }
+  if (tab !== 'timeline' && preserved.swimlanes) query.set('lanes', '1');
   return `${base}?${query}`;
 }

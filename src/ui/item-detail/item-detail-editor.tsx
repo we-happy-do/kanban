@@ -5,6 +5,7 @@ import { useId, useState, useTransition, type FormEvent } from 'react';
 import type { ItemDetailPayload } from '@/actions/project';
 import type { Id, ItemType, Priority } from '@/shared/contracts';
 import { buildAttachmentUrl, type WorkItemAttachment } from '@/shared/attachments';
+import { isBlockedStatusTransition, type WorkItemLinkItem } from '@/shared/work-item-links';
 import type { CustomFieldValue, WorkItem, WorkItemEditPatch } from '@/shared/work-item-types';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
 import { DatePicker } from '@/ui/date/date-picker';
@@ -14,16 +15,18 @@ import { PrioritySelect } from '@/ui/workspace/priority-select';
 import { StatusSelect } from '@/ui/workspace/status-select';
 import { allowedStatusOptions, pickRemappedStatus } from '@/shared/workflow-helpers';
 import { resolveStatusColor } from '@/ui/workspace/status-colors';
-import { notifySuccess } from '@/ui/workspace/toast';
+import { notifySuccess, notifyWarning } from '@/ui/workspace/toast';
 import { ActivitySection } from './activity-section';
 import { AttachmentLightbox, type LightboxImage } from './attachment-lightbox';
 import { mergeUploadedAttachment, removeAttachmentById } from './attachment-upload';
 import { AttachmentsSection } from './attachments-section';
+import { BlockedBanner } from './blocked-banner';
 import { ChecklistSection } from './checklist-section';
 import { buildCustomFieldPatch, formatCustomFieldReadonly } from './custom-field-helpers';
 import { CustomFieldsSection } from './custom-fields-section';
 import { DescriptionField } from './description-field';
 import { HierarchySection } from './hierarchy-section';
+import { LinksSection } from './links-section';
 import { DeletedAttachmentUrlsProvider, SafeMarkdown } from './safe-markdown';
 
 export type SaveItemAction = (
@@ -77,6 +80,10 @@ export function ItemDetailEditor({
     source: WorkItemAttachment[];
     items: WorkItemAttachment[];
   }>();
+  const [linksOverride, setLinksOverride] = useState<{
+    source: WorkItemLinkItem[];
+    items: WorkItemLinkItem[];
+  }>();
   const [deletedAttachmentUrls, setDeletedAttachmentUrls] = useState<ReadonlySet<string>>(() => new Set());
   const [previewImage, setPreviewImage] = useState<LightboxImage | null>(null);
 
@@ -99,6 +106,11 @@ export function ItemDetailEditor({
   const description = draft ?? item.description;
   const attachments =
     attachmentsOverride?.source === initialDetail.attachments ? attachmentsOverride.items : initialDetail.attachments;
+  const links = linksOverride?.source === initialDetail.links ? linksOverride.items : initialDetail.links;
+  const activeBlockers = links.filter(
+    (link) =>
+      link.direction === 'blocked_by' && link.target.archivedAt === null && link.target.statusCategory !== 'completed',
+  );
   const resolvedPreviewImage = previewImage
     ? (() => {
         const matched = attachments.find((att) => att.url === previewImage.src);
@@ -113,6 +125,9 @@ export function ItemDetailEditor({
     : null;
   function replaceAttachments(next: WorkItemAttachment[]) {
     setAttachmentsOverride({ source: initialDetail.attachments, items: next });
+  }
+  function replaceLinks(next: WorkItemLinkItem[]) {
+    setLinksOverride({ source: initialDetail.links, items: next });
   }
   function appendAttachment(attachment: WorkItemAttachment) {
     setAttachmentsOverride((current) => {
@@ -192,6 +207,46 @@ export function ItemDetailEditor({
   const drawerLayout = mode === 'drawer' ? ' item-detail-grid-drawer' : '';
   const gridClass = `item-detail-grid${drawerLayout}`;
 
+  function executeSave(
+    targetItemId: Id,
+    targetVersion: number,
+    patch: WorkItemEditPatch,
+    customPatch: Record<Id, CustomFieldValue | null>,
+    blockedWarningCount: number,
+  ) {
+    startTransition(async () => {
+      try {
+        const res = await saveAction(targetItemId, targetVersion, patch);
+        if (!res.ok) {
+          setError(res.error);
+          setSavedNotice(null);
+          return;
+        }
+        const nextValues: Record<Id, CustomFieldValue> = { ...savedCustomValues };
+        for (const [fieldId, val] of Object.entries(customPatch)) {
+          if (val === null) delete nextValues[fieldId];
+          else nextValues[fieldId] = val;
+        }
+        setOverrideItem(res.item);
+        setOverrideCustomValues({ version: res.item.version, values: nextValues });
+        setCustomDrafts({});
+        setDraft(null);
+        setError(null);
+        setSavedNotice(`已保存工作项（v${res.item.version}）`);
+        if (blockedWarningCount > 0) {
+          notifyWarning(`状态已更新，但仍有 ${blockedWarningCount} 个前置依赖未完成`);
+        } else {
+          notifySuccess(`已保存 ${project.code}-${res.item.number}（v${res.item.version}）`);
+        }
+        onItemChange?.(res.item);
+        router.refresh();
+      } catch {
+        setError('保存失败，请刷新后重试。');
+        setSavedNotice(null);
+      }
+    });
+  }
+
   function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -235,33 +290,18 @@ export function ItemDetailEditor({
       ...(Object.keys(customPatch).length > 0 ? { customFields: customPatch } : {}),
     };
 
-    startTransition(async () => {
-      try {
-        const res = await saveAction(item.id, item.version, patch);
-        if (!res.ok) {
-          setError(res.error);
-          setSavedNotice(null);
-          return;
-        }
-        const nextValues: Record<Id, CustomFieldValue> = { ...savedCustomValues };
-        for (const [fieldId, val] of Object.entries(customPatch)) {
-          if (val === null) delete nextValues[fieldId];
-          else nextValues[fieldId] = val;
-        }
-        setOverrideItem(res.item);
-        setOverrideCustomValues({ version: res.item.version, values: nextValues });
-        setCustomDrafts({});
-        setDraft(null);
-        setError(null);
-        setSavedNotice(`已保存工作项（v${res.item.version}）`);
-        notifySuccess(`已保存 ${project.code}-${res.item.number}（v${res.item.version}）`);
-        onItemChange?.(res.item);
-        router.refresh();
-      } catch {
-        setError('保存失败，请刷新后重试。');
-        setSavedNotice(null);
+    let blockedWarningCount = 0;
+    if (selected.statusId !== item.statusId) {
+      const targetStatus = statuses.find((s) => s.id === selected.statusId);
+      if (
+        targetStatus &&
+        isBlockedStatusTransition(item.statusCategory, targetStatus.category, activeBlockers.length)
+      ) {
+        blockedWarningCount = activeBlockers.length;
       }
-    });
+    }
+
+    executeSave(item.id, item.version, patch, customPatch, blockedWarningCount);
   }
 
   function handleArchive(event: FormEvent<HTMLFormElement>) {
@@ -342,6 +382,14 @@ export function ItemDetailEditor({
           onItemChange?.(next);
         }}
       />
+      <LinksSection
+        mode={mode}
+        projectId={project.id}
+        item={item}
+        links={links}
+        readOnly={effectiveReadOnly}
+        onLinksChange={replaceLinks}
+      />
       <ChecklistSection
         projectId={project.id}
         itemId={item.id}
@@ -405,6 +453,10 @@ export function ItemDetailEditor({
         <p role="alert" className="ws-alert">
           {error}
         </p>
+      )}
+
+      {!effectiveReadOnly && item.statusCategory !== 'completed' && activeBlockers.length > 0 && (
+        <BlockedBanner mode={mode} projectId={project.id} blockers={activeBlockers} />
       )}
 
       {effectiveReadOnly ? (

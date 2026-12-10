@@ -52,6 +52,7 @@ export function getCardBadgeInfo(
     (cardFields.startDate && Boolean(item.startDate)) ||
     (cardFields.dueDate && Boolean(item.dueDate)) ||
     (cardFields.childProgress && Boolean(item.childProgress)) ||
+    item.blockedByCount > 0 ||
     customChips.length > 0;
   return { overdue, customChips, showBadges };
 }

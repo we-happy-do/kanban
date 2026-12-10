@@ -15,6 +15,7 @@ import { db } from '../db';
 import { listVisibleProjects, withProjectWriteTx, type ProjectRef } from '../projects/access';
 import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 import { appendEvents } from './events';
+import { blockedByCountSelectSql } from './links';
 import { listStatuses } from './settings';
 import {
   toWorkItem,
@@ -53,6 +54,7 @@ export type MyTaskItem = {
   scope: Scope;
   iterationName: string | null;
   version: number;
+  blockedByCount: number;
 };
 
 export type MyTasksResult = {
@@ -88,6 +90,7 @@ type MyTaskRowDb = {
   iterationId: Id | null;
   iterationName: string | null;
   version: number;
+  blockedByCount: number;
 };
 
 const baseFrom = `
@@ -187,7 +190,8 @@ export async function listMyWorkItems(
          w.due_date::text as "dueDate",
          w.iteration_id as "iterationId",
          i.name as "iterationName",
-         w.version
+         w.version,
+         ${blockedByCountSelectSql}
        ${baseFrom}
        where ${listWhere.join(' and ')}
        order by ${orderBy}`,

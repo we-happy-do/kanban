@@ -1208,6 +1208,7 @@ describe('OpenAPI 3.1 契约守卫与三方对齐', () => {
           parentId: null,
           childProgress: null,
           checklistProgress: { completed: 0, total: 0 },
+          blockedByCount: 0,
           customFields: [],
           archivedAt: null,
           createdAt: '2026-12-07T00:00:00.000Z',
@@ -1230,6 +1231,48 @@ describe('OpenAPI 3.1 契约守卫与三方对齐', () => {
     const workItemResult = validateOpenApiResponse('list_items', leakedWorkItem);
     expect(workItemResult.valid).toBe(false);
     expect(workItemResult.errors.length).toBeGreaterThan(0);
+
+    const validLinksPayload = {
+      projectId,
+      itemId,
+      items: [
+        {
+          id: statusId,
+          linkType: 'blocks',
+          direction: 'blocked_by',
+          target: {
+            id: statusId,
+            number: 1,
+            shortNumber: 'DEMO-1',
+            title: '前置依赖项',
+            type: 'task',
+            statusId,
+            statusCategory: 'unstarted',
+            scope: { kind: 'backlog' },
+            archivedAt: null,
+            url: `http://127.0.0.1:3000/projects/${projectId}/items/${statusId}`,
+          },
+          createdAt: '2026-12-10T01:00:00.000Z',
+        },
+      ],
+    };
+    expect(validateOpenApiResponse('list_item_links', validLinksPayload).valid).toBe(true);
+
+    const leakedLinkTarget = {
+      ...validLinksPayload,
+      items: [
+        {
+          ...validLinksPayload.items[0],
+          target: {
+            ...validLinksPayload.items[0].target,
+            description: 'secret',
+          },
+        },
+      ],
+    };
+    const linkTargetResult = validateOpenApiResponse('list_item_links', leakedLinkTarget);
+    expect(linkTargetResult.valid).toBe(false);
+    expect(linkTargetResult.errors.length).toBeGreaterThan(0);
   });
 
   it('enforces_non_modal_default_on_select_and_dropdown_menu_primitives', () => {

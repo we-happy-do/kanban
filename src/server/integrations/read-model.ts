@@ -21,6 +21,7 @@ import { listItemComments, loadChecklistProgress } from '../work-items/comments'
 import { listCustomFields, loadItemFieldValues } from '../work-items/custom-fields';
 import type { ItemSnapshot } from '../work-items/events';
 import { loadHierarchySummaries, type ItemProgress } from '../work-items/hierarchy';
+import { listItemLinks, loadBlockedByCounts } from '../work-items/links';
 import { listIterations, requireScope } from '../work-items/settings';
 import {
   sameScope,
@@ -48,6 +49,7 @@ export const readInputs = {
     archived: z.boolean().optional(),
   }),
   list_item_comments: project.extend({ itemId: idSchema, cursor }),
+  list_item_links: project.extend({ itemId: idSchema }),
   get_iteration_member_stats: iteration,
   get_iteration_analytics: iteration.extend({
     period: analyticsPeriodSchema.optional(),
@@ -108,6 +110,7 @@ function workItem(
   childProgress: ItemProgress | null,
   checklistProgress: ItemProgress,
   customFields: ProjectedCustomField[],
+  blockedByCount: number,
 ) {
   return {
     id: w.id,
@@ -127,6 +130,7 @@ function workItem(
     parentId: w.parentId,
     childProgress,
     checklistProgress,
+    blockedByCount,
     customFields,
     archivedAt: w.archivedAt,
     createdAt: w.createdAt,
@@ -182,13 +186,15 @@ export async function read(operation: ReadOperation, actor: Actor, raw: unknown)
         await requireScope(p.id, scope);
         const w = await getItem(actor, p.id, itemId);
         if (!sameScope(scope, w.scope)) throw new DomainError('not_found');
-        const [members, hierarchies, checklists, customFieldDefs, customFieldValues] = await Promise.all([
-          w.assigneeId ? listProjectMembers(actor, p.id) : Promise.resolve([]),
-          loadHierarchySummaries(actor, p.id, [w.id]),
-          loadChecklistProgress(actor, p.id, [w.id]),
-          listCustomFields(actor, p.id),
-          loadItemFieldValues(actor, p.id, [w.id]),
-        ]);
+        const [members, hierarchies, checklists, customFieldDefs, customFieldValues, blockedByCounts] =
+          await Promise.all([
+            w.assigneeId ? listProjectMembers(actor, p.id) : Promise.resolve([]),
+            loadHierarchySummaries(actor, p.id, [w.id]),
+            loadChecklistProgress(actor, p.id, [w.id]),
+            listCustomFields(actor, p.id),
+            loadItemFieldValues(actor, p.id, [w.id]),
+            loadBlockedByCounts(actor, p.id, [w.id]),
+          ]);
         return {
           projectId: p.id,
           scope,
@@ -200,6 +206,7 @@ export async function read(operation: ReadOperation, actor: Actor, raw: unknown)
               hierarchies.get(w.id)?.childProgress ?? null,
               checklists.get(w.id) ?? emptyProgress,
               projectCustomFields(customFieldDefs, customFieldValues.get(w.id)),
+              blockedByCounts.get(w.id) ?? 0,
             ),
           ],
           nextCursor: null,
@@ -228,6 +235,7 @@ export async function read(operation: ReadOperation, actor: Actor, raw: unknown)
             row.childProgress,
             checklists.get(row.id) ?? emptyProgress,
             projectCustomFields(customFieldDefs, row.customFields),
+            row.blockedByCount,
           ),
         ),
         nextCursor: page.nextCursor,
@@ -248,6 +256,32 @@ export async function read(operation: ReadOperation, actor: Actor, raw: unknown)
           updatedAt: comment.updatedAt,
         })),
         nextCursor,
+      };
+    }
+    case 'list_item_links': {
+      const { projectId, itemId } = parse(readInputs.list_item_links, raw);
+      const items = await listItemLinks(actor, projectId, itemId);
+      return {
+        projectId,
+        itemId,
+        items: items.map((entry) => ({
+          id: entry.id,
+          linkType: entry.linkType,
+          direction: entry.direction,
+          target: {
+            id: entry.target.id,
+            number: entry.target.number,
+            shortNumber: entry.target.shortNumber,
+            title: entry.target.title,
+            type: entry.target.type,
+            statusId: entry.target.statusId,
+            statusCategory: entry.target.statusCategory,
+            scope: entry.target.scope,
+            archivedAt: entry.target.archivedAt,
+            url: itemLink(projectId, entry.target.id),
+          },
+          createdAt: entry.createdAt,
+        })),
       };
     }
     case 'get_iteration_member_stats': {

@@ -10,6 +10,8 @@ const descriptions: Record<ReadOperation, string> = {
   list_items: 'List work items in an explicit backlog or iteration scope. Use nextCursor for subsequent pages.',
   list_item_comments:
     'List non-deleted comments for one work item, including archived items. Requires a token with comment access. Use nextCursor for subsequent pages.',
+  list_item_links:
+    'List all links and blocking dependencies for one work item, including archived items, ordered by direction priority and target number.',
   get_iteration_member_stats: 'Read current member totals for one iteration, by type (default task).',
   get_iteration_analytics:
     'Read iteration analytics (KPIs, status/type breakdown, daily burndown, and member workload/capacity) for one iteration by period (iteration, month, or week), type (default task), and optional IANA timezone.',

@@ -4,6 +4,7 @@ import { DomainError, type Id } from '@/shared/contracts';
 import { deleteView, rememberScope, saveView, urlScope, type SavedView } from '@/server/views/preferences';
 import type { ViewConfig } from '@/server/views/queries';
 import { resolveScopeRedirect, type WorkspaceTab } from '@/shared/workspace-model';
+import type { TimelineGroupBy, TimelineScale } from '@/shared/timeline-model';
 import { withProtectedForm } from './session';
 
 type Location = {
@@ -15,6 +16,8 @@ type Location = {
   override?: ViewConfig;
   tab?: WorkspaceTab;
   swimlanes?: boolean;
+  scale?: TimelineScale;
+  group?: TimelineGroupBy;
   type?: string;
   period?: string;
   unit?: string;
@@ -36,7 +39,12 @@ function location(projectId: Id, at: Location, error?: string) {
   if (at.view) query.set('view', at.view);
   if (at.archived) query.set('archived', '1');
   if (tab === 'board') query.set('tab', 'board');
-  if (at.swimlanes) query.set('lanes', '1');
+  if (tab === 'timeline') {
+    query.set('tab', 'timeline');
+    if (at.scale) query.set('scale', at.scale);
+    if (at.group) query.set('group', at.group);
+  }
+  if (tab !== 'timeline' && at.swimlanes) query.set('lanes', '1');
   if (at.override) query.set('config', JSON.stringify(at.override));
   if (error) query.set('error', error);
   return `/projects/${projectId}?${query}`;

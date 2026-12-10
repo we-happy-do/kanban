@@ -78,6 +78,7 @@ export default async function ChangesPage({
   const tabHrefs = {
     table: `${path}?scope=${scopeValue}`,
     board: `${path}?scope=${scopeValue}&tab=board`,
+    timeline: `${path}?scope=${scopeValue}&tab=timeline`,
     stats: scope.kind === 'iteration' ? `${path}/stats?scope=${scopeValue}` : undefined,
     changes: `${path}/changes?scope=${scopeValue}`,
   };

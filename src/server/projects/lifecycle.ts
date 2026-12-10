@@ -210,6 +210,7 @@ export async function deleteProject(
     await client.query('delete from work_item_checklists where project_id=$1', [projectId]);
     await client.query('delete from work_item_events where project_id=$1', [projectId]);
     await client.query('delete from work_item_field_values where project_id=$1', [projectId]);
+    await client.query('delete from work_item_links where project_id=$1', [projectId]);
     await client.query('update work_items set parent_id=null where project_id=$1 and parent_id is not null', [
       projectId,
     ]);

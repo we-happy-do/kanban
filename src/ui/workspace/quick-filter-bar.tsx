@@ -6,6 +6,7 @@ const quickFilterOptions: readonly { key: QuickFilterKey; label: string }[] = [
   { key: 'open', label: '未完成' },
   { key: 'overdue', label: '已逾期' },
   { key: 'high', label: '高优' },
+  { key: 'blocked', label: '已阻塞' },
 ];
 
 function buildQuickFilterHref(href: string, nextKeys: readonly QuickFilterKey[]): string {

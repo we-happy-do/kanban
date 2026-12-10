@@ -1,0 +1,315 @@
+'use client';
+
+import { AlertTriangle } from 'lucide-react';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { cn } from '@/lib/utils';
+import type { Id } from '@/shared/contracts';
+import {
+  computeDraggedDates,
+  resolveBarRect,
+  type TimelineItem,
+  type TimelineItemRow,
+  type TimelineViewport,
+} from '@/shared/timeline-model';
+import { resolveStatusColor } from '@/ui/workspace/status-colors';
+
+type DragMode = 'move' | 'resize-start' | 'resize-end';
+type ScheduleDates = { startDate: string | null; dueDate: string | null };
+
+type Props = {
+  projectCode: string;
+  row: TimelineItemRow;
+  rowTop: number;
+  rowHeight: number;
+  viewport: TimelineViewport;
+  readOnly: boolean;
+  isPending: boolean;
+  isHighlighted: boolean;
+  isHovered: boolean;
+  onHoverItem: (itemId: Id | null) => void;
+  onOpenItem: (itemId: Id) => void;
+  onDragPreview: (itemId: Id, nextDates: ScheduleDates | null) => void;
+  onCommitSchedule: (item: TimelineItem, nextDates: ScheduleDates) => void;
+};
+
+type DragTooltip = {
+  clientX: number;
+  clientY: number;
+  startDate: string | null;
+  dueDate: string | null;
+};
+
+function formatDragBadge(dates: DragTooltip): string {
+  if (dates.startDate && dates.dueDate) return `${dates.startDate.slice(5)} ~ ${dates.dueDate.slice(5)}`;
+  if (dates.startDate) return `开始 ${dates.startDate.slice(5)}`;
+  if (dates.dueDate) return `截止 ${dates.dueDate.slice(5)}`;
+  return '';
+}
+
+function datesChanged(prev: Pick<TimelineItem, 'startDate' | 'dueDate'>, next: ScheduleDates): boolean {
+  return prev.startDate !== next.startDate || prev.dueDate !== next.dueDate;
+}
+
+/**
+ * Interactive Gantt bar supporting explicit, single-sided, and parent envelope visualization with drag/resize.
+ */
+export function TimelineBar({
+  projectCode,
+  row,
+  rowTop,
+  rowHeight,
+  viewport,
+  readOnly,
+  isPending,
+  isHighlighted,
+  isHovered,
+  onHoverItem,
+  onOpenItem,
+  onDragPreview,
+  onCommitSchedule,
+}: Props) {
+  const { item, bar } = row;
+  const rect = resolveBarRect(bar, viewport);
+  const isEnvelope = bar.kind === 'envelope';
+  const isSingle = bar.kind === 'single_start' || bar.kind === 'single_due';
+  const canDrag = !readOnly && !isEnvelope && !isPending;
+  const showResizeHandles = canDrag && rect.width >= 20;
+  const statusColor = resolveStatusColor(item.statusColor, item.statusCategory);
+
+  const [dragTooltip, setDragTooltip] = useState<DragTooltip | null>(null);
+  const cleanupDragRef = useRef<(() => void) | null>(null);
+  const suppressClickRef = useRef(false);
+
+  useEffect(() => () => cleanupDragRef.current?.(), []);
+
+  function startPointerDrag(event: ReactPointerEvent<HTMLElement>, mode: DragMode) {
+    if (!canDrag) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    cleanupDragRef.current?.();
+
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const origStart = item.startDate;
+    const origDue = item.dueDate;
+    let moved = false;
+    let lastDeltaDays = 0;
+    let latestDates: ScheduleDates = { startDate: origStart, dueDate: origDue };
+
+    const handleMove = (moveEvent: PointerEvent) => {
+      const dx = moveEvent.clientX - startX;
+      const dy = moveEvent.clientY - startY;
+      if (!moved) {
+        if (Math.hypot(dx, dy) < 4) return;
+        moved = true;
+      }
+      const deltaDays = Math.round(dx / viewport.pxPerDay);
+      if (deltaDays !== lastDeltaDays) {
+        lastDeltaDays = deltaDays;
+        latestDates = computeDraggedDates({ startDate: origStart, dueDate: origDue }, mode, deltaDays);
+        onDragPreview(item.id, latestDates);
+      }
+      setDragTooltip({
+        clientX: moveEvent.clientX,
+        clientY: moveEvent.clientY,
+        startDate: latestDates.startDate,
+        dueDate: latestDates.dueDate,
+      });
+    };
+
+    const finish = (commit: boolean) => {
+      cleanupDragRef.current?.();
+      cleanupDragRef.current = null;
+      setDragTooltip(null);
+      onDragPreview(item.id, null);
+
+      if (moved) {
+        suppressClickRef.current = true;
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 0);
+        if (commit && datesChanged({ startDate: origStart, dueDate: origDue }, latestDates)) {
+          onCommitSchedule(item, latestDates);
+        }
+      } else if (commit && mode === 'move') {
+        suppressClickRef.current = true;
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 0);
+        onOpenItem(item.id);
+      }
+    };
+
+    const handleUp = () => finish(true);
+    const handleCancel = () => finish(false);
+
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleCancel);
+
+    cleanupDragRef.current = () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleCancel);
+    };
+  }
+
+  function handleBodyClick() {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
+    onOpenItem(item.id);
+  }
+
+  function handleBodyKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      onOpenItem(item.id);
+    }
+  }
+
+  const codeLabel = `${projectCode}-${item.number}`;
+  const blockedSuffix = item.blockedByCount > 0 ? ` · 被 ${item.blockedByCount} 个前置项阻塞` : '';
+  const rangeText = `${bar.startDate} ~ ${bar.endDate}`;
+  const singleDragHint = readOnly ? '' : '，拖动左右手柄可补齐区间';
+  const barTitle = isEnvelope
+    ? `${codeLabel} ${item.title}（父项未单独排期，按子任务日期自动包络：${rangeText}）`
+    : bar.kind === 'single_start'
+      ? `${codeLabel} ${item.title}（仅计划开始 ${bar.startDate}${singleDragHint}${blockedSuffix}）`
+      : bar.kind === 'single_due'
+        ? `${codeLabel} ${item.title}（仅截止日期 ${bar.endDate}${singleDragHint}${blockedSuffix}）`
+        : `${codeLabel} ${item.title}（${rangeText}${blockedSuffix}）`;
+
+  if (isEnvelope) {
+    const top = rowTop + Math.round((rowHeight - 16) / 2);
+    const progressText = item.childProgress ? `${item.childProgress.completed}/${item.childProgress.total}` : '';
+    return (
+      <div
+        data-timeline-bar={item.id}
+        data-bar-kind={bar.kind}
+        style={{ left: rect.left, width: rect.width, top, height: 16 }}
+        onMouseEnter={() => onHoverItem(item.id)}
+        onMouseLeave={() => onHoverItem(null)}
+        className={cn(
+          'absolute z-[15] flex items-center rounded-t-[3px] border border-slate-500/45 bg-slate-500/18 text-[11px] font-medium text-[var(--ws-text-secondary)] select-none',
+          isHovered && 'border-[#2563eb] bg-[#2563eb]/15',
+          isHighlighted && 'ring-2 ring-[var(--ws-primary)] ring-offset-1',
+        )}
+      >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-[5px] left-[-1px] h-0 w-0 border-t-[5px] border-r-[5px] border-t-slate-600/75 border-r-transparent"
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute right-[-1px] -bottom-[5px] h-0 w-0 border-t-[5px] border-l-[5px] border-t-slate-600/75 border-l-transparent"
+        />
+        <button
+          type="button"
+          title={barTitle}
+          aria-label={barTitle}
+          onClick={handleBodyClick}
+          className="flex h-full w-full min-w-0 cursor-pointer items-center justify-between gap-1.5 overflow-hidden px-2 text-left"
+        >
+          <span className="truncate">
+            {codeLabel}
+            {rect.width >= 110 ? ` ${item.title}` : ''}
+          </span>
+          {progressText && rect.width >= 68 && (
+            <span className="shrink-0 text-[10px] font-semibold tabular-nums">{progressText}</span>
+          )}
+        </button>
+      </div>
+    );
+  }
+
+  const barHeight = 26;
+  const top = rowTop + Math.round((rowHeight - barHeight) / 2);
+  const showMeta = rect.width >= 200 && (item.assigneeName || item.estimateDays !== null);
+
+  return (
+    <>
+      <div
+        data-timeline-bar={item.id}
+        data-bar-kind={bar.kind}
+        data-status-color={statusColor}
+        style={{ left: rect.left, width: rect.width, top, height: barHeight }}
+        onMouseEnter={() => onHoverItem(item.id)}
+        onMouseLeave={() => onHoverItem(null)}
+        className={cn(
+          'group/bar absolute z-[15] flex items-center bg-[var(--ws-status-bg)] text-[var(--ws-status-fg)] shadow-xs select-none transition-shadow',
+          isSingle
+            ? 'rounded-full border-[1.5px] border-dashed border-[var(--ws-status-dot)]'
+            : 'rounded-[5px] border border-[var(--ws-status-border)]',
+          isHovered && 'ring-1 ring-[#2563eb]',
+          isHighlighted && 'ring-2 ring-[var(--ws-primary)] ring-offset-1',
+        )}
+      >
+        {showResizeHandles && (
+          <button
+            type="button"
+            aria-label="调整开始日期"
+            onPointerDown={(e) => startPointerDrag(e, 'resize-start')}
+            className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-ew-resize rounded-l-[inherit] bg-transparent opacity-0 transition-opacity hover:bg-black/20 focus-visible:opacity-100 group-hover/bar:opacity-100"
+          />
+        )}
+        <div
+          role="button"
+          tabIndex={0}
+          title={barTitle}
+          aria-label={barTitle}
+          onPointerDown={(e) => startPointerDrag(e, 'move')}
+          onClick={handleBodyClick}
+          onKeyDown={handleBodyKeyDown}
+          className={cn(
+            'flex h-full w-full min-w-0 items-center justify-between gap-1.5 overflow-hidden text-xs font-medium',
+            rect.width >= 40 ? 'px-2' : rect.width >= 20 ? 'px-1' : 'px-0.5',
+            canDrag ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
+          )}
+        >
+          <span className="flex min-w-0 items-center gap-1 overflow-hidden">
+            {item.blockedByCount > 0 && (
+              <AlertTriangle size={12} strokeWidth={2} aria-hidden="true" className="shrink-0 text-amber-700" />
+            )}
+            <span className="truncate">
+              {rect.width >= 52
+                ? `${codeLabel} ${item.title}`
+                : isSingle
+                  ? bar.kind === 'single_start'
+                    ? '始'
+                    : '止'
+                  : codeLabel}
+            </span>
+          </span>
+          {showMeta && (
+            <span className="shrink-0 text-[11px] opacity-80 tabular-nums">
+              {item.assigneeName ?? ''}
+              {item.assigneeName && item.estimateDays !== null ? ' · ' : ''}
+              {item.estimateDays !== null ? `${item.estimateDays}d` : ''}
+            </span>
+          )}
+        </div>
+        {showResizeHandles && (
+          <button
+            type="button"
+            aria-label="调整截止日期"
+            onPointerDown={(e) => startPointerDrag(e, 'resize-end')}
+            className="absolute inset-y-0 right-0 z-10 w-1.5 cursor-ew-resize rounded-r-[inherit] bg-transparent opacity-0 transition-opacity hover:bg-black/20 focus-visible:opacity-100 group-hover/bar:opacity-100"
+          />
+        )}
+      </div>
+
+      {dragTooltip && (
+        <div
+          role="status"
+          style={{ left: dragTooltip.clientX + 12, top: Math.max(8, dragTooltip.clientY - 30) }}
+          className="pointer-events-none fixed z-50 rounded-sm bg-foreground px-2 py-1 text-xs font-medium whitespace-nowrap text-card shadow-[var(--ws-shadow-md)] tabular-nums"
+        >
+          {formatDragBadge(dragTooltip)}
+        </div>
+      )}
+    </>
+  );
+}
