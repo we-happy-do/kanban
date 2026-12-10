@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronDown, ChevronRight, Pencil } from 'lucide-react';
+import { Pencil } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, useTransition, type MouseEvent, type ReactNode } from 'react';
@@ -42,6 +42,7 @@ import { AssigneeCell, assigneeLabel } from './assignee-cell';
 import { BulkActionBar } from './bulk-action-bar';
 import { BulkEditDialog } from './bulk-edit-dialog';
 import { BulkMoveDialog } from './bulk-move-dialog';
+import { columnWidthClass, ParentRefIcon, ParentToggleIcon, SubtaskBranchIcon } from './hierarchy-icons';
 import { columnLabels, priorityLabels, typeLabels } from './config';
 import { CustomFieldCell } from './custom-field-cell';
 import { QuickCreateRow } from './quick-create-row';
@@ -229,7 +230,7 @@ export function WorkTable({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   });
-  const activeMembers = useMemo(() => members.filter((member) => member.active), [members]);
+  const activeMembers = useMemo(() => members.filter((member) => member.active && member.assignable), [members]);
   const allowQuickCreate = !locked && canCreate && !!createItem;
   const hasAnyRequired = hasRequiredFields(project, customFields);
   const [quickCreateFallback, setQuickCreateFallback] = useState<QuickCreateFallbackState | null>(null);
@@ -282,8 +283,8 @@ export function WorkTable({
       }
     });
   }
-  const pinned = (name: ColumnKey) =>
-    name === 'title' ? `work-title${config.titlePinned ? ' work-table-pinned' : ''}` : undefined;
+  const cellClass = (name: ColumnKey) =>
+    `${columnWidthClass(name)}${name === 'title' ? ` work-title${config.titlePinned ? ' work-table-pinned' : ''}` : ''}`;
   const statusLabel = (row: TableRow) =>
     row.statusName + (statuses.find((s) => s.id === row.statusId)?.enabled ? '' : '（已停用）');
 
@@ -357,7 +358,7 @@ export function WorkTable({
             <div className="work-title-main">
               {row.depth === 1 ? (
                 <span className="work-tree-branch" aria-hidden="true">
-                  ↳
+                  <SubtaskBranchIcon />
                 </span>
               ) : hasNestedChildren ? (
                 <button
@@ -367,11 +368,7 @@ export function WorkTable({
                   aria-label={isCollapsed ? `展开 ${short} 的子工作项` : `折叠 ${short} 的子工作项`}
                   onClick={() => toggleParent(row.id)}
                 >
-                  {isCollapsed ? (
-                    <ChevronRight size={14} strokeWidth={1.75} aria-hidden="true" />
-                  ) : (
-                    <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
-                  )}
+                  <ParentToggleIcon expanded={!isCollapsed} />
                 </button>
               ) : null}
               {row.depth === 0 && row.parentNumber !== null && (
@@ -379,7 +376,8 @@ export function WorkTable({
                   className="work-parent-chip"
                   title={`父工作项 ${project.code}-${row.parentNumber}${row.parentArchived ? '（已归档）' : ''}`}
                 >
-                  ↳ {project.code}-{row.parentNumber}
+                  <ParentRefIcon />
+                  {project.code}-{row.parentNumber}
                 </span>
               )}
               <Link href={detail(row.id)} scroll={false} className="work-title-link">
@@ -624,7 +622,7 @@ export function WorkTable({
                 </th>
               )}
               {columns.map((c) => (
-                <th scope="col" key={c} className={pinned(c)}>
+                <th scope="col" key={c} className={cellClass(c)}>
                   {getColumnLabel(c)}
                 </th>
               ))}
@@ -676,7 +674,7 @@ export function WorkTable({
                     </td>
                   )}
                   {columns.map((c) => (
-                    <td key={c} className={pinned(c)}>
+                    <td key={c} className={cellClass(c)}>
                       {value(w, c, hasNestedChildren)}
                     </td>
                   ))}

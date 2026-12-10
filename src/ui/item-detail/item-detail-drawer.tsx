@@ -129,7 +129,7 @@ function ItemDetailDrawerPanel({
         role="dialog"
         aria-modal="true"
         aria-labelledby={headingId}
-        className="item-drawer-panel w-[min(900px,92vw)] max-w-none overflow-x-hidden overflow-y-auto rounded-l-xl bg-background max-md:w-screen max-md:rounded-none max-md:border-l-0"
+        className="item-drawer-panel overflow-hidden rounded-l-xl bg-background max-[900px]:w-screen max-[900px]:overflow-y-auto max-[900px]:rounded-none max-[900px]:border-l-0"
       >
         <header className="item-drawer-header">
           <div className="item-drawer-header-left">
@@ -139,7 +139,6 @@ function ItemDetailDrawerPanel({
             <span className="item-drawer-type-chip" data-item-type={displayItem.type}>
               {typeLabels[displayItem.type]}
             </span>
-            <span className="app-chip">v{displayItem.version}</span>
           </div>
           <div className="item-drawer-header-right">
             <Link href={`/projects/${projectId}/items/${displayItem.id}`} className="item-drawer-open-link">

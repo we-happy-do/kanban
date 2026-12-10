@@ -132,7 +132,7 @@
 
 .work-table {
   width: 100%;
-  min-width: max-content;
+  table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
   background: var(--ws-surface);
@@ -204,21 +204,17 @@
 }
 
 /* Title cell & inline editor */
-.work-table .work-title {
-  min-width: 15rem;
-  max-width: 28rem;
-}
-
 .work-title-view {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  max-width: 26rem;
+  width: 100%;
+  min-width: 0;
 }
 
 .work-title-child {
-  padding-left: 22px;
+  padding-left: 16px;
 }
 
 .work-title-main {
@@ -241,9 +237,11 @@
   border-radius: var(--ws-radius-sm);
   background: transparent;
   color: var(--ws-text-secondary);
-  font-size: 13px;
-  line-height: 1;
   cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
 }
 
 .work-tree-toggle:hover {
@@ -254,15 +252,19 @@
 
 .work-tree-branch {
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
   color: var(--ws-text-muted);
-  font-size: 12px;
-  line-height: 1;
 }
 
 .work-parent-chip {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
+  gap: 3px;
   padding: 1px 6px;
   border-radius: 4px;
   border: 1px solid var(--ws-border);

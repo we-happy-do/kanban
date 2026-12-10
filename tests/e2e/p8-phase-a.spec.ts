@@ -15,7 +15,7 @@ async function expectNoPageOverflow(page: Page) {
   await expect
     .poll(() =>
       page.evaluate(() => ({
-        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        overflow: Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth),
       })),
     )
     .toEqual({ overflow: 0 });

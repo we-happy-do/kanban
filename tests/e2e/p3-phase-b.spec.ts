@@ -87,6 +87,7 @@ test('详情支持安全预览、清单、评论提及与归档只读', async ({
   await expect(safeLink).toHaveAttribute('href', 'https://example.com/spec');
   await expect(safeLink).toHaveCSS('text-decoration-line', 'underline');
 
+  await drawer.getByRole('tab', { name: /^检查清单/ }).click();
   const addCheck = async (title: string) => {
     await drawer.getByLabel('新检查项').fill(title);
     await drawer.getByRole('button', { name: '+ 添加检查项', exact: true }).click();
@@ -116,6 +117,10 @@ test('详情支持安全预览、清单、评论提及与归档只读', async ({
   const reloadPage = await page.context().newPage();
   try {
     await reloadPage.goto(`${web!.url}/projects/${project.id}?item=${item.id}`);
+    await reloadPage
+      .getByRole('dialog')
+      .getByRole('tab', { name: /^检查清单/ })
+      .click();
     await expect(reloadPage.getByRole('dialog').locator('.item-checklist-row').first()).toContainText('修改后的清单乙');
   } finally {
     await reloadPage.close();
@@ -123,9 +128,11 @@ test('详情支持安全预览、清单、评论提及与归档只读', async ({
 
   await checklistRow('修改后的清单乙').getByRole('button', { name: '删除' }).click();
   await expect(drawer.locator('.item-checklist-row')).toHaveCount(1);
+  await drawer.getByRole('tab', { name: /^详情描述/ }).click();
   await expect(drawer.getByRole('heading', { name: '验收标题' })).toBeVisible();
   expect(await drawer.locator('form form').count()).toBe(0);
 
+  await drawer.getByRole('tab', { name: /^评论与动态/ }).click();
   const composer = drawer.getByLabel('发表评论', { exact: true });
   await composer.fill('@阶段');
   await drawer.getByRole('listbox').getByRole('option', { name: '阶段B管理员' }).click();
@@ -159,9 +166,11 @@ test('详情支持安全预览、清单、评论提及与归档只读', async ({
   await drawer.getByRole('button', { name: '归档工作项', exact: true }).click();
   await expect(drawer.getByText('工作项已归档', { exact: true })).toBeVisible();
   await expect(drawer.getByText('归档后仍可查看', { exact: true })).toBeVisible();
-  await expect(drawer.getByRole('checkbox', { name: '清单甲' })).toBeDisabled();
   await expect(composer).toHaveCount(0);
+  await drawer.getByRole('tab', { name: /^检查清单/ }).click();
+  await expect(drawer.getByRole('checkbox', { name: '清单甲' })).toBeDisabled();
   await expect(drawer.getByLabel('新检查项')).toHaveCount(0);
+  await drawer.getByRole('tab', { name: /^详情描述/ }).click();
   await expect(drawer.getByRole('heading', { name: '验收标题' })).toBeVisible();
 });
 
@@ -262,6 +271,7 @@ test('令牌显式授权后 API 与 MCP 可分页读取未删除评论', async (
   expect(await call(old)).toMatchObject({ isError: true, content: [{ type: 'text', text: 'forbidden' }] });
   expect((await call(optedIn)).structuredContent).toEqual(body);
   await page.goto(`${web!.url}${itemUrl(item.id)}`);
+  await page.getByRole('tab', { name: /^评论与动态/ }).click();
   await page.getByRole('button', { name: '加载更多评论' }).click();
   await expect(page.getByText('评论 52', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '加载更多评论' })).toHaveCount(0);
@@ -283,6 +293,7 @@ test('刷新会同步后续评论页，保留仍可编辑的草稿', async ({ pa
   await createComment(actor, p.id, item.id, { body: '保留可编辑评论' });
   const removed = await createComment(member, p.id, item.id, { body: '其他成员即将删除' });
   await page.goto(`${web!.url}/projects/${p.id}/items/${item.id}`);
+  await page.getByRole('tab', { name: /^评论与动态/ }).click();
   await page.getByRole('button', { name: '加载更多评论' }).click();
   const comment = (body: string) => page.locator('.item-timeline-comment').filter({ hasText: body });
   await expect(comment('其他成员即将删除')).toBeVisible();
@@ -292,9 +303,11 @@ test('刷新会同步后续评论页，保留仍可编辑的草稿', async ({ pa
   await deleteComment(member, p.id, item.id, removed.id);
   const added = await createComment(member, p.id, item.id, { body: '其他成员新发评论' });
   async function refreshByAddingCheck(title: string) {
+    await page.getByRole('tab', { name: /^检查清单/ }).click();
     await page.getByLabel('新检查项').fill(title);
     await page.getByRole('button', { name: '+ 添加检查项' }).click();
     await expect(page.getByRole('checkbox', { name: title, exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: /^评论与动态/ }).click();
   }
   await refreshByAddingCheck('触发刷新甲');
   await expect(comment('其他成员即将删除')).toHaveCount(0);

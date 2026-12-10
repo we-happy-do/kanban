@@ -55,13 +55,10 @@ export default async function ItemPage({
               {project.code}-{item.number}
             </span>
           </div>
-          <div className="app-subbar-right">
-            <span className="app-chip">版本 v{item.version}</span>
-          </div>
         </div>
       </header>
 
-      <main className="app-container-wide">
+      <main className="app-container-wide item-page-main">
         <ItemDetailEditor
           key={item.id}
           mode="page"
