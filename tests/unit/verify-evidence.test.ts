@@ -24,10 +24,10 @@ describe('verify-evidence', () => {
       screenshotsOnly: true,
       routes: ['01-login', '05-project-board'],
     });
-    expect(parseVerifyEvidenceArgs(['--routes=03-project-table'])).toEqual({
+    expect(parseVerifyEvidenceArgs(['--routes=03-project-table,09-project-timeline'])).toEqual({
       skipScreenshots: false,
       screenshotsOnly: false,
-      routes: ['03-project-table'],
+      routes: ['03-project-table', '09-project-timeline'],
     });
 
     expect(() => parseVerifyEvidenceArgs(['--skip-screenshots', '--screenshots-only'])).toThrow(/不能同时使用/);

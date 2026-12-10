@@ -9,6 +9,7 @@ import { addUtcDays, DEFAULT_APP_TIMEZONE, todayInTimezone } from '@/server/repo
 import { createItem, editItem } from '@/server/work-items/commands';
 import { addChecklistItem, createComment, updateChecklistItem } from '@/server/work-items/comments';
 import { saveCustomField } from '@/server/work-items/custom-fields';
+import { createWorkItemLink } from '@/server/work-items/links';
 import { listStatuses, saveIteration, saveStatus } from '@/server/work-items/settings';
 import { assertDatabaseInvariants } from './db-invariants';
 
@@ -351,6 +352,17 @@ async function seedComplexWorkspaceScenario(): Promise<SeededScenarioHandle> {
   });
   await addChecklistItem(memberActor, project.id, childItem.id, {
     title: '核查自定义字段多选保存与刷新回显',
+  });
+
+  await createWorkItemLink(adminActor, project.id, {
+    itemId: defectItem.id,
+    targetItemId: childItem.id,
+    direction: 'blocks',
+  });
+  await createWorkItemLink(adminActor, project.id, {
+    itemId: parentItem.id,
+    targetItemId: defectItem.id,
+    direction: 'relates_to',
   });
 
   await saveCapacityConfig(adminActor, {
