@@ -68,12 +68,15 @@
 ### 对抗检查清单
 
 1. **越权与业务底线**：跨项目 `not_found` 防枚举、角色鉴权 `forbidden`、归档态 `conflict` 拒写与白名单、最后管理员保护、两级层级闭环、只读脱敏。
-2. **补充反例测试**：对脆弱路径编写可复现测试并确认能稳定捕获缺陷。
-3. **按需专项校验**：
+2. **UI 交互反例（涉 `src/components/ui/`、`src/ui/` 或 `globals.css` 时必检）**：
+   - 核对新封装/改动的三方原语（如 `@base-ui/react/*`）类型定义中的默认值（尤其是 `modal`、外部点击拦截与焦点归还），非阻塞浮层不得以默认全屏遮罩吞掉相邻控件点击；
+   - 对并排浮层/下拉/菜单构造**跨触发器连续点击**反例（打开 A 后直接用真实鼠标坐标点击 B），并抽检交互触发器的计算样式（`cursor`、`:disabled`、`:focus-visible`）。
+3. **补充反例测试**：对脆弱路径编写可复现测试并确认能稳定捕获缺陷。
+4. **按需专项校验**：
    - DB 不变量：`npm run cli -- test check-invariants --json`
    - 状态机随机检验（涉写命令/状态机时）：`FUZZ_RUNS=12 npm run test:integration -- tests/integration/stateful-model.property.test.ts`
    - 核心纯算法变异测试（按需）：`npm run test:mutate -- -m <file>`
-4. **最终门禁**：确认 `npm run verify` 全绿。
+5. **最终门禁**：确认 `npm run verify` 全绿。
 
 ### 输出要求
 

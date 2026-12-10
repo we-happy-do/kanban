@@ -139,4 +139,19 @@ describe('CSS cascade layers, token elevation, and WCAG AA contrast', () => {
     const globalsCss = fs.readFileSync(path.join(REPO_ROOT, 'src/app/globals.css'), 'utf8');
     expect(globalsCss).toMatch(/\bdialog\s*\{\s*margin:\s*auto;\s*\}/);
   });
+
+  it('restores_pointer_cursor_baseline_for_enabled_buttons_and_selects', () => {
+    const globalsCss = fs.readFileSync(path.join(REPO_ROOT, 'src/app/globals.css'), 'utf8');
+    const baseBlockMatch = globalsCss.match(/@layer\s+base\s*\{([\s\S]*?)\n\}/);
+    expect(baseBlockMatch, 'Expected @layer base block in globals.css').not.toBeNull();
+    const baseBlock = baseBlockMatch?.[1] ?? '';
+
+    expect(baseBlock).toContain("button:not(:disabled):not([aria-disabled='true'])");
+    expect(baseBlock).toContain("[role='button']:not([aria-disabled='true'])");
+    expect(baseBlock).toContain("select:not(:disabled):not([aria-disabled='true'])");
+    expect(baseBlock).toMatch(/cursor:\s*pointer;/);
+
+    const buttonSource = fs.readFileSync(path.join(REPO_ROOT, 'src/components/ui/button.tsx'), 'utf8');
+    expect(buttonSource).toContain('cursor-pointer');
+  });
 });

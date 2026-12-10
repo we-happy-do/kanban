@@ -1231,6 +1231,32 @@ describe('OpenAPI 3.1 契约守卫与三方对齐', () => {
     expect(workItemResult.valid).toBe(false);
     expect(workItemResult.errors.length).toBeGreaterThan(0);
   });
+
+  it('enforces_non_modal_default_on_select_and_dropdown_menu_primitives', () => {
+    const guardedPrimitives = [
+      {
+        rel: 'src/components/ui/select.tsx',
+        exportName: 'Select',
+        rawPrimitive: 'SelectPrimitive.Root',
+      },
+      {
+        rel: 'src/components/ui/dropdown-menu.tsx',
+        exportName: 'DropdownMenu',
+        rawPrimitive: 'MenuPrimitive.Root',
+      },
+    ];
+
+    for (const item of guardedPrimitives) {
+      const source = readFileSync(path.join(REPO_ROOT, item.rel), 'utf8');
+      expect(
+        source,
+        `${item.rel} 禁止裸透传 ${item.rawPrimitive}（Base UI 默认 modal=true 会阻塞外部控件点击）`,
+      ).not.toMatch(
+        new RegExp(`export\\s+const\\s+${item.exportName}\\s*=\\s*${item.rawPrimitive.replace('.', '\\.')}`),
+      );
+      expect(source, `${item.rel} 的 ${item.exportName} 必须默认设置 modal = false`).toMatch(/modal\s*=\s*false/);
+    }
+  });
 });
 
 describe('CI 速度与测试隔离棘轮守卫', () => {
