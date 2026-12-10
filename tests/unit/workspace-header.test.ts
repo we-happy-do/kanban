@@ -100,6 +100,7 @@ test('renders_header_tabs_and_scope_trigger_with_decorative_svg_icons_and_preser
       tabHrefs: {
         table: `/projects/${pid}?scope=${iterId}`,
         board: `/projects/${pid}?scope=${iterId}&tab=board`,
+        timeline: `/projects/${pid}?scope=${iterId}&tab=timeline`,
         stats: `/projects/${pid}/stats?scope=${iterId}`,
         changes: `/projects/${pid}/changes?scope=${iterId}`,
       },
@@ -112,7 +113,7 @@ test('renders_header_tabs_and_scope_trigger_with_decorative_svg_icons_and_preser
 
   // Decorative SVG icons must be present and every <svg> must carry aria-hidden="true"
   const svgTags = html.match(/<svg\b[^>]*>/g) ?? [];
-  expect(svgTags.length).toBeGreaterThanOrEqual(6);
+  expect(svgTags.length).toBeGreaterThanOrEqual(7);
   for (const tag of svgTags) {
     expect(tag).toContain('aria-hidden="true"');
   }
@@ -124,5 +125,5 @@ test('renders_header_tabs_and_scope_trigger_with_decorative_svg_icons_and_preser
       .replace(/<[^>]+>/g, '')
       .trim(),
   );
-  expect(tabMatches).toEqual(['表格', '看板', '成员统计', '变更记录']);
+  expect(tabMatches).toEqual(['表格', '看板', '时间线', '成员统计', '变更记录']);
 });

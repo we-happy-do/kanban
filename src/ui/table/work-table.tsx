@@ -14,6 +14,8 @@ import type { CustomFieldDef, Iteration, Status } from '@/shared/work-item-types
 import type { BuiltinColumnKey, ColumnKey, RowGroup, TableResult, TableRow, ViewConfig } from '@/server/views/queries';
 import { DatePicker } from '@/ui/date/date-picker';
 import { formatCustomFieldDisplay, parseCustomFieldKey } from '@/shared/view-config';
+import { isBlockedStatusTransition } from '@/shared/work-item-links';
+import { BlockedBadge } from '../workspace/blocked-badge';
 import { ItemTypeSelect } from '../workspace/item-type-select';
 import { MemberCombobox } from '../workspace/member-combobox';
 import { PrioritySelect } from '../workspace/priority-select';
@@ -25,7 +27,7 @@ import {
   type ProjectWorkflowConfig,
 } from '@/shared/workflow-helpers';
 import { resolveStatusColor } from '../workspace/status-colors';
-import { notifySuccess } from '../workspace/toast';
+import { notifySuccess, notifyWarning } from '../workspace/toast';
 import type { TableMutation } from '@/actions/table';
 import { AssigneeCell, assigneeLabel } from './assignee-cell';
 import { columnLabels, priorityLabels, typeLabels } from './config';
@@ -100,7 +102,7 @@ export function WorkTable({
   const run = (
     operation: Parameters<TableMutation>[0],
     row?: TableRow,
-    callbacks?: { reset?: () => void; onSuccess?: () => void; onError?: (message: string) => void },
+    callbacks?: { reset?: () => void; onSuccess?: () => void; onError?: (message: string) => void; warning?: string },
   ) =>
     start(async () => {
       try {
@@ -134,7 +136,8 @@ export function WorkTable({
                   ? '已归档。'
                   : '已恢复。';
         setError(null);
-        notifySuccess(text, row ? { actionLabel: '查看详情', href: detail(row.id) } : undefined);
+        if (callbacks?.warning) notifyWarning(callbacks.warning);
+        else notifySuccess(text, row ? { actionLabel: '查看详情', href: detail(row.id) } : undefined);
         router.refresh();
       } catch {
         callbacks?.reset?.();
@@ -414,6 +417,7 @@ export function WorkTable({
               <Link href={detail(row.id)} scroll={false} className="work-title-link">
                 {row.title}
               </Link>
+              <BlockedBadge count={row.blockedByCount} />
               {row.childProgress && (
                 <span
                   className="work-child-progress"
@@ -465,7 +469,14 @@ export function WorkTable({
             disabled={pending}
             onValueChange={(nextStatusId) => {
               if (nextStatusId === row.statusId) return;
-              run({ kind: 'edit', id: row.id, version: row.version, patch: { statusId: nextStatusId } }, row);
+              const targetStatus = statuses.find((s) => s.id === nextStatusId);
+              const warning =
+                targetStatus && isBlockedStatusTransition(row.statusCategory, targetStatus.category, row.blockedByCount)
+                  ? `状态已更新，但仍有 ${row.blockedByCount} 个前置依赖未完成`
+                  : undefined;
+              run({ kind: 'edit', id: row.id, version: row.version, patch: { statusId: nextStatusId } }, row, {
+                warning,
+              });
             }}
           />
         );
@@ -525,39 +536,24 @@ export function WorkTable({
           />
         );
       case 'startDate':
-        return locked ? (
-          <span className="work-cell-date-text">{row.startDate ?? '—'}</span>
-        ) : (
+      case 'dueDate': {
+        const current = row[column];
+        if (locked) return <span className="work-cell-date-text">{current ?? '—'}</span>;
+        return (
           <DatePicker
             compact
-            ariaLabel={`计划开始 ${short}`}
-            value={row.startDate ?? ''}
+            ariaLabel={column === 'startDate' ? `计划开始 ${short}` : '截止日期'}
+            value={current ?? ''}
             disabled={pending}
             onCommit={(nextValue) => {
               const normalized = nextValue || null;
-              if (normalized !== row.startDate) {
-                run({ kind: 'edit', id: row.id, version: row.version, patch: { startDate: normalized } }, row);
+              if (normalized !== current) {
+                run({ kind: 'edit', id: row.id, version: row.version, patch: { [column]: normalized } }, row);
               }
             }}
           />
         );
-      case 'dueDate':
-        return locked ? (
-          <span className="work-cell-date-text">{row.dueDate ?? '—'}</span>
-        ) : (
-          <DatePicker
-            compact
-            ariaLabel="截止日期"
-            value={row.dueDate ?? ''}
-            disabled={pending}
-            onCommit={(nextValue) => {
-              const normalized = nextValue || null;
-              if (normalized !== row.dueDate) {
-                run({ kind: 'edit', id: row.id, version: row.version, patch: { dueDate: normalized } }, row);
-              }
-            }}
-          />
-        );
+      }
       case 'estimateDays': {
         if (locked) {
           return (

@@ -48,7 +48,19 @@ describe('query-parsers', () => {
   });
 
   it('preserves_exact_legacy_url_parameter_names_for_stats_workload_and_my_tasks', () => {
-    expect(Object.keys(workspaceQueryParsers).sort()).toEqual(['config', 'cursor', 'drawerProject', 'item', 'q']);
+    expect(Object.keys(workspaceQueryParsers).sort()).toEqual([
+      'config',
+      'cursor',
+      'drawerProject',
+      'group',
+      'item',
+      'q',
+      'scale',
+    ]);
+    expect(workspaceQueryParsers.scale.parse('day')).toBe('day');
+    expect(workspaceQueryParsers.scale.parse('invalid')).toBeNull();
+    expect(workspaceQueryParsers.group.parse('assignee')).toBe('assignee');
+    expect(workspaceQueryParsers.group.parse('invalid')).toBeNull();
 
     expect(Object.keys(statsQueryParsers).sort()).toEqual([
       'a',

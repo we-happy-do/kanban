@@ -38,6 +38,7 @@ const row = (id: string, extra: Partial<TableRow> = {}): TableRow => ({
   parentNumber: null,
   parentArchived: false,
   childProgress: null,
+  blockedByCount: 0,
   customFields: {},
   depth: 0,
   createdAt: '2026-01-01T00:00:00Z',

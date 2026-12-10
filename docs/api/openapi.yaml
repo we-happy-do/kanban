@@ -101,6 +101,27 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /projects/{projectId}/items/{itemId}/links:
+    parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/ItemId' }]
+    get:
+      operationId: list_item_links
+      description: 列出工作项的全部关联与前置依赖（含已归档工作项）；任意有效项目只读令牌均可访问，按方向优先级及目标编号升序返回。
+      responses:
+        '200':
+          description: 工作项关联列表（不含描述、登录名、邮箱或凭据）
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [projectId, itemId, items]
+                properties:
+                  projectId: { type: string, format: uuid }
+                  itemId: { type: string, format: uuid }
+                  items: { type: array, items: { $ref: '#/components/schemas/WorkItemLink' } }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /projects/{projectId}/iterations/{iterationId}/member-stats:
     parameters: [{ $ref: '#/components/parameters/ProjectId' }, { $ref: '#/components/parameters/IterationId' }]
     get:
@@ -371,6 +392,7 @@ components:
               parentId,
               childProgress,
               checklistProgress,
+              blockedByCount,
               customFields,
               createdAt,
               url,
@@ -381,6 +403,7 @@ components:
             number: { type: integer }
             shortNumber: { type: string }
             title: { type: string }
+            type: { type: string, enum: [task, requirement, defect] }
             priority: { type: string, enum: [low, normal, high, urgent] }
             startDate: { type: [string, 'null'], format: date }
             dueDate: { type: [string, 'null'], format: date }
@@ -388,6 +411,7 @@ components:
             parentId: { type: [string, 'null'], format: uuid }
             childProgress: { anyOf: [{ $ref: '#/components/schemas/ItemProgress' }, { type: 'null' }] }
             checklistProgress: { $ref: '#/components/schemas/ItemProgress' }
+            blockedByCount: { type: integer, minimum: 0 }
             customFields:
               type: array
               description: 已填写的自定义字段值列表（含已软停用选项的历史名称）
@@ -395,6 +419,31 @@ components:
             createdAt: { type: string, format: date-time }
             url: { type: string, format: uri }
       unevaluatedProperties: false
+    WorkItemLinkTarget:
+      type: object
+      additionalProperties: false
+      required: [id, number, shortNumber, title, type, statusId, statusCategory, scope, archivedAt, url]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: integer, minimum: 1 }
+        shortNumber: { type: string }
+        title: { type: string }
+        type: { type: string, enum: [task, requirement, defect] }
+        statusId: { type: string, format: uuid }
+        statusCategory: { type: string, enum: [unstarted, started, completed] }
+        scope: { $ref: '#/components/schemas/Scope' }
+        archivedAt: { type: [string, 'null'], format: date-time }
+        url: { type: string, format: uri }
+    WorkItemLink:
+      type: object
+      additionalProperties: false
+      required: [id, linkType, direction, target, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        linkType: { type: string, enum: [blocks, relates_to] }
+        direction: { type: string, enum: [blocks, blocked_by, relates_to] }
+        target: { $ref: '#/components/schemas/WorkItemLinkTarget' }
+        createdAt: { type: string, format: date-time }
     Change:
       type: object
       additionalProperties: false

@@ -12,8 +12,11 @@ import type { Status, WorkItem, WorkItemEditPatch } from '@/shared/work-item-typ
 import { ItemDetailDrawer } from '@/ui/item-detail/item-detail-drawer';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
 import { DRAWER_QUERY_OPTIONS, myTasksQueryParsers, SERVER_QUERY_OPTIONS } from '@/ui/workspace/query-parsers';
+import { BlockedBadge } from '@/ui/workspace/blocked-badge';
 import { StatusSelect } from '@/ui/workspace/status-select';
+import { notifyWarning } from '@/ui/workspace/toast';
 import { allowedStatusOptions } from '@/shared/workflow-helpers';
+import { isBlockedStatusTransition } from '@/shared/work-item-links';
 
 export type MyTasksFilters = {
   projectId: string;
@@ -138,6 +141,11 @@ export function MyTasksWorkbench({
           setError(res.error);
           return;
         }
+        const projectStatuses = result.statusesByProject[row.projectId] ?? [];
+        const targetStatus = projectStatuses.find((s) => s.id === nextStatusId);
+        if (targetStatus && isBlockedStatusTransition(row.statusCategory, targetStatus.category, row.blockedByCount)) {
+          notifyWarning(`状态已更新，但仍有 ${row.blockedByCount} 个前置依赖未完成`);
+        }
         router.refresh();
       } catch {
         setError('更新状态失败，请刷新后重试。');
@@ -149,7 +157,7 @@ export function MyTasksWorkbench({
         });
       }
     },
-    [router, updateStatusAction],
+    [result.statusesByProject, router, updateStatusAction],
   );
 
   const groups = useMemo(() => {
@@ -243,6 +251,7 @@ export function MyTasksWorkbench({
           <button type="button" className="mt-row-title-btn" onClick={() => openDrawer(row)}>
             {row.title}
           </button>
+          <BlockedBadge count={row.blockedByCount} compact />
         </div>
         <div className="mt-row-meta">
           <span className="mt-row-scope">

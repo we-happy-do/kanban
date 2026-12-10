@@ -472,12 +472,21 @@ test('get_iteration_analytics_endpoint_enforces_token_scope_validation_and_white
   );
 });
 
-test('validates_all_8_v1_endpoints_against_openapi_schema', async () => {
+test('validates_all_9_v1_endpoints_against_openapi_schema', async () => {
+  const { createWorkItemLink } = await import('../../src/server/work-items/links');
   const { actor, one } = fixture;
   const projectId = one.project.id;
   const iterationId = one.iteration.id;
   const [openStatus, , doneStatus] = await listStatuses(actor, projectId);
 
+  const contractBlocker = await createItem(actor, projectId, {
+    title: 'OpenAPI 契约前置工作项',
+    type: 'task',
+    statusId: openStatus.id,
+    scope: one.scope,
+    assigneeId: actor.userId,
+    description: 'PRIVATE CONTRACT BLOCKER DESCRIPTION',
+  });
   const contractItem = await createItem(actor, projectId, {
     title: 'OpenAPI 契约校验工作项',
     type: 'task',
@@ -485,6 +494,11 @@ test('validates_all_8_v1_endpoints_against_openapi_schema', async () => {
     scope: one.scope,
     assigneeId: actor.userId,
     description: 'PRIVATE CONTRACT DESCRIPTION',
+  });
+  await createWorkItemLink(actor, projectId, {
+    itemId: contractItem.id,
+    targetItemId: contractBlocker.id,
+    direction: 'blocked_by',
   });
   await editItem(actor, projectId, contractItem.id, contractItem.version, { statusId: doneStatus.id });
   await createComment(actor, projectId, contractItem.id, { body: 'OpenAPI 契约测试评论' });
@@ -522,6 +536,11 @@ test('validates_all_8_v1_endpoints_against_openapi_schema', async () => {
       expectNonEmptyItems: true,
     },
     {
+      operationId: 'list_item_links',
+      params: { projectId, itemId: contractItem.id },
+      expectNonEmptyItems: true,
+    },
+    {
       operationId: 'get_iteration_member_stats',
       params: { projectId, iterationId },
     },
@@ -555,6 +574,7 @@ test('validates_all_8_v1_endpoints_against_openapi_schema', async () => {
     assertReadModelRedaction(body, [
       ...baseSensitiveValues,
       'PRIVATE CONTRACT DESCRIPTION',
+      'PRIVATE CONTRACT BLOCKER DESCRIPTION',
       one.token.secret,
       commentToken.secret,
     ]);

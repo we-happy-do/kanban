@@ -1,6 +1,6 @@
 'use client';
 
-import { BarChart3, History, Kanban, Settings, Table2 } from 'lucide-react';
+import { BarChart3, GanttChart, History, Kanban, Settings, Table2 } from 'lucide-react';
 import Link from 'next/link';
 import type { Scope } from '@/shared/contracts';
 import type { ProjectRef } from '@/server/projects/access';
@@ -16,7 +16,7 @@ export type ProjectHeaderProps = {
   iterations: Iteration[];
   activeTab: WorkspaceTab;
   admin: boolean;
-  tabHrefs: { table: string; board: string; stats?: string; changes: string };
+  tabHrefs: { table: string; board: string; timeline: string; stats?: string; changes: string };
   switchScope: (form: FormData) => Promise<void>;
 };
 
@@ -149,6 +149,14 @@ export function ProjectHeader({
           <Link href={tabHrefs.board} className="ws-tab" aria-current={activeTab === 'board' ? 'page' : undefined}>
             <Kanban size={15} strokeWidth={1.75} aria-hidden="true" />
             看板
+          </Link>
+          <Link
+            href={tabHrefs.timeline}
+            className="ws-tab"
+            aria-current={activeTab === 'timeline' ? 'page' : undefined}
+          >
+            <GanttChart size={15} strokeWidth={1.75} aria-hidden="true" />
+            时间线
           </Link>
           {tabHrefs.stats && (
             <Link href={tabHrefs.stats} className="ws-tab" aria-current={activeTab === 'stats' ? 'page' : undefined}>

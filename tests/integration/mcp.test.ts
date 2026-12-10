@@ -37,6 +37,7 @@ const tools = [
   'list_iterations',
   'list_items',
   'list_item_comments',
+  'list_item_links',
   'get_iteration_member_stats',
   'get_iteration_analytics',
   'list_changes',

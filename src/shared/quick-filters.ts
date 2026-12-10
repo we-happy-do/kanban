@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const quickFilterKeys = ['mine', 'open', 'overdue', 'high'] as const;
+export const quickFilterKeys = ['mine', 'open', 'overdue', 'high', 'blocked'] as const;
 export type QuickFilterKey = (typeof quickFilterKeys)[number];
 export const quickFilterSchema = z.array(z.enum(quickFilterKeys)).max(16);
 

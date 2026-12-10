@@ -8,6 +8,7 @@ import {
   quickFilterSchema,
   type QuickFilterKey,
 } from '@/shared/quick-filters';
+import { blockedQuickFilterSql } from '../work-items/links';
 
 export {
   boardQuickFilters,
@@ -35,6 +36,8 @@ export function appendQuickFilterClauses(
       where.push("w.due_date<current_date and s.category<>'completed'");
     } else if (key === 'high') {
       where.push("w.priority in ('high','urgent')");
+    } else if (key === 'blocked') {
+      where.push(blockedQuickFilterSql);
     }
   }
 }

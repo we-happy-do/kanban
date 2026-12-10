@@ -47,6 +47,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ path
     }
     if (path.length === 5 && resource === 'items' && report === 'comments')
       return json(await read('list_item_comments', actor, { projectId, itemId: resourceId, cursor: field('cursor') }));
+    if (path.length === 5 && resource === 'items' && report === 'links')
+      return json(await read('list_item_links', actor, { projectId, itemId: resourceId }));
     if (path.length === 5 && resource === 'iterations') {
       const iterationId = resourceId;
       if (report === 'member-stats')

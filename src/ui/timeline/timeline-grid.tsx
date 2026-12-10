@@ -1,0 +1,421 @@
+'use client';
+
+import { AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
+import type { RefObject } from 'react';
+import { cn } from '@/lib/utils';
+import type { Id } from '@/shared/contracts';
+import {
+  dateToTimelineX,
+  type TimelineConnector,
+  type TimelineItem,
+  type TimelineRow,
+  type TimelineRowHeights,
+  type TimelineViewport,
+} from '@/shared/timeline-model';
+import type { Iteration } from '@/shared/work-item-types';
+import { resolveStatusColor } from '@/ui/workspace/status-colors';
+import { TimelineBar } from './timeline-bar';
+import { TimelineConnectors } from './timeline-connectors';
+
+type ScheduleDates = { startDate: string | null; dueDate: string | null };
+
+function buildRowOffsets(rows: readonly TimelineRow[], rowHeights: TimelineRowHeights) {
+  let yCursor = 0;
+  const offsets: Array<{ row: TimelineRow; top: number; height: number }> = [];
+  for (const row of rows) {
+    const height = row.kind === 'group_header' ? rowHeights.groupHeader : rowHeights.item;
+    offsets.push({ row, top: yCursor, height });
+    yCursor += height;
+  }
+  return { rowOffsets: offsets, totalBodyHeight: Math.max(yCursor, 120) };
+}
+
+type Props = {
+  projectCode: string;
+  viewport: TimelineViewport;
+  rows: readonly TimelineRow[];
+  rowHeights: TimelineRowHeights;
+  connectors: readonly TimelineConnector[];
+  showConnectors: boolean;
+  iteration: Pick<Iteration, 'startsOn' | 'endsOn'> | undefined | null;
+  readOnly: boolean;
+  pendingItemIds: ReadonlySet<Id>;
+  highlightedId: Id | null;
+  hoveredItemId: Id | null;
+  hoveredEdgeId: Id | null;
+  scrollContainerRef: RefObject<HTMLDivElement | null>;
+  leftColumnRef: RefObject<HTMLDivElement | null>;
+  onHoverItem: (itemId: Id | null) => void;
+  onHoverEdge: (edgeId: Id | null) => void;
+  onToggleCollapse: (key: string) => void;
+  onOpenItem: (itemId: Id) => void;
+  onDragPreview: (itemId: Id, dates: ScheduleDates | null) => void;
+  onCommitSchedule: (item: TimelineItem, nextDates: ScheduleDates) => void;
+};
+
+/**
+ * Split sticky-left task hierarchy/assignee list and horizontally scrollable Gantt timeline grid.
+ */
+export function TimelineGrid({
+  projectCode,
+  viewport,
+  rows,
+  rowHeights,
+  connectors,
+  showConnectors,
+  iteration,
+  readOnly,
+  pendingItemIds,
+  highlightedId,
+  hoveredItemId,
+  hoveredEdgeId,
+  scrollContainerRef,
+  leftColumnRef,
+  onHoverItem,
+  onHoverEdge,
+  onToggleCollapse,
+  onOpenItem,
+  onDragPreview,
+  onCommitSchedule,
+}: Props) {
+  const { rowOffsets, totalBodyHeight } = buildRowOffsets(rows, rowHeights);
+
+  const iterStartX = iteration ? dateToTimelineX(viewport, iteration.startsOn) : null;
+  const iterEndX = iteration ? dateToTimelineX(viewport, iteration.endsOn) + viewport.pxPerDay : null;
+  const showIterStart = iterStartX !== null && iterStartX >= 0 && iterStartX <= viewport.totalWidth;
+  const showIterEnd = iterEndX !== null && iterEndX >= 0 && iterEndX <= viewport.totalWidth;
+  const hasMarkers = viewport.todayX !== null || showIterStart || showIterEnd;
+  const headerHeightClass = hasMarkers ? 'h-[74px]' : 'h-[52px]';
+  const weekendDays = viewport.days.filter((day) => day.isWeekend);
+
+  return (
+    <div
+      role="region"
+      aria-label="时间线排期"
+      className="w-full max-w-full overflow-hidden rounded-md border border-border bg-card shadow-[var(--ws-shadow-sm)]"
+    >
+      <div ref={scrollContainerRef} className="max-h-[72vh] w-full max-w-full overflow-auto">
+        <div className="relative flex w-max min-w-full">
+          {/* Sticky left task/group column */}
+          <div
+            ref={leftColumnRef}
+            className="sticky left-0 z-30 w-[150px] shrink-0 border-r border-border bg-card sm:w-[260px]"
+          >
+            <div
+              className={cn(
+                'sticky top-0 z-40 flex items-center justify-between border-b border-border bg-[var(--ws-surface-subtle)] px-2.5 text-xs font-semibold text-[var(--ws-text-secondary)] sm:px-3',
+                headerHeightClass,
+              )}
+            >
+              <span>工作项</span>
+              <span className="hidden text-[11px] font-normal text-muted-foreground sm:inline">编号 / 标题</span>
+            </div>
+
+            {rows.length === 0 ? (
+              <div className="flex h-[120px] items-center px-3 text-xs text-muted-foreground">暂无已排期项</div>
+            ) : (
+              <div>
+                {rowOffsets.map(({ row, height }) => {
+                  if (row.kind === 'group_header') {
+                    return (
+                      <div
+                        key={`left-group-${row.key}`}
+                        style={{ height }}
+                        className="flex items-center justify-between gap-1 border-b border-border bg-[var(--ws-surface-subtle)] px-2 text-xs font-semibold text-foreground sm:px-2.5"
+                      >
+                        <button
+                          type="button"
+                          aria-expanded={!row.collapsed}
+                          onClick={() => onToggleCollapse(row.key)}
+                          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 text-left"
+                        >
+                          {row.collapsed ? (
+                            <ChevronRight size={14} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />
+                          ) : (
+                            <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />
+                          )}
+                          <span className="truncate">{row.label}</span>
+                        </button>
+                        <span className="shrink-0 text-[11px] font-medium text-muted-foreground tabular-nums">
+                          {row.itemCount}项<span className="hidden sm:inline"> · {row.estimateDaysSum}天</span>
+                        </span>
+                      </div>
+                    );
+                  }
+
+                  const { item } = row;
+                  const statusColor = resolveStatusColor(item.statusColor, item.statusCategory);
+                  const isHovered = hoveredItemId === item.id;
+                  const isHighlighted = highlightedId === item.id;
+
+                  return (
+                    <div
+                      key={`left-item-${item.id}`}
+                      style={{ height }}
+                      onMouseEnter={() => onHoverItem(item.id)}
+                      onMouseLeave={() => onHoverItem(null)}
+                      className={cn(
+                        'flex items-center gap-1 border-b border-border/60 px-2 transition-colors sm:gap-1.5 sm:px-2.5',
+                        row.depth === 1 && 'pl-5 sm:pl-7',
+                        isHovered && 'bg-[var(--ws-primary-soft)]/55',
+                        isHighlighted && 'bg-[var(--ws-primary-soft)]',
+                      )}
+                    >
+                      {row.hasChildren ? (
+                        <button
+                          type="button"
+                          aria-label={row.collapsed ? '展开子工作项' : '折叠子工作项'}
+                          aria-expanded={!row.collapsed}
+                          onClick={() => onToggleCollapse(item.id)}
+                          className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                        >
+                          {row.collapsed ? (
+                            <ChevronRight size={14} strokeWidth={1.75} aria-hidden="true" />
+                          ) : (
+                            <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
+                          )}
+                        </button>
+                      ) : (
+                        <span aria-hidden="true" className="w-3 shrink-0 sm:w-5" />
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => onOpenItem(item.id)}
+                        title={`${projectCode}-${item.number} ${item.title}`}
+                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 text-left sm:gap-1.5"
+                      >
+                        <span className="ws-status-dot shrink-0" data-status-color={statusColor} aria-hidden="true" />
+                        <span className="shrink-0 text-[11px] font-medium text-muted-foreground tabular-nums">
+                          {projectCode}-{item.number}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground sm:text-[13px]">
+                          {item.title}
+                        </span>
+                      </button>
+
+                      {row.isOrphan && item.parentNumber !== null && (
+                        <span
+                          title={`父项 ${projectCode}-${item.parentNumber}`}
+                          className="hidden shrink-0 rounded border border-border bg-[var(--ws-surface-subtle)] px-1 text-[10px] text-muted-foreground tabular-nums sm:inline-flex"
+                        >
+                          ↳ #{item.parentNumber}
+                        </span>
+                      )}
+
+                      {item.blockedByCount > 0 && (
+                        <span
+                          title={`有 ${item.blockedByCount} 个未完成前置依赖`}
+                          className="hidden shrink-0 items-center text-amber-700 sm:inline-flex"
+                        >
+                          <AlertTriangle size={13} strokeWidth={2} aria-hidden="true" />
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Right horizontally scrollable timeline canvas */}
+          <div className="relative min-w-0 flex-1 bg-card" style={{ minWidth: viewport.totalWidth }}>
+            <div
+              className={cn(
+                'sticky top-0 z-20 min-w-full border-b border-border bg-[var(--ws-surface-subtle)]',
+                headerHeightClass,
+              )}
+              style={{ width: viewport.totalWidth }}
+            >
+              {/* Top header row (Year-Month or Year) */}
+              <div className="relative h-[24px] border-b border-border/80">
+                {viewport.topHeaders.map((span) => (
+                  <div
+                    key={span.key}
+                    title={span.label}
+                    style={{ left: span.x, width: span.width }}
+                    className="absolute inset-y-0 flex items-center overflow-hidden border-r border-border px-1.5 text-[11px] font-semibold whitespace-nowrap text-[var(--ws-text-secondary)]"
+                  >
+                    {span.width >= 64 ? span.label : null}
+                  </div>
+                ))}
+              </div>
+
+              {/* Sub-header row (Day / Week) */}
+              <div className="relative h-[28px]">
+                {viewport.subHeaders.map((span) => (
+                  <div
+                    key={span.key}
+                    title={span.subLabel ? `${span.label} ${span.subLabel}` : span.label}
+                    style={{ left: span.x, width: span.width }}
+                    className={cn(
+                      'absolute inset-y-0 flex items-center justify-center gap-0.5 overflow-hidden border-r border-border/80 px-1 text-[11px] whitespace-nowrap text-muted-foreground tabular-nums',
+                      span.isWeekend && 'bg-slate-200/55',
+                    )}
+                  >
+                    {span.width >= 32 && (
+                      <>
+                        <span>{span.label}</span>
+                        {span.subLabel && <span className="text-[10px] opacity-75">{span.subLabel}</span>}
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {/* Dedicated sticky marker lane for iteration boundaries & today pill (never collides with Row 0 bars) */}
+              {hasMarkers && (
+                <div className="relative h-[22px] border-t border-border/70 bg-card/90">
+                  {showIterStart && iterStartX !== null && (
+                    <div
+                      aria-hidden="true"
+                      style={{ left: iterStartX }}
+                      className="pointer-events-none absolute inset-y-0 z-10 flex items-center border-l border-dashed border-indigo-400"
+                    >
+                      <span className="ml-1 inline-block rounded bg-indigo-50 px-1 py-0.5 text-[10px] leading-none font-medium whitespace-nowrap text-indigo-700">
+                        迭代开始
+                      </span>
+                    </div>
+                  )}
+                  {showIterEnd && iterEndX !== null && (
+                    <div
+                      aria-hidden="true"
+                      style={{ left: iterEndX }}
+                      className="pointer-events-none absolute inset-y-0 z-10 flex items-center border-l border-dashed border-indigo-400"
+                    >
+                      <span className="-ml-1 inline-block -translate-x-full rounded bg-indigo-50 px-1 py-0.5 text-[10px] leading-none font-medium whitespace-nowrap text-indigo-700">
+                        迭代结束
+                      </span>
+                    </div>
+                  )}
+                  {viewport.todayX !== null && (
+                    <div
+                      aria-hidden="true"
+                      style={{ left: viewport.todayX }}
+                      className="pointer-events-none absolute inset-y-0 z-20 flex items-center border-l-2 border-[#2563eb]"
+                    >
+                      <span className="ml-1 inline-block rounded bg-[#2563eb] px-1.5 py-0.5 text-[10px] leading-none font-semibold whitespace-nowrap text-white">
+                        今天
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="relative min-w-full" style={{ width: viewport.totalWidth, height: totalBodyHeight }}>
+              {/* Weekend vertical column shading */}
+              {weekendDays.map((day) => (
+                <div
+                  key={`wknd-${day.date}`}
+                  aria-hidden="true"
+                  style={{ left: day.x, width: viewport.pxPerDay }}
+                  className="pointer-events-none absolute inset-y-0 bg-slate-100/75"
+                />
+              ))}
+
+              {/* Scale column divider grid lines */}
+              {viewport.subHeaders.map((span) => (
+                <div
+                  key={`col-${span.key}`}
+                  aria-hidden="true"
+                  style={{ left: span.x, width: span.width }}
+                  className="pointer-events-none absolute inset-y-0 border-r border-border/45"
+                />
+              ))}
+
+              {/* Row stripes / group header bands */}
+              {rows.length === 0 ? (
+                <div className="flex h-[120px] items-center justify-center px-4 text-[13px] text-muted-foreground">
+                  当前范围或筛选条件下暂无已排期工作项，可在下方「未排期工作项」一键排期。
+                </div>
+              ) : (
+                rowOffsets.map(({ row, top, height }) => (
+                  <div
+                    key={`grid-row-${row.kind === 'group_header' ? row.key : row.item.id}`}
+                    aria-hidden="true"
+                    style={{ top, height, width: viewport.totalWidth }}
+                    className={cn(
+                      'pointer-events-none absolute left-0 min-w-full border-b',
+                      row.kind === 'group_header'
+                        ? 'border-border bg-[var(--ws-surface-subtle)]/80'
+                        : 'border-border/60',
+                      row.kind === 'item' && hoveredItemId === row.item.id && 'bg-[var(--ws-primary-soft)]/35',
+                    )}
+                  />
+                ))
+              )}
+
+              {/* Iteration start/end dashed boundary vertical lines */}
+              {showIterStart && iterStartX !== null && (
+                <div
+                  aria-hidden="true"
+                  style={{ left: iterStartX }}
+                  className="pointer-events-none absolute inset-y-0 z-10 border-l border-dashed border-indigo-400"
+                />
+              )}
+              {showIterEnd && iterEndX !== null && (
+                <div
+                  aria-hidden="true"
+                  style={{ left: iterEndX }}
+                  className="pointer-events-none absolute inset-y-0 z-10 border-l border-dashed border-indigo-400"
+                />
+              )}
+
+              {/* Today vertical blue highlight & line */}
+              {viewport.todayX !== null && (
+                <>
+                  <div
+                    aria-hidden="true"
+                    style={{ left: viewport.todayX, width: viewport.pxPerDay }}
+                    className="pointer-events-none absolute inset-y-0 bg-blue-500/[0.06]"
+                  />
+                  <div
+                    aria-hidden="true"
+                    style={{ left: viewport.todayX }}
+                    className="pointer-events-none absolute inset-y-0 z-10 w-[2px] bg-[#2563eb]"
+                  />
+                </>
+              )}
+
+              {/* Dependency SVG connectors */}
+              {showConnectors && (
+                <TimelineConnectors
+                  projectCode={projectCode}
+                  connectors={connectors}
+                  width={viewport.totalWidth}
+                  height={totalBodyHeight}
+                  hoveredItemId={hoveredItemId}
+                  hoveredEdgeId={hoveredEdgeId}
+                  onHoverEdge={onHoverEdge}
+                />
+              )}
+
+              {/* Gantt bars */}
+              {rowOffsets.map(({ row, top, height }) =>
+                row.kind === 'item' ? (
+                  <TimelineBar
+                    key={`bar-${row.item.id}`}
+                    projectCode={projectCode}
+                    row={row}
+                    rowTop={top}
+                    rowHeight={height}
+                    viewport={viewport}
+                    readOnly={readOnly}
+                    isPending={pendingItemIds.has(row.item.id)}
+                    isHighlighted={highlightedId === row.item.id}
+                    isHovered={hoveredItemId === row.item.id}
+                    onHoverItem={onHoverItem}
+                    onOpenItem={onOpenItem}
+                    onDragPreview={onDragPreview}
+                    onCommitSchedule={onCommitSchedule}
+                  />
+                ) : null,
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

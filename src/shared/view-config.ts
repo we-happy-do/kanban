@@ -88,6 +88,7 @@ export type TableRow = WorkItem & {
   parentNumber: number | null;
   parentArchived: boolean;
   childProgress: ItemProgress | null;
+  blockedByCount: number;
   customFields: Record<Id, CustomFieldValue>;
   depth: 0 | 1;
 };

@@ -315,6 +315,30 @@ export const ACTION_PERMISSION_MATRIX: Record<string, Record<string, ActionPermi
       domainTarget: 'src/server/work-items/commands.ts#editItem,archiveItem,restoreItem,moveItems,bulkUpdateItems',
     },
   },
+  'src/actions/timeline.ts': {
+    updateTimelineScheduleAction: {
+      authTier: 'project-write',
+      archivedPolicy: 'reject',
+      domainTarget: 'src/server/work-items/commands.ts#editItem',
+    },
+  },
+  'src/actions/work-item-links.ts': {
+    searchLinkCandidatesAction: {
+      authTier: 'project-read',
+      archivedPolicy: 'allow',
+      domainTarget: 'src/server/work-items/links.ts#listLinkCandidates',
+    },
+    createWorkItemLinkAction: {
+      authTier: 'project-write',
+      archivedPolicy: 'reject',
+      domainTarget: 'src/server/work-items/links.ts#createWorkItemLink',
+    },
+    deleteWorkItemLinkAction: {
+      authTier: 'project-write',
+      archivedPolicy: 'reject',
+      domainTarget: 'src/server/work-items/links.ts#deleteWorkItemLink',
+    },
+  },
   'src/actions/workload.ts': {
     saveCapacityConfigAction: {
       authTier: 'project-or-workspace-admin',

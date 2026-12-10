@@ -5,6 +5,7 @@ import { db } from '../db';
 import { requireProject } from '../projects/access';
 import { listCustomFields, loadItemFieldValues } from '../work-items/custom-fields';
 import { loadHierarchySummaries } from '../work-items/hierarchy';
+import { blockedByCountSelectSql } from '../work-items/links';
 import { requireScope } from '../work-items/settings';
 import { arrangeLeafHierarchy } from '@/shared/table-hierarchy';
 import {
@@ -61,7 +62,10 @@ export const pageSize = 50;
 export const priorityRank = { low: 1, normal: 2, high: 3, urgent: 4 };
 
 type TableRowDb = WorkItemRow &
-  Pick<TableRow, 'statusName' | 'statusColor' | 'statusPosition' | 'assigneeName' | 'assigneeActive'>;
+  Pick<
+    TableRow,
+    'statusName' | 'statusColor' | 'statusPosition' | 'assigneeName' | 'assigneeActive' | 'blockedByCount'
+  >;
 type Groupable = Pick<
   TableRow,
   'statusId' | 'statusName' | 'statusPosition' | 'assigneeId' | 'assigneeName' | 'priority' | 'type'
@@ -179,7 +183,7 @@ export function sortSql(key: BuiltinColumnKey, direction: 'asc' | 'desc'): { sql
   }
 }
 export const tableRowSelect = `${workItemSelect},s.name as "statusName",s.color as "statusColor",s.position as "statusPosition",a.display_name as "assigneeName",
-  case when a.id is not null then m.exited_at is null and a.disabled_at is null end as "assigneeActive"`;
+  case when a.id is not null then m.exited_at is null and a.disabled_at is null end as "assigneeActive",${blockedByCountSelectSql}`;
 export const tableRowFrom = `${workItemFrom} join projects p on p.id=w.project_id
   left join project_members m on m.project_id=w.project_id and m.user_id=w.assignee_id left join accounts a on a.id=m.user_id`;
 
@@ -375,6 +379,10 @@ export async function queryTable(
   }
   const by = [...order.map((s) => `(${s.sql}) ${s.direction}`), 'w.id asc'].join(',');
   const sortColumns = order.map((s, i) => `, (${s.sql}) as "k${i}"`).join('');
+  const encodeCursor = (last: { id: Id } & Record<`k${number}`, string | number>) =>
+    Buffer.from(JSON.stringify({ scope: context, id: last.id, keys: order.map((_, i) => last[`k${i}`]) })).toString(
+      'base64url',
+    );
   const map = (row: TableRowDb & Record<`k${number}`, string | number>) => {
     const clean: TableRowDb & Partial<Record<`k${number}`, string | number>> = { ...row };
     order.forEach((_, i) => {
@@ -398,12 +406,7 @@ export async function queryTable(
     ).rows;
     const pageRoots = rootRows.slice(0, pageSize);
     const last = pageRoots.at(-1);
-    const nextCursor =
-      last && rootRows.length > pageSize
-        ? Buffer.from(
-            JSON.stringify({ scope: context, id: last.id, keys: order.map((_, i) => last[`k${i}`]) }),
-          ).toString('base64url')
-        : null;
+    const nextCursor = last && rootRows.length > pageSize ? encodeCursor(last) : null;
     const mappedRoots = pageRoots.map(map);
     const rootIds = mappedRoots.map((row) => row.id);
     const childRows =
@@ -423,12 +426,9 @@ export async function queryTable(
     const childrenByParent = new Map<Id, TableRow[]>();
     for (const child of hydratedChildren) {
       if (!child.parentId) continue;
-      let bucket = childrenByParent.get(child.parentId);
-      if (!bucket) {
-        bucket = [];
-        childrenByParent.set(child.parentId, bucket);
-      }
+      const bucket = childrenByParent.get(child.parentId) ?? [];
       bucket.push({ ...child, depth: 1 });
+      childrenByParent.set(child.parentId, bucket);
     }
     const items: TableRow[] = [];
     for (const root of hydratedRoots) {
@@ -454,12 +454,7 @@ export async function queryTable(
   }
   const page = rows.slice(0, pageSize);
   const last = page.at(-1);
-  const nextCursor =
-    last && rows.length > pageSize
-      ? Buffer.from(JSON.stringify({ scope: context, id: last.id, keys: order.map((_, i) => last[`k${i}`]) })).toString(
-          'base64url',
-        )
-      : null;
+  const nextCursor = last && rows.length > pageSize ? encodeCursor(last) : null;
   const items = await hydrateRows(actor, projectId, page.map(map));
   return { kind: 'flat', items, nextCursor };
 }

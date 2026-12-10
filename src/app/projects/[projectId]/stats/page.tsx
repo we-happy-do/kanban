@@ -185,6 +185,7 @@ export default async function StatsPage({
   const tabHrefs = {
     table: `${path}?scope=${iterationId}`,
     board: `${path}?scope=${iterationId}&tab=board`,
+    timeline: `${path}?scope=${iterationId}&tab=timeline`,
     stats: `${path}/stats?scope=${iterationId}`,
     changes: `${path}/changes?scope=${iterationId}`,
   };

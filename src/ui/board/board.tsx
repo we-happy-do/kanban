@@ -48,9 +48,11 @@ import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import type { CustomFieldDef, Status } from '@/shared/work-item-types';
 import { priorityLabels, typeLabels } from '../table/config';
 import { allowedStatusOptions, pickQuickCreateType, type ProjectWorkflowConfig } from '@/shared/workflow-helpers';
+import { isBlockedStatusTransition } from '@/shared/work-item-links';
+import { BlockedBadge } from '../workspace/blocked-badge';
 import { resolveStatusColor } from '../workspace/status-colors';
 import { StatusSelect } from '../workspace/status-select';
-import { notifySuccess } from '../workspace/toast';
+import { notifySuccess, notifyWarning } from '../workspace/toast';
 import { BoardToolbar } from './board-toolbar';
 import { CardScheduleBadges } from './card-schedule-badges';
 import {
@@ -187,7 +189,7 @@ export function Board({
     () => (statuses.length > 0 ? statuses : (shown.lanes[0]?.columns.map((c) => c.status) ?? [])),
     [statuses, shown.lanes],
   );
-  const statusNameById = useMemo(() => new Map(allStatuses.map((s) => [s.id, s.name])), [allStatuses]);
+  const statusById = useMemo(() => new Map(allStatuses.map((s) => [s.id, s])), [allStatuses]);
   const activeMemberIds = useMemo(() => new Set(members.filter((m) => m.active).map((m) => m.id)), [members]);
 
   useEffect(() => {
@@ -209,7 +211,7 @@ export function Board({
     const columnLabel = (over: { id: string | number; data: { current?: unknown } } | null) => {
       const cell = over?.data.current as Cell | undefined;
       if (!cell) return null;
-      return statusNameById.get(cell.statusId) ?? null;
+      return statusById.get(cell.statusId)?.name ?? null;
     };
     const announcements: Announcements = {
       onDragStart({ active }) {
@@ -237,7 +239,7 @@ export function Board({
         draggable: '按空格或回车键拿起卡片，使用方向键移动到目标状态列，再次按空格或回车键放下，按 Esc 取消。',
       },
     };
-  }, [project.code, statusNameById]);
+  }, [project.code, statusById]);
 
   function openStatusManager(focusAdd = false) {
     setStatusDialog({ open: true, focusAdd });
@@ -245,6 +247,14 @@ export function Board({
 
   function move(item: BoardCard, source: Cell, target: Cell) {
     if (pending || !canDrop(source, target)) return;
+    const currentCategory = statusById.get(source.statusId)?.category;
+    const targetCategory = statusById.get(target.statusId)?.category;
+    const blockedWarning =
+      currentCategory &&
+      targetCategory &&
+      isBlockedStatusTransition(currentCategory, targetCategory, item.blockedByCount)
+        ? `状态已更新，但仍有 ${item.blockedByCount} 个前置依赖未完成`
+        : null;
     start(async () => {
       optimistic({ item, target });
       try {
@@ -256,7 +266,8 @@ export function Board({
         }
         setError(null);
         router.refresh();
-        notifySuccess('状态已更新');
+        if (blockedWarning) notifyWarning(blockedWarning);
+        else notifySuccess('状态已更新');
       } catch {
         pendingFocusRef.current = null;
         setError('状态未更新，已撤回移动。请刷新后再试。');
@@ -770,6 +781,7 @@ function Card({
               {priorityLabels[item.priority]}
             </span>
           )}
+          {item.blockedByCount > 0 && <BlockedBadge count={item.blockedByCount} compact />}
           {cardFields.estimateDays && item.estimateDays !== null && (
             <Tooltip>
               <TooltipTrigger render={<span className="board-chip board-chip-estimate" />}>
@@ -882,6 +894,7 @@ function BoardCardOverlay({
               {priorityLabels[item.priority]}
             </span>
           )}
+          {item.blockedByCount > 0 && <BlockedBadge count={item.blockedByCount} compact />}
           {cardFields.estimateDays && item.estimateDays !== null && (
             <span className="board-chip board-chip-estimate">{formatDays(item.estimateDays)}天</span>
           )}

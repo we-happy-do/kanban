@@ -84,3 +84,17 @@ export function notifySuccess(message: string, options?: NotifySuccessOptions): 
     duration: 4500,
   });
 }
+
+export function notifyWarning(message: string): void {
+  const toastId = `workspace-warning-${++toastSeq}`;
+  const content = createElement(
+    'div',
+    { role: 'status', style: containerStyle },
+    createElement('span', { style: messageStyle }, message),
+  );
+
+  toast.warning(content, {
+    id: toastId,
+    duration: 5500,
+  });
+}

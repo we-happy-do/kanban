@@ -9,12 +9,15 @@ import { loadItemDetailPayload } from '@/server/work-items/detail';
 import { listIterations, listStatuses } from '@/server/work-items/settings';
 import { queryTable } from '@/server/views/queries';
 import { queryBoard } from '@/server/views/board';
+import { queryTimeline } from '@/server/views/timeline';
 import { formatQuickFilters, parseQuickFilters } from '@/server/views/quick-filters';
+import { parseTimelineGroupBy, parseTimelineScale } from '@/shared/timeline-model';
 import { Board } from '@/ui/board/board';
 import { ItemDetailDrawer } from '@/ui/item-detail/item-detail-drawer';
 import { listViews, resolveScope, urlScope, viewSelection } from '@/server/views/preferences';
 import { TableToolbar } from '@/ui/table/toolbar';
 import { WorkTable } from '@/ui/table/work-table';
+import { TimelineView } from '@/ui/timeline/timeline-view';
 import { tableMutation } from '@/actions/table';
 import { resolveEffectiveViewConfig } from '@/shared/view-config';
 import { ArchivedProjectBanner } from '@/ui/workspace/archived-project-banner';
@@ -41,6 +44,8 @@ type Query = {
   view?: string;
   tab?: string;
   lanes?: string;
+  scale?: string;
+  group?: string;
   item?: string;
 };
 type Props = { params: Promise<{ projectId: string }>; searchParams: Promise<Query> };
@@ -58,15 +63,21 @@ export default async function ProjectPage({ params, searchParams }: Props) {
     view,
     tab,
     lanes,
+    scale: rawScale,
+    group: rawGroup,
     item: rawItem,
   } = await searchParams;
   const requestedItemId = typeof rawItem === 'string' && rawItem.trim() ? rawItem.trim() : null;
-  const boardTab = tab === 'board';
+  const timelineTab = tab === 'timeline';
+  const boardTab = !timelineTab && tab === 'board';
+  const activeTab = timelineTab ? ('timeline' as const) : boardTab ? ('board' as const) : ('table' as const);
   const swimlanes = lanes === '1';
+  const scale = parseTimelineScale(rawScale);
+  const group = parseTimelineGroupBy(rawGroup);
   const search = typeof q === 'string' ? q.slice(0, 240) : '';
   const quickFilters = parseQuickFilters(rawQf);
   const qf = formatQuickFilters(quickFilters) ?? undefined;
-  const archived = !boardTab && archive === '1';
+  const archived = !boardTab && !timelineTab && archive === '1';
   const notVisible = (problem: unknown): never => {
     if (problem instanceof DomainError && problem.code === 'not_found') notFound();
     throw problem;
@@ -79,10 +90,13 @@ export default async function ProjectPage({ params, searchParams }: Props) {
   const isDefaultView = !selectedView && (!custom || unavailable);
   const tableInput = { config, search, archived, quickFilters, layout: 'hierarchy' as const, isDefaultView };
   const boardInput = { filters: config.filters, search, quickFilters, swimlanes };
+  const timelineInput = { filters: config.filters, search, quickFilters };
   const loadView = async (anchor?: string) =>
-    boardTab
-      ? queryBoard(actor, projectId, scope, { ...boardInput, cursor: anchor })
-      : queryTable(actor, projectId, scope, { ...tableInput, cursor: anchor });
+    timelineTab
+      ? queryTimeline(actor, projectId, scope, timelineInput)
+      : boardTab
+        ? queryBoard(actor, projectId, scope, { ...boardInput, cursor: anchor })
+        : queryTable(actor, projectId, scope, { ...tableInput, cursor: anchor });
   const [project, iterations, statuses, members, customFields, result, admin, workflow, itemTemplates] =
     await Promise.all([
       getProject(actor, projectId),
@@ -130,6 +144,16 @@ export default async function ProjectPage({ params, searchParams }: Props) {
   };
   if (cursor) query.set('cursor', cursor);
   const href = `${path}?${query}`;
+  const timelineHref = (() => {
+    const next = new URLSearchParams(query);
+    next.delete('cursor');
+    next.delete('archived');
+    next.delete('lanes');
+    next.set('tab', 'timeline');
+    if (scale !== 'week') next.set('scale', scale);
+    if (group !== 'hierarchy') next.set('group', group);
+    return `${path}?${next}`;
+  })();
   const at = {
     scope: scopeValue,
     q: search,
@@ -137,13 +161,16 @@ export default async function ProjectPage({ params, searchParams }: Props) {
     archived,
     view: selectedView?.id,
     override: unavailable ? undefined : (custom ?? undefined),
-    tab: boardTab ? ('board' as const) : ('table' as const),
+    tab: activeTab,
     swimlanes,
+    scale: timelineTab && scale !== 'week' ? scale : undefined,
+    group: timelineTab && group !== 'hierarchy' ? group : undefined,
   };
   const change = changeSavedView.bind(null, projectId, at, effectiveConfig, selectedView);
   const tabHrefs = {
     table: tabHref(false),
     board: tabHref(true),
+    timeline: timelineHref,
     stats: scope.kind === 'iteration' ? `${path}/stats?scope=${scopeValue}` : undefined,
     changes: `${path}/changes?scope=${scopeValue}`,
   };
@@ -163,7 +190,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
         project={project}
         scope={scope}
         iterations={iterations}
-        activeTab={boardTab ? 'board' : 'table'}
+        activeTab={activeTab}
         admin={admin}
         tabHrefs={tabHrefs}
         switchScope={setScopeAction.bind(null, projectId, at)}
@@ -202,6 +229,26 @@ export default async function ProjectPage({ params, searchParams }: Props) {
             toggleHref={tabHref(true, !swimlanes)}
             changeStatus={updateBoardStatus.bind(null, projectId)}
             manageStatus={admin && !projectArchived ? manageProjectStatus.bind(null, projectId) : undefined}
+            readOnly={projectArchived}
+            canCreate={!projectArchived && !selected?.archivedAt}
+            createItem={createItemAction}
+            itemTemplates={itemTemplates}
+          />
+        ) : 'edges' in result ? (
+          <TimelineView
+            project={project}
+            iteration={selected}
+            result={result}
+            scale={scale}
+            group={group}
+            statuses={statuses}
+            workflow={workflow}
+            members={members}
+            customFields={customFields}
+            config={effectiveConfig}
+            search={search}
+            quickFilters={quickFilters}
+            href={timelineHref}
             readOnly={projectArchived}
             canCreate={!projectArchived && !selected?.archivedAt}
             createItem={createItemAction}

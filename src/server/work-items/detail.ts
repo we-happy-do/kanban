@@ -5,6 +5,7 @@ import { getItem } from './commands';
 import { listItemChecklists, listItemComments, listRichItemEvents } from './comments';
 import { listCustomFields, loadItemFieldValues } from './custom-fields';
 import { getItemParent, listItemChildren, type ItemProgress } from './hierarchy';
+import { listItemLinks } from './links';
 import { listIterations, listStatuses } from './settings';
 import { getProjectWorkflowConfig } from './workflows';
 
@@ -26,6 +27,7 @@ export async function loadItemDetailPayload(actor: Extract<Actor, { kind: 'user'
     customFields,
     fieldValuesMap,
     attachments,
+    links,
   ] = await Promise.all([
     getProject(actor, projectId),
     listStatuses(actor, projectId),
@@ -40,6 +42,7 @@ export async function loadItemDetailPayload(actor: Extract<Actor, { kind: 'user'
     listCustomFields(actor, projectId),
     loadItemFieldValues(actor, projectId, [itemId]),
     listItemAttachments(actor, projectId, itemId),
+    listItemLinks(actor, projectId, itemId),
   ]);
   const activeChildren = children.filter((child) => !child.archivedAt);
   const childProgress: ItemProgress | null =
@@ -68,5 +71,6 @@ export async function loadItemDetailPayload(actor: Extract<Actor, { kind: 'user'
     customFields,
     customFieldValues: fieldValuesMap.get(itemId) ?? {},
     attachments,
+    links,
   };
 }
