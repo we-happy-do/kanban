@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { idSchema, parse, typeFilterSchema, type Actor, type Id, type Page, type TypeFilter } from '@/shared/contracts';
 import { db } from '../db';
+import { LOCAL_ADMIN_LOGIN } from '../projects/access';
 import { toWorkItem, workItemFrom, workItemSelect, type WorkItem, type WorkItemRow } from '../work-items/types';
 import { digestScope, makeCursor, parseCursor } from '../cursor';
 import { reportingPageSize, requireReportScope } from './queries';
@@ -51,11 +52,11 @@ export async function getIterationMemberStats(
          coalesce(t."estimateTotal",0)::float8 as "estimateTotal",
          coalesce(t."estimateCompleted",0)::float8 as "estimateCompleted"
       from project_members m join accounts a on a.id=m.user_id left join totals t on t.assignee_id=a.id
-      where m.project_id=$1 and ((${active}) or t.total>0)
+      where m.project_id=$1 and ((${active} and a.login<>$4) or t.total>0)
       union all
       select null,'未分配',true,total,completed,"estimateTotal","estimateCompleted" from totals where assignee_id is null
     ) select * from people order by ("assigneeId" is null),active desc,"displayName","assigneeId"`,
-    [projectId, iterationId, type],
+    [projectId, iterationId, type, LOCAL_ADMIN_LOGIN],
   );
   return {
     projectId,

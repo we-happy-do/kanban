@@ -171,6 +171,7 @@ test.describe.serial('P7B: 工作项关联依赖、阻塞软提醒与时间线�
 
     const drawer = page.locator('section.item-drawer-panel[role="dialog"]');
     await expect(drawer).toBeVisible();
+    await drawer.getByRole('tab', { name: /^子任务与关联/ }).click();
 
     const linksCard = drawer.getByRole('region', { name: '关联与依赖' });
     await expect(linksCard).toContainText('暂无关联工作项');
@@ -210,6 +211,7 @@ test.describe.serial('P7B: 工作项关联依赖、阻塞软提醒与时间线�
     await banner.getByRole('link', { name: new RegExp(itemA.title) }).click();
     await page.waitForURL(new RegExp(`item=${itemA.id}`));
     await expect(drawer.locator('.item-subbar-key')).toHaveText(`${projectCode}-${itemA.number}`);
+    await drawer.getByRole('tab', { name: /^子任务与关联/ }).click();
     await expect(linksCard).toContainText('阻塞以下工作项');
     await expect(linksCard).toContainText(itemB.title);
 

@@ -13,6 +13,7 @@ import {
 } from '@/shared/contracts';
 import { digestScope, makeCursor, parseCursor } from '../cursor';
 import { db } from '../db';
+import { LOCAL_ADMIN_LOGIN } from '../projects/access';
 import { eventSelect, type EventRow, type ItemSnapshot } from '../work-items/events';
 import { toWorkItem, workItemFrom, workItemSelect, type WorkItem, type WorkItemRow } from '../work-items/types';
 import {
@@ -209,11 +210,7 @@ type IterationMetaRow = {
   endsOn: string;
 };
 
-type ProjectMemberRow = {
-  userId: Id;
-  displayName: string;
-  active: boolean;
-};
+type ProjectMemberRow = { userId: Id; displayName: string; active: boolean; assignable: boolean };
 
 type ItemMetaRow = {
   id: Id;
@@ -452,11 +449,11 @@ export async function getIterationAnalytics(
   const [membersRes, metaRes, eventsRes] = await Promise.all([
     db.query<ProjectMemberRow>(
       `select a.id as "userId", a.display_name as "displayName",
-              (m.exited_at is null and a.disabled_at is null) as active
+              (m.exited_at is null and a.disabled_at is null) as active, (a.login <> $2) as assignable
        from project_members m join accounts a on a.id=m.user_id
        where m.project_id=$1
        order by active desc, a.display_name asc, a.id asc`,
-      [projectId],
+      [projectId, LOCAL_ADMIN_LOGIN],
     ),
     db.query<ItemMetaRow>(
       `select id, parent_id as "parentId", estimate_days as "estimateDays"
@@ -471,7 +468,7 @@ export async function getIterationAnalytics(
     ),
   ]);
 
-  const activeMemberIds = membersRes.rows.filter((m) => m.active).map((m) => m.userId);
+  const activeMemberIds = membersRes.rows.filter((m) => m.active && m.assignable).map((m) => m.userId);
   const resolver =
     raw?.capacityResolver ??
     (await loadCapacityResolver(coveredMonthsForPeriod(period, range, iteration), activeMemberIds));
@@ -669,7 +666,7 @@ export async function getIterationAnalytics(
 
   for (const member of membersRes.rows) {
     const acc = byAssignee.get(member.userId) ?? emptyAccum();
-    if (!member.active && acc.total === 0) continue;
+    if ((!member.active || !member.assignable) && acc.total === 0) continue;
 
     const assignedDays = round2(acc.assignedDaysRaw);
     const mCompletedDays = round2(acc.completedDaysRaw);
@@ -681,7 +678,7 @@ export async function getIterationAnalytics(
     let loadRate: number | null = null;
     let status: LoadStatus | null = null;
 
-    if (member.active) {
+    if (member.active && member.assignable) {
       const rawCap = computeCapacityForPeriod(
         period,
         range,

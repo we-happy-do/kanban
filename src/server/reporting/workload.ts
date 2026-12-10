@@ -13,7 +13,7 @@ import {
   type TypeFilter,
 } from '@/shared/contracts';
 import { db } from '../db';
-import { listVisibleProjects, type ProjectRef } from '../projects/access';
+import { LOCAL_ADMIN_LOGIN, listVisibleProjects, type ProjectRef } from '../projects/access';
 import { getMonthCapacitySnapshot, loadCapacityResolver, type MonthCapacitySnapshot } from './capacity';
 import {
   classifyLoadStatus,
@@ -277,10 +277,10 @@ async function loadScopeMembers(projectIds: readonly Id[]): Promise<ScopeMemberR
        bool_or(pm.exited_at is null and a.disabled_at is null) as active
      from project_members pm
      join accounts a on a.id = pm.user_id
-     where pm.project_id = any($1::uuid[])
+     where pm.project_id = any($1::uuid[]) and a.login <> $2
      group by a.id, a.display_name
      order by a.display_name, a.id`,
-    [projectIds],
+    [projectIds, LOCAL_ADMIN_LOGIN],
   );
   return rows;
 }

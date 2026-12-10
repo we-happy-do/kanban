@@ -12,7 +12,7 @@ import {
   scopeSchema,
 } from '@/shared/contracts';
 import { db } from '../db';
-import { requireProject, withProjectWriteTx } from '../projects/access';
+import { LOCAL_ADMIN_LOGIN, requireProject, withProjectWriteTx } from '../projects/access';
 import { getItemDescriptionTemplateInTx } from '../projects/item-templates';
 import { appendEvents, type EventKind } from './events';
 import { applyCustomFieldPatchInTx } from './custom-fields';
@@ -75,8 +75,8 @@ async function requireAssignee(client: PoolClient, projectId: Id, id: Id) {
     !(
       await client.query(
         `select 1 from project_members m join accounts a on a.id=m.user_id where m.project_id=$1 and m.user_id=$2
-    and m.exited_at is null and a.disabled_at is null`,
-        [projectId, id],
+    and m.exited_at is null and a.disabled_at is null and a.login<>$3`,
+        [projectId, id, LOCAL_ADMIN_LOGIN],
       )
     ).rowCount
   )

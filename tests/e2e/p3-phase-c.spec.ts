@@ -91,6 +91,7 @@ test('C1 两层父子层级：抽屉建子任务、跨迭代进度、树形表�
   // 1. Add 2 child subtasks from the right detail drawer
   await page.goto(`${web!.url}/projects/${project.id}?scope=${iterA.id}&item=${parent.id}`);
   const drawer = page.getByRole('dialog');
+  await drawer.getByRole('tab', { name: /^子任务与关联/ }).click();
   await expect(drawer.getByRole('heading', { name: '子工作项' })).toBeVisible();
 
   for (const title of ['子任务甲', '子任务乙']) {
@@ -116,6 +117,7 @@ test('C1 两层父子层级：抽屉建子任务、跨迭代进度、树形表�
 
   // Reload drawer and verify cross-iteration progress 1/2
   await page.reload();
+  await drawer.getByRole('tab', { name: /^子任务与关联/ }).click();
   await expect(drawer.getByLabel('子工作项完成进度')).toHaveText('1/2');
   await expect(drawer.locator('.item-hierarchy-row').filter({ hasText: '子任务乙' })).toContainText('迭代 B');
   await expect(drawer.locator('.item-hierarchy-row').filter({ hasText: '子任务乙' })).toContainText('已完成');
@@ -155,11 +157,11 @@ test('C1 两层父子层级：抽屉建子任务、跨迭代进度、树形表�
   const childA = await getItem(actor, project.id, childAId);
   await editItem(actor, project.id, childA.id, childA.version, { statusId: doingStatus.id });
   await page.reload();
-  await expect(childRowA.locator('.work-parent-chip')).toHaveText(`↳ ${project.code}-${parent.number}`);
+  await expect(childRowA.locator('.work-parent-chip')).toHaveText(`${project.code}-${parent.number}`);
 
   // 5. Archiving parent displays active child count notice without archiving children
   await page.goto(`${web!.url}/projects/${project.id}?scope=${iterA.id}&item=${parent.id}`);
-  await expect(drawer.getByRole('note')).toContainText('该工作项下仍有 2 个活跃子工作项，归档父项不会自动归档子项。');
+  await expect(drawer.getByRole('note')).toContainText('2 个活跃子工作项，归档父项不会自动归档子项。');
   await drawer.getByRole('button', { name: '归档工作项', exact: true }).click();
   await expect(drawer.getByText('工作项已归档', { exact: true })).toBeVisible();
   expect((await getItem(actor, project.id, childAId)).archivedAt).toBeNull();

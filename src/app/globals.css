@@ -50,6 +50,10 @@
 }
 
 @layer legacy {
+  html {
+    scrollbar-gutter: stable;
+  }
+
   body {
     background: var(--ws-bg);
     color: var(--ws-text);

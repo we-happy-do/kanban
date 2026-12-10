@@ -40,7 +40,8 @@ export function mapProjectRow(row: ProjectDbRow): ProjectRef {
 }
 export type Permission = 'read' | 'write' | 'admin';
 export type ProjectRole = 'admin' | 'member';
-export type ProjectMember = { id: Id; displayName: string; role: ProjectRole; active: boolean };
+export const LOCAL_ADMIN_LOGIN = 'admin';
+export type ProjectMember = { id: Id; displayName: string; role: ProjectRole; active: boolean; assignable: boolean };
 type Queryer = Pick<typeof db, 'query'>;
 const projectInput = z
   .object({
@@ -144,9 +145,10 @@ export async function listProjectMembers(actor: Actor, projectId: Id): Promise<P
   return (
     await db.query<ProjectMember>(
       `select a.id, a.display_name as "displayName", m.role,
-    m.exited_at is null and a.disabled_at is null as active from project_members m join accounts a on a.id=m.user_id
+    m.exited_at is null and a.disabled_at is null as active,
+    a.login <> $2 as assignable from project_members m join accounts a on a.id=m.user_id
     where m.project_id=$1 order by a.display_name, a.id`,
-      [projectId],
+      [projectId, LOCAL_ADMIN_LOGIN],
     )
   ).rows;
 }

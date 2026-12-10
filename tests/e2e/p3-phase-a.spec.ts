@@ -601,7 +601,8 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       // Reload the saved drawer so the first save's background refresh cannot pick up the external edit.
       await page.reload();
       const latest = await getItem(adminActor, projectId, mineOverdueId);
-      await expect(drawer.locator('.item-drawer-header .app-chip')).toHaveText(`v${latest.version}`);
+      await expect(drawer.locator('.item-drawer-header .app-chip')).toHaveCount(0);
+      await expect(drawer.getByLabel('标题', { exact: true })).toHaveValue(latest.title);
       await editItem(adminActor, projectId, mineOverdueId, latest.version, {
         title: '外部并发修改标题',
       });
@@ -645,7 +646,8 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await page.getByRole('link', { name: '外部并发修改标题' }).click();
       await page.waitForURL(new RegExp(`item=${mineOverdueId}`));
       await expect(drawer).toBeVisible();
-      await expect(drawer.locator('.item-drawer-header .app-chip')).toHaveText(`v${versionBeforeInline + 1}`);
+      expect((await getItem(adminActor, projectId, mineOverdueId)).version).toBe(versionBeforeInline + 1);
+      await expect(drawer.locator('.item-drawer-header .app-chip')).toHaveCount(0);
       await expect(drawer.getByRole('combobox', { name: '优先级', exact: true })).toContainText('低');
       await expect(drawer.getByLabel('标题', { exact: true })).toHaveValue('外部并发修改标题');
       await drawer.getByRole('button', { name: '关闭' }).click();

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { DomainError, idSchema, parse, type Actor, type Id, type Scope } from '@/shared/contracts';
-import { withProjectWriteTx } from '../projects/access';
+import { LOCAL_ADMIN_LOGIN, withProjectWriteTx } from '../projects/access';
 import * as cfMutations from './custom-field-mutations';
 import { applyCustomFieldPatchInTx } from './custom-fields';
 import { appendEvents, type EventKind } from './events';
@@ -40,8 +40,8 @@ const bulkReparentSchema = z
 async function requireAssigneeInTx(client: PoolClient, projectId: Id, id: Id) {
   const { rowCount } = await client.query(
     `select 1 from project_members m join accounts a on a.id=m.user_id
-     where m.project_id=$1 and m.user_id=$2 and m.exited_at is null and a.disabled_at is null`,
-    [projectId, id],
+     where m.project_id=$1 and m.user_id=$2 and m.exited_at is null and a.disabled_at is null and a.login<>$3`,
+    [projectId, id, LOCAL_ADMIN_LOGIN],
   );
   if (!rowCount) throw new DomainError('invalid', '负责人必须是有效项目成员');
 }

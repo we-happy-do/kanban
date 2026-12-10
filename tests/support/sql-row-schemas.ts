@@ -50,6 +50,7 @@ export const projectMemberSchema = z.strictObject({
   displayName: z.string().min(1),
   role: z.enum(['admin', 'member']),
   active: z.boolean(),
+  assignable: z.boolean(),
 }) satisfies z.ZodType<ProjectMember>;
 
 export const statusSchema = z.strictObject({
