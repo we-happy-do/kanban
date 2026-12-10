@@ -14,7 +14,7 @@ export function ComboboxTrigger({ className, children, ...props }: ComboboxPrimi
     <ComboboxPrimitive.Trigger
       data-slot="combobox-trigger"
       className={cn(
-        'inline-flex h-8 items-center justify-between gap-2 rounded-sm border border-input bg-card px-2.5 text-[13px] text-foreground transition-colors outline-none select-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-50',
+        'inline-flex h-8 cursor-pointer items-center justify-between gap-2 rounded-sm border border-input bg-card px-2.5 text-[13px] text-foreground transition-colors outline-none select-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-50',
         className,
       )}
       {...props}

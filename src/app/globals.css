@@ -41,6 +41,14 @@
     'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
 }
 
+@layer base {
+  button:not(:disabled):not([aria-disabled='true']),
+  [role='button']:not([aria-disabled='true']),
+  select:not(:disabled):not([aria-disabled='true']) {
+    cursor: pointer;
+  }
+}
+
 @layer legacy {
   body {
     background: var(--ws-bg);

@@ -315,3 +315,43 @@ test('renders_floating_drag_overlay_and_moves_card_between_columns', async ({ pa
     }
   }
 });
+
+test('board_column_dropdown_menus_switch_directly_and_keep_pointer_cursor', async ({ page, context }) => {
+  const clean = await withTestDatabase();
+  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
+  try {
+    const password = 'Board dropdown switch 2026!';
+    const actor = {
+      kind: 'user' as const,
+      ...(await bootstrapAdmin({ login: 'root', displayName: '看板管理员', password })),
+    };
+    const p = await createProject(actor, { code: 'MENU', name: '看板菜单切换', adminUserId: actor.userId });
+    const [firstStatus, secondStatus] = await listStatuses(actor, p.id);
+    web = await startTestWeb();
+    await context.addCookies([{ name: SESSION_COOKIE, value: (await login('root', password)).secret, url: web.url }]);
+    await page.goto(`${web.url}/projects/${p.id}?tab=board`);
+
+    const firstMenuBtn = page.getByRole('button', { name: `列操作 ${firstStatus.name}`, exact: true });
+    const secondMenuBtn = page.getByRole('button', { name: `列操作 ${secondStatus.name}`, exact: true });
+    await expect(firstMenuBtn).toHaveCSS('cursor', 'pointer');
+    await expect(secondMenuBtn).toHaveCSS('cursor', 'pointer');
+
+    await firstMenuBtn.click();
+    const firstMenu = page.getByRole('menu', { name: `${firstStatus.name} 列操作` });
+    const secondMenu = page.getByRole('menu', { name: `${secondStatus.name} 列操作` });
+    await expect(firstMenu).toBeVisible();
+
+    const secondBox = await secondMenuBtn.boundingBox();
+    expect(secondBox).not.toBeNull();
+    await page.mouse.click(secondBox!.x + secondBox!.width / 2, secondBox!.y + secondBox!.height / 2);
+
+    await expect(firstMenu).toBeHidden();
+    await expect(secondMenu).toBeVisible();
+  } finally {
+    try {
+      await web?.close();
+    } finally {
+      await clean();
+    }
+  }
+});

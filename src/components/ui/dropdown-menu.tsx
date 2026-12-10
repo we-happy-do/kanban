@@ -4,7 +4,9 @@ import { Menu as MenuPrimitive } from '@base-ui/react/menu';
 
 import { cn } from '@/lib/utils';
 
-export const DropdownMenu = MenuPrimitive.Root;
+export function DropdownMenu<Payload = unknown>({ modal = false, ...props }: MenuPrimitive.Root.Props<Payload>) {
+  return <MenuPrimitive.Root modal={modal} {...props} />;
+}
 export const DropdownMenuTrigger = MenuPrimitive.Trigger;
 export const DropdownMenuGroup = MenuPrimitive.Group;
 

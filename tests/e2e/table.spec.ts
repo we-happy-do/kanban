@@ -175,3 +175,70 @@ test('three groups, reorder, pin, inline title edit, conflict, archive/restore a
     }
   }
 });
+
+test('table dropdowns switch directly across triggers and show pointer cursor', async ({ page, context }) => {
+  const clean = await withTestDatabase();
+  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
+  try {
+    const password = 'Table dropdown switch 2026!';
+    const actor = {
+      kind: 'user' as const,
+      ...(await bootstrapAdmin({ login: 'root', displayName: '工作区管理员', password })),
+    };
+    const p = await createProject(actor, { code: 'DROP', name: '下拉交互项目', adminUserId: actor.userId });
+    await createItem(actor, p.id, { title: '下拉切换验证', scope: { kind: 'backlog' }, priority: 'normal' });
+    const done = (await listStatuses(actor, p.id)).find((s) => s.category === 'completed')!;
+    web = await startTestWeb();
+    await context.addCookies([{ name: SESSION_COOKIE, value: (await login('root', password)).secret, url: web.url }]);
+    await page.goto(`${web.url}/projects/${p.id}`);
+
+    const row = page.getByRole('row', { name: /下拉切换验证/ });
+    const statusTrigger = row.getByRole('combobox', { name: '状态', exact: true });
+    const assigneeTrigger = row.getByRole('combobox', { name: '负责人', exact: true });
+    const typeTrigger = row.getByRole('combobox', { name: '类型', exact: true });
+    const priorityTrigger = row.getByRole('combobox', { name: '优先级', exact: true });
+
+    await expect(statusTrigger).toHaveCSS('cursor', 'pointer');
+    await expect(assigneeTrigger).toHaveCSS('cursor', 'pointer');
+    await expect(typeTrigger).toHaveCSS('cursor', 'pointer');
+    await expect(priorityTrigger).toHaveCSS('cursor', 'pointer');
+
+    // Open status dropdown, then click assignee dropdown directly -> closes status and opens assignee
+    await statusTrigger.click();
+    const doneOption = page.getByRole('option', { name: done.name, exact: true });
+    await expect(doneOption).toBeVisible();
+
+    const assigneeBox = await assigneeTrigger.boundingBox();
+    expect(assigneeBox).not.toBeNull();
+    await page.mouse.click(assigneeBox!.x + assigneeBox!.width / 2, assigneeBox!.y + assigneeBox!.height / 2);
+
+    const searchInput = page.getByRole('combobox', { name: '搜索项目成员' });
+    await expect(doneOption).toBeHidden();
+    await expect(searchInput).toBeVisible();
+    await expect(page.getByRole('option', { name: '工作区管理员', exact: true })).toBeVisible();
+
+    // Open status dropdown directly while assignee dropdown is open
+    const statusBox = await statusTrigger.boundingBox();
+    expect(statusBox).not.toBeNull();
+    await page.mouse.click(statusBox!.x + statusBox!.width / 2, statusBox!.y + statusBox!.height / 2);
+    await expect(searchInput).toBeHidden();
+    await expect(doneOption).toBeVisible();
+
+    // Open priority dropdown directly while status dropdown is open
+    const priorityBox = await priorityTrigger.boundingBox();
+    expect(priorityBox).not.toBeNull();
+    await page.mouse.click(priorityBox!.x + priorityBox!.width / 2, priorityBox!.y + priorityBox!.height / 2);
+    await expect(doneOption).toBeHidden();
+    await expect(page.getByRole('option', { name: '紧急', exact: true })).toBeVisible();
+
+    // Native selects inside toolbar popovers also expose pointer cursor via global baseline
+    await page.getByRole('button', { name: /^分组/ }).click();
+    await expect(page.getByLabel('第 1 级分组')).toHaveCSS('cursor', 'pointer');
+  } finally {
+    try {
+      await web?.close();
+    } finally {
+      await clean();
+    }
+  }
+});
