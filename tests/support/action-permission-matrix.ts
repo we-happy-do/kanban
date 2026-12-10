@@ -133,6 +133,11 @@ export const ACTION_PERMISSION_MATRIX: Record<string, Record<string, ActionPermi
       archivedPolicy: 'reject',
       domainTarget: 'src/server/work-items/custom-fields.ts#reorderCustomFields',
     },
+    saveRequiredBuiltinFieldsAction: {
+      authTier: 'project-admin',
+      archivedPolicy: 'reject',
+      domainTarget: 'src/server/work-items/custom-fields.ts#saveRequiredBuiltinFields',
+    },
   },
   'src/actions/project-lifecycle.ts': {
     updateProjectProfileAction: {

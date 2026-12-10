@@ -1,4 +1,6 @@
-import { idSchema, scopeSchema, type Id, type Scope } from '@/shared/contracts';
+import { z } from 'zod';
+import { idSchema, prioritySchema, scopeSchema, type Id, type Scope } from '@/shared/contracts';
+import { bulkCustomFieldOperationSchema } from '@/shared/custom-field-bulk';
 import {
   customFieldPatchSchema,
   customFieldTypeSchema,
@@ -39,14 +41,37 @@ export {
   type WorkItemFields,
 };
 
-export const createItemSchema = fieldsSchema
-  .partial()
-  .required({ title: true })
-  .extend({ scope: scopeSchema, parentId: idSchema.nullable().optional() });
+export const createItemSchema = fieldsSchema.partial().required({ title: true }).extend({
+  scope: scopeSchema,
+  parentId: idSchema.nullable().optional(),
+  customFields: customFieldPatchSchema.optional(),
+});
 export const editItemPatchSchema = fieldsSchema.partial().extend({
   parentId: idSchema.nullable().optional(),
   customFields: customFieldPatchSchema.optional(),
 });
+
+export const bulkUpdateOperationSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('status'), statusId: idSchema }),
+  z.object({ kind: z.literal('assignee'), assigneeId: idSchema.nullable() }),
+  z.object({ kind: z.literal('priority'), priority: prioritySchema }),
+  z.object({ kind: z.literal('archive') }),
+  bulkCustomFieldOperationSchema,
+]);
+export type BulkUpdateOperation = z.infer<typeof bulkUpdateOperationSchema>;
+export const bulkUpdateVersionsSchema = z.record(idSchema, versionSchema);
+export const bulkUpdateSchema = z
+  .object({
+    ids: z.array(idSchema).min(1).max(1000),
+    versions: bulkUpdateVersionsSchema.optional(),
+    operation: bulkUpdateOperationSchema,
+  })
+  .refine(
+    (x) =>
+      new Set(x.ids).size === x.ids.length &&
+      (!x.versions ||
+        (Object.keys(x.versions).length === x.ids.length && x.ids.every((id) => Object.hasOwn(x.versions!, id)))),
+  );
 
 export const workItemSelect = `w.id,w.project_id as "projectId",w.number,w.title,w.description,w.type,w.status_id as "statusId",
  s.category as "statusCategory",w.assignee_id as "assigneeId",w.priority,w.start_date::text as "startDate",w.due_date::text as "dueDate",

@@ -19,6 +19,7 @@ import {
 } from '@/server/projects/lifecycle';
 import { createItem, listScopeItems } from '@/server/work-items/commands';
 import { createComment, listItemComments } from '@/server/work-items/comments';
+import { saveRequiredBuiltinFields } from '@/server/work-items/custom-fields';
 import { saveStatus } from '@/server/work-items/settings';
 import { DomainError, type Actor, type ErrorCode, type Id } from '@/shared/contracts';
 import { assertDatabaseInvariants } from '../support/db-invariants';
@@ -531,7 +532,7 @@ describe('真实 DB 8 身份 × 3 项目态权限笛卡尔矩阵', () => {
     await assertDatabaseInvariants();
   });
 
-  test('project-admin（归档拒写）权限档位：saveStatus / issueToken / saveProjectItemTemplate', async () => {
+  test('project-admin（归档拒写）权限档位：saveStatus / issueToken / saveProjectItemTemplate / saveRequiredBuiltinFields', async () => {
     const fixture = await seedMatrixFixture();
 
     const projectAdminWriteExpectations: MatrixExpectation = {
@@ -596,6 +597,10 @@ describe('真实 DB 8 身份 × 3 项目态权限笛卡尔矩阵', () => {
       projectAdminWriteExpectations,
       (actor, project, actorKey) =>
         saveProjectItemTemplate(actor, project.id, 'task', `## 矩阵模板-${project.code}-${actorKey}`),
+    );
+
+    await runCartesianMatrix('saveRequiredBuiltinFields', fixture, projectAdminWriteExpectations, (actor, project) =>
+      saveRequiredBuiltinFields(actor, project.id, ['assignee']),
     );
 
     const archivedProject = fixture.projects.archivedProject;

@@ -10,6 +10,7 @@ import {
 } from '@/shared/contracts';
 import type { TableRow } from '@/shared/view-config';
 import {
+  builtinRequiredFieldSchema,
   customFieldTypeSchema,
   customFieldValueSchema,
   versionSchema,
@@ -32,6 +33,7 @@ export const projectRefSchema = z.strictObject({
   description: z.string(),
   color: projectColorSchema.nullable(),
   archivedAt: isoDateTimeSchema.nullable(),
+  requiredBuiltinFields: z.array(builtinRequiredFieldSchema),
 }) satisfies z.ZodType<ProjectRef>;
 
 export const projectCardSummarySchema = z.strictObject({
@@ -86,6 +88,7 @@ export const customFieldDefSchema = z.strictObject({
   showInTable: z.boolean(),
   showInBoard: z.boolean(),
   enabled: z.boolean(),
+  required: z.boolean(),
 }) satisfies z.ZodType<CustomFieldDef>;
 
 export const workItemSchema = z.strictObject({

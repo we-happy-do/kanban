@@ -1,8 +1,22 @@
-import type { Id } from '@/shared/contracts';
+import type { Id, StatusColor } from '@/shared/contracts';
 import type { ViewConfig } from '@/server/views/queries';
 import { isCardOverdue, type BoardCard, type CardFieldPrefs } from '@/shared/board-model';
 import { formatCustomFieldDisplay } from '@/shared/view-config';
 import type { CustomFieldDef, Status } from '@/shared/work-item-types';
+
+export type BoardSelectChip = {
+  fieldId: Id;
+  fieldName: string;
+  optionId: Id;
+  label: string;
+  color: StatusColor | null;
+};
+
+export type BoardNumberChip = {
+  fieldId: Id;
+  fieldName: string;
+  display: string;
+};
 
 export const emptyConfig: ViewConfig = {
   columns: [],
@@ -41,10 +55,40 @@ export function getCardBadgeInfo(
   customFields: CustomFieldDef[],
 ) {
   const overdue = isCardOverdue(item.dueDate, statusCategory, todayIso);
-  const customChips = customFields
-    .filter((def) => def.enabled && def.showInBoard && (cardFields.customFields[def.id] ?? true))
-    .map((def) => ({ def, display: formatCustomFieldDisplay(def, item.customFields?.[def.id]) }))
-    .filter((entry) => entry.display.length > 0);
+  const selectChips: BoardSelectChip[] = [];
+  const numberChips: BoardNumberChip[] = [];
+
+  for (const def of customFields) {
+    if (!def.enabled || !def.showInBoard || !(cardFields.customFields[def.id] ?? true)) continue;
+    const rawValue = item.customFields?.[def.id];
+    if (def.fieldType === 'number') {
+      const display = formatCustomFieldDisplay(def, rawValue);
+      if (display.length > 0) {
+        numberChips.push({ fieldId: def.id, fieldName: def.name, display });
+      }
+      continue;
+    }
+    const optionIds =
+      def.fieldType === 'single_select'
+        ? typeof rawValue === 'string' && rawValue.length > 0
+          ? [rawValue]
+          : []
+        : Array.isArray(rawValue)
+          ? rawValue
+          : [];
+    for (const optionId of optionIds) {
+      const opt = def.options.find((itemOpt) => itemOpt.id === optionId);
+      if (!opt) continue;
+      selectChips.push({
+        fieldId: def.id,
+        fieldName: def.name,
+        optionId: opt.id,
+        label: opt.label,
+        color: opt.color ?? null,
+      });
+    }
+  }
+
   const showBadges =
     cardFields.type ||
     cardFields.priority ||
@@ -53,6 +97,7 @@ export function getCardBadgeInfo(
     (cardFields.dueDate && Boolean(item.dueDate)) ||
     (cardFields.childProgress && Boolean(item.childProgress)) ||
     item.blockedByCount > 0 ||
-    customChips.length > 0;
-  return { overdue, customChips, showBadges };
+    selectChips.length > 0 ||
+    numberChips.length > 0;
+  return { overdue, selectChips, numberChips, showBadges };
 }

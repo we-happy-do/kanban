@@ -34,6 +34,7 @@ import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import type { QuickFilterKey } from '@/shared/quick-filters';
 import type { CustomFieldDef, Status } from '@/shared/work-item-types';
 import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
+import { ActiveFilterBar, CustomFieldFilterFieldsets } from '@/ui/workspace/active-filter-bar';
 import { CreateItemDialog } from '@/ui/workspace/create-item-dialog';
 import { syncHrefSearchQuery, useWorkspaceSearchSync } from '@/ui/workspace/use-workspace-search-sync';
 import { countActiveFilters } from '@/shared/workspace-model';
@@ -43,7 +44,7 @@ import { QuickFilterBar } from '@/ui/workspace/quick-filter-bar';
 import { SortableList, SortableRow } from '@/ui/workspace/sortable-list';
 import { columnLabels, priorityLabels, typeLabels } from './config';
 import { SavedViews } from './saved-views';
-import { cloneFilters, packFilters, toggleValue, type FilterDraft } from './toolbar-filters';
+import { cloneFilters, packFilters, toggleCustomFieldDraft, toggleValue, type FilterDraft } from './toolbar-filters';
 
 export type TableToolbarProps = {
   project: ProjectRef;
@@ -268,6 +269,22 @@ export function TableToolbar({
             {(close) => (
               <div className="flex min-w-[17rem] flex-col gap-2.5">
                 <div className="flex max-h-[22rem] flex-col gap-2.5 overflow-y-auto pr-0.5 pb-1" tabIndex={0}>
+                  <CustomFieldFilterFieldsets
+                    fields={filterableCustomFields}
+                    selectedByField={filterDraft.customFields}
+                    onToggle={(fieldId, value, checked) =>
+                      setFilterDraft((draft) => ({
+                        ...draft,
+                        customFields: toggleCustomFieldDraft(draft.customFields, fieldId, value, checked),
+                      }))
+                    }
+                    classNames={{
+                      fieldset: fieldsetClass,
+                      legend: legendClass,
+                      label: `${checkLabelClass} min-w-0 max-w-full`,
+                    }}
+                  />
+
                   <fieldset className={fieldsetClass}>
                     <legend className={legendClass}>状态</legend>
                     <div className="mt-1 flex flex-col gap-1">
@@ -355,39 +372,6 @@ export function TableToolbar({
                       )}
                     </div>
                   </fieldset>
-
-                  {filterableCustomFields.map((field) => {
-                    const selectedIds = filterDraft.customFields[field.id] ?? [];
-                    const visibleOptions = field.options.filter((opt) => opt.enabled || selectedIds.includes(opt.id));
-                    if (visibleOptions.length === 0) return null;
-                    return (
-                      <fieldset key={field.id} className={fieldsetClass}>
-                        <legend className={legendClass}>{field.name}</legend>
-                        <div className="mt-1 flex flex-col gap-1">
-                          {visibleOptions.map((opt) => (
-                            <label key={opt.id} className={checkLabelClass}>
-                              <input
-                                type="checkbox"
-                                checked={selectedIds.includes(opt.id)}
-                                onChange={(event) =>
-                                  setFilterDraft((draft) => {
-                                    const current = draft.customFields[field.id] ?? [];
-                                    const updated = toggleValue(current, opt.id, event.target.checked);
-                                    const nextCustom = { ...draft.customFields };
-                                    if (updated.length > 0) nextCustom[field.id] = updated;
-                                    else delete nextCustom[field.id];
-                                    return { ...draft, customFields: nextCustom };
-                                  })
-                                }
-                              />
-                              {opt.label}
-                              {!opt.enabled ? '（已停用）' : ''}
-                            </label>
-                          ))}
-                        </div>
-                      </fieldset>
-                    );
-                  })}
                 </div>
 
                 <div className="flex items-center justify-end gap-1.5 border-t border-border pt-2">
@@ -740,12 +724,21 @@ export function TableToolbar({
               statuses={statuses}
               workflow={workflow}
               members={members}
+              customFields={customFields}
               itemTemplates={itemTemplates}
               createAction={createItem}
             />
           )}
         </div>
       </div>
+
+      <ActiveFilterBar
+        filters={config.filters}
+        statuses={statuses}
+        members={members}
+        customFields={customFields}
+        onUpdateFilters={(nextFilters) => applyConfig({ ...config, filters: nextFilters })}
+      />
 
       {archived && (
         <div

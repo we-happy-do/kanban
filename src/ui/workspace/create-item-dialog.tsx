@@ -5,15 +5,26 @@ import { useRouter } from 'next/navigation';
 import { useId, useRef, useState, useTransition, type FormEvent } from 'react';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/project';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import type { Id, ItemType, Priority } from '@/shared/contracts';
+import type { Id } from '@/shared/contracts';
 import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
-import type { Status } from '@/shared/work-item-types';
+import type { BuiltinRequiredFieldKey, CustomFieldDef, Status } from '@/shared/work-item-types';
 import { DatePicker } from '@/ui/date/date-picker';
 import { typeLabels } from '@/ui/table/config';
+import { CreateItemCustomFields } from './create-item-custom-fields';
 import { ItemTypeSelect } from './item-type-select';
 import { MemberCombobox } from './member-combobox';
 import { PrioritySelect } from './priority-select';
+import {
+  RequiredMark,
+  buildInitialCreateDialogState,
+  extractCustomFieldPatchForCreate,
+  findMissingRequiredFieldLabels,
+  parseEstimateDaysValue,
+  performCreateItemSubmit,
+  type CreateItemFormState,
+  type CreateItemInitialPrefill,
+} from './required-field-helpers';
 import { StatusSelect } from './status-select';
 import { notifySuccess } from './toast';
 import { allowedStatusOptions, type ProjectWorkflowConfig } from '@/shared/workflow-helpers';
@@ -24,14 +35,21 @@ export type CreatedItemSummary = {
   title: string;
 };
 
+export type CreateItemPrefill = CreateItemInitialPrefill;
+
 type Props = {
   project: ProjectRef;
   statuses: Status[];
   workflow?: ProjectWorkflowConfig;
   members?: ProjectMember[];
+  customFields?: CustomFieldDef[];
   itemTemplates?: ProjectItemTemplatesMap;
   createAction: (raw: CreateItemInlineInput) => Promise<CreateItemInlineResult>;
   onCreated?: (item: CreatedItemSummary) => void;
+  externalOpen?: boolean;
+  onExternalOpenChange?: (open: boolean) => void;
+  initialPrefill?: CreateItemPrefill | null;
+  hideTrigger?: boolean;
 };
 
 const fieldClass = 'flex min-w-0 flex-col gap-1.5 text-[13px] font-medium text-foreground';
@@ -44,45 +62,75 @@ export function CreateItemDialog({
   statuses,
   workflow,
   members = [],
+  customFields = [],
   itemTemplates,
   createAction,
   onCreated,
+  externalOpen,
+  onExternalOpenChange,
+  initialPrefill,
+  hideTrigger = false,
 }: Props) {
   const router = useRouter();
   const baseId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
-  const [open, setOpen] = useState(false);
+  const estimateInputRef = useRef<HTMLInputElement>(null);
+
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = externalOpen ?? internalOpen;
+  const [prevOpen, setPrevOpen] = useState(open);
+  const [sessionKey, setSessionKey] = useState(0);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [formState, setFormState] = useState<CreateItemFormState>(() =>
+    buildInitialCreateDialogState(open ? initialPrefill : null, statuses, customFields, itemTemplates),
+  );
 
-  const [type, setType] = useState<ItemType>('task');
-  const [explicitStatus, setExplicitStatus] = useState('');
-  const [assigneeId, setAssigneeId] = useState<Id | null>(null);
-  const [priority, setPriority] = useState<Priority>('normal');
-  const [startDate, setStartDate] = useState('');
-  const [dueDate, setDueDate] = useState('');
-  const [description, setDescription] = useState('');
-  const [lastAppliedTemplate, setLastAppliedTemplate] = useState('');
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    setSubmitError(null);
+    if (open) {
+      setFormState(buildInitialCreateDialogState(initialPrefill, statuses, customFields, itemTemplates));
+      setSessionKey((k) => k + 1);
+    }
+  }
+
+  const updateForm = (patch: Partial<CreateItemFormState>) => setFormState((prev) => ({ ...prev, ...patch }));
+  const {
+    title,
+    type,
+    explicitStatus,
+    assigneeId,
+    priority,
+    startDate,
+    dueDate,
+    estimateDays,
+    description,
+    lastAppliedTemplate,
+    customValues,
+  } = formState;
+
   const enabledStatuses = allowedStatusOptions(statuses, undefined, type);
   const defaultStatus =
     enabledStatuses.find((s) => s.id === workflow?.typeDefaults[type]) ?? enabledStatuses.find((s) => s.isDefault);
   const activeMembers = members.filter((m) => m.active);
+  const enabledCustomFields = customFields.filter((f) => f.enabled);
   const targetTemplate = itemTemplates?.[type] ?? '';
   const showApplyTemplateButton = targetTemplate.length > 0 && description !== targetTemplate;
 
-  function openDialog() {
-    const initialTemplate = itemTemplates?.task ?? '';
-    setType('task');
-    setExplicitStatus('');
-    setAssigneeId(null);
-    setPriority('normal');
-    setStartDate('');
-    setDueDate('');
-    setDescription(initialTemplate);
-    setLastAppliedTemplate(initialTemplate);
-    setSubmitError(null);
-    setOpen(true);
+  const isRequiredBuiltin = (key: BuiltinRequiredFieldKey) => project.requiredBuiltinFields.includes(key);
+  const requireAssignee = isRequiredBuiltin('assignee');
+  const requireStartDate = isRequiredBuiltin('startDate');
+  const requireDueDate = isRequiredBuiltin('dueDate');
+  const requireEstimateDays = isRequiredBuiltin('estimateDays');
+  const requireDescription = isRequiredBuiltin('description');
+
+  function setOpen(nextOpen: boolean) {
+    if (externalOpen === undefined) {
+      setInternalOpen(nextOpen);
+    }
+    onExternalOpenChange?.(nextOpen);
   }
 
   function closeDialog() {
@@ -101,80 +149,110 @@ export function CreateItemDialog({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const trimmedTitle = title.trim();
     const input = titleInputRef.current;
     if (input) {
-      if (!input.value.trim()) {
+      if (!trimmedTitle) {
         input.setCustomValidity('标题不能为空');
         input.reportValidity();
         return;
       }
       input.setCustomValidity('');
     }
-    const form = new FormData(event.currentTarget);
-    const title = String(form.get('title') ?? '').trim();
-    const statusId = String(form.get('statusId') ?? '').trim() || undefined;
-    const type = (String(form.get('type') ?? 'task') || 'task') as ItemType;
-    const assigneeId = String(form.get('assigneeId') ?? '').trim() || null;
-    const priority = (String(form.get('priority') ?? 'normal') || 'normal') as Priority;
-    const startDate = String(form.get('startDate') ?? '').trim() || null;
-    const dueDate = String(form.get('dueDate') ?? '').trim() || null;
-    const rawEstimate = String(form.get('estimateDays') ?? '').trim();
-    let estimateDays: number | null = null;
-    if (rawEstimate !== '') {
-      const parsed = Number(rawEstimate);
-      if (!Number.isFinite(parsed)) {
-        setSubmitError('预估人天请输入有效数字。');
-        return;
-      }
-      estimateDays = parsed;
+    if (!trimmedTitle) {
+      setSubmitError('标题不能为空。');
+      return;
     }
 
+    const estimateResult = parseEstimateDaysValue(estimateDays, estimateInputRef.current?.validity.badInput);
+    if (!estimateResult.ok) {
+      setSubmitError(estimateResult.error);
+      return;
+    }
+
+    const badNumberIds = new Set<string>();
+    for (const el of formRef.current?.querySelectorAll<HTMLInputElement>('input[data-cf-number-id]') ?? []) {
+      if (el.validity.badInput && el.dataset.cfNumberId) {
+        badNumberIds.add(el.dataset.cfNumberId);
+      }
+    }
+    const customResult = extractCustomFieldPatchForCreate(customFields, customValues, badNumberIds);
+    if (!customResult.ok) {
+      setSubmitError(customResult.error);
+      return;
+    }
+
+    const normalizedStartDate = startDate.trim() || null;
+    const normalizedDueDate = dueDate.trim() || null;
+    const missing = findMissingRequiredFieldLabels({
+      requiredBuiltinFields: project.requiredBuiltinFields,
+      builtinValues: {
+        assigneeId,
+        startDate: normalizedStartDate,
+        dueDate: normalizedDueDate,
+        estimateDays: estimateResult.value,
+        description,
+      },
+      customFields,
+      resolveCustomFieldValue: (field) => customResult.patch[field.id],
+    });
+    if (missing.length > 0) {
+      setSubmitError(`请填写必填字段：${missing.join('、')}`);
+      return;
+    }
+
+    const parentId = initialPrefill?.parentId ?? undefined;
+    const customPatch = customResult.patch;
     setSubmitError(null);
-    startTransition(async () => {
-      try {
-        const res = await createAction({
-          title,
+    startTransition(() =>
+      performCreateItemSubmit({
+        createAction,
+        input: {
+          title: trimmedTitle,
           description,
-          statusId,
+          statusId: explicitStatus || undefined,
           type,
           assigneeId,
           priority,
-          startDate,
-          dueDate,
-          estimateDays,
-        });
-        if (!res.ok) {
-          setSubmitError(res.error);
-          return;
-        }
-        formRef.current?.reset();
-        setStartDate('');
-        setDueDate('');
-        setDescription('');
-        setLastAppliedTemplate('');
-        setSubmitError(null);
-        setOpen(false);
-        notifySuccess(`已创建 ${project.code}-${res.item.number} · ${res.item.title}`, {
-          actionLabel: '查看详情',
-          href: `/projects/${project.id}/items/${res.item.id}`,
-        });
-        onCreated?.(res.item);
-        router.refresh();
-      } catch {
-        setSubmitError('创建失败，请刷新后重试。');
-      }
-    });
+          startDate: normalizedStartDate,
+          dueDate: normalizedDueDate,
+          estimateDays: estimateResult.value,
+          ...(parentId !== undefined ? { parentId } : {}),
+          ...(Object.keys(customPatch).length > 0 ? { customFields: customPatch } : {}),
+        },
+        onCreated,
+        closeDialog: () => {
+          setSubmitError(null);
+          setOpen(false);
+        },
+        onSuccessNotify: (item) =>
+          notifySuccess(`已创建 ${project.code}-${item.number} · ${item.title}`, {
+            actionLabel: '查看详情',
+            href: `/projects/${project.id}/items/${item.id}`,
+          }),
+        onRefresh: () => router.refresh(),
+        onError: (message) => setSubmitError(message),
+      }),
+    );
   }
 
   return (
     <>
-      <button type="button" className="ws-btn ws-btn-primary" onClick={openDialog}>
-        <Plus size={15} strokeWidth={1.75} aria-hidden="true" />
-        新建工作项
-      </button>
+      {!hideTrigger && (
+        <button type="button" className="ws-btn ws-btn-primary" onClick={() => setOpen(true)}>
+          <Plus size={15} strokeWidth={1.75} aria-hidden="true" />
+          新建工作项
+        </button>
+      )}
       <Dialog open={open} preventClose={pending} onOpenChange={handleOpenChange}>
         <DialogContent>
-          <form ref={formRef} className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>
+          <form
+            key={sessionKey}
+            ref={formRef}
+            noValidate
+            className="flex min-h-0 flex-1 flex-col"
+            onSubmit={handleSubmit}
+          >
             <DialogHeader>
               <DialogTitle>新建工作项</DialogTitle>
               <button
@@ -188,6 +266,14 @@ export function CreateItemDialog({
               </button>
             </DialogHeader>
             <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4.5 py-4" tabIndex={0}>
+              {initialPrefill?.notice && (
+                <p
+                  role="note"
+                  className="m-0 rounded-[var(--ws-radius-md)] border border-[var(--ws-primary)]/30 bg-[var(--ws-primary-soft)] px-3 py-2 text-[13px] font-medium text-[var(--ws-primary-hover)]"
+                >
+                  {initialPrefill.notice}
+                </p>
+              )}
               {submitError && (
                 <p role="alert" className="ws-alert m-0">
                   {submitError}
@@ -200,9 +286,13 @@ export function CreateItemDialog({
                   name="title"
                   required
                   maxLength={240}
+                  value={title}
                   disabled={pending}
                   className={controlClass}
-                  onChange={(event) => event.currentTarget.setCustomValidity('')}
+                  onChange={(event) => {
+                    updateForm({ title: event.currentTarget.value });
+                    event.currentTarget.setCustomValidity('');
+                  }}
                 />
               </label>
               <div className={gridClass}>
@@ -213,7 +303,7 @@ export function CreateItemDialog({
                     name="statusId"
                     statuses={enabledStatuses}
                     value={explicitStatus}
-                    onValueChange={setExplicitStatus}
+                    onValueChange={(nextStatus) => updateForm({ explicitStatus: nextStatus })}
                     ariaLabel="初始状态"
                     allowEmpty={{ label: defaultStatus ? `默认（${defaultStatus.name}）` : '默认' }}
                     disabled={pending}
@@ -228,26 +318,37 @@ export function CreateItemDialog({
                     ariaLabel="类型"
                     disabled={pending}
                     onValueChange={(next) => {
-                      setType(next);
-                      if (!allowedStatusOptions(statuses, undefined, next).some((s) => s.id === explicitStatus))
-                        setExplicitStatus('');
+                      const nextStatus = allowedStatusOptions(statuses, undefined, next).some(
+                        (s) => s.id === explicitStatus,
+                      )
+                        ? explicitStatus
+                        : '';
                       const nextTemplate = itemTemplates?.[next] ?? '';
-                      if (description === '' || description === lastAppliedTemplate) {
-                        setDescription(nextTemplate);
-                        setLastAppliedTemplate(nextTemplate);
-                      }
+                      const shouldApplyTemplate = description === '' || description === lastAppliedTemplate;
+                      updateForm({
+                        type: next,
+                        explicitStatus: nextStatus,
+                        ...(shouldApplyTemplate
+                          ? { description: nextTemplate, lastAppliedTemplate: nextTemplate }
+                          : {}),
+                      });
                     }}
                   />
                 </div>
                 <div className={fieldClass}>
-                  <label htmlFor={`${baseId}-assignee`}>负责人</label>
+                  <label htmlFor={`${baseId}-assignee`}>
+                    负责人
+                    {requireAssignee && <RequiredMark />}
+                  </label>
                   <MemberCombobox
                     id={`${baseId}-assignee`}
                     name="assigneeId"
                     members={activeMembers}
                     value={assigneeId}
-                    onValueChange={setAssigneeId}
+                    onValueChange={(nextAssignee) => updateForm({ assigneeId: nextAssignee })}
                     ariaLabel="负责人"
+                    includeUnassigned={!requireAssignee}
+                    placeholder={requireAssignee ? '请选择负责人' : undefined}
                     disabled={pending}
                   />
                 </div>
@@ -257,59 +358,88 @@ export function CreateItemDialog({
                     id={`${baseId}-priority`}
                     name="priority"
                     value={priority}
-                    onValueChange={setPriority}
+                    onValueChange={(nextPriority) => updateForm({ priority: nextPriority })}
                     ariaLabel="优先级"
                     disabled={pending}
                   />
                 </div>
                 <div className={fieldClass}>
-                  <label htmlFor={`${baseId}-start-date`}>计划开始日期</label>
+                  <label htmlFor={`${baseId}-start-date`}>
+                    计划开始日期
+                    {requireStartDate && <RequiredMark />}
+                  </label>
                   <DatePicker
                     id={`${baseId}-start-date`}
                     name="startDate"
                     value={startDate}
-                    onChange={setStartDate}
+                    onChange={(nextStart) => updateForm({ startDate: nextStart })}
                     ariaLabel="计划开始日期"
+                    required={requireStartDate}
                     disabled={pending}
                   />
                 </div>
                 <div className={fieldClass}>
-                  <label htmlFor={`${baseId}-due-date`}>截止日期</label>
+                  <label htmlFor={`${baseId}-due-date`}>
+                    截止日期
+                    {requireDueDate && <RequiredMark />}
+                  </label>
                   <DatePicker
                     id={`${baseId}-due-date`}
                     name="dueDate"
                     value={dueDate}
-                    onChange={setDueDate}
+                    onChange={(nextDue) => updateForm({ dueDate: nextDue })}
                     ariaLabel="截止日期"
+                    required={requireDueDate}
                     disabled={pending}
                   />
                 </div>
                 <label className={fieldClass}>
-                  预估人天
+                  <span>
+                    预估人天
+                    {requireEstimateDays && <RequiredMark />}
+                  </span>
                   <input
+                    ref={estimateInputRef}
                     name="estimateDays"
                     type="number"
                     min="0"
                     max="999"
                     step="0.01"
                     placeholder="如 1.5"
+                    aria-required={requireEstimateDays || undefined}
+                    value={estimateDays}
                     disabled={pending}
                     className={controlClass}
+                    onChange={(event) => updateForm({ estimateDays: event.currentTarget.value })}
                   />
                 </label>
               </div>
+              {enabledCustomFields.length > 0 && (
+                <CreateItemCustomFields
+                  baseId={baseId}
+                  fields={enabledCustomFields}
+                  values={customValues}
+                  disabled={pending}
+                  onChange={(fieldId, nextVal) =>
+                    setFormState((prev) => ({
+                      ...prev,
+                      customValues: { ...prev.customValues, [fieldId]: nextVal },
+                    }))
+                  }
+                />
+              )}
               <div className={fieldClass}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label htmlFor={`${baseId}-description`}>描述（Markdown，可选）</label>
+                  <label htmlFor={`${baseId}-description`}>
+                    {requireDescription ? '描述（Markdown）' : '描述（Markdown，可选）'}
+                    {requireDescription && <RequiredMark />}
+                  </label>
                   {showApplyTemplateButton && (
                     <button
                       type="button"
                       className="ws-btn h-6 px-2 text-xs"
                       disabled={pending}
-                      onClick={() => {
-                        setDescription(targetTemplate);
-                        setLastAppliedTemplate(targetTemplate);
-                      }}
+                      onClick={() => updateForm({ description: targetTemplate, lastAppliedTemplate: targetTemplate })}
                     >
                       套用「{typeLabels[type]}」模板
                     </button>
@@ -320,9 +450,10 @@ export function CreateItemDialog({
                   name="description"
                   rows={5}
                   maxLength={20000}
+                  aria-required={requireDescription || undefined}
                   disabled={pending}
                   value={description}
-                  onChange={(event) => setDescription(event.currentTarget.value)}
+                  onChange={(event) => updateForm({ description: event.currentTarget.value })}
                   placeholder="支持 Markdown 语法；如项目已配置该类型模板会自动预填"
                   className="min-h-[112px] w-full rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card px-2.5 py-2 font-mono text-[13px] leading-relaxed text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-60"
                 />

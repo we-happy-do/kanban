@@ -2,7 +2,13 @@
 
 import { revalidatePath } from 'next/cache';
 import type { Id, StatusColor } from '@/shared/contracts';
-import { reorderCustomField, reorderCustomFields, saveCustomField } from '@/server/work-items/custom-fields';
+import type { BuiltinRequiredFieldKey } from '@/shared/work-item-types';
+import {
+  reorderCustomField,
+  reorderCustomFields,
+  saveCustomField,
+  saveRequiredBuiltinFields,
+} from '@/server/work-items/custom-fields';
 import type { CustomFieldDef, CustomFieldType } from '@/server/work-items/types';
 import { withProtectedAction, type UserActor } from './session';
 
@@ -16,6 +22,7 @@ export type SaveCustomFieldInput = {
   showInTable?: boolean;
   showInBoard?: boolean;
   enabled?: boolean;
+  required?: boolean;
 };
 
 async function execute<T>(
@@ -62,4 +69,11 @@ export async function reorderCustomFieldsAction(
   orderedIds: Id[],
 ): Promise<CustomFieldActionResult<CustomFieldDef[]>> {
   return execute(projectId, (actor) => reorderCustomFields(actor, projectId, orderedIds));
+}
+
+export async function saveRequiredBuiltinFieldsAction(
+  projectId: Id,
+  fields: BuiltinRequiredFieldKey[],
+): Promise<CustomFieldActionResult<BuiltinRequiredFieldKey[]>> {
+  return execute(projectId, (actor) => saveRequiredBuiltinFields(actor, projectId, fields));
 }

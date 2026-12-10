@@ -411,7 +411,12 @@ export default async function SettingsPage({
               </div>
             </section>
             <WorkflowSettingsPanel {...{ projectId, statuses, workflow, templates, audits, workspaceAdmin }} />
-            <CustomFieldsPanel projectId={projectId} fields={customFields} />
+            <CustomFieldsPanel
+              projectId={projectId}
+              fields={customFields}
+              requiredBuiltinFields={project.requiredBuiltinFields}
+              readOnly={projectArchived}
+            />
             <ItemTemplatesPanel projectId={projectId} initialTemplates={itemTemplates} disabled={projectArchived} />
           </fieldset>
 

@@ -6,6 +6,7 @@ import { saveCapacityConfig, type SaveCapacityConfigInput } from '@/server/repor
 import { archiveItem, editItem, restoreItem } from '@/server/work-items/commands';
 import { loadItemDetailPayload, type ItemDetailPayload } from '@/server/work-items/detail';
 import type { WorkItem, WorkItemEditPatch } from '@/server/work-items/types';
+import { isParentOnlyEditPatch } from '@/shared/work-item-types';
 import { withProtectedAction } from './session';
 
 export type { SaveCapacityConfigInput };
@@ -71,8 +72,10 @@ export async function saveWorkloadItemAction(
 ): Promise<{ ok: true; item: WorkItem } | { ok: false; error: string }> {
   return withProtectedAction(
     async (actor) => {
-      if (!raw || typeof raw !== 'object') throw new DomainError('invalid');
-      const item = await editItem(actor, projectId, itemId, version, raw);
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new DomainError('invalid');
+      const item = await editItem(actor, projectId, itemId, version, raw, {
+        enforceRequired: !isParentOnlyEditPatch(raw),
+      });
       revalidatePath('/workload');
       revalidatePath(`/projects/${projectId}`);
       revalidatePath(`/projects/${projectId}/stats`);

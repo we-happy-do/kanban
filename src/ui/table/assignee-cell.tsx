@@ -13,11 +13,13 @@ export function assigneeLabel({ assigneeName, assigneeActive }: Assignee) {
 export function AssigneeCell({
   assignee,
   activeMembers,
+  includeUnassigned = true,
   pending,
   change,
 }: {
   assignee: Assignee;
   activeMembers: ProjectMember[];
+  includeUnassigned?: boolean;
   pending: boolean;
   change: (assigneeId: string | null) => void;
 }) {
@@ -33,6 +35,7 @@ export function AssigneeCell({
       value={assignee.assigneeId ?? null}
       currentFormer={currentFormer}
       ariaLabel="负责人"
+      includeUnassigned={includeUnassigned}
       disabled={pending}
       onValueChange={(next) => {
         if (next !== (assignee.assigneeId ?? null)) {

@@ -4,6 +4,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import type { Id } from '@/shared/contracts';
 import type { CustomFieldDef, CustomFieldValue } from '@/shared/work-item-types';
+import { RequiredMark } from '@/ui/workspace/required-field-helpers';
 import { formatCustomFieldReadonly } from './custom-field-helpers';
 
 type Props = {
@@ -43,21 +44,28 @@ export function CustomFieldsSection({ baseId, fields, savedValues, drafts, disab
             <div key={field.id} className="app-field">
               <label className="app-label" htmlFor={controlId}>
                 {field.name}
+                {field.required && <RequiredMark />}
               </label>
               <Select
-                value={currentVal || '__empty__'}
+                value={currentVal ? currentVal : field.required ? null : '__empty__'}
                 disabled={disabled}
+                required={field.required}
                 onValueChange={(next) => {
                   if (next === null) return;
                   const value = next === '__empty__' ? '' : next;
                   onDraftsChange((prev) => ({ ...prev, [field.id]: value }));
                 }}
               >
-                <SelectTrigger id={controlId} aria-label={field.name} className="h-9 w-full text-[13px]">
+                <SelectTrigger
+                  id={controlId}
+                  aria-label={field.name}
+                  aria-required={field.required || undefined}
+                  className="h-9 w-full text-[13px]"
+                >
                   {selectedOpt ? `${selectedOpt.label}${selectedOpt.enabled ? '' : '（已停用）'}` : '未设置'}
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="__empty__">未设置</SelectItem>
+                  {(!field.required || !currentVal) && <SelectItem value="__empty__">未设置</SelectItem>}
                   {visibleOptions.map((opt) => (
                     <SelectItem key={opt.id} value={opt.id} disabled={!opt.enabled}>
                       {opt.label}
@@ -77,8 +85,14 @@ export function CustomFieldsSection({ baseId, fields, savedValues, drafts, disab
             <div key={field.id} className="app-field">
               <span className="app-label" id={`${controlId}-label`}>
                 {field.name}
+                {field.required && <RequiredMark />}
               </span>
-              <div className="item-cf-multi" role="group" aria-labelledby={`${controlId}-label`}>
+              <div
+                className="item-cf-multi"
+                role="group"
+                aria-labelledby={`${controlId}-label`}
+                aria-required={field.required || undefined}
+              >
                 {selectableOptions.length === 0 ? (
                   <span className="item-readonly-meta">暂无可用选项</span>
                 ) : (
@@ -119,11 +133,13 @@ export function CustomFieldsSection({ baseId, fields, savedValues, drafts, disab
           <div key={field.id} className="app-field">
             <label className="app-label" htmlFor={controlId}>
               {field.name}
+              {field.required && <RequiredMark />}
             </label>
             <input
               id={controlId}
               type="number"
               step="any"
+              aria-required={field.required || undefined}
               className="app-input"
               value={currentStr}
               disabled={disabled}
