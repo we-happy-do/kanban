@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { idSchema, parse, scopeSchema, type Id, type Scope } from '@/shared/contracts';
 import {
   archiveItem,
+  bulkReparentItems,
   bulkUpdateItems,
   bulkUpdateOperationSchema,
   bulkUpdateVersionsSchema,
@@ -48,6 +49,13 @@ export async function tableMutation(projectId: Id, raw: unknown): Promise<Mutati
             versions: bulkUpdateVersionsSchema.optional(),
             operation: bulkUpdateOperationSchema,
           }),
+          z.object({
+            kind: z.literal('bulk-reparent'),
+            ids: z.array(idSchema).min(1).max(1000),
+            versions: bulkUpdateVersionsSchema.optional(),
+            parentId: idSchema.nullable(),
+            syncScopeWithParent: z.boolean().optional(),
+          }),
         ]),
         raw,
       );
@@ -65,12 +73,17 @@ export async function tableMutation(projectId: Id, raw: unknown): Promise<Mutati
           return { ok: true, ...(await moveItems(actor, projectId, input)) };
         case 'bulk-update':
           return { ok: true, ...(await bulkUpdateItems(actor, projectId, input)) };
+        case 'bulk-reparent':
+          return { ok: true, ...(await bulkReparentItems(actor, projectId, input)) };
       }
       return { ok: true };
     },
     (error) => ({
       ok: false,
-      error: error.code === 'invalid' && error.message !== error.code ? error.message : errorText[error.code],
+      error:
+        (error.code === 'invalid' || error.code === 'conflict') && error.message !== error.code
+          ? error.message
+          : errorText[error.code],
     }),
   );
 }
@@ -87,5 +100,12 @@ export type TableMutation = (
       }
     | { kind: 'archive' | 'restore'; id: Id; version: number; statusId?: Id }
     | { kind: 'move'; ids: Id[]; source: Scope; target: Scope }
-    | { kind: 'bulk-update'; ids: Id[]; versions?: Record<Id, number>; operation: BulkUpdateOperation },
+    | { kind: 'bulk-update'; ids: Id[]; versions?: Record<Id, number>; operation: BulkUpdateOperation }
+    | {
+        kind: 'bulk-reparent';
+        ids: Id[];
+        versions?: Record<Id, number>;
+        parentId: Id | null;
+        syncScopeWithParent?: boolean;
+      },
 ) => Promise<MutationResult>;

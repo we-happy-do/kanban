@@ -164,3 +164,30 @@ export function CreateItemCustomFields({ baseId, fields, values, disabled = fals
     </div>
   );
 }
+
+export function SelectedParentBanner({
+  projectCode,
+  parent,
+  pending,
+  onClear,
+}: {
+  projectCode: string;
+  parent: { id: Id; number: number; title: string };
+  pending: boolean;
+  onClear: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-[var(--ws-radius-sm)] border border-[var(--ws-status-started-border)] bg-[var(--ws-status-started-bg)] px-3 py-2 text-xs text-foreground">
+      <span className="min-w-0 truncate">
+        父工作项：
+        <strong className="font-mono">
+          {projectCode}-{parent.number}
+        </strong>{' '}
+        · {parent.title}
+      </span>
+      <button type="button" className="ws-btn h-6 shrink-0 px-2 text-xs" disabled={pending} onClick={onClear}>
+        改建普通工作项
+      </button>
+    </div>
+  );
+}

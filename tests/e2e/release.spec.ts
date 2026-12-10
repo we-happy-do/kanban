@@ -77,8 +77,9 @@ test('release: scheduling, filtering, board, member stats and attributable read-
       await expect(checkbox).toBeVisible();
       await checkbox.check();
     }
-    await pickOption(page, '迁移到', i.name, true);
-    await page.getByRole('button', { name: '迁移选中项' }).click();
+    await page.getByRole('button', { name: '迁移…' }).click();
+    await page.getByLabel('迁移目标范围').selectOption(i.id);
+    await page.getByRole('button', { name: '确认迁移' }).click();
     await expect(page.getByRole('status').filter({ hasText: '已迁移 2 项' })).toBeVisible();
     await page.getByRole('button', { name: '切换范围', exact: true }).click();
     await page

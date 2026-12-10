@@ -3,7 +3,7 @@
 import { ChevronDown, ChevronRight, Pencil } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState, useTransition, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, useTransition, type MouseEvent, type ReactNode } from 'react';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/project';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { Id, ItemType, Scope } from '@/shared/contracts';
@@ -12,6 +12,7 @@ import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { BulkUpdateOperation } from '@/server/work-items/commands';
 import type { CustomFieldDef, Iteration, Status } from '@/shared/work-item-types';
 import type { BuiltinColumnKey, ColumnKey, RowGroup, TableResult, TableRow, ViewConfig } from '@/server/views/queries';
+import { applyRowCheckboxSelection, getSelectionTriState, toggleGroupSelection } from '@/shared/table-selection';
 import { DatePicker } from '@/ui/date/date-picker';
 import { parseCustomFieldKey } from '@/shared/view-config';
 import { isBlockedStatusTransition } from '@/shared/work-item-links';
@@ -38,10 +39,13 @@ import { resolveStatusColor } from '../workspace/status-colors';
 import { notifySuccess, notifyWarning } from '../workspace/toast';
 import type { TableMutation } from '@/actions/table';
 import { AssigneeCell, assigneeLabel } from './assignee-cell';
+import { BulkActionBar } from './bulk-action-bar';
+import { BulkEditDialog } from './bulk-edit-dialog';
+import { BulkMoveDialog } from './bulk-move-dialog';
 import { columnLabels, priorityLabels, typeLabels } from './config';
 import { CustomFieldCell } from './custom-field-cell';
 import { QuickCreateRow } from './quick-create-row';
-import { TableBulkBar } from './table-bulk-bar';
+import { TriCheckbox } from './table-controls';
 import { shouldIgnoreRowClick } from './table-density';
 import { FlatSummaryFooter, GroupSummaryBadge, GroupedSummaryBar } from './table-summary-row';
 import { withQueryParams as link } from './toolbar-filters';
@@ -63,6 +67,8 @@ export type WorkTableProps = {
   href: string;
   mutate: TableMutation;
   createItem?: (raw: CreateItemInlineInput) => Promise<CreateItemInlineResult>;
+  selected?: Id[];
+  onSelectedChange?: (next: Id[]) => void;
 };
 
 export function WorkTable({
@@ -82,13 +88,24 @@ export function WorkTable({
   href,
   mutate,
   createItem,
+  selected: controlledSelected,
+  onSelectedChange,
 }: WorkTableProps) {
   const locked = archived || readOnly;
   const router = useRouter();
-  const [selected, select] = useState<Id[]>([]);
+  const [internalSelected, setInternalSelected] = useState<Id[]>([]);
+  const selected = controlledSelected ?? internalSelected;
+  const select = (next: Id[] | ((prev: Id[]) => Id[])) => {
+    const resolved = typeof next === 'function' ? next(selected) : next;
+    if (onSelectedChange) onSelectedChange(resolved);
+    else setInternalSelected(resolved);
+  };
   const [collapsedParents, setCollapsedParents] = useState<Set<Id>>(() => new Set());
-  const [target, setTarget] = useState('');
+  const [bulkEditOpen, setBulkEditOpen] = useState(false);
+  const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
   const [editingId, setEditingId] = useState<Id | null>(null);
+  const lastAnchorRef = useRef<Id | null>(null);
+  const lastShiftRef = useRef(false);
 
   function toggleParent(parentId: Id) {
     setCollapsedParents((prev) => {
@@ -109,10 +126,6 @@ export function WorkTable({
   }
 
   const detail = (id: Id) => link(href, { item: id });
-  const currentScope = scope.kind === 'backlog' ? 'backlog' : scope.iterationId;
-  const options = [{ id: 'backlog', name: '待办池' }, ...iterations.filter((i) => !i.archivedAt)].filter(
-    (i) => i.id !== currentScope,
-  );
 
   const run = (
     operation: Parameters<TableMutation>[0],
@@ -128,9 +141,12 @@ export function WorkTable({
           else setError({ text: res.error, id: row?.id });
           return;
         }
-        if (operation.kind === 'move' || (operation.kind === 'bulk-update' && operation.operation.kind === 'archive')) {
+        if (
+          operation.kind === 'move' ||
+          operation.kind === 'bulk-reparent' ||
+          (operation.kind === 'bulk-update' && operation.operation.kind === 'archive')
+        ) {
           select([]);
-          setTarget('');
           if (operation.kind === 'bulk-update') {
             setEditingId((cur) => (cur && picked.includes(cur) ? null : cur));
           }
@@ -141,15 +157,19 @@ export function WorkTable({
             ? '已更新，工作项可能已移位或不再匹配。'
             : operation.kind === 'move'
               ? `已迁移 ${res.moved} 项。`
-              : operation.kind === 'bulk-update'
-                ? operation.operation.kind === 'archive'
-                  ? `已批量归档 ${res.updated ?? 0} 项。`
-                  : res.updated === 0
-                    ? '所选工作项无实际变更。'
-                    : `已批量更新 ${res.updated ?? 0} 项。`
-                : operation.kind === 'archive'
-                  ? '已归档。'
-                  : '已恢复。';
+              : operation.kind === 'bulk-reparent'
+                ? res.updated === 0
+                  ? '所选工作项无实际变更。'
+                  : `已迁移 ${res.updated ?? 0} 项。`
+                : operation.kind === 'bulk-update'
+                  ? operation.operation.kind === 'archive'
+                    ? `已批量归档 ${res.updated ?? 0} 项。`
+                    : res.updated === 0
+                      ? '所选工作项无实际变更。'
+                      : `已批量更新 ${res.updated ?? 0} 项。`
+                  : operation.kind === 'archive'
+                    ? '已归档。'
+                    : '已恢复。';
         setError(null);
         if (callbacks?.warning) notifyWarning(callbacks.warning);
         else notifySuccess(text, row ? { actionLabel: '查看详情', href: detail(row.id) } : undefined);
@@ -170,13 +190,45 @@ export function WorkTable({
     [result],
   );
   const visibleIds = useMemo(() => new Set(visible.map((row) => row.id)), [visible]);
-  const selectedIds = new Set(selected);
+  const selectedIds = useMemo(() => new Set(selected), [selected]);
   const picked = selected.filter((id) => visibleIds.has(id));
+  const rowById = useMemo(() => new Map(visible.map((row) => [row.id, row])), [visible]);
+  const pickedRows = picked.map((id) => rowById.get(id)).filter((row): row is TableRow => Boolean(row));
+  const displayedOrder = useMemo(
+    () => visible.filter((w) => !(w.depth === 1 && w.parentId && collapsedParents.has(w.parentId))).map((w) => w.id),
+    [collapsedParents, visible],
+  );
   const runBulkUpdate = (operation: BulkUpdateOperation) => {
-    const rowById = new Map(visible.map((row) => [row.id, row]));
-    const versions = Object.fromEntries(picked.map((id) => [id, rowById.get(id)!.version]));
+    const versions = Object.fromEntries(pickedRows.map((row) => [row.id, row.version]));
     run({ kind: 'bulk-update', ids: picked, versions, operation });
   };
+  const submitDialogMutation = (operation: Parameters<TableMutation>[0]): Promise<{ ok: boolean; error?: string }> =>
+    new Promise((resolve) => {
+      run(operation, undefined, {
+        onSuccess: () => resolve({ ok: true }),
+        onError: (message) => resolve({ ok: false, error: message }),
+      });
+    });
+
+  useEffect(() => {
+    if (locked || picked.length === 0 || bulkEditOpen || bulkMoveOpen || remap) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      const el = document.activeElement;
+      if (
+        el &&
+        (el.tagName === 'INPUT' ||
+          el.tagName === 'TEXTAREA' ||
+          el.tagName === 'SELECT' ||
+          el.closest('[role="dialog"]'))
+      ) {
+        return;
+      }
+      select([]);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
   const activeMembers = useMemo(() => members.filter((member) => member.active), [members]);
   const allowQuickCreate = !locked && canCreate && !!createItem;
   const hasAnyRequired = hasRequiredFields(project, customFields);
@@ -488,10 +540,17 @@ export function WorkTable({
         );
       }
       case 'estimateDays': {
-        if (locked) {
+        if (locked || row.estimateRolledUp) {
           return (
-            <span className="work-cell-estimate-text">
+            <span
+              className="work-cell-estimate-text inline-flex items-center gap-1"
+              title={row.estimateRolledUp ? '由子任务预估人天自动汇总，不可直接编辑' : undefined}
+              data-rolled-up={row.estimateRolledUp ? 'true' : undefined}
+            >
               {row.estimateDays === null ? '—' : `${row.estimateDays} 天`}
+              {row.estimateRolledUp && (
+                <span className="rounded bg-muted px-1 py-0.5 text-[11px] font-normal text-muted-foreground">汇总</span>
+              )}
             </span>
           );
         }
@@ -548,6 +607,7 @@ export function WorkTable({
       if (item.depth === 1 && item.parentId) parentsWithChildren.add(item.parentId);
     }
     const displayed = items.filter((w) => !(w.depth === 1 && w.parentId && collapsedParents.has(w.parentId)));
+    const sectionIds = displayed.map((w) => w.id);
     return (
       <div className="work-table-scroll">
         <table className="work-table">
@@ -555,7 +615,12 @@ export function WorkTable({
             <tr>
               {!locked && (
                 <th scope="col" className="work-col-check">
-                  选择
+                  <TriCheckbox
+                    state={getSelectionTriState(selectedIds, sectionIds)}
+                    ariaLabel="全选当前列表工作项"
+                    disabled={pending || sectionIds.length === 0}
+                    onToggle={() => select(toggleGroupSelection(selected, sectionIds))}
+                  />
                 </th>
               )}
               {columns.map((c) => (
@@ -592,9 +657,21 @@ export function WorkTable({
                         type="checkbox"
                         aria-label={`选中 ${project.code}-${w.number}`}
                         checked={selectedIds.has(w.id)}
-                        onChange={(e) =>
-                          select((list) => (e.target.checked ? [...list, w.id] : list.filter((id) => id !== w.id)))
-                        }
+                        onClick={(e) => {
+                          lastShiftRef.current = e.shiftKey;
+                        }}
+                        onChange={(e) => {
+                          const { next, anchorId } = applyRowCheckboxSelection(
+                            selected,
+                            displayedOrder,
+                            w.id,
+                            e.target.checked,
+                            lastShiftRef.current,
+                            lastAnchorRef.current,
+                          );
+                          lastAnchorRef.current = anchorId;
+                          select(next);
+                        }}
                       />
                     </td>
                   )}
@@ -639,26 +716,41 @@ export function WorkTable({
 
   function groups(all: RowGroup<TableRow>[], level: number): ReactNode {
     const isTopStatusGroup = level === 1 && config.groupBy[0] === 'status';
-    return all.map((g) => (
-      <details open key={g.key} className="work-group" data-group-level={level}>
-        <summary>
-          {g.label}（{g.count}）
-          <GroupSummaryBadge summary={g.summary} />
-        </summary>
-        {g.children.length ? groups(g.children, level + 1) : rows(g.rows)}
-        {allowQuickCreate && isTopStatusGroup && enabledStatuses.has(g.key) && (
-          <QuickCreateRow
-            groupLabel={g.label}
-            disabled={pending}
-            onSubmit={(title, clear) => submitQuickCreate(title, enabledStatuses.get(g.key), clear)}
-          />
-        )}
-      </details>
-    ));
+    return all.map((g) => {
+      const groupVisibleIds = flatten([g])
+        .filter((w) => !(w.depth === 1 && w.parentId && collapsedParents.has(w.parentId)))
+        .map((w) => w.id);
+      return (
+        <details open key={g.key} className="work-group" data-group-level={level}>
+          <summary>
+            {!locked && (
+              <span className="mr-1.5 inline-flex align-middle">
+                <TriCheckbox
+                  state={getSelectionTriState(selectedIds, groupVisibleIds)}
+                  ariaLabel={`全选分组 ${g.label}`}
+                  disabled={pending || groupVisibleIds.length === 0}
+                  onToggle={() => select(toggleGroupSelection(selected, groupVisibleIds))}
+                />
+              </span>
+            )}
+            {g.label}（{g.count}）
+            <GroupSummaryBadge summary={g.summary} />
+          </summary>
+          {g.children.length ? groups(g.children, level + 1) : rows(g.rows)}
+          {allowQuickCreate && isTopStatusGroup && enabledStatuses.has(g.key) && (
+            <QuickCreateRow
+              groupLabel={g.label}
+              disabled={pending}
+              onSubmit={(title, clear) => submitQuickCreate(title, enabledStatuses.get(g.key), clear)}
+            />
+          )}
+        </details>
+      );
+    });
   }
 
   return (
-    <section aria-label="工作项表格" className="work-table-section">
+    <section aria-label="工作项表格" className="work-table-section pb-20">
       <Dialog
         open={Boolean(remap)}
         preventClose={pending}
@@ -717,31 +809,57 @@ export function WorkTable({
           )}
         </DialogContent>
       </Dialog>
-      {!locked && picked.length > 0 && (
-        <TableBulkBar
-          pickedCount={picked.length}
-          statuses={statuses}
-          activeMembers={activeMembers}
-          includeUnassigned={!project.requiredBuiltinFields.includes('assignee')}
-          customFields={customFields}
-          scopeOptions={options}
-          target={target}
-          pending={pending}
-          onTargetChange={setTarget}
-          onBulkUpdate={runBulkUpdate}
-          onMove={() =>
-            run({
-              kind: 'move',
-              ids: picked,
-              source: scope,
-              target: target === 'backlog' ? { kind: 'backlog' } : { kind: 'iteration', iterationId: target },
-            })
-          }
-          onClearSelection={() => {
-            select([]);
-            setTarget('');
-          }}
-        />
+      {!locked && (
+        <>
+          <BulkActionBar
+            pickedCount={picked.length}
+            statuses={statuses}
+            activeMembers={activeMembers}
+            includeUnassigned={!project.requiredBuiltinFields.includes('assignee')}
+            customFields={customFields}
+            pending={pending}
+            onQuickUpdate={runBulkUpdate}
+            onOpenBulkEdit={() => setBulkEditOpen(true)}
+            onOpenBulkMove={() => setBulkMoveOpen(true)}
+            onClearSelection={() => select([])}
+          />
+          <BulkEditDialog
+            open={bulkEditOpen && picked.length > 0}
+            onOpenChange={setBulkEditOpen}
+            pickedRows={pickedRows}
+            statuses={statuses}
+            members={members}
+            customFields={customFields}
+            pending={pending}
+            onSubmit={(operation) => {
+              const versions = Object.fromEntries(pickedRows.map((row) => [row.id, row.version]));
+              return submitDialogMutation({ kind: 'bulk-update', ids: picked, versions, operation });
+            }}
+          />
+          <BulkMoveDialog
+            open={bulkMoveOpen && picked.length > 0}
+            onOpenChange={setBulkMoveOpen}
+            projectId={project.id}
+            projectCode={project.code}
+            currentScope={scope}
+            iterations={iterations}
+            pickedRows={pickedRows}
+            pending={pending}
+            onMoveScope={(targetScope) =>
+              submitDialogMutation({ kind: 'move', ids: picked, source: scope, target: targetScope })
+            }
+            onReparent={(parentId, syncScopeWithParent) => {
+              const versions = Object.fromEntries(pickedRows.map((row) => [row.id, row.version]));
+              return submitDialogMutation({
+                kind: 'bulk-reparent',
+                ids: picked,
+                versions,
+                parentId,
+                syncScopeWithParent,
+              });
+            }}
+          />
+        </>
       )}
 
       {error && (

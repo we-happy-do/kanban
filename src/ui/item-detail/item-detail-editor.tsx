@@ -98,7 +98,8 @@ export function ItemDetailEditor({
   const [restoreStatusDraft, setRestoreStatusDraft] = useState<{ version: number; value: Id | '' }>();
   const { project, statuses, members, iterations, workflow, customFields, customFieldValues } = initialDetail;
   const projectArchived = Boolean(project.archivedAt);
-  const item = overrideItem && overrideItem.version >= initialDetail.item.version ? overrideItem : initialDetail.item;
+  const rawItem = overrideItem && overrideItem.version > initialDetail.item.version ? overrideItem : initialDetail.item;
+  const item = initialDetail.estimateRolledUp ? { ...rawItem, estimateDays: initialDetail.item.estimateDays } : rawItem;
   const effectiveReadOnly = Boolean(item.archivedAt) || projectArchived;
   const savedCustomValues =
     overrideCustomValues && overrideCustomValues.version >= initialDetail.item.version
@@ -271,15 +272,16 @@ export function ItemDetailEditor({
     }
     const customPatch = customResult.patch;
 
-    const estimateInput = event.currentTarget.elements.namedItem('estimateDays') as HTMLInputElement | null;
-    const estimateResult = parseEstimateDaysValue(
-      String(form.get('estimateDays') ?? ''),
-      estimateInput?.validity.badInput,
-    );
-    if (!estimateResult.ok) {
-      setError(estimateResult.error);
-      setSavedNotice(null);
-      return;
+    let estimateValue: number | null = item.estimateDays;
+    if (!initialDetail.estimateRolledUp) {
+      const el = event.currentTarget.elements.namedItem('estimateDays') as HTMLInputElement | null;
+      const res = parseEstimateDaysValue(String(form.get('estimateDays') ?? ''), el?.validity.badInput);
+      if (!res.ok) {
+        setError(res.error);
+        setSavedNotice(null);
+        return;
+      }
+      estimateValue = res.value;
     }
 
     const startDate = String(form.get('startDate') ?? '') || null;
@@ -290,7 +292,7 @@ export function ItemDetailEditor({
         assigneeId: selectedAssigneeId,
         startDate,
         dueDate,
-        estimateDays: estimateResult.value,
+        estimateDays: estimateValue,
         description,
       },
       customFields,
@@ -312,7 +314,7 @@ export function ItemDetailEditor({
       priority: selectedPriority,
       startDate,
       dueDate,
-      estimateDays: estimateResult.value,
+      ...(initialDetail.estimateRolledUp ? {} : { estimateDays: estimateValue }),
       ...(Object.keys(customPatch).length > 0 ? { customFields: customPatch } : {}),
     };
 
@@ -617,6 +619,7 @@ export function ItemDetailEditor({
                     <span className="app-label">预估人天</span>
                     <div className="item-readonly-value">
                       {item.estimateDays !== null ? `${item.estimateDays} 人天` : '未设置'}
+                      {initialDetail.estimateRolledUp && <span className="item-readonly-meta">由子任务汇总</span>}
                     </div>
                   </div>
                   <div className="app-field">
@@ -816,11 +819,11 @@ export function ItemDetailEditor({
                 </div>
                 <div className="app-field">
                   <label className="app-label" htmlFor={estimateDaysId}>
-                    预估人天
-                    {isRequiredBuiltin('estimateDays') && <RequiredMark />}
+                    预估人天{initialDetail.estimateRolledUp ? '（由子任务汇总）' : ''}
+                    {!initialDetail.estimateRolledUp && isRequiredBuiltin('estimateDays') && <RequiredMark />}
                   </label>
                   <input
-                    key={`est-${item.id}:${item.estimateDays ?? ''}`}
+                    key={`est-${item.id}:${item.estimateDays ?? ''}:${initialDetail.estimateRolledUp}`}
                     id={estimateDaysId}
                     form={editFormId}
                     className="app-input"
@@ -829,10 +832,10 @@ export function ItemDetailEditor({
                     min="0"
                     max="999"
                     step="0.01"
-                    placeholder="如 1.5"
-                    aria-required={isRequiredBuiltin('estimateDays') || undefined}
+                    placeholder={initialDetail.estimateRolledUp ? '由子任务自动汇总' : '如 1.5'}
+                    aria-required={(!initialDetail.estimateRolledUp && isRequiredBuiltin('estimateDays')) || undefined}
                     defaultValue={item.estimateDays === null ? '' : String(item.estimateDays)}
-                    disabled={pending}
+                    disabled={pending || initialDetail.estimateRolledUp}
                   />
                 </div>
                 <div className="app-field">

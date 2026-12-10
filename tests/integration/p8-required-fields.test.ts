@@ -1486,7 +1486,7 @@ test('queryTable computes per-group and cross-group Leaf-First summaries in grou
   expect(startedGroup).toMatchObject({
     key: startedStatus.id,
     count: 1,
-    summary: { totalCount: 1, estimateDaysSum: 10, estimateDaysCount: 1, dedupedParentCount: 0 },
+    summary: { totalCount: 1, estimateDaysSum: 3, estimateDaysCount: 1, dedupedParentCount: 0 },
   });
   expect(completedGroup).toMatchObject({
     key: completedStatus.id,
@@ -1525,7 +1525,7 @@ test('queryTable computes per-group and cross-group Leaf-First summaries in grou
   });
   expect(nestedStarted?.children.find((c) => c.key === 'high')).toMatchObject({
     count: 1,
-    summary: { totalCount: 1, estimateDaysSum: 10, estimateDaysCount: 1, dedupedParentCount: 0 },
+    summary: { totalCount: 1, estimateDaysSum: 5.5, estimateDaysCount: 1, dedupedParentCount: 0 },
   });
   expect(nestedStarted?.children.find((c) => c.key === 'normal')).toMatchObject({
     count: 1,

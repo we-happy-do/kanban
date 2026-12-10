@@ -45,6 +45,12 @@ export async function loadItemDetailPayload(actor: Extract<Actor, { kind: 'user'
     listItemLinks(actor, projectId, itemId),
   ]);
   const activeChildren = children.filter((child) => !child.archivedAt);
+  const estimateRolledUp = activeChildren.length > 0;
+  const rolledUpEstimateDays =
+    estimateRolledUp && activeChildren.some((child) => child.estimateDays !== null)
+      ? Math.round(activeChildren.reduce((sum, child) => sum + (child.estimateDays ?? 0), 0) * 100) / 100
+      : null;
+  const effectiveItem = estimateRolledUp ? { ...item, estimateDays: rolledUpEstimateDays } : item;
   const childProgress: ItemProgress | null =
     activeChildren.length > 0
       ? {
@@ -53,7 +59,8 @@ export async function loadItemDetailPayload(actor: Extract<Actor, { kind: 'user'
         }
       : null;
   return {
-    item,
+    item: effectiveItem,
+    estimateRolledUp,
     project,
     statuses,
     members,

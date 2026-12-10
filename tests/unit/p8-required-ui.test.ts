@@ -758,6 +758,7 @@ describe('P8 required-field UI helpers, components & lifecycle wiring', () => {
       parentNumber: null,
       parentArchived: false,
       blockedByCount: 0,
+      estimateRolledUp: false,
       depth: 0,
       childProgress: null,
       version: 1,
@@ -842,6 +843,7 @@ describe('P8 required-field UI helpers, components & lifecycle wiring', () => {
       parentNumber: null,
       parentArchived: false,
       blockedByCount: 0,
+      estimateRolledUp: false,
       depth: 0,
       childProgress: null,
       customFields: {},
@@ -944,6 +946,7 @@ describe('P8 required-field UI helpers, components & lifecycle wiring', () => {
         mode: 'page',
         initialDetail: {
           item: { ...sampleItem, description: '' },
+          estimateRolledUp: false,
           project: {
             ...sampleProject,
             requiredBuiltinFields: ['assignee', 'startDate', 'dueDate', 'estimateDays', 'description'],
