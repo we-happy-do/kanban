@@ -163,12 +163,11 @@ export async function listParentCandidates(
   };
 }
 
-export async function loadHierarchySummaries(
-  actor: Actor,
+/** Loads hierarchy summaries without repeating `requireProject` (caller must already verify read access). */
+export async function loadHierarchySummariesRaw(
   projectId: Id,
   itemIds: readonly Id[],
 ): Promise<Map<Id, HierarchySummary>> {
-  await requireProject(actor, projectId, 'read');
   const uniqueIds = [...new Set(itemIds)];
   if (uniqueIds.length === 0) return new Map();
   const validIds = parse(z.array(idSchema), uniqueIds);
@@ -220,6 +219,15 @@ export async function loadHierarchySummaries(
     });
   }
   return map;
+}
+
+export async function loadHierarchySummaries(
+  actor: Actor,
+  projectId: Id,
+  itemIds: readonly Id[],
+): Promise<Map<Id, HierarchySummary>> {
+  await requireProject(actor, projectId, 'read');
+  return loadHierarchySummariesRaw(projectId, itemIds);
 }
 
 export async function listItemChildren(actor: Actor, projectId: Id, itemId: Id): Promise<ChildItemSummary[]> {

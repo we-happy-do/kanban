@@ -297,6 +297,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
                 href,
                 workflow,
                 customFields,
+                itemTemplates,
               }}
               mutate={tableMutation.bind(null, projectId)}
               createItem={createItemAction}

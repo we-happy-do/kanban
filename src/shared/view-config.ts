@@ -46,6 +46,9 @@ const customFieldKeySchema: z.ZodType<CustomFieldColumnKey> = z.string().transfo
 const columnKeySchema: z.ZodType<ColumnKey> = z.union([z.enum(columnKeys), customFieldKeySchema]);
 const groupKeySchema: z.ZodType<GroupKey> = z.union([z.enum(groupKeys), customFieldKeySchema]);
 
+export const CUSTOM_FIELD_EMPTY_FILTER = '__empty__' as const;
+export type CustomFieldFilterValue = Id | typeof CUSTOM_FIELD_EMPTY_FILTER;
+
 export const filtersSchema = z.object({
   statusIds: z.array(idSchema).max(200).optional(),
   assignees: z
@@ -54,7 +57,9 @@ export const filtersSchema = z.object({
     .optional(),
   types: z.array(itemTypeSchema).max(3).optional(),
   priorities: z.array(prioritySchema).max(4).optional(),
-  customFields: z.record(idSchema, z.array(idSchema).max(200)).optional(),
+  customFields: z
+    .record(idSchema, z.array(z.union([idSchema, z.literal(CUSTOM_FIELD_EMPTY_FILTER)])).max(201))
+    .optional(),
 });
 
 const unique = (values: string[]) => new Set(values).size === values.length;
@@ -182,7 +187,7 @@ export function resolveEffectiveViewConfig(
   if (config.filters.priorities !== undefined) filters.priorities = config.filters.priorities;
 
   if (config.filters.customFields) {
-    const cleanedCustom: Record<Id, Id[]> = {};
+    const cleanedCustom: Record<Id, CustomFieldFilterValue[]> = {};
     for (const [rawFieldId, optionIds] of Object.entries(config.filters.customFields)) {
       const def = enabledById.get(rawFieldId.toLowerCase());
       if (!def || (def.fieldType !== 'single_select' && def.fieldType !== 'multi_select')) continue;

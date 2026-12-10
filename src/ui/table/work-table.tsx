@@ -3,22 +3,30 @@
 import { ChevronDown, ChevronRight, Pencil } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from 'react';
+import { useMemo, useState, useTransition, type ReactNode } from 'react';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/project';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import type { Id, ItemType, Scope } from '@/shared/contracts';
+import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { BulkUpdateOperation } from '@/server/work-items/commands';
 import type { CustomFieldDef, Iteration, Status } from '@/shared/work-item-types';
 import type { BuiltinColumnKey, ColumnKey, RowGroup, TableResult, TableRow, ViewConfig } from '@/server/views/queries';
 import { DatePicker } from '@/ui/date/date-picker';
-import { formatCustomFieldDisplay, parseCustomFieldKey } from '@/shared/view-config';
+import { parseCustomFieldKey } from '@/shared/view-config';
 import { isBlockedStatusTransition } from '@/shared/work-item-links';
 import { BlockedBadge } from '../workspace/blocked-badge';
+import { CreateItemDialog } from '../workspace/create-item-dialog';
 import { ItemTypeSelect } from '../workspace/item-type-select';
-import { MemberCombobox } from '../workspace/member-combobox';
 import { PrioritySelect } from '../workspace/priority-select';
+import {
+  buildQuickCreateFallbackPrefill,
+  commitInlineDateValue,
+  commitInlineEstimateValue,
+  createQuickCreateDialogBinding,
+  hasRequiredFields,
+  type QuickCreateFallbackState,
+} from '../workspace/required-field-helpers';
 import { StatusSelect } from '../workspace/status-select';
 import {
   allowedStatusOptions,
@@ -31,6 +39,10 @@ import { notifySuccess, notifyWarning } from '../workspace/toast';
 import type { TableMutation } from '@/actions/table';
 import { AssigneeCell, assigneeLabel } from './assignee-cell';
 import { columnLabels, priorityLabels, typeLabels } from './config';
+import { CustomFieldCell } from './custom-field-cell';
+import { QuickCreateRow } from './quick-create-row';
+import { TableBulkBar } from './table-bulk-bar';
+import { FlatSummaryFooter, GroupSummaryBadge, GroupedSummaryBar } from './table-summary-row';
 import { withQueryParams as link } from './toolbar-filters';
 
 type Props = {
@@ -40,6 +52,7 @@ type Props = {
   workflow?: ProjectWorkflowConfig;
   members: ProjectMember[];
   customFields?: CustomFieldDef[];
+  itemTemplates?: ProjectItemTemplatesMap;
   iterations: Iteration[];
   config: ViewConfig;
   result: TableResult;
@@ -58,6 +71,7 @@ export function WorkTable({
   workflow,
   members,
   customFields = [],
+  itemTemplates,
   iterations,
   config,
   result,
@@ -164,6 +178,8 @@ export function WorkTable({
   };
   const activeMembers = useMemo(() => members.filter((member) => member.active), [members]);
   const allowQuickCreate = !locked && canCreate && !!createItem;
+  const hasAnyRequired = hasRequiredFields(project, customFields);
+  const [quickCreateFallback, setQuickCreateFallback] = useState<QuickCreateFallbackState | null>(null);
   const enabledStatuses = new Map(statuses.filter((s) => s.enabled).map((s) => [s.id, s]));
   const customFieldById = new Map(customFields.map((field) => [field.id, field]));
   const getColumnLabel = (c: ColumnKey): string => {
@@ -177,6 +193,18 @@ export function WorkTable({
     const trimmed = title.trim();
     if (!trimmed) {
       setError({ text: '标题不能为空。' });
+      return;
+    }
+    if (hasAnyRequired) {
+      setError(null);
+      setQuickCreateFallback({
+        prefill: buildQuickCreateFallbackPrefill({
+          title: trimmed,
+          status,
+          filterTypes: config.filters.types,
+        }),
+        onDone: clear,
+      });
       return;
     }
     start(async () => {
@@ -212,131 +240,18 @@ export function WorkTable({
     if (customFieldId) {
       const def = customFieldById.get(customFieldId);
       if (!def) return null;
-      const rawValue = row.customFields?.[customFieldId];
-      if (locked || !def.enabled) {
-        const display = formatCustomFieldDisplay(def, rawValue);
-        return <span className="work-cf-readonly">{display || '—'}</span>;
-      }
-      if (def.fieldType === 'single_select') {
-        const currentValue = typeof rawValue === 'string' ? rawValue : '';
-        const visibleOptions = def.options.filter((opt) => opt.enabled || opt.id === currentValue);
-        const currentOption = visibleOptions.find((opt) => opt.id === currentValue);
-        return (
-          <Select
-            value={currentValue || '__empty__'}
-            disabled={pending}
-            onValueChange={(next) => {
-              if (next === null) return;
-              const nextValue = next === '__empty__' ? null : next;
-              if ((nextValue ?? '') === currentValue) return;
-              run(
-                {
-                  kind: 'edit',
-                  id: row.id,
-                  version: row.version,
-                  patch: { customFields: { [def.id]: nextValue } },
-                },
-                row,
-              );
-            }}
-          >
-            <SelectTrigger aria-label={`${def.name} ${short}`} className="h-7 min-w-[5.5rem] px-2 text-xs">
-              {currentOption ? `${currentOption.label}${currentOption.enabled ? '' : '（已停用）'}` : '—'}
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__empty__">—</SelectItem>
-              {visibleOptions.map((opt) => (
-                <SelectItem key={opt.id} value={opt.id} disabled={!opt.enabled}>
-                  {opt.label}
-                  {!opt.enabled ? '（已停用）' : ''}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        );
-      }
-      if (def.fieldType === 'number') {
-        const currentText = typeof rawValue === 'number' ? String(rawValue) : '';
-        const commitNumber = (element: HTMLInputElement) => {
-          if (element.validity.badInput) {
-            element.value = currentText;
-            return;
-          }
-          const trimmed = element.value.trim();
-          if (trimmed === '') {
-            if (rawValue === undefined) return;
-            run(
-              {
-                kind: 'edit',
-                id: row.id,
-                version: row.version,
-                patch: { customFields: { [def.id]: null } },
-              },
-              row,
-              {
-                reset: () => {
-                  element.value = currentText;
-                },
-              },
-            );
-            return;
-          }
-          const parsed = Number(trimmed);
-          if (!Number.isFinite(parsed)) {
-            element.value = currentText;
-            return;
-          }
-          if (parsed === rawValue) return;
-          run(
-            {
-              kind: 'edit',
-              id: row.id,
-              version: row.version,
-              patch: { customFields: { [def.id]: parsed } },
-            },
-            row,
-            {
-              reset: () => {
-                element.value = currentText;
-              },
-            },
-          );
-        };
-        return (
-          <input
-            type="number"
-            step="any"
-            className="work-cell-number-input"
-            aria-label={`${def.name} ${short}`}
-            defaultValue={currentText}
-            disabled={pending}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                event.currentTarget.blur();
-              } else if (event.key === 'Escape') {
-                event.preventDefault();
-                event.currentTarget.value = currentText;
-                event.currentTarget.blur();
-              }
-            }}
-            onBlur={(event) => commitNumber(event.currentTarget)}
-          />
-        );
-      }
-      const selectedIds = Array.isArray(rawValue) ? rawValue : [];
-      const chips = selectedIds
-        .map((id) => def.options.find((opt) => opt.id === id))
-        .filter((opt): opt is NonNullable<typeof opt> => Boolean(opt));
-      if (chips.length === 0) return <span className="work-cf-readonly">—</span>;
       return (
-        <div className="work-cf-chips">
-          {chips.map((opt) => (
-            <span key={opt.id} className="work-cf-chip">
-              {opt.label}
-            </span>
-          ))}
-        </div>
+        <CustomFieldCell
+          def={def}
+          row={row}
+          short={short}
+          locked={locked}
+          pending={pending}
+          onCommitPatch={(patch, callbacks) =>
+            run({ kind: 'edit', id: row.id, version: row.version, patch }, row, callbacks)
+          }
+          onError={(text) => setError({ text, id: row.id })}
+        />
       );
     }
     switch (column) {
@@ -488,6 +403,7 @@ export function WorkTable({
           <AssigneeCell
             assignee={row}
             activeMembers={activeMembers}
+            includeUnassigned={!project.requiredBuiltinFields.includes('assignee')}
             pending={pending}
             change={(assigneeId) => run({ kind: 'edit', id: row.id, version: row.version, patch: { assigneeId } }, row)}
           />
@@ -544,13 +460,19 @@ export function WorkTable({
             compact
             ariaLabel={column === 'startDate' ? `计划开始 ${short}` : '截止日期'}
             value={current ?? ''}
+            required={project.requiredBuiltinFields.includes(column)}
             disabled={pending}
-            onCommit={(nextValue) => {
-              const normalized = nextValue || null;
-              if (normalized !== current) {
-                run({ kind: 'edit', id: row.id, version: row.version, patch: { [column]: normalized } }, row);
-              }
-            }}
+            onCommit={(nextValue) =>
+              commitInlineDateValue({
+                nextValue,
+                previousValue: current,
+                isRequired: project.requiredBuiltinFields.includes(column),
+                fieldLabel: column === 'startDate' ? '计划开始' : '截止日期',
+                onBlocked: (text) => setError({ text, id: row.id }),
+                onCommit: (normalized) =>
+                  run({ kind: 'edit', id: row.id, version: row.version, patch: { [column]: normalized } }, row),
+              })
+            }
           />
         );
       }
@@ -563,35 +485,23 @@ export function WorkTable({
           );
         }
         const currentText = row.estimateDays === null ? '' : String(row.estimateDays);
-        const commitEstimate = (element: HTMLInputElement) => {
-          if (element.validity.badInput) {
-            element.value = currentText;
-            setError({ text: '预估人天格式无效，请输入 0–999 的数字（最多两位小数）。', id: row.id });
-            return;
-          }
-          const trimmed = element.value.trim();
-          if (trimmed === '') {
-            if (row.estimateDays === null) return;
-            run({ kind: 'edit', id: row.id, version: row.version, patch: { estimateDays: null } }, row, {
-              reset: () => {
-                element.value = currentText;
-              },
-            });
-            return;
-          }
-          const parsed = Number(trimmed);
-          if (!Number.isFinite(parsed) || parsed < 0 || parsed > 999 || Math.round(parsed * 100) / 100 !== parsed) {
-            element.value = currentText;
-            setError({ text: '预估人天须在 0–999 之间且最多两位小数。', id: row.id });
-            return;
-          }
-          if (parsed === row.estimateDays) return;
-          run({ kind: 'edit', id: row.id, version: row.version, patch: { estimateDays: parsed } }, row, {
-            reset: () => {
+        const commitEstimate = (element: HTMLInputElement) =>
+          commitInlineEstimateValue({
+            rawValue: element.value,
+            badInput: element.validity.badInput,
+            previousValue: row.estimateDays,
+            isRequired: project.requiredBuiltinFields.includes('estimateDays'),
+            resetInput: () => {
               element.value = currentText;
             },
+            onError: (text) => setError({ text, id: row.id }),
+            onCommit: (nextValue) =>
+              run({ kind: 'edit', id: row.id, version: row.version, patch: { estimateDays: nextValue } }, row, {
+                reset: () => {
+                  element.value = currentText;
+                },
+              }),
           });
-        };
         return (
           <input
             type="number"
@@ -621,7 +531,7 @@ export function WorkTable({
     }
   }
 
-  function rows(items: TableRow[]) {
+  function rows(items: TableRow[], footer?: ReactNode) {
     const parentsWithChildren = new Set<Id>();
     for (const item of items) {
       if (item.depth === 1 && item.parentId) parentsWithChildren.add(item.parentId);
@@ -701,6 +611,7 @@ export function WorkTable({
               );
             })}
           </tbody>
+          {footer}
         </table>
       </div>
     );
@@ -712,6 +623,7 @@ export function WorkTable({
       <details open key={g.key} className="work-group" data-group-level={level}>
         <summary>
           {g.label}（{g.count}）
+          <GroupSummaryBadge summary={g.summary} />
         </summary>
         {g.children.length ? groups(g.children, level + 1) : rows(g.rows)}
         {allowQuickCreate && isTopStatusGroup && enabledStatuses.has(g.key) && (
@@ -786,102 +698,30 @@ export function WorkTable({
         </DialogContent>
       </Dialog>
       {!locked && picked.length > 0 && (
-        <div role="region" aria-label="批量操作" className="ws-bulk-bar">
-          <span className="ws-bulk-count">已选 {picked.length} 项</span>
-          <StatusSelect
-            compact
-            statuses={statuses.filter((s) => s.enabled)}
-            value=""
-            ariaLabel="批量改状态"
-            placeholder="批量改状态"
-            disabled={pending}
-            className="w-auto min-w-[7.5rem]"
-            onValueChange={(statusId) => {
-              if (!statusId) return;
-              runBulkUpdate({ kind: 'status', statusId });
-            }}
-          />
-          <MemberCombobox
-            compact
-            members={activeMembers}
-            value={null}
-            ariaLabel="批量改负责人"
-            placeholder="批量改负责人"
-            includeUnassigned
-            disabled={pending}
-            className="w-auto min-w-[8rem]"
-            onValueChange={(assigneeId) => runBulkUpdate({ kind: 'assignee', assigneeId })}
-          />
-          <PrioritySelect
-            compact
-            value=""
-            ariaLabel="批量改优先级"
-            placeholder="批量改优先级"
-            disabled={pending}
-            className="w-auto min-w-[7.5rem]"
-            onValueChange={(priority) => runBulkUpdate({ kind: 'priority', priority })}
-          />
-          {options.length > 0 && (
-            <span className="ws-bulk-move">
-              <span className="ws-bulk-target">
-                <span>迁移到</span>
-                <Select
-                  value={target || null}
-                  disabled={pending}
-                  onValueChange={(next) => {
-                    if (next === null) return;
-                    setTarget(next);
-                  }}
-                >
-                  <SelectTrigger aria-label="迁移到" className="h-7 w-auto min-w-[7.5rem] px-2 text-xs">
-                    {target ? (options.find((i) => i.id === target)?.name ?? '选择范围') : '选择范围'}
-                  </SelectTrigger>
-                  <SelectContent>
-                    {options.map((i) => (
-                      <SelectItem key={i.id} value={i.id}>
-                        {i.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </span>
-              <button
-                type="button"
-                className="ws-btn ws-btn-primary ws-btn-sm"
-                disabled={pending || !target || !picked.length}
-                onClick={() =>
-                  run({
-                    kind: 'move',
-                    ids: picked,
-                    source: scope,
-                    target: target === 'backlog' ? { kind: 'backlog' } : { kind: 'iteration', iterationId: target },
-                  })
-                }
-              >
-                迁移选中项
-              </button>
-            </span>
-          )}
-          <button
-            type="button"
-            className="ws-btn ws-btn-sm ws-bulk-archive"
-            disabled={pending || !picked.length}
-            onClick={() => runBulkUpdate({ kind: 'archive' })}
-          >
-            批量归档
-          </button>
-          <button
-            type="button"
-            className="ws-btn ws-btn-sm ws-bulk-clear"
-            disabled={pending}
-            onClick={() => {
-              select([]);
-              setTarget('');
-            }}
-          >
-            取消选择
-          </button>
-        </div>
+        <TableBulkBar
+          pickedCount={picked.length}
+          statuses={statuses}
+          activeMembers={activeMembers}
+          includeUnassigned={!project.requiredBuiltinFields.includes('assignee')}
+          customFields={customFields}
+          scopeOptions={options}
+          target={target}
+          pending={pending}
+          onTargetChange={setTarget}
+          onBulkUpdate={runBulkUpdate}
+          onMove={() =>
+            run({
+              kind: 'move',
+              ids: picked,
+              source: scope,
+              target: target === 'backlog' ? { kind: 'backlog' } : { kind: 'iteration', iterationId: target },
+            })
+          }
+          onClearSelection={() => {
+            select([]);
+            setTarget('');
+          }}
+        />
       )}
 
       {error && (
@@ -914,6 +754,7 @@ export function WorkTable({
       ) : result.kind === 'grouped' ? (
         <>
           {groups(result.groups, 1)}
+          {result.summary.totalCount > 0 && <GroupedSummaryBar summary={result.summary} />}
           {allowQuickCreate && config.groupBy[0] !== 'status' && (
             <QuickCreateRow
               disabled={pending}
@@ -923,7 +764,17 @@ export function WorkTable({
         </>
       ) : (
         <>
-          {rows(result.items)}
+          {rows(
+            result.items,
+            result.summary.totalCount > 0 ? (
+              <FlatSummaryFooter
+                summary={result.summary}
+                columns={columns}
+                titlePinned={config.titlePinned}
+                locked={locked}
+              />
+            ) : undefined,
+          )}
           {allowQuickCreate && (
             <QuickCreateRow
               disabled={pending}
@@ -940,53 +791,20 @@ export function WorkTable({
           </Link>
         </p>
       )}
-    </section>
-  );
-}
-
-function QuickCreateRow({
-  groupLabel,
-  disabled,
-  onSubmit,
-}: {
-  groupLabel?: string;
-  disabled: boolean;
-  onSubmit: (title: string, clear: () => void) => void;
-}) {
-  const [title, setTitle] = useState('');
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    onSubmit(title, () => setTitle(''));
-  }
-
-  return (
-    <form className="work-quick-create" onSubmit={handleSubmit}>
-      <input
-        ref={inputRef}
-        type="text"
-        className="work-quick-create-input"
-        aria-label={groupLabel ? `快速新建工作项（${groupLabel}）` : '快速新建工作项'}
-        placeholder="+ 快速新建工作项，回车保存..."
-        maxLength={240}
-        value={title}
-        disabled={disabled}
-        onChange={(event) => setTitle(event.currentTarget.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.preventDefault();
-            setTitle('');
-            inputRef.current?.blur();
-          }
-        }}
-      />
-      {title.trim().length > 0 && (
-        <button type="submit" className="ws-btn ws-btn-primary ws-btn-xs" disabled={disabled}>
-          创建
-        </button>
+      {allowQuickCreate && createItem && (
+        <CreateItemDialog
+          hideTrigger
+          project={project}
+          statuses={statuses}
+          workflow={workflow}
+          members={members}
+          customFields={customFields}
+          itemTemplates={itemTemplates}
+          createAction={createItem}
+          {...createQuickCreateDialogBinding(quickCreateFallback, setQuickCreateFallback)}
+        />
       )}
-    </form>
+    </section>
   );
 }
 

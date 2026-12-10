@@ -11,6 +11,7 @@ import {
   insertTextAtSelection,
   uploadItemAttachment,
 } from './attachment-upload';
+import { RequiredMark } from '@/ui/workspace/required-field-helpers';
 import { SafeMarkdown } from './safe-markdown';
 
 type Props = {
@@ -21,6 +22,7 @@ type Props = {
   description: string;
   preview: boolean;
   disabled: boolean;
+  required?: boolean;
   onPreviewChange: (preview: boolean) => void;
   onChange: (next: string) => void;
   onApplyDescription: (transform: (current: string) => string) => void;
@@ -39,6 +41,7 @@ export function DescriptionField({
   description,
   preview,
   disabled,
+  required = false,
   onPreviewChange,
   onChange,
   onApplyDescription,
@@ -135,6 +138,7 @@ export function DescriptionField({
       <div className="item-description-header">
         <label id={`${descId}-label`} className="app-label" htmlFor={preview ? undefined : descId}>
           详情描述
+          {required && <RequiredMark />}
         </label>
         <div className="item-description-toggle" role="group" aria-label="描述显示模式">
           <button type="button" aria-pressed={!preview} onClick={() => onPreviewChange(false)}>
@@ -177,6 +181,7 @@ export function DescriptionField({
           onDrop={handleDrop}
           rows={mode === 'drawer' ? 8 : 10}
           maxLength={50_000}
+          aria-required={required || undefined}
           placeholder="输入工作项详情描述、背景说明或验收标准（支持粘贴或拖入截图）..."
           disabled={disabled}
         />

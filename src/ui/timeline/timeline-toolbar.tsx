@@ -421,6 +421,7 @@ export function TimelineToolbar({
             statuses={statuses}
             workflow={workflow}
             members={members}
+            customFields={customFields}
             itemTemplates={itemTemplates}
             createAction={createItem}
           />

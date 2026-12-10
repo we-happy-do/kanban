@@ -6,6 +6,7 @@ import { archiveItem, editItem, restoreItem } from '@/server/work-items/commands
 import { loadItemDetailPayload, type ItemDetailPayload } from '@/server/work-items/detail';
 import { updateMyTaskStatus } from '@/server/work-items/my-tasks';
 import type { WorkItem, WorkItemEditPatch } from '@/server/work-items/types';
+import { isParentOnlyEditPatch } from '@/shared/work-item-types';
 import { withProtectedAction } from './session';
 
 const statusErrorText: Record<ErrorCode, string> = {
@@ -73,8 +74,10 @@ export async function saveMyTaskDetailAction(
 ): Promise<{ ok: true; item: WorkItem } | { ok: false; error: string }> {
   return withProtectedAction(
     async (actor) => {
-      if (!raw || typeof raw !== 'object') throw new DomainError('invalid');
-      const item = await editItem(actor, projectId, itemId, version, raw);
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new DomainError('invalid');
+      const item = await editItem(actor, projectId, itemId, version, raw, {
+        enforceRequired: !isParentOnlyEditPatch(raw),
+      });
       revalidatePath('/my-tasks');
       revalidatePath(`/projects/${projectId}`);
       revalidatePath(`/projects/${projectId}/items/${itemId}`);

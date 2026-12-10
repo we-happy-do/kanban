@@ -458,6 +458,7 @@ describe('Group 4: view-config & quick-filters invariants', () => {
                         showInTable: meta[idx].showInTable,
                         showInBoard: false,
                         enabled: idx < enabledCount,
+                        required: false,
                       })),
                     );
 

@@ -35,7 +35,8 @@ import {
   setIterationArchived,
   setStatusEnabled,
 } from '@/server/work-items/settings';
-import { fieldsSchema, type WorkItem, type WorkItemEditPatch } from '@/server/work-items/types';
+import { fieldsSchema, type CustomFieldPatch, type WorkItem, type WorkItemEditPatch } from '@/server/work-items/types';
+import { isParentOnlyEditPatch } from '@/shared/work-item-types';
 import { withProtectedAction, withProtectedForm } from './session';
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? '');
@@ -64,6 +65,8 @@ export type CreateItemInlineInput = {
   startDate?: string | null;
   dueDate?: string | null;
   estimateDays?: number | null;
+  parentId?: Id | null;
+  customFields?: CustomFieldPatch;
 };
 
 export type CreateItemInlineResult =
@@ -118,12 +121,15 @@ export async function createItemInline(
         ...(raw.startDate !== undefined ? { startDate: raw.startDate || null } : {}),
         ...(raw.dueDate !== undefined ? { dueDate: raw.dueDate || null } : {}),
         ...(estimateDays !== undefined ? { estimateDays } : {}),
+        ...(raw.parentId !== undefined ? { parentId: raw.parentId || null } : {}),
+        ...(raw.customFields !== undefined ? { customFields: raw.customFields } : {}),
       });
       revalidatePath(`/projects/${projectId}`);
+      if (item.parentId) revalidatePath(itemUrl(projectId, item.parentId));
       return { ok: true, item: { id: item.id, number: item.number, title: item.title } };
     },
     (error) => {
-      if (error.code === 'invalid' && error.message !== error.code) {
+      if ((error.code === 'invalid' || error.code === 'conflict') && error.message !== error.code) {
         return { ok: false, error: error.message };
       }
       return { ok: false, error: createItemErrorText[error.code] };
@@ -199,8 +205,10 @@ export async function saveItemInlineAction(
 ): Promise<{ ok: true; item: WorkItem } | { ok: false; error: string }> {
   return withProtectedAction(
     async (actor) => {
-      if (!raw || typeof raw !== 'object') throw new DomainError('invalid');
-      const item = await editItem(actor, projectId, itemId, version, raw);
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new DomainError('invalid');
+      const item = await editItem(actor, projectId, itemId, version, raw, {
+        enforceRequired: !isParentOnlyEditPatch(raw),
+      });
       revalidatePath(`/projects/${projectId}`);
       revalidatePath(itemUrl(projectId, itemId));
       return { ok: true, item };

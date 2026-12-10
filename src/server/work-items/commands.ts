@@ -9,7 +9,6 @@ import {
   DomainError,
   idSchema,
   parse,
-  prioritySchema,
   scopeSchema,
 } from '@/shared/contracts';
 import { db } from '../db';
@@ -17,9 +16,13 @@ import { requireProject, withProjectWriteTx } from '../projects/access';
 import { getItemDescriptionTemplateInTx } from '../projects/item-templates';
 import { appendEvents, type EventKind } from './events';
 import { applyCustomFieldPatchInTx } from './custom-fields';
+import * as cfMutations from './custom-field-mutations';
 import { assertParentLinkAllowed } from './hierarchy';
 import { requireScope } from './settings';
 import {
+  bulkUpdateOperationSchema,
+  bulkUpdateSchema,
+  bulkUpdateVersionsSchema,
   createItemSchema,
   editItemPatchSchema,
   sameScope,
@@ -28,11 +31,15 @@ import {
   versionSchema,
   workItemFrom,
   workItemSelect,
+  type BulkUpdateOperation,
+  type CustomFieldPatch,
   type WorkItem,
   type WorkItemEditPatch,
   type WorkItemFields,
   type WorkItemRow,
 } from './types';
+
+export { bulkUpdateOperationSchema, bulkUpdateVersionsSchema, type BulkUpdateOperation };
 
 type Queryer = Pick<typeof db, 'query'>;
 async function readItem(sql: Queryer, projectId: Id, id: Id, lock = false): Promise<WorkItem> {
@@ -122,7 +129,7 @@ function assertDateOrder(startDate: string | null, dueDate: string | null) {
 export async function createItem(
   actor: Actor,
   projectId: Id,
-  raw: Partial<WorkItemFields> & { title: string; scope: Scope; parentId?: Id | null },
+  raw: Partial<WorkItemFields> & { title: string; scope: Scope; parentId?: Id | null; customFields?: CustomFieldPatch },
 ): Promise<WorkItem> {
   const input = parse(createItemSchema, raw);
   return withProjectWriteTx(actor, projectId, 'write', async (client) => {
@@ -165,6 +172,11 @@ export async function createItem(
       ],
     );
     const after = await readItem(client, projectId, id);
+    const cfPatch = input.parentId
+      ? await cfMutations.inheritParentRequiredCustomFieldsInTx(client, projectId, input.parentId, input.customFields)
+      : input.customFields;
+    if (cfPatch && Object.keys(cfPatch).length > 0) await applyCustomFieldPatchInTx(client, projectId, id, cfPatch);
+    await cfMutations.assertAllRequiredFieldsPresentInTx(client, projectId, id, after);
     await appendEvents(client, actor, null, after, ['created']);
     return after;
   });
@@ -189,10 +201,15 @@ export async function editItem(
   id: Id,
   version: number,
   rawPatch: WorkItemEditPatch,
+  options?: { enforceRequired?: boolean },
 ): Promise<WorkItem> {
   const patch = parse(editItemPatchSchema, rawPatch);
   return withProjectWriteTx(actor, projectId, 'write', async (client) => {
     const before = await readLockedVersionedItem(client, projectId, id, version, false);
+    if (!options?.enforceRequired) {
+      const req = await cfMutations.readRequiredBuiltinFieldsInTx(client, projectId);
+      cfMutations.assertNoRequiredBuiltinCleared(req, patch);
+    }
     const set = <K extends keyof WorkItemFields>(field: K): WorkItemFields[K] =>
       patch[field] === undefined ? before[field] : (patch[field] as WorkItemFields[K]);
     const parentId = patch.parentId === undefined ? before.parentId : patch.parentId;
@@ -209,7 +226,8 @@ export async function editItem(
       type = set('type'),
       startDate = set('startDate'),
       dueDate = set('dueDate'),
-      estimateDays = set('estimateDays');
+      estimateDays = set('estimateDays'),
+      description = set('description');
     assertDateOrder(startDate, dueDate);
     if (statusId !== before.statusId || type !== before.type) await enabledStatus(client, projectId, type, statusId);
     if (statusId !== before.statusId && type === before.type)
@@ -220,6 +238,9 @@ export async function editItem(
     const customFieldsChanged = patch.customFields
       ? await applyCustomFieldPatchInTx(client, projectId, id, patch.customFields)
       : false;
+    const nextBuiltin = { assigneeId, startDate, dueDate, estimateDays, description };
+    if (options?.enforceRequired)
+      await cfMutations.assertAllRequiredFieldsPresentInTx(client, projectId, id, nextBuiltin);
     if (!builtinChanged && !customFieldsChanged) return before;
     await client.query(
       `update work_items set title=$3,description=$4,type=$5,status_id=$6,assignee_id=$7,priority=$8,start_date=$9,due_date=$10,estimate_days=$11,parent_id=$12,version=version+1
@@ -228,7 +249,7 @@ export async function editItem(
         projectId,
         id,
         set('title'),
-        set('description'),
+        description,
         type,
         statusId,
         assigneeId,
@@ -358,29 +379,6 @@ export async function moveItems(
   });
 }
 
-export const bulkUpdateOperationSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('status'), statusId: idSchema }),
-  z.object({ kind: z.literal('assignee'), assigneeId: idSchema.nullable() }),
-  z.object({ kind: z.literal('priority'), priority: prioritySchema }),
-  z.object({ kind: z.literal('archive') }),
-]);
-export type BulkUpdateOperation = z.infer<typeof bulkUpdateOperationSchema>;
-
-export const bulkUpdateVersionsSchema = z.record(idSchema, versionSchema);
-
-const bulkUpdateSchema = z
-  .object({
-    ids: z.array(idSchema).min(1).max(1000),
-    versions: bulkUpdateVersionsSchema.optional(),
-    operation: bulkUpdateOperationSchema,
-  })
-  .refine(
-    (x) =>
-      new Set(x.ids).size === x.ids.length &&
-      (!x.versions ||
-        (Object.keys(x.versions).length === x.ids.length && x.ids.every((id) => Object.hasOwn(x.versions!, id)))),
-  );
-
 export async function bulkUpdateItems(
   actor: Actor,
   projectId: Id,
@@ -401,6 +399,24 @@ export async function bulkUpdateItems(
     if (items.some((w) => w.archivedAt)) throw new DomainError('conflict');
     if (versions && items.some((w) => !Object.hasOwn(versions, w.id) || w.version !== versions[w.id])) {
       throw new DomainError('conflict', '所选工作项已被其他人修改，请刷新后重试');
+    }
+    if (operation.kind === 'custom_field') {
+      const changedIds = await cfMutations.applyBulkCustomFieldInTx(
+        client,
+        projectId,
+        items.map((item) => item.id),
+        operation,
+      );
+      if (changedIds.length === 0) return { updated: 0 };
+      await client.query('update work_items set version=version+1 where project_id=$1 and id=any($2::uuid[])', [
+        projectId,
+        changedIds,
+      ]);
+      return { updated: changedIds.length };
+    }
+    if (operation.kind === 'assignee' && !operation.assigneeId) {
+      if ((await cfMutations.readRequiredBuiltinFieldsInTx(client, projectId)).includes('assignee'))
+        throw new DomainError('invalid', '必填字段「负责人」不能为空');
     }
 
     if (operation.kind === 'status') {
@@ -429,41 +445,30 @@ export async function bulkUpdateItems(
     if (changed.length === 0) return { updated: 0 };
 
     const changedIds = changed.map((item) => item.id);
-    switch (operation.kind) {
-      case 'status':
-        await client.query(
-          'update work_items set status_id=$3,version=version+1 where project_id=$1 and id=any($2::uuid[])',
-          [projectId, changedIds, operation.statusId],
-        );
-        break;
-      case 'assignee':
-        await client.query(
-          'update work_items set assignee_id=$3,version=version+1 where project_id=$1 and id=any($2::uuid[])',
-          [projectId, changedIds, operation.assigneeId],
-        );
-        break;
-      case 'priority':
-        await client.query(
-          'update work_items set priority=$3,version=version+1 where project_id=$1 and id=any($2::uuid[])',
-          [projectId, changedIds, operation.priority],
-        );
-        break;
-      case 'archive':
-        await client.query(
-          'update work_items set archived_at=clock_timestamp(),version=version+1 where project_id=$1 and id=any($2::uuid[])',
-          [projectId, changedIds],
-        );
-        break;
+    const colValue: Record<Exclude<BulkUpdateOperation['kind'], 'archive' | 'custom_field'>, [string, unknown]> = {
+      status: ['status_id', operation.kind === 'status' ? operation.statusId : null],
+      assignee: ['assignee_id', operation.kind === 'assignee' ? operation.assigneeId : null],
+      priority: ['priority', operation.kind === 'priority' ? operation.priority : null],
+    };
+    if (operation.kind === 'archive') {
+      await client.query(
+        'update work_items set archived_at=clock_timestamp(),version=version+1 where project_id=$1 and id=any($2::uuid[])',
+        [projectId, changedIds],
+      );
+    } else {
+      const [col, val] = colValue[operation.kind];
+      await client.query(
+        `update work_items set ${col}=$3,version=version+1 where project_id=$1 and id=any($2::uuid[])`,
+        [projectId, changedIds, val],
+      );
     }
 
     const eventKind: EventKind | null =
-      operation.kind === 'status'
-        ? 'status'
-        : operation.kind === 'assignee'
-          ? 'assignee'
-          : operation.kind === 'archive'
-            ? 'archived'
-            : null;
+      operation.kind === 'status' || operation.kind === 'assignee'
+        ? operation.kind
+        : operation.kind === 'archive'
+          ? 'archived'
+          : null;
     if (eventKind) {
       const { rows: afterRows } = await client.query<WorkItemRow>(
         `select ${workItemSelect} from ${workItemFrom} where w.project_id=$1 and w.id=any($2::uuid[]) order by w.id`,

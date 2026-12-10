@@ -131,7 +131,15 @@ describe('timeline UI components & optimistic schedule rollback (Review Focus #5
     });
 
     const commonProps = {
-      project: { id: PROJECT_ID, code: 'DEV', name: '核心平台', description: '', color: null, archivedAt: null },
+      project: {
+        id: PROJECT_ID,
+        code: 'DEV',
+        name: '核心平台',
+        description: '',
+        color: null,
+        archivedAt: null,
+        requiredBuiltinFields: [],
+      },
       iteration: { id: ITER_ID, name: 'Sprint 1', startsOn: '2026-12-01', endsOn: '2026-12-14', archivedAt: null },
       result: {
         items: [parent, child, downstream, unscheduled],

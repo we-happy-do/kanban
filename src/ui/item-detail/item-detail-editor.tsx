@@ -6,12 +6,17 @@ import type { ItemDetailPayload } from '@/actions/project';
 import type { Id, ItemType, Priority } from '@/shared/contracts';
 import { buildAttachmentUrl, type WorkItemAttachment } from '@/shared/attachments';
 import { isBlockedStatusTransition, type WorkItemLinkItem } from '@/shared/work-item-links';
-import type { CustomFieldValue, WorkItem, WorkItemEditPatch } from '@/shared/work-item-types';
+import type { BuiltinRequiredFieldKey, CustomFieldValue, WorkItem, WorkItemEditPatch } from '@/shared/work-item-types';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
 import { DatePicker } from '@/ui/date/date-picker';
 import { ItemTypeSelect } from '@/ui/workspace/item-type-select';
 import { MemberCombobox } from '@/ui/workspace/member-combobox';
 import { PrioritySelect } from '@/ui/workspace/priority-select';
+import {
+  RequiredMark,
+  findMissingRequiredFieldLabels,
+  parseEstimateDaysValue,
+} from '@/ui/workspace/required-field-helpers';
 import { StatusSelect } from '@/ui/workspace/status-select';
 import { allowedStatusOptions, pickRemappedStatus } from '@/shared/workflow-helpers';
 import { resolveStatusColor } from '@/ui/workspace/status-colors';
@@ -102,6 +107,7 @@ export function ItemDetailEditor({
   const visibleCustomFields = customFields.filter(
     (field) => field.enabled || savedCustomValues[field.id] !== undefined,
   );
+  const isRequiredBuiltin = (key: BuiltinRequiredFieldKey) => project.requiredBuiltinFields.includes(key);
 
   const description = draft ?? item.description;
   const attachments =
@@ -265,16 +271,36 @@ export function ItemDetailEditor({
     }
     const customPatch = customResult.patch;
 
-    const rawEstimate = String(form.get('estimateDays') ?? '').trim();
-    let estimateDays: number | null = null;
-    if (rawEstimate !== '') {
-      const parsed = Number(rawEstimate);
-      if (!Number.isFinite(parsed)) {
-        setError('预估人天请输入有效数字。');
-        setSavedNotice(null);
-        return;
-      }
-      estimateDays = parsed;
+    const estimateInput = event.currentTarget.elements.namedItem('estimateDays') as HTMLInputElement | null;
+    const estimateResult = parseEstimateDaysValue(
+      String(form.get('estimateDays') ?? ''),
+      estimateInput?.validity.badInput,
+    );
+    if (!estimateResult.ok) {
+      setError(estimateResult.error);
+      setSavedNotice(null);
+      return;
+    }
+
+    const startDate = String(form.get('startDate') ?? '') || null;
+    const dueDate = String(form.get('dueDate') ?? '') || null;
+    const missing = findMissingRequiredFieldLabels({
+      requiredBuiltinFields: project.requiredBuiltinFields,
+      builtinValues: {
+        assigneeId: selectedAssigneeId,
+        startDate,
+        dueDate,
+        estimateDays: estimateResult.value,
+        description,
+      },
+      customFields,
+      resolveCustomFieldValue: (field) =>
+        Object.hasOwn(customPatch, field.id) ? customPatch[field.id] : savedCustomValues[field.id],
+    });
+    if (missing.length > 0) {
+      setError(`请填写必填字段：${missing.join('、')}`);
+      setSavedNotice(null);
+      return;
     }
 
     const patch: WorkItemEditPatch = {
@@ -284,9 +310,9 @@ export function ItemDetailEditor({
       assigneeId: selectedAssigneeId,
       type: selected.type,
       priority: selectedPriority,
-      startDate: String(form.get('startDate') ?? '') || null,
-      dueDate: String(form.get('dueDate') ?? '') || null,
-      estimateDays,
+      startDate,
+      dueDate,
+      estimateDays: estimateResult.value,
       ...(Object.keys(customPatch).length > 0 ? { customFields: customPatch } : {}),
     };
 
@@ -368,9 +394,15 @@ export function ItemDetailEditor({
     <>
       <HierarchySection
         mode={mode}
+        project={project}
         projectId={project.id}
         projectCode={project.code}
         item={item}
+        statuses={statuses}
+        workflow={workflow}
+        members={members}
+        customFields={customFields}
+        customFieldValues={savedCustomValues}
         iterations={iterations}
         parent={initialDetail.parent}
         childrenItems={initialDetail.children}
@@ -625,6 +657,7 @@ export function ItemDetailEditor({
             <form
               id={editFormId}
               key={`edit-${item.id}:${item.version}`}
+              noValidate
               onSubmit={handleSave}
               className="app-card item-detail-main max-[900px]:-order-3"
             >
@@ -657,6 +690,7 @@ export function ItemDetailEditor({
                   description={description}
                   preview={preview}
                   disabled={pending}
+                  required={isRequiredBuiltin('description')}
                   onPreviewChange={setPreview}
                   onChange={setDraft}
                   onApplyDescription={(transform) => setDraft((prev) => transform(prev ?? item.description))}
@@ -705,6 +739,7 @@ export function ItemDetailEditor({
                 <div className="app-field">
                   <label className="app-label" htmlFor={assigneeId}>
                     负责人
+                    {isRequiredBuiltin('assignee') && <RequiredMark />}
                   </label>
                   <MemberCombobox
                     id={assigneeId}
@@ -716,6 +751,7 @@ export function ItemDetailEditor({
                         : null
                     }
                     ariaLabel="负责人"
+                    includeUnassigned={!isRequiredBuiltin('assignee')}
                     disabled={pending}
                     onValueChange={(value) => setAssigneeDraft({ version: item.version, value })}
                   />
@@ -747,6 +783,7 @@ export function ItemDetailEditor({
                 <div className="app-field">
                   <label className="app-label" htmlFor={startDateId}>
                     计划开始日期
+                    {isRequiredBuiltin('startDate') && <RequiredMark />}
                   </label>
                   <DatePicker
                     key={`start-${item.id}:${item.startDate ?? ''}`}
@@ -755,12 +792,14 @@ export function ItemDetailEditor({
                     form={editFormId}
                     defaultValue={item.startDate ?? ''}
                     ariaLabel="计划开始日期"
+                    required={isRequiredBuiltin('startDate')}
                     disabled={pending}
                   />
                 </div>
                 <div className="app-field">
                   <label className="app-label" htmlFor={dueDateId}>
                     截止日期
+                    {isRequiredBuiltin('dueDate') && <RequiredMark />}
                   </label>
                   <DatePicker
                     key={`due-${item.id}:${item.dueDate ?? ''}`}
@@ -769,12 +808,14 @@ export function ItemDetailEditor({
                     form={editFormId}
                     defaultValue={item.dueDate ?? ''}
                     ariaLabel="截止日期"
+                    required={isRequiredBuiltin('dueDate')}
                     disabled={pending}
                   />
                 </div>
                 <div className="app-field">
                   <label className="app-label" htmlFor={estimateDaysId}>
                     预估人天
+                    {isRequiredBuiltin('estimateDays') && <RequiredMark />}
                   </label>
                   <input
                     key={`est-${item.id}:${item.estimateDays ?? ''}`}
@@ -787,6 +828,7 @@ export function ItemDetailEditor({
                     max="999"
                     step="0.01"
                     placeholder="如 1.5"
+                    aria-required={isRequiredBuiltin('estimateDays') || undefined}
                     defaultValue={item.estimateDays === null ? '' : String(item.estimateDays)}
                     disabled={pending}
                   />

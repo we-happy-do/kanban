@@ -39,6 +39,7 @@ type SourceCustomFieldRow = {
   options: unknown;
   showInTable: boolean;
   showInBoard: boolean;
+  required: boolean;
 };
 
 async function seedDefaultThreeStatusesInTx(client: PoolClient, projectId: Id): Promise<void> {
@@ -61,8 +62,13 @@ export async function cloneProjectConfigurationInTx(
   targetProjectId: Id,
   rawOptions: ProjectCloneOptions = {},
 ): Promise<void> {
-  const sourceCheck = await client.query('select id from projects where id=$1', [sourceProjectId]);
-  if (!sourceCheck.rowCount) throw new DomainError('not_found');
+  const {
+    rows: [sourceProject],
+  } = await client.query<{ id: Id; required_builtin_fields: string[] }>(
+    'select id, required_builtin_fields from projects where id=$1',
+    [sourceProjectId],
+  );
+  if (!sourceProject) throw new DomainError('not_found');
 
   const cloneWorkflow = rawOptions.workflow ?? true;
   const cloneCustomFields = rawOptions.customFields ?? true;
@@ -147,9 +153,13 @@ export async function cloneProjectConfigurationInTx(
   }
 
   if (cloneCustomFields) {
+    await client.query('update projects set required_builtin_fields=$2::text[] where id=$1', [
+      targetProjectId,
+      sourceProject.required_builtin_fields ?? [],
+    ]);
     const { rows: fields } = await client.query<SourceCustomFieldRow>(
       `select id, name, field_type as "fieldType", options,
-              show_in_table as "showInTable", show_in_board as "showInBoard"
+              show_in_table as "showInTable", show_in_board as "showInBoard", required
        from custom_fields
        where project_id=$1 and enabled=true
        order by position asc, id asc`,
@@ -159,9 +169,17 @@ export async function cloneProjectConfigurationInTx(
     for (const f of fields) {
       const newId = randomUUID();
       customFieldIdMap.set(f.id, newId);
+      const hasEnabledOption =
+        Array.isArray(f.options) &&
+        f.options.some((opt) => {
+          if (!opt || typeof opt !== 'object') return false;
+          const record = opt as { id?: unknown; label?: unknown; enabled?: unknown };
+          return typeof record.id === 'string' && typeof record.label === 'string' && record.enabled !== false;
+        });
+      const nextRequired = f.required && (f.fieldType === 'number' || hasEnabledOption);
       await client.query(
-        `insert into custom_fields(id, project_id, name, field_type, options, position, show_in_table, show_in_board, enabled)
-         values ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, true)`,
+        `insert into custom_fields(id, project_id, name, field_type, options, position, show_in_table, show_in_board, enabled, required)
+         values ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, true, $9)`,
         [
           newId,
           targetProjectId,
@@ -171,6 +189,7 @@ export async function cloneProjectConfigurationInTx(
           position,
           f.showInTable,
           f.showInBoard,
+          nextRequired,
         ],
       );
       position += 1;

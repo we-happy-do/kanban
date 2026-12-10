@@ -3,11 +3,12 @@ import { z } from 'zod';
 import { DomainError, idSchema, itemTypeSchema, parse, type Actor, type Id, type Scope } from '@/shared/contracts';
 import { db } from '../db';
 import { requireProject } from '../projects/access';
-import { listCustomFields, loadItemFieldValues } from '../work-items/custom-fields';
-import { loadHierarchySummaries } from '../work-items/hierarchy';
+import { listCustomFieldsRaw, loadItemFieldValuesRaw } from '../work-items/custom-fields';
+import { loadHierarchySummariesRaw } from '../work-items/hierarchy';
 import { blockedByCountSelectSql } from '../work-items/links';
 import { requireScope } from '../work-items/settings';
 import { arrangeLeafHierarchy } from '@/shared/table-hierarchy';
+import { computeRowGroupSummary, type TableSummary } from '@/shared/table-summary';
 import {
   columnKeys,
   configFromQuery,
@@ -20,6 +21,7 @@ import {
   type BuiltinColumnKey,
   type BuiltinGroupKey,
   type ColumnKey,
+  type CustomFieldFilterValue,
   type Filters,
   type GroupKey,
   type SortKey,
@@ -41,6 +43,8 @@ import {
   quickFilterSchema,
   type QuickFilterKey,
 } from './quick-filters';
+import { appendCustomFieldFilterClauses } from './custom-field-filter-sql';
+import { queryTableSummaryInScope } from './table-summary';
 
 export {
   columnKeys,
@@ -51,10 +55,12 @@ export {
   type BuiltinColumnKey,
   type BuiltinGroupKey,
   type ColumnKey,
+  type CustomFieldFilterValue,
   type Filters,
   type GroupKey,
   type SortKey,
   type TableRow,
+  type TableSummary,
   type ViewConfig,
 };
 export const groupLimit = 1000;
@@ -68,13 +74,21 @@ type TableRowDb = WorkItemRow &
   >;
 type Groupable = Pick<
   TableRow,
-  'statusId' | 'statusName' | 'statusPosition' | 'assigneeId' | 'assigneeName' | 'priority' | 'type'
-> & { customFields?: Record<Id, CustomFieldValue> };
-export type RowGroup<T> = { key: string; label: string; count: number; children: RowGroup<T>[]; rows: T[] };
+  'id' | 'statusId' | 'statusName' | 'statusPosition' | 'assigneeId' | 'assigneeName' | 'priority' | 'type'
+> &
+  Partial<Pick<TableRow, 'parentId' | 'estimateDays'>> & { customFields?: Record<Id, CustomFieldValue> };
+export type RowGroup<T> = {
+  key: string;
+  label: string;
+  count: number;
+  summary: TableSummary;
+  children: RowGroup<T>[];
+  rows: T[];
+};
 export type TableResult =
   | { kind: 'group_limit' }
-  | { kind: 'grouped'; groups: RowGroup<TableRow>[] }
-  | { kind: 'flat'; items: TableRow[]; nextCursor: string | null };
+  | { kind: 'grouped'; groups: RowGroup<TableRow>[]; summary: TableSummary }
+  | { kind: 'flat'; items: TableRow[]; nextCursor: string | null; summary: TableSummary };
 
 export function groupRows<T extends Groupable>(
   rows: T[],
@@ -138,6 +152,7 @@ export function groupRows<T extends Groupable>(
       key,
       label: g.label,
       count: g.rows.length,
+      summary: computeRowGroupSummary(g.rows),
       children: rest.length ? groupRows(g.rows, rest, defs) : [],
       rows: rest.length ? [] : g.rows,
     }));
@@ -187,22 +202,23 @@ export const tableRowSelect = `${workItemSelect},s.name as "statusName",s.color 
 export const tableRowFrom = `${workItemFrom} join projects p on p.id=w.project_id
   left join project_members m on m.project_id=w.project_id and m.user_id=w.assignee_id left join accounts a on a.id=m.user_id`;
 
-export async function matchingSql(
-  actor: Actor,
-  projectId: Id,
-  scope: Scope,
-  input: {
-    filters: Filters;
-    search?: string;
-    archived?: boolean;
-    quickFilters?: readonly QuickFilterKey[];
-    defs?: readonly CustomFieldDef[];
-  },
-) {
+type MatchingInput = {
+  filters: Filters;
+  search?: string;
+  archived?: boolean;
+  quickFilters?: readonly QuickFilterKey[];
+  defs?: readonly CustomFieldDef[];
+};
+
+export async function matchingSql(actor: Actor, projectId: Id, scope: Scope, input: MatchingInput) {
   await requireProject(actor, projectId, 'read');
+  return matchingSqlVerified(actor, projectId, scope, input);
+}
+
+async function matchingSqlVerified(actor: Actor, projectId: Id, scope: Scope, input: MatchingInput) {
   await requireScope(projectId, scope);
   const parsedFilters = parse(filtersSchema, input.filters);
-  const defs = input.defs ?? (await listCustomFields(actor, projectId));
+  const defs = input.defs ?? (await listCustomFieldsRaw(projectId));
   const enabledSelectDefs = new Map(
     defs
       .filter((d) => d.enabled && (d.fieldType === 'single_select' || d.fieldType === 'multi_select'))
@@ -214,7 +230,7 @@ export async function matchingSql(
   if (parsedFilters.types !== undefined) filters.types = parsedFilters.types;
   if (parsedFilters.priorities !== undefined) filters.priorities = parsedFilters.priorities;
   if (parsedFilters.customFields) {
-    const cleanedCustom: Record<Id, Id[]> = {};
+    const cleanedCustom: Record<Id, CustomFieldFilterValue[]> = {};
     for (const [rawFieldId, optionIds] of Object.entries(parsedFilters.customFields)) {
       const def = enabledSelectDefs.get(rawFieldId.toLowerCase());
       if (!def) continue;
@@ -243,23 +259,7 @@ export async function matchingSql(
     ].filter(Boolean);
     where.push(`(${clauses.join(' or ')})`);
   }
-  if (filters.customFields) {
-    for (const [fieldId, optionIds] of Object.entries(filters.customFields)) {
-      const def = enabledSelectDefs.get(fieldId.toLowerCase());
-      if (!def || optionIds.length === 0) continue;
-      const fieldParam = parameter(def.id);
-      const optionsParam = parameter(optionIds);
-      if (def.fieldType === 'single_select') {
-        where.push(
-          `exists (select 1 from work_item_field_values v where v.project_id=$1 and v.item_id=w.id and v.field_id=${fieldParam}::uuid and (v.value_json #>> '{}')=any(${optionsParam}::text[]))`,
-        );
-      } else {
-        where.push(
-          `exists (select 1 from work_item_field_values v where v.project_id=$1 and v.item_id=w.id and v.field_id=${fieldParam}::uuid and v.value_json ?| ${optionsParam}::text[])`,
-        );
-      }
-    }
-  }
+  appendCustomFieldFilterClauses(where, parameter, enabledSelectDefs, filters.customFields);
   appendQuickFilterClauses(where, parameter, actor, quickFilters);
   if (search) {
     const term = parameter(`%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
@@ -285,12 +285,12 @@ function applyHierarchyToGroups(groups: RowGroup<TableRow>[]): RowGroup<TableRow
   );
 }
 
-async function hydrateRows(actor: Actor, projectId: Id, rows: TableRow[]): Promise<TableRow[]> {
+async function hydrateRowsRaw(projectId: Id, rows: TableRow[]): Promise<TableRow[]> {
   if (rows.length === 0) return rows;
   const itemIds = rows.map((row) => row.id);
   const [summaries, fieldValues] = await Promise.all([
-    loadHierarchySummaries(actor, projectId, itemIds),
-    loadItemFieldValues(actor, projectId, itemIds),
+    loadHierarchySummariesRaw(projectId, itemIds),
+    loadItemFieldValuesRaw(projectId, itemIds),
   ]);
   return rows.map((row) => {
     const summary = summaries.get(row.id);
@@ -305,6 +305,30 @@ async function hydrateRows(actor: Actor, projectId: Id, rows: TableRow[]): Promi
   });
 }
 
+type QueryInputBase = {
+  config: ViewConfig;
+  search?: string;
+  archived?: boolean;
+  quickFilters?: readonly QuickFilterKey[];
+  isDefaultView?: boolean;
+  defs?: readonly CustomFieldDef[];
+};
+
+async function prepareTableQuery(actor: Actor, projectId: Id, scope: Scope, input: QueryInputBase) {
+  const rawConfig = parse(viewConfigSchema, input.config);
+  await requireProject(actor, projectId, 'read');
+  const defs = input.defs ?? (await listCustomFieldsRaw(projectId));
+  const config = resolveEffectiveViewConfig(rawConfig, defs, input.isDefaultView ?? false);
+  const query = await matchingSqlVerified(actor, projectId, scope, {
+    filters: config.filters,
+    search: input.search,
+    archived: input.archived,
+    quickFilters: input.quickFilters,
+    defs,
+  });
+  return { defs, config, query };
+}
+
 const cursorSchema = z.object({
   scope: z.string().length(64),
   id: idSchema,
@@ -314,26 +338,9 @@ export async function queryTable(
   actor: Actor,
   projectId: Id,
   scope: Scope,
-  input: {
-    config: ViewConfig;
-    search?: string;
-    archived?: boolean;
-    quickFilters?: readonly QuickFilterKey[];
-    cursor?: string;
-    layout?: 'flat' | 'hierarchy';
-    isDefaultView?: boolean;
-  },
+  input: QueryInputBase & { cursor?: string; layout?: 'flat' | 'hierarchy' },
 ): Promise<TableResult> {
-  const rawConfig = parse(viewConfigSchema, input.config);
-  const defs = await listCustomFields(actor, projectId);
-  const config = resolveEffectiveViewConfig(rawConfig, defs, input.isDefaultView ?? false);
-  const query = await matchingSql(actor, projectId, scope, {
-    filters: config.filters,
-    search: input.search,
-    archived: input.archived,
-    quickFilters: input.quickFilters,
-    defs,
-  });
+  const { defs, config, query } = await prepareTableQuery(actor, projectId, scope, input);
   const layout = input.layout ?? 'flat';
   const grouping = input.archived ? [] : config.groupBy;
   const hierarchyFlat = layout === 'hierarchy' && !input.archived && grouping.length === 0;
@@ -420,7 +427,10 @@ export async function queryTable(
             )
           ).rows.map(toBaseTableRow)
         : [];
-    const hydratedAll = await hydrateRows(actor, projectId, [...mappedRoots, ...childRows]);
+    const [hydratedAll, summary] = await Promise.all([
+      hydrateRowsRaw(projectId, [...mappedRoots, ...childRows]),
+      queryTableSummaryInScope(tableRowFrom, baseWhere, baseParams),
+    ]);
     const hydratedRoots = hydratedAll.slice(0, mappedRoots.length);
     const hydratedChildren = hydratedAll.slice(mappedRoots.length);
     const childrenByParent = new Map<Id, TableRow[]>();
@@ -436,7 +446,7 @@ export async function queryTable(
       const children = childrenByParent.get(root.id);
       if (children) items.push(...children);
     }
-    return { kind: 'flat', items, nextCursor };
+    return { kind: 'flat', items, nextCursor, summary };
   }
 
   const rows = (
@@ -448,40 +458,31 @@ export async function queryTable(
   ).rows;
   if (grouping.length) {
     if (rows.length > groupLimit) return { kind: 'group_limit' };
-    const hydrated = await hydrateRows(actor, projectId, rows.map(map));
+    const hydrated = await hydrateRowsRaw(projectId, rows.map(map));
     const grouped = groupRows(hydrated, grouping, defs);
-    return { kind: 'grouped', groups: layout === 'hierarchy' ? applyHierarchyToGroups(grouped) : grouped };
+    return {
+      kind: 'grouped',
+      groups: layout === 'hierarchy' ? applyHierarchyToGroups(grouped) : grouped,
+      summary: computeRowGroupSummary(hydrated),
+    };
   }
   const page = rows.slice(0, pageSize);
   const last = page.at(-1);
   const nextCursor = last && rows.length > pageSize ? encodeCursor(last) : null;
-  const items = await hydrateRows(actor, projectId, page.map(map));
-  return { kind: 'flat', items, nextCursor };
+  const [items, summary] = await Promise.all([
+    hydrateRowsRaw(projectId, page.map(map)),
+    queryTableSummaryInScope(tableRowFrom, baseWhere, baseParams),
+  ]);
+  return { kind: 'flat', items, nextCursor, summary };
 }
 
 export async function allMatchingRows(
   actor: Actor,
   projectId: Id,
   scope: Scope,
-  input: {
-    config: ViewConfig;
-    search?: string;
-    archived?: boolean;
-    quickFilters?: readonly QuickFilterKey[];
-    isDefaultView?: boolean;
-    defs?: readonly CustomFieldDef[];
-  },
+  input: QueryInputBase,
 ): Promise<TableRow[]> {
-  const rawConfig = parse(viewConfigSchema, input.config);
-  const defs = input.defs ?? (await listCustomFields(actor, projectId));
-  const config = resolveEffectiveViewConfig(rawConfig, defs, input.isDefaultView ?? false);
-  const query = await matchingSql(actor, projectId, scope, {
-    filters: config.filters,
-    search: input.search,
-    archived: input.archived,
-    quickFilters: input.quickFilters,
-    defs,
-  });
+  const { config, query } = await prepareTableQuery(actor, projectId, scope, input);
   const order = [...config.sort.map((s) => `(${sortSql(s.key, s.direction).sql}) ${s.direction}`), 'w.id asc'].join(
     ',',
   );
@@ -493,8 +494,7 @@ export async function allMatchingRows(
     )
   ).rows.map(toBaseTableRow);
   if (baseRows.length === 0) return baseRows;
-  const fieldValues = await loadItemFieldValues(
-    actor,
+  const fieldValues = await loadItemFieldValuesRaw(
     projectId,
     baseRows.map((row) => row.id),
   );

@@ -12,6 +12,7 @@ import {
   postgresText,
   projectColorSchema,
 } from '@/shared/contracts';
+import type { BuiltinRequiredFieldKey } from '@/shared/work-item-types';
 import { db, transaction } from '../db';
 import { planTemplate, visibleTemplate, writeTemplate } from '../work-items/template-definition';
 import { cloneProjectConfigurationInTx, projectCloneOptionsSchema, type ProjectCloneOptions } from './clone';
@@ -23,13 +24,19 @@ export type ProjectRef = {
   description: string;
   color: ProjectColor | null;
   archivedAt: string | null;
+  requiredBuiltinFields: BuiltinRequiredFieldKey[];
 };
 export type ProjectDbRow = Omit<ProjectRef, 'archivedAt'> & { archivedAt: Date | null };
-export const projectColumns = 'id,code,name,description,color,archived_at as "archivedAt"';
+export const projectColumns =
+  'id,code,name,description,color,archived_at as "archivedAt",required_builtin_fields as "requiredBuiltinFields"';
 export const projectColumnsWithAlias = (alias: string) =>
-  `${alias}.id,${alias}.code,${alias}.name,${alias}.description,${alias}.color,${alias}.archived_at as "archivedAt"`;
+  `${alias}.id,${alias}.code,${alias}.name,${alias}.description,${alias}.color,${alias}.archived_at as "archivedAt",${alias}.required_builtin_fields as "requiredBuiltinFields"`;
 export function mapProjectRow(row: ProjectDbRow): ProjectRef {
-  return { ...row, archivedAt: row.archivedAt?.toISOString() ?? null };
+  return {
+    ...row,
+    archivedAt: row.archivedAt?.toISOString() ?? null,
+    requiredBuiltinFields: row.requiredBuiltinFields ?? [],
+  };
 }
 export type Permission = 'read' | 'write' | 'admin';
 export type ProjectRole = 'admin' | 'member';

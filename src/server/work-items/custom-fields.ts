@@ -10,6 +10,11 @@ import {
   type Id,
   type StatusColor,
 } from '@/shared/contracts';
+import {
+  builtinRequiredFieldKeys,
+  builtinRequiredFieldSchema,
+  type BuiltinRequiredFieldKey,
+} from '@/shared/work-item-types';
 import { db } from '../db';
 import { requireProject, withProjectWriteTx } from '../projects/access';
 import {
@@ -25,7 +30,7 @@ import {
 export const MAX_ENABLED_CUSTOM_FIELDS = 15;
 
 const customFieldColumns =
-  'id,project_id as "projectId",name,field_type as "fieldType",options,position,show_in_table as "showInTable",show_in_board as "showInBoard",enabled';
+  'id,project_id as "projectId",name,field_type as "fieldType",options,position,show_in_table as "showInTable",show_in_board as "showInBoard",enabled,required';
 
 const optionInputSchema = z.object({
   id: idSchema.optional(),
@@ -42,13 +47,12 @@ const saveCustomFieldSchema = z.object({
   showInTable: z.boolean().optional(),
   showInBoard: z.boolean().optional(),
   enabled: z.boolean().optional(),
+  required: z.boolean().optional(),
 });
 
 const directionSchema = z.enum(['up', 'down']);
 
-type CustomFieldRow = Omit<CustomFieldDef, 'options'> & {
-  options: unknown;
-};
+type CustomFieldRow = Omit<CustomFieldDef, 'options'> & { options: unknown };
 
 function parseStoredOptions(raw: unknown): CustomFieldOption[] {
   if (!Array.isArray(raw)) return [];
@@ -82,6 +86,7 @@ function toCustomFieldDef(row: CustomFieldRow): CustomFieldDef {
     showInTable: row.showInTable,
     showInBoard: row.showInBoard,
     enabled: row.enabled,
+    required: row.required ?? false,
   };
 }
 
@@ -135,8 +140,18 @@ function normalizeCreateOptions(
   return normalized;
 }
 
-export async function listCustomFields(actor: Actor, projectId: Id): Promise<CustomFieldDef[]> {
-  await requireProject(actor, projectId, 'read');
+function assertRequiredSelectOptions(
+  enabled: boolean,
+  required: boolean,
+  fieldType: CustomFieldType,
+  options: readonly CustomFieldOption[],
+): void {
+  if (enabled && required && fieldType !== 'number' && !options.some((opt) => opt.enabled)) {
+    throw new DomainError('invalid', '选择类自定义字段开启必填时，至少需要保留 1 个启用选项');
+  }
+}
+
+export async function listCustomFieldsRaw(projectId: Id): Promise<CustomFieldDef[]> {
   const { rows } = await db.query<CustomFieldRow>(
     `select ${customFieldColumns} from custom_fields where project_id=$1 order by position,id`,
     [projectId],
@@ -144,31 +159,44 @@ export async function listCustomFields(actor: Actor, projectId: Id): Promise<Cus
   return rows.map(toCustomFieldDef);
 }
 
+export async function listCustomFields(actor: Actor, projectId: Id): Promise<CustomFieldDef[]> {
+  await requireProject(actor, projectId, 'read');
+  return listCustomFieldsRaw(projectId);
+}
+
+export async function saveRequiredBuiltinFields(
+  actor: Actor,
+  projectId: Id,
+  raw: readonly BuiltinRequiredFieldKey[],
+): Promise<BuiltinRequiredFieldKey[]> {
+  const keys = parse(z.array(builtinRequiredFieldSchema).max(5), [...raw]);
+  const selected = new Set(keys);
+  const normalized = builtinRequiredFieldKeys.filter((key) => selected.has(key));
+  return withProjectWriteTx(actor, projectId, 'admin', async (client) => {
+    await client.query('update projects set required_builtin_fields=$2::text[] where id=$1', [projectId, normalized]);
+    return normalized;
+  });
+}
+
 export async function saveCustomField(
   actor: Actor,
   projectId: Id,
-  raw: {
-    id?: Id;
-    name: string;
-    fieldType?: CustomFieldType;
-    options?: Array<{ id?: Id; label: string; color?: StatusColor | null; enabled?: boolean }>;
-    showInTable?: boolean;
-    showInBoard?: boolean;
-    enabled?: boolean;
-  },
+  raw: z.input<typeof saveCustomFieldSchema>,
 ): Promise<CustomFieldDef> {
   const input = parse(saveCustomFieldSchema, raw);
   return withProjectWriteTx(actor, projectId, 'admin', async (client) => {
     if (!input.id) {
       if (!input.fieldType) throw new DomainError('invalid', '请选择字段类型');
       const enabled = input.enabled ?? true;
+      const required = enabled ? (input.required ?? false) : false;
       if (enabled) await assertEnabledFieldQuota(client, projectId);
       const options = normalizeCreateOptions(input.fieldType, input.options);
+      assertRequiredSelectOptions(enabled, required, input.fieldType, options);
       const {
         rows: [row],
       } = await client.query<CustomFieldRow>(
-        `insert into custom_fields(id,project_id,name,field_type,options,position,show_in_table,show_in_board,enabled)
-        values ($1,$2,$3,$4,$5::jsonb,(select coalesce(max(position),0)+1 from custom_fields where project_id=$2),$6,$7,$8)
+        `insert into custom_fields(id,project_id,name,field_type,options,position,show_in_table,show_in_board,enabled,required)
+        values ($1,$2,$3,$4,$5::jsonb,(select coalesce(max(position),0)+1 from custom_fields where project_id=$2),$6,$7,$8,$9)
         returning ${customFieldColumns}`,
         [
           randomUUID(),
@@ -179,6 +207,7 @@ export async function saveCustomField(
           input.showInTable ?? false,
           input.showInBoard ?? false,
           enabled,
+          required,
         ],
       );
       return toCustomFieldDef(row);
@@ -198,6 +227,7 @@ export async function saveCustomField(
     }
 
     const nextEnabled = input.enabled ?? existing.enabled;
+    const nextRequired = nextEnabled ? (input.required ?? existing.required) : false;
     if (!existing.enabled && nextEnabled) {
       await assertEnabledFieldQuota(client, projectId);
     }
@@ -231,11 +261,13 @@ export async function saveCustomField(
       }
     }
 
+    assertRequiredSelectOptions(nextEnabled, nextRequired, existing.fieldType, nextOptions);
+
     const {
       rows: [updated],
     } = await client.query<CustomFieldRow>(
       `update custom_fields
-      set name=$3,options=$4::jsonb,show_in_table=$5,show_in_board=$6,enabled=$7
+      set name=$3,options=$4::jsonb,show_in_table=$5,show_in_board=$6,enabled=$7,required=$8
       where project_id=$1 and id=$2
       returning ${customFieldColumns}`,
       [
@@ -246,6 +278,7 @@ export async function saveCustomField(
         input.showInTable ?? existing.showInTable,
         input.showInBoard ?? existing.showInBoard,
         nextEnabled,
+        nextRequired,
       ],
     );
     return toCustomFieldDef(updated);
@@ -316,12 +349,10 @@ export async function reorderCustomFields(
   });
 }
 
-export async function loadItemFieldValues(
-  actor: Actor,
+export async function loadItemFieldValuesRaw(
   projectId: Id,
   itemIds: readonly Id[],
 ): Promise<Map<Id, Record<Id, CustomFieldValue>>> {
-  await requireProject(actor, projectId, 'read');
   const map = new Map<Id, Record<Id, CustomFieldValue>>();
   if (itemIds.length === 0) return map;
   const ids = parse(z.array(idSchema), [...itemIds]);
@@ -340,6 +371,15 @@ export async function loadItemFieldValues(
     record[row.fieldId] = row.value;
   }
   return map;
+}
+
+export async function loadItemFieldValues(
+  actor: Actor,
+  projectId: Id,
+  itemIds: readonly Id[],
+): Promise<Map<Id, Record<Id, CustomFieldValue>>> {
+  await requireProject(actor, projectId, 'read');
+  return loadItemFieldValuesRaw(projectId, itemIds);
 }
 
 function sameFieldValue(a: CustomFieldValue | null, b: CustomFieldValue | null): boolean {
@@ -426,6 +466,9 @@ export async function applyCustomFieldPatchInTx(
         throw new DomainError('invalid', `字段「${field.name}」仅支持有效数字`);
       }
       normalized = Object.is(rawValue, -0) ? 0 : rawValue;
+    }
+    if (field.required && normalized === null) {
+      throw new DomainError('invalid', `必填字段「${field.name}」不能为空`);
     }
 
     if (!sameFieldValue(beforeValue, normalized)) {

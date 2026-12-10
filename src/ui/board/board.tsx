@@ -3,6 +3,7 @@
 import { ArrowLeft, ArrowRight, Ban, GripVertical, MoreHorizontal, Pencil, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useQueryStates } from 'nuqs';
 import {
   DndContext,
   DragOverlay,
@@ -28,7 +29,6 @@ import {
   useState,
   useSyncExternalStore,
   useTransition,
-  type FormEvent,
   type ReactNode,
 } from 'react';
 import type { CreateItemInlineInput, CreateItemInlineResult, ManageProjectStatusInput } from '@/actions/project';
@@ -47,14 +47,25 @@ import type { QuickFilterKey } from '@/shared/quick-filters';
 import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import type { CustomFieldDef, Status } from '@/shared/work-item-types';
 import { priorityLabels, typeLabels } from '../table/config';
+import { toggleCustomFieldFilterValue } from '../table/toolbar-filters';
 import { allowedStatusOptions, pickQuickCreateType, type ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 import { isBlockedStatusTransition } from '@/shared/work-item-links';
 import { BlockedBadge } from '../workspace/blocked-badge';
+import { CreateItemDialog } from '../workspace/create-item-dialog';
+import { CustomFieldTag } from '../workspace/custom-field-tag';
+import { SERVER_QUERY_OPTIONS, workspaceQueryParsers } from '../workspace/query-parsers';
+import {
+  buildQuickCreateFallbackPrefill,
+  createQuickCreateDialogBinding,
+  hasRequiredFields,
+  type QuickCreateFallbackState,
+} from '../workspace/required-field-helpers';
 import { resolveStatusColor } from '../workspace/status-colors';
 import { StatusSelect } from '../workspace/status-select';
 import { notifySuccess, notifyWarning } from '../workspace/toast';
 import { BoardToolbar } from './board-toolbar';
 import { CardScheduleBadges } from './card-schedule-badges';
+import { ColumnQuickCreate } from './column-quick-create';
 import {
   boardFieldsChangeEvent,
   detailHref,
@@ -143,6 +154,7 @@ export function Board({
   nextHref,
 }: Props) {
   const router = useRouter();
+  const [, setWorkspaceQuery] = useQueryStates(workspaceQueryParsers, SERVER_QUERY_OPTIONS);
   const id = useId();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -191,6 +203,8 @@ export function Board({
   );
   const statusById = useMemo(() => new Map(allStatuses.map((s) => [s.id, s])), [allStatuses]);
   const activeMemberIds = useMemo(() => new Set(members.filter((m) => m.active).map((m) => m.id)), [members]);
+  const hasAnyRequired = hasRequiredFields(project, customFields);
+  const [quickCreateFallback, setQuickCreateFallback] = useState<QuickCreateFallbackState | null>(null);
 
   useEffect(() => {
     if (pending) return;
@@ -243,6 +257,11 @@ export function Board({
 
   function openStatusManager(focusAdd = false) {
     setStatusDialog({ open: true, focusAdd });
+  }
+
+  function toggleTagFilter(fieldId: Id, optionId: Id) {
+    const nextFilters = toggleCustomFieldFilterValue(config.filters, fieldId, optionId);
+    void setWorkspaceQuery({ config: { ...config, filters: nextFilters }, cursor: null }, SERVER_QUERY_OPTIONS);
   }
 
   function move(item: BoardCard, source: Cell, target: Cell) {
@@ -316,12 +335,26 @@ export function Board({
             ? laneId
             : undefined
         : undefined;
+    const quickType = pickQuickCreateType(status, config.filters.types);
+    if (hasAnyRequired) {
+      setError(null);
+      setQuickCreateFallback({
+        prefill: buildQuickCreateFallbackPrefill({
+          title: trimmed,
+          status,
+          filterTypes: config.filters.types,
+          assigneeId,
+        }),
+        onDone,
+      });
+      return;
+    }
     start(async () => {
       try {
         const res = await createItem({
           title: trimmed,
           statusId: status.id,
-          type: pickQuickCreateType(status, config.filters.types),
+          type: quickType,
           ...(assigneeId !== undefined ? { assigneeId } : {}),
         });
         if (!res.ok) {
@@ -471,6 +504,8 @@ export function Board({
                           todayIso={todayIso}
                           cardFields={cardFields}
                           customFields={customFields}
+                          activeCustomFilters={config.filters.customFields}
+                          onToggleTag={toggleTagFilter}
                           source={{ statusId: column.status.id, laneId: lane.id }}
                           options={allowedStatusOptions(options, workflow, item.type, item.statusId)}
                           busy={pending || readOnly}
@@ -521,6 +556,19 @@ export function Board({
           workflow={workflow}
           manageStatus={manageStatus}
           onClose={() => setStatusDialog({ open: false, focusAdd: false })}
+        />
+      )}
+      {canCreate && createItem && (
+        <CreateItemDialog
+          hideTrigger
+          project={project}
+          statuses={allStatuses}
+          workflow={workflow}
+          members={members}
+          customFields={customFields}
+          itemTemplates={itemTemplates}
+          createAction={createItem}
+          {...createQuickCreateDialogBinding(quickCreateFallback, setQuickCreateFallback)}
         />
       )}
     </section>
@@ -628,80 +676,6 @@ function ColumnHeaderMenu({
   );
 }
 
-function ColumnQuickCreate({
-  statusName,
-  busy,
-  onSubmit,
-}: {
-  statusName: string;
-  busy: boolean;
-  onSubmit: (title: string, onDone: () => void) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [title, setTitle] = useState('');
-  const triggerRef = useRef<HTMLButtonElement>(null);
-
-  function cancel() {
-    setTitle('');
-    setOpen(false);
-    queueMicrotask(() => triggerRef.current?.focus());
-  }
-
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    onSubmit(title, () => {
-      setTitle('');
-      setOpen(false);
-    });
-  }
-
-  return (
-    <div className="board-quick-add">
-      {open ? (
-        <form className="board-quick-add-form" onSubmit={handleSubmit}>
-          <input
-            type="text"
-            className="board-quick-add-input"
-            aria-label={`在${statusName}列快速新建`}
-            placeholder="输入标题，回车保存..."
-            maxLength={240}
-            autoFocus
-            value={title}
-            disabled={busy}
-            onChange={(event) => setTitle(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                event.preventDefault();
-                cancel();
-              }
-            }}
-          />
-          <div className="board-quick-add-actions">
-            <button type="submit" className="ws-btn ws-btn-primary board-quick-add-btn-sm" disabled={busy}>
-              创建
-            </button>
-            <button type="button" className="ws-btn board-quick-add-btn-sm" disabled={busy} onClick={cancel}>
-              取消
-            </button>
-          </div>
-        </form>
-      ) : (
-        <button
-          ref={triggerRef}
-          type="button"
-          className="board-quick-add-trigger"
-          aria-label="+ 快速新建"
-          disabled={busy}
-          onClick={() => setOpen(true)}
-        >
-          <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
-          快速新建
-        </button>
-      )}
-    </div>
-  );
-}
-
 function Card({
   item,
   project,
@@ -710,6 +684,8 @@ function Card({
   todayIso,
   cardFields,
   customFields,
+  activeCustomFilters,
+  onToggleTag,
   source,
   options,
   busy,
@@ -723,6 +699,8 @@ function Card({
   todayIso: string;
   cardFields: CardFieldPrefs;
   customFields: CustomFieldDef[];
+  activeCustomFilters?: ViewConfig['filters']['customFields'];
+  onToggleTag: (fieldId: Id, optionId: Id) => void;
   source: Cell;
   options: BoardColumn['status'][];
   busy: boolean;
@@ -735,7 +713,7 @@ function Card({
     disabled: busy,
   });
   const short = `${project.code}-${item.number}`;
-  const { overdue, customChips, showBadges } = getCardBadgeInfo(
+  const { overdue, selectChips, numberChips, showBadges } = getCardBadgeInfo(
     item,
     statusCategory,
     todayIso,
@@ -808,13 +786,26 @@ function Card({
               </TooltipContent>
             </Tooltip>
           )}
-          {customChips.map(({ def, display }) => (
-            <Tooltip key={def.id}>
+          {selectChips.map((chip) => {
+            const isFiltered = Boolean(activeCustomFilters?.[chip.fieldId]?.includes(chip.optionId));
+            return (
+              <CustomFieldTag
+                key={`${chip.fieldId}:${chip.optionId}`}
+                label={chip.label}
+                color={chip.color}
+                active={isFiltered}
+                title={`点击按「${chip.label}」筛选`}
+                onClick={() => onToggleTag(chip.fieldId, chip.optionId)}
+              />
+            );
+          })}
+          {numberChips.map((chip) => (
+            <Tooltip key={chip.fieldId}>
               <TooltipTrigger render={<span className="board-chip board-chip-custom" />}>
-                {def.name}: {display}
+                {chip.fieldName}: {chip.display}
               </TooltipTrigger>
               <TooltipContent>
-                {def.name}：{display}
+                {chip.fieldName}：{chip.display}
               </TooltipContent>
             </Tooltip>
           ))}
@@ -862,7 +853,7 @@ function BoardCardOverlay({
   customFields: CustomFieldDef[];
 }) {
   const short = `${project.code}-${item.number}`;
-  const { overdue, customChips, showBadges } = getCardBadgeInfo(
+  const { overdue, selectChips, numberChips, showBadges } = getCardBadgeInfo(
     item,
     statusCategory,
     todayIso,
@@ -904,9 +895,12 @@ function BoardCardOverlay({
               {item.childProgress.completed}/{item.childProgress.total}
             </span>
           )}
-          {customChips.map(({ def, display }) => (
-            <span key={def.id} className="board-chip board-chip-custom">
-              {def.name}: {display}
+          {selectChips.map((chip) => (
+            <CustomFieldTag key={`${chip.fieldId}:${chip.optionId}`} label={chip.label} color={chip.color} />
+          ))}
+          {numberChips.map((chip) => (
+            <span key={chip.fieldId} className="board-chip board-chip-custom">
+              {chip.fieldName}: {chip.display}
             </span>
           ))}
         </div>

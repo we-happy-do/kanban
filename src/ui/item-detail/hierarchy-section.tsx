@@ -4,11 +4,27 @@ import { Plus, Search } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useId, useRef, useState, useTransition, type FormEvent } from 'react';
-import { createChildItemAction, searchParentCandidatesAction } from '@/actions/project';
+import {
+  createChildItemAction,
+  createItemInline,
+  getItemDetailAction,
+  searchParentCandidatesAction,
+} from '@/actions/project';
 import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList } from '@/components/ui/combobox';
+import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { ChildItemSummary, ParentCandidate } from '@/server/work-items/hierarchy';
 import type { Id, Scope } from '@/shared/contracts';
-import type { ItemProgress, Iteration, WorkItem } from '@/shared/work-item-types';
+import type {
+  CustomFieldDef,
+  CustomFieldValue,
+  ItemProgress,
+  Iteration,
+  Status,
+  WorkItem,
+} from '@/shared/work-item-types';
+import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
+import { CreateItemDialog, type CreateItemPrefill } from '@/ui/workspace/create-item-dialog';
+import { resolveHierarchyChildCreation } from '@/ui/workspace/required-field-helpers';
 import { resolveStatusColor } from '@/ui/workspace/status-colors';
 import type { SaveItemAction } from './item-detail-editor';
 
@@ -16,9 +32,15 @@ type ParentInfo = (ParentCandidate & { archived: boolean }) | null;
 
 type Props = {
   mode: 'page' | 'drawer';
+  project: ProjectRef;
   projectId: Id;
   projectCode: string;
   item: WorkItem;
+  statuses: Status[];
+  workflow: ProjectWorkflowConfig;
+  members: ProjectMember[];
+  customFields: CustomFieldDef[];
+  customFieldValues: Record<Id, CustomFieldValue>;
   iterations: Iteration[];
   parent: ParentInfo;
   childrenItems: ChildItemSummary[];
@@ -39,9 +61,15 @@ function computeProgress(items: readonly ChildItemSummary[]): ItemProgress | nul
 
 export function HierarchySection({
   mode,
+  project,
   projectId,
   projectCode,
   item,
+  statuses,
+  workflow,
+  members,
+  customFields,
+  customFieldValues,
   iterations,
   parent,
   childrenItems,
@@ -62,6 +90,7 @@ export function HierarchySection({
   }>();
   const [parentOverride, setParentOverride] = useState<{ itemId: Id; parentId: Id | null; info: ParentInfo }>();
   const [childTitle, setChildTitle] = useState('');
+  const [childPrefill, setChildPrefill] = useState<CreateItemPrefill | null>(null);
   const [error, setError] = useState('');
 
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -191,11 +220,23 @@ export function HierarchySection({
 
   function handleCreateChild(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!childTitle.trim()) return;
+    const trimmed = childTitle.trim();
+    if (!trimmed) return;
     setError('');
+    const decision = resolveHierarchyChildCreation({
+      project,
+      customFields,
+      customFieldValues,
+      parentId: item.id,
+      title: trimmed,
+    });
+    if (decision.kind === 'dialog') {
+      setChildPrefill(decision.prefill);
+      return;
+    }
     startTransition(async () => {
       try {
-        const res = await createChildItemAction(projectId, item.id, writableScope, childTitle);
+        const res = await createChildItemAction(projectId, item.id, writableScope, decision.title);
         if (!res.ok) {
           setError(res.error);
           return;
@@ -381,6 +422,28 @@ export function HierarchySection({
             {currentIterationArchived && (
               <p className="item-collaboration-empty">当前迭代已归档，新子任务将创建在待办池。</p>
             )}
+            <CreateItemDialog
+              hideTrigger
+              project={project}
+              statuses={statuses}
+              workflow={workflow}
+              members={members}
+              customFields={customFields}
+              createAction={createItemInline.bind(null, projectId, writableScope)}
+              externalOpen={childPrefill !== null}
+              onExternalOpenChange={(nextOpen) => {
+                if (!nextOpen) setChildPrefill(null);
+              }}
+              initialPrefill={childPrefill}
+              onCreated={() => {
+                setChildTitle('');
+                void getItemDetailAction(projectId, item.id).then((res) => {
+                  if (res.ok) {
+                    setUpdatedChildren({ previous: childrenItems, items: res.data.children });
+                  }
+                });
+              }}
+            />
           </div>
         )}
       </div>

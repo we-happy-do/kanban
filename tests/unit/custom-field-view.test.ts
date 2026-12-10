@@ -28,6 +28,7 @@ const defs: CustomFieldDef[] = [
     showInTable: true,
     showInBoard: false,
     enabled: true,
+    required: false,
   },
   {
     id: fSingle,
@@ -42,6 +43,7 @@ const defs: CustomFieldDef[] = [
     showInTable: true,
     showInBoard: true,
     enabled: true,
+    required: false,
   },
   {
     id: fNumber,
@@ -53,6 +55,7 @@ const defs: CustomFieldDef[] = [
     showInTable: false,
     showInBoard: true,
     enabled: true,
+    required: false,
   },
   {
     id: fDisabled,
@@ -64,6 +67,7 @@ const defs: CustomFieldDef[] = [
     showInTable: true,
     showInBoard: true,
     enabled: false,
+    required: false,
   },
 ];
 

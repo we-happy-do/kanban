@@ -212,18 +212,20 @@ export async function read(operation: ReadOperation, actor: Actor, raw: unknown)
           nextCursor: null,
         };
       }
+      const customFieldDefs = await listCustomFields(actor, p.id);
       const page = await queryTable(actor, p.id, scope, {
         config: { ...defaultView, filters: type && type !== 'all' ? { types: [type] } : {} },
         search,
         archived,
         cursor,
+        defs: customFieldDefs,
       });
       if (page.kind !== 'flat') throw new Error('Expected flat work-item page');
-      const itemIds = page.items.map((row) => row.id);
-      const [checklists, customFieldDefs] = await Promise.all([
-        loadChecklistProgress(actor, p.id, itemIds),
-        listCustomFields(actor, p.id),
-      ]);
+      const checklists = await loadChecklistProgress(
+        actor,
+        p.id,
+        page.items.map((row) => row.id),
+      );
       return {
         projectId: p.id,
         scope,

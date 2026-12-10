@@ -11,6 +11,17 @@ import {
   type StatusColor,
 } from './contracts';
 
+export const builtinRequiredFieldKeys = ['assignee', 'startDate', 'dueDate', 'estimateDays', 'description'] as const;
+export type BuiltinRequiredFieldKey = (typeof builtinRequiredFieldKeys)[number];
+export const builtinRequiredFieldSchema = z.enum(builtinRequiredFieldKeys);
+export const builtinRequiredFieldLabels: Record<BuiltinRequiredFieldKey, string> = {
+  assignee: '负责人',
+  startDate: '计划开始',
+  dueDate: '截止日期',
+  estimateDays: '预估人天',
+  description: '描述',
+};
+
 export type CustomFieldType = 'single_select' | 'multi_select' | 'number';
 export type CustomFieldOption = { id: Id; label: string; color?: StatusColor | null; enabled: boolean };
 export type CustomFieldDef = {
@@ -23,9 +34,20 @@ export type CustomFieldDef = {
   showInTable: boolean;
   showInBoard: boolean;
   enabled: boolean;
+  required: boolean;
 };
 export type CustomFieldValue = Id | Id[] | number;
 export type CustomFieldPatch = Record<Id, CustomFieldValue | null>;
+
+export function isCustomFieldValueEmpty(
+  fieldType: CustomFieldType,
+  value: CustomFieldValue | null | undefined,
+): boolean {
+  if (value === null || value === undefined) return true;
+  if (fieldType === 'number') return typeof value !== 'number' || !Number.isFinite(value);
+  if (fieldType === 'single_select') return typeof value !== 'string' || value.length === 0;
+  return !Array.isArray(value) || value.length === 0;
+}
 
 export const customFieldTypeSchema = z.enum(['single_select', 'multi_select', 'number']);
 export const customFieldValueSchema = z.union([
@@ -49,10 +71,55 @@ export type WorkItemFields = {
   dueDate: string | null;
   estimateDays: number | null;
 };
+
+type BuiltinRequiredFieldsInput = Pick<
+  WorkItemFields,
+  'assigneeId' | 'startDate' | 'dueDate' | 'estimateDays' | 'description'
+>;
+
+function isBuiltinRequiredFieldMissing(key: BuiltinRequiredFieldKey, fields: BuiltinRequiredFieldsInput): boolean {
+  switch (key) {
+    case 'assignee':
+      return fields.assigneeId === null || fields.assigneeId === '';
+    case 'startDate':
+      return fields.startDate === null || fields.startDate === '';
+    case 'dueDate':
+      return fields.dueDate === null || fields.dueDate === '';
+    case 'estimateDays':
+      return fields.estimateDays === null || !Number.isFinite(fields.estimateDays);
+    case 'description':
+      return fields.description.trim().length === 0;
+  }
+}
+
+export function getMissingBuiltinRequiredFields(
+  required: readonly BuiltinRequiredFieldKey[],
+  fields: BuiltinRequiredFieldsInput,
+): BuiltinRequiredFieldKey[] {
+  const seen = new Set<BuiltinRequiredFieldKey>();
+  const missing: BuiltinRequiredFieldKey[] = [];
+  for (const key of required) {
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (isBuiltinRequiredFieldMissing(key, fields)) {
+      missing.push(key);
+    }
+  }
+  return missing;
+}
 export type WorkItemEditPatch = Partial<WorkItemFields> & {
   parentId?: Id | null;
   customFields?: CustomFieldPatch;
 };
+
+/** Returns true iff raw is a non-null, non-array object whose only defined key is `parentId`. */
+export function isParentOnlyEditPatch(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const definedKeys = Object.entries(raw)
+    .filter(([, value]) => value !== undefined)
+    .map(([key]) => key);
+  return definedKeys.length > 0 && definedKeys.every((key) => key === 'parentId');
+}
 export type WorkItem = WorkItemFields & {
   id: Id;
   projectId: Id;
