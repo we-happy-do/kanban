@@ -99,11 +99,11 @@ describe('CSS cascade layers, token elevation, and WCAG AA contrast', () => {
     const fontSansMatch = css.match(/--font-sans:\s*([\s\S]*?);/);
     expect(fontSansMatch, 'Expected --font-sans declaration in globals.css').not.toBeNull();
     const fontSans = fontSansMatch?.[1] ?? '';
-    expect(fontSans.indexOf("'HarmonyOS Sans SC'")).toBeGreaterThanOrEqual(0);
-    expect(fontSans.indexOf("'HarmonyOS Sans SC'")).toBeLessThan(fontSans.indexOf("'Segoe UI'"));
-    expect(fontSans.indexOf("'Segoe UI'")).toBeLessThan(fontSans.indexOf("'Inter Variable'"));
+    expect(fontSans.indexOf("'Inter Variable'")).toBeGreaterThanOrEqual(0);
+    expect(fontSans.indexOf("'Inter Variable'")).toBeLessThan(fontSans.indexOf("'PingFang SC'"));
     expect(fontSans.indexOf("'Microsoft YaHei UI'")).toBeGreaterThanOrEqual(0);
     expect(fontSans.indexOf("'Microsoft YaHei UI'")).toBeLessThan(fontSans.indexOf("'Microsoft YaHei'"));
+    expect(fontSans.indexOf("'Microsoft YaHei UI'")).toBeLessThan(fontSans.indexOf("'HarmonyOS Sans SC'"));
   });
 
   it('exposes_ws_tokens_on_root_with_wcag_aa_muted_contrast', () => {
