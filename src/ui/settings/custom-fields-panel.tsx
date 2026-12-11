@@ -111,9 +111,9 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
           已启用 {enabledCount} / {MAX_ENABLED_FIELDS} · 共 {fields.length} 个字段
         </span>
       </div>
-      <div className="app-card-body mgmt-workflow">
+      <div className="app-card-body flex flex-col gap-4">
         {error && (
-          <p className="ws-alert" role="alert">
+          <p className="ws-alert m-0" role="alert">
             {error}
           </p>
         )}
@@ -126,9 +126,9 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
           onRun={run}
         />
 
-        <form onSubmit={handleCreate} className="mgmt-create-strip mgmt-cf-form">
-          <div className="app-inline-form">
-            <label className="app-field mgmt-field-grow">
+        <form onSubmit={handleCreate} className="mgmt-create-strip mgmt-cf-form mb-0">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_160px]">
+            <label className="app-field">
               <span className="app-label">字段名称</span>
               <input
                 className="app-input"
@@ -141,7 +141,7 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
                 disabled={isDisabled}
               />
             </label>
-            <label className="app-field mgmt-field-compact">
+            <label className="app-field">
               <span className="app-label">字段类型</span>
               <select
                 className="app-select"
@@ -155,36 +155,40 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
                 <option value="number">数值</option>
               </select>
             </label>
-            <label className="mgmt-workflow-check">
-              <input
-                type="checkbox"
-                checked={newShowInTable}
-                onChange={(event) => setNewShowInTable(event.currentTarget.checked)}
-                disabled={isDisabled}
-              />
-              表格显示
-            </label>
-            <label className="mgmt-workflow-check">
-              <input
-                type="checkbox"
-                checked={newShowInBoard}
-                onChange={(event) => setNewShowInBoard(event.currentTarget.checked)}
-                disabled={isDisabled}
-              />
-              看板显示
-            </label>
-            <label className="mgmt-workflow-check">
-              <input
-                type="checkbox"
-                checked={newRequired}
-                onChange={(event) => setNewRequired(event.currentTarget.checked)}
-                disabled={isDisabled}
-              />
-              必填
-            </label>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <label className="mgmt-workflow-check">
+                <input
+                  type="checkbox"
+                  checked={newShowInTable}
+                  onChange={(event) => setNewShowInTable(event.currentTarget.checked)}
+                  disabled={isDisabled}
+                />
+                表格显示
+              </label>
+              <label className="mgmt-workflow-check">
+                <input
+                  type="checkbox"
+                  checked={newShowInBoard}
+                  onChange={(event) => setNewShowInBoard(event.currentTarget.checked)}
+                  disabled={isDisabled}
+                />
+                看板显示
+              </label>
+              <label className="mgmt-workflow-check">
+                <input
+                  type="checkbox"
+                  checked={newRequired}
+                  onChange={(event) => setNewRequired(event.currentTarget.checked)}
+                  disabled={isDisabled}
+                />
+                必填
+              </label>
+            </div>
             <button
               type="submit"
-              className="ws-btn ws-btn-primary"
+              className="ws-btn ws-btn-primary h-9"
               disabled={isDisabled || enabledCount >= MAX_ENABLED_FIELDS}
               title={enabledCount >= MAX_ENABLED_FIELDS ? `已达到最多 ${MAX_ENABLED_FIELDS} 个启用字段上限` : undefined}
             >
@@ -209,7 +213,7 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
                 {newOptions.map((opt, index) => (
                   <div key={opt.key} className="mgmt-cf-option-row">
                     <input
-                      className="app-input mgmt-field-grow"
+                      className="app-input min-w-[160px] flex-1"
                       aria-label={`新选项 ${index + 1} 名称`}
                       value={opt.label}
                       maxLength={60}
@@ -223,7 +227,7 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
                       }}
                     />
                     <select
-                      className="app-select mgmt-field-compact"
+                      className="app-select w-full sm:w-[140px] sm:flex-none"
                       aria-label={`新选项 ${index + 1} 颜色`}
                       value={opt.color}
                       disabled={isDisabled}
@@ -243,7 +247,7 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
                     </select>
                     <button
                       type="button"
-                      className="ws-btn"
+                      className="ws-btn h-9"
                       disabled={isDisabled || newOptions.length <= 1}
                       onClick={() => setNewOptions((prev) => prev.filter((row) => row.key !== opt.key))}
                     >

@@ -39,9 +39,10 @@ export function ProjectDangerPanel({ project, workspaceAdmin }: ProjectDangerPan
   }
 
   return (
-    <section className="app-card border-rose-200/80">
-      <div className="app-card-header">
-        <h2 className="app-card-title">项目状态与危险操作</h2>
+    <section className="app-card border-rose-200/90">
+      <div className="app-card-header border-rose-200/80 bg-rose-50/50">
+        <h2 className="app-card-title text-rose-950">项目状态与危险操作</h2>
+        <span className="text-xs text-rose-700/80">影响整个项目的可见性或数据留存，请谨慎操作</span>
       </div>
       <div className="app-card-body flex flex-col gap-4">
         <div className="flex flex-col items-start gap-3 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-4 sm:flex-row sm:items-center sm:justify-between">

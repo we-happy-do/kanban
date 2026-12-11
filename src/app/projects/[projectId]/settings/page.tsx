@@ -90,11 +90,11 @@ export default async function SettingsPage({
     const endsOnId = `${prefix}-ends-on`;
     return (
       <>
-        <label className="app-field mgmt-field-grow">
+        <label className="app-field min-w-[160px] flex-1">
           <span className="app-label">迭代名称</span>
           <input className="app-input" name="name" defaultValue={i?.name} required maxLength={120} />
         </label>
-        <div className="app-field mgmt-field-date">
+        <div className="app-field w-full sm:w-[144px] sm:flex-none">
           <label htmlFor={startsOnId} className="app-label">
             开始日期
           </label>
@@ -108,7 +108,7 @@ export default async function SettingsPage({
             disabled={projectArchived}
           />
         </div>
-        <div className="app-field mgmt-field-date">
+        <div className="app-field w-full sm:w-[144px] sm:flex-none">
           <label htmlFor={endsOnId} className="app-label">
             结束日期
           </label>
@@ -128,8 +128,8 @@ export default async function SettingsPage({
 
   return (
     <div className="ws-page">
-      <header className="app-subbar">
-        <div className="app-subbar-inner min-h-[56px] max-w-[1160px]">
+      <header className="app-subbar sticky top-0 z-40 min-h-14 lg:h-14">
+        <div className="app-subbar-inner min-h-full max-w-[1160px] py-2">
           <div className="app-subbar-left">
             <Link href={`/projects/${projectId}`} className="app-subbar-back min-h-[36px] px-3 text-sm">
               ← 返回项目
@@ -182,7 +182,7 @@ export default async function SettingsPage({
                   <div className="mgmt-create-strip">
                     <form action={action('iteration')} className="app-inline-form">
                       {iterationFields()}
-                      <button type="submit" className="ws-btn ws-btn-primary">
+                      <button type="submit" className="ws-btn ws-btn-primary h-9">
                         新建迭代
                       </button>
                     </form>
@@ -194,29 +194,41 @@ export default async function SettingsPage({
                       iterations.map((i) => (
                         <li
                           key={i.id}
-                          className={i.archivedAt ? 'mgmt-row mgmt-row-muted items-end' : 'mgmt-row items-end'}
+                          className={
+                            i.archivedAt
+                              ? 'mgmt-row mgmt-row-muted flex-col items-stretch gap-3 p-4'
+                              : 'mgmt-row flex-col items-stretch gap-3 p-4'
+                          }
                         >
-                          <form action={action('iteration', i.id)} className="app-inline-form mgmt-inline-edit">
+                          <form action={action('iteration', i.id)} className="app-inline-form w-full">
                             {iterationFields(i)}
-                            <button type="submit" className="ws-btn">
+                            <button type="submit" className="ws-btn h-9">
                               保存迭代
                             </button>
                           </form>
-                          <div className="mgmt-actions">
-                            {i.archivedAt && <span className="app-chip app-chip-warn">已归档</span>}
-                            {!i.archivedAt && (
-                              <IterationRolloverButton
-                                projectId={projectId}
-                                projectCode={project.code}
-                                iterationId={i.id}
-                                iterationName={i.name}
-                              />
-                            )}
-                            <form action={action(i.archivedAt ? 'unarchive-iteration' : 'archive-iteration', i.id)}>
-                              <button type="submit" className="ws-btn">
-                                {i.archivedAt ? '取消归档迭代' : '归档迭代'}
-                              </button>
-                            </form>
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ws-border)]/70 pt-2.5">
+                            <div className="flex items-center gap-2">
+                              {i.archivedAt ? (
+                                <span className="app-chip app-chip-warn">已归档</span>
+                              ) : (
+                                <span className="text-xs text-[var(--ws-text-muted)]">活跃迭代</span>
+                              )}
+                            </div>
+                            <div className="mgmt-actions">
+                              {!i.archivedAt && (
+                                <IterationRolloverButton
+                                  projectId={projectId}
+                                  projectCode={project.code}
+                                  iterationId={i.id}
+                                  iterationName={i.name}
+                                />
+                              )}
+                              <form action={action(i.archivedAt ? 'unarchive-iteration' : 'archive-iteration', i.id)}>
+                                <button type="submit" className="ws-btn">
+                                  {i.archivedAt ? '取消归档迭代' : '归档迭代'}
+                                </button>
+                              </form>
+                            </div>
                           </div>
                         </li>
                       ))
@@ -256,36 +268,46 @@ export default async function SettingsPage({
                     ))}
                   </nav>
                   <div className="mgmt-create-strip">
-                    <form action={action('status')} className="app-inline-form">
-                      <label className="app-field mgmt-field-grow">
-                        <span className="app-label">新状态名称</span>
-                        <input className="app-input" name="name" required maxLength={120} />
-                      </label>
-                      <label className="app-field mgmt-field-compact">
-                        <span className="app-label">状态语义</span>
-                        <select className="app-select" name="category">
-                          {statusCategorySchema.options.map((c) => (
-                            <option key={c} value={c}>
-                              {categoryNames[c]}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="app-field mgmt-field-compact">
-                        <span className="app-label">状态颜色</span>
-                        <select className="app-select" name="color" defaultValue="">
-                          <option value="">按语义默认</option>
-                          {statusColorOptions.map((c) => (
-                            <option key={c.value} value={c.value}>
-                              {c.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <StatusTypeFields types={selectedType ? [selectedType] : undefined} />
-                      <button type="submit" className="ws-btn ws-btn-primary">
-                        添加状态
-                      </button>
+                    <form action={action('status')} className="flex flex-col gap-3">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_144px_144px]">
+                        <label className="app-field">
+                          <span className="app-label">新状态名称</span>
+                          <input
+                            className="app-input"
+                            name="name"
+                            required
+                            maxLength={120}
+                            placeholder="例如：待测试"
+                          />
+                        </label>
+                        <label className="app-field">
+                          <span className="app-label">状态语义</span>
+                          <select className="app-select" name="category">
+                            {statusCategorySchema.options.map((c) => (
+                              <option key={c} value={c}>
+                                {categoryNames[c]}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="app-field">
+                          <span className="app-label">状态颜色</span>
+                          <select className="app-select" name="color" defaultValue="">
+                            <option value="">按语义默认</option>
+                            {statusColorOptions.map((c) => (
+                              <option key={c.value} value={c.value}>
+                                {c.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                      <div className="flex flex-wrap items-end justify-between gap-3">
+                        <StatusTypeFields types={selectedType ? [selectedType] : undefined} />
+                        <button type="submit" className="ws-btn ws-btn-primary h-9">
+                          添加状态
+                        </button>
+                      </div>
                     </form>
                   </div>
                   <ol className="mgmt-list">
@@ -294,27 +316,35 @@ export default async function SettingsPage({
                         key={s.id}
                         className={
                           s.enabled
-                            ? 'mgmt-row min-h-[56px] items-end py-3.5'
-                            : 'mgmt-row mgmt-row-muted min-h-[56px] items-end py-3.5'
+                            ? 'mgmt-row flex-col items-stretch gap-3 p-4'
+                            : 'mgmt-row mgmt-row-muted flex-col items-stretch gap-3 p-4'
                         }
                       >
-                        <form action={action('status', s.id)} className="app-inline-form mgmt-inline-edit">
-                          <label className="app-field mgmt-field-grow">
-                            <span className="app-label">状态名</span>
-                            <input className="app-input" name="name" defaultValue={s.name} required maxLength={120} />
-                          </label>
-                          <label className="app-field mgmt-field-compact">
-                            <span className="app-label">颜色</span>
-                            <select className="app-select" name="color" defaultValue={s.color ?? ''}>
-                              <option value="">按语义默认</option>
-                              {statusColorOptions.map((c) => (
-                                <option key={c.value} value={c.value}>
-                                  {c.label}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-center">
+                        <form action={action('status', s.id)} className="flex w-full flex-col gap-3">
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_150px_auto] sm:items-end">
+                            <label className="app-field">
+                              <span className="app-label">状态名</span>
+                              <input className="app-input" name="name" defaultValue={s.name} required maxLength={120} />
+                            </label>
+                            <label className="app-field">
+                              <span className="app-label">颜色</span>
+                              <select className="app-select" name="color" defaultValue={s.color ?? ''}>
+                                <option value="">按语义默认</option>
+                                {statusColorOptions.map((c) => (
+                                  <option key={c.value} value={c.value}>
+                                    {c.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <button type="submit" className="ws-btn h-9">
+                              保存名称
+                            </button>
+                          </div>
+                          <StatusTypeFields key={s.applicableTypes.join()} types={s.applicableTypes} />
+                        </form>
+                        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--ws-border)]/70 pt-2.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span
                               className="ws-status-pill"
                               data-category={s.category}
@@ -336,44 +366,40 @@ export default async function SettingsPage({
                               ))}
                             {!s.enabled && <span className="app-chip app-chip-muted">已停用</span>}
                           </div>
-                          <StatusTypeFields key={s.applicableTypes.join()} types={s.applicableTypes} />
-                          <button type="submit" className="ws-btn">
-                            保存名称
-                          </button>
-                        </form>
-                        <form className="mgmt-actions">
-                          <button
-                            className="ws-btn"
-                            formAction={action('status-up', s.id)}
-                            disabled={Boolean(selectedType) || s.id === statuses[0]?.id}
-                            title={selectedType ? '切换至全部状态以调整列顺序' : undefined}
-                          >
-                            上移
-                          </button>
-                          <button
-                            className="ws-btn"
-                            formAction={action('status-down', s.id)}
-                            disabled={Boolean(selectedType) || s.id === statuses.at(-1)?.id}
-                            title={selectedType ? '切换至全部状态以调整列顺序' : undefined}
-                          >
-                            下移
-                          </button>
-                          <button
-                            className="ws-btn"
-                            formAction={action(s.enabled ? 'status-disable' : 'status-enable', s.id)}
-                            disabled={Object.values(workflow.typeDefaults).includes(s.id)}
-                          >
-                            {s.enabled ? '停用状态' : '启用状态'}
-                          </button>
-                          {s.category === 'unstarted' &&
-                            s.enabled &&
-                            !s.isDefault &&
-                            s.applicableTypes.includes('task') && (
-                              <button className="ws-btn" formAction={action('status-default', s.id)}>
-                                设为默认
-                              </button>
-                            )}
-                        </form>
+                          <form className="mgmt-actions">
+                            <button
+                              className="ws-btn"
+                              formAction={action('status-up', s.id)}
+                              disabled={Boolean(selectedType) || s.id === statuses[0]?.id}
+                              title={selectedType ? '切换至全部状态以调整列顺序' : undefined}
+                            >
+                              上移
+                            </button>
+                            <button
+                              className="ws-btn"
+                              formAction={action('status-down', s.id)}
+                              disabled={Boolean(selectedType) || s.id === statuses.at(-1)?.id}
+                              title={selectedType ? '切换至全部状态以调整列顺序' : undefined}
+                            >
+                              下移
+                            </button>
+                            <button
+                              className="ws-btn"
+                              formAction={action(s.enabled ? 'status-disable' : 'status-enable', s.id)}
+                              disabled={Object.values(workflow.typeDefaults).includes(s.id)}
+                            >
+                              {s.enabled ? '停用状态' : '启用状态'}
+                            </button>
+                            {s.category === 'unstarted' &&
+                              s.enabled &&
+                              !s.isDefault &&
+                              s.applicableTypes.includes('task') && (
+                                <button className="ws-btn" formAction={action('status-default', s.id)}>
+                                  设为默认
+                                </button>
+                              )}
+                          </form>
+                        </div>
                       </li>
                     ))}
                   </ol>
@@ -390,9 +416,15 @@ export default async function SettingsPage({
                     <form action={action('member-add')} className="app-inline-form">
                       <label className="app-field mgmt-field-grow">
                         <span className="app-label">成员登录名</span>
-                        <input className="app-input" name="login" maxLength={120} required />
+                        <input
+                          className="app-input"
+                          name="login"
+                          maxLength={120}
+                          required
+                          placeholder="输入成员登录名"
+                        />
                       </label>
-                      <button type="submit" className="ws-btn ws-btn-primary">
+                      <button type="submit" className="ws-btn ws-btn-primary h-9">
                         添加成员
                       </button>
                     </form>
@@ -436,7 +468,7 @@ export default async function SettingsPage({
                   </ul>
                 </div>
               </section>
-              <div id="settings-workflow" className="scroll-mt-20">
+              <div id="settings-workflow" className="flex flex-col gap-6 scroll-mt-20">
                 <WorkflowSettingsPanel {...{ projectId, statuses, workflow, templates, audits, workspaceAdmin }} />
               </div>
               <CustomFieldsPanel

@@ -1,5 +1,6 @@
 'use client';
 
+import { ChevronRight } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import {
   saveCustomFieldAction,
@@ -79,13 +80,13 @@ export function RequiredBuiltinFieldsStrip({ projectId, initialFields, disabled,
 
   return (
     <div
-      className="mgmt-create-strip mb-0 flex min-w-0 flex-col gap-2.5"
+      className="flex min-w-0 flex-col gap-3 rounded-[var(--ws-radius-md)] border border-[var(--ws-border)] bg-[var(--ws-surface)] p-4"
       role="group"
       aria-labelledby="builtin-required-fields-label"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-baseline gap-2">
-          <span id="builtin-required-fields-label" className="app-label">
+          <span id="builtin-required-fields-label" className="text-[13px] font-semibold text-[var(--ws-text)]">
             内置字段必填
           </span>
           <span className="text-xs text-[var(--ws-text-secondary)]">
@@ -96,7 +97,7 @@ export function RequiredBuiltinFieldsStrip({ projectId, initialFields, disabled,
           保存必填配置
         </button>
       </div>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2 border-t border-[var(--ws-border)]/70 pt-2.5">
         {builtinRequiredFieldKeys.map((key) => (
           <label key={key} className="mgmt-workflow-check">
             <input
@@ -219,11 +220,22 @@ export function CustomFieldEditorRow({ projectId, field, canEnable, disabled, on
         </button>
       </div>
 
-      <details className="mgmt-template-edit">
-        <summary>编辑字段</summary>
-        <form onSubmit={handleSave} className="mgmt-cf-form">
-          <div className="app-inline-form">
-            <label className="app-field mgmt-field-grow">
+      <details className="mgmt-template-edit group mt-0.5">
+        <summary className="inline-flex cursor-pointer list-none select-none items-center gap-1 rounded-[var(--ws-radius-sm)] border border-transparent px-2 py-1 text-xs font-medium text-[var(--ws-text-secondary)] transition-colors hover:border-[var(--ws-border)] hover:bg-[var(--ws-surface-hover)] hover:text-[var(--ws-text)] [&::-webkit-details-marker]:hidden">
+          <ChevronRight
+            size={14}
+            strokeWidth={2}
+            aria-hidden="true"
+            className="shrink-0 transition-transform group-open:rotate-90"
+          />
+          编辑字段
+        </summary>
+        <form
+          onSubmit={handleSave}
+          className="mgmt-cf-form mt-2 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-surface-subtle)] p-3.5"
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_180px]">
+            <label className="app-field">
               <span className="app-label">字段名称</span>
               <input
                 className="app-input"
@@ -234,39 +246,45 @@ export function CustomFieldEditorRow({ projectId, field, canEnable, disabled, on
                 disabled={disabled}
               />
             </label>
-            <div className="app-field mgmt-field-compact">
+            <div className="app-field">
               <span className="app-label">字段类型</span>
-              <span className="mgmt-row-sub">{fieldTypeLabels[field.fieldType]}（不可修改）</span>
+              <div className="flex h-9 items-center rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-bg)] px-3 text-[13px] text-[var(--ws-text-secondary)]">
+                {fieldTypeLabels[field.fieldType]}（不可修改）
+              </div>
             </div>
-            <label className="mgmt-workflow-check">
-              <input
-                type="checkbox"
-                checked={showInTable}
-                onChange={(event) => setShowInTable(event.currentTarget.checked)}
-                disabled={disabled}
-              />
-              表格显示
-            </label>
-            <label className="mgmt-workflow-check">
-              <input
-                type="checkbox"
-                checked={showInBoard}
-                onChange={(event) => setShowInBoard(event.currentTarget.checked)}
-                disabled={disabled}
-              />
-              看板显示
-            </label>
-            <label className="mgmt-workflow-check">
-              <input
-                type="checkbox"
-                checked={field.enabled ? required : false}
-                onChange={(event) => setRequired(event.currentTarget.checked)}
-                disabled={disabled || !field.enabled}
-                title={!field.enabled ? '停用字段无法设为必填' : undefined}
-              />
-              必填
-            </label>
-            <button type="submit" className="ws-btn ws-btn-primary" disabled={disabled}>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <label className="mgmt-workflow-check">
+                <input
+                  type="checkbox"
+                  checked={showInTable}
+                  onChange={(event) => setShowInTable(event.currentTarget.checked)}
+                  disabled={disabled}
+                />
+                表格显示
+              </label>
+              <label className="mgmt-workflow-check">
+                <input
+                  type="checkbox"
+                  checked={showInBoard}
+                  onChange={(event) => setShowInBoard(event.currentTarget.checked)}
+                  disabled={disabled}
+                />
+                看板显示
+              </label>
+              <label className="mgmt-workflow-check">
+                <input
+                  type="checkbox"
+                  checked={field.enabled ? required : false}
+                  onChange={(event) => setRequired(event.currentTarget.checked)}
+                  disabled={disabled || !field.enabled}
+                  title={!field.enabled ? '停用字段无法设为必填' : undefined}
+                />
+                必填
+              </label>
+            </div>
+            <button type="submit" className="ws-btn ws-btn-primary h-9" disabled={disabled}>
               保存字段
             </button>
           </div>
@@ -288,7 +306,7 @@ export function CustomFieldEditorRow({ projectId, field, canEnable, disabled, on
                 {options.map((opt, index) => (
                   <div key={opt.key} className="mgmt-cf-option-row">
                     <input
-                      className="app-input mgmt-field-grow"
+                      className="app-input min-w-[160px] flex-1"
                       aria-label={`${field.name} 选项 ${index + 1} 名称`}
                       value={opt.label}
                       maxLength={60}
@@ -299,7 +317,7 @@ export function CustomFieldEditorRow({ projectId, field, canEnable, disabled, on
                       }}
                     />
                     <select
-                      className="app-select mgmt-field-compact"
+                      className="app-select w-full sm:w-[140px] sm:flex-none"
                       aria-label={`${field.name} 选项 ${index + 1} 颜色`}
                       value={opt.color}
                       disabled={disabled}
@@ -331,7 +349,7 @@ export function CustomFieldEditorRow({ projectId, field, canEnable, disabled, on
                     </label>
                     <button
                       type="button"
-                      className="ws-btn"
+                      className="ws-btn h-9"
                       disabled={disabled}
                       onClick={() => setOptions((prev) => prev.filter((row) => row.key !== opt.key))}
                     >

@@ -1,5 +1,6 @@
 'use client';
 
+import { ChevronRight } from 'lucide-react';
 import { useState, useTransition } from 'react';
 import {
   applyTemplateAction,
@@ -75,8 +76,9 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
       <section className="app-card" id="workflow-rules">
         <div className="app-card-header">
           <h2 className="app-card-title">流转规则</h2>
+          <span className="app-card-meta">按工作项类型配置默认初始状态与允许的状态迁移路径</span>
         </div>
-        <div className="app-card-body mgmt-workflow">
+        <div className="app-card-body flex flex-col gap-4">
           <div className="mgmt-workflow-types" role="group" aria-label="配置工作项类型">
             {itemTypeSchema.options.map((value) => (
               <button
@@ -93,7 +95,7 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
           </div>
           <form
             key={`${type}:${workflow.typeDefaults[type]}`}
-            className="app-inline-form"
+            className="app-inline-form mgmt-create-strip mb-0"
             onSubmit={(event) => {
               event.preventDefault();
               const statusId = String(new FormData(event.currentTarget).get('defaultStatus') ?? '');
@@ -103,7 +105,7 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
               );
             }}
           >
-            <label className="app-field mgmt-field-compact">
+            <label className="app-field w-full sm:w-[220px] sm:flex-none">
               <span className="app-label">{typeLabels[type]}默认状态</span>
               <select
                 name="defaultStatus"
@@ -120,13 +122,13 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
                   ))}
               </select>
             </label>
-            <button type="submit" className="ws-btn" disabled={pending}>
+            <button type="submit" className="ws-btn h-9" disabled={pending}>
               保存默认状态
             </button>
           </form>
           <form
             key={rulesKey}
-            className="mgmt-workflow"
+            className="flex flex-col gap-3.5"
             onSubmit={(event) => {
               event.preventDefault();
               const data = new FormData(event.currentTarget);
@@ -141,17 +143,24 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
               );
             }}
           >
-            <label className="mgmt-workflow-check">
-              <input name="restrict" type="checkbox" defaultChecked={workflow.rules[type]} disabled={pending} />
-              限制状态流转
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-surface-subtle)] px-3.5 py-2.5">
+              <label className="mgmt-workflow-check font-medium text-[var(--ws-text)]">
+                <input name="restrict" type="checkbox" defaultChecked={workflow.rules[type]} disabled={pending} />
+                限制状态流转
+              </label>
+              <span className="text-xs text-[var(--ws-text-secondary)]">开启后仅允许按下方勾选路径流转状态</span>
+            </div>
             <div className="mgmt-transition-list">
               {options.map((from) => (
-                <fieldset key={from.id} disabled={pending}>
-                  <legend>
+                <fieldset
+                  key={from.id}
+                  disabled={pending}
+                  className="m-0 min-w-0 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 py-2.5"
+                >
+                  <legend className="px-1.5 text-xs font-semibold text-[var(--ws-text)]">
                     {from.name} <span aria-hidden="true">→</span>
                   </legend>
-                  <div className="mgmt-workflow-targets">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
                     {options
                       .filter((to) => to.id !== from.id)
                       .map((to) => {
@@ -173,8 +182,8 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
                 </fieldset>
               ))}
             </div>
-            <div>
-              <button type="submit" className="ws-btn ws-btn-primary" disabled={pending}>
+            <div className="flex justify-end">
+              <button type="submit" className="ws-btn ws-btn-primary h-9" disabled={pending}>
                 保存流转规则
               </button>
             </div>
@@ -184,17 +193,22 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
       <section className="app-card">
         <div className="app-card-header">
           <h2 className="app-card-title">流程模板与配置变更</h2>
+          <span className="app-card-meta">复用或沉淀团队标准工作流</span>
         </div>
-        <div className="app-card-body mgmt-workflow">
+        <div className="app-card-body flex flex-col gap-4">
           <ul className="mgmt-list">
             {templates.map((template) => (
               <li className="mgmt-row mgmt-template-row" key={template.id}>
-                <div className="mgmt-workflow">
-                  <span className="mgmt-row-title">{template.name}</span>
-                  <span className="app-card-meta">
-                    {template.isBuiltin ? '内置模板' : template.projectId ? '项目模板' : '工作区共享模板'}
-                  </span>
-                  {template.description && <p className="mgmt-template-description">{template.description}</p>}
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="mgmt-row-title">{template.name}</span>
+                    <span className="app-chip">
+                      {template.isBuiltin ? '内置模板' : template.projectId ? '项目模板' : '工作区共享模板'}
+                    </span>
+                  </div>
+                  {template.description && (
+                    <p className="mgmt-template-description text-xs leading-relaxed">{template.description}</p>
+                  )}
                 </div>
                 <div className="mgmt-actions">
                   <button
@@ -211,7 +225,7 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
                   {!template.isBuiltin && (template.projectId !== null || workspaceAdmin) && (
                     <button
                       type="button"
-                      className="ws-btn"
+                      className="ws-btn app-btn-danger"
                       disabled={pending}
                       onClick={() =>
                         run(
@@ -225,10 +239,18 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
                   )}
                 </div>
                 {!template.isBuiltin && (template.projectId !== null || workspaceAdmin) && (
-                  <details className="mgmt-template-edit">
-                    <summary>编辑模板</summary>
+                  <details className="mgmt-template-edit group mt-1">
+                    <summary className="inline-flex cursor-pointer list-none select-none items-center gap-1 rounded-[var(--ws-radius-sm)] border border-transparent px-2 py-1 text-xs font-medium text-[var(--ws-text-secondary)] transition-colors hover:border-[var(--ws-border)] hover:bg-[var(--ws-surface-hover)] hover:text-[var(--ws-text)] [&::-webkit-details-marker]:hidden">
+                      <ChevronRight
+                        size={14}
+                        strokeWidth={2}
+                        aria-hidden="true"
+                        className="shrink-0 transition-transform group-open:rotate-90"
+                      />
+                      编辑模板
+                    </summary>
                     <form
-                      className="app-inline-form"
+                      className="app-inline-form mt-2 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-surface-subtle)] p-3"
                       onSubmit={(event) => {
                         event.preventDefault();
                         const form = new FormData(event.currentTarget);
@@ -239,7 +261,7 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
                       }}
                     >
                       <TemplateFields name={template.name} description={template.description} />
-                      <button type="submit" className="ws-btn" disabled={pending}>
+                      <button type="submit" className="ws-btn h-9" disabled={pending}>
                         保存模板修改
                       </button>
                     </form>
@@ -249,7 +271,7 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
             ))}
           </ul>
           <form
-            className="app-inline-form mgmt-create-strip"
+            className="mgmt-create-strip mb-0 flex flex-col gap-3"
             onSubmit={(event) => {
               event.preventDefault();
               const target = event.currentTarget;
@@ -263,32 +285,42 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
               );
             }}
           >
-            <TemplateFields />
-            {workspaceAdmin && (
-              <label className="mgmt-workflow-check">
-                <input type="checkbox" name="shared" />
-                存为工作区共享模板
-              </label>
-            )}
-            <button type="submit" className="ws-btn" disabled={pending}>
-              保存当前流程为模板
-            </button>
+            <div className="app-inline-form">
+              <TemplateFields />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div>
+                {workspaceAdmin && (
+                  <label className="mgmt-workflow-check">
+                    <input type="checkbox" name="shared" />
+                    存为工作区共享模板
+                  </label>
+                )}
+              </div>
+              <button type="submit" className="ws-btn h-9" disabled={pending}>
+                保存当前流程为模板
+              </button>
+            </div>
           </form>
-          <h3 className="app-card-title">最近配置变更</h3>
-          {audits.length ? (
-            <ul className="mgmt-list">
-              {audits.map((entry) => (
-                <li className="mgmt-row" key={entry.id}>
-                  <span>
-                    {entry.actorName} 应用了「{String(entry.payload.templateName ?? '流程模板')}」
-                  </span>
-                  <LocalTime value={entry.occurredAt} />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="app-card-meta">暂无配置变更</p>
-          )}
+          <div className="flex flex-col gap-2.5 border-t border-[var(--ws-border)] pt-4">
+            <h3 className="app-card-title text-sm">最近配置变更</h3>
+            {audits.length ? (
+              <ul className="mgmt-list">
+                {audits.map((entry) => (
+                  <li className="mgmt-row" key={entry.id}>
+                    <span className="text-[13px]">
+                      {entry.actorName} 应用了「{String(entry.payload.templateName ?? '流程模板')}」
+                    </span>
+                    <span className="text-xs text-[var(--ws-text-muted)] tabular-nums">
+                      <LocalTime value={entry.occurredAt} />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="app-card-meta m-0">暂无配置变更</p>
+            )}
+          </div>
         </div>
       </section>
       <Dialog
