@@ -72,7 +72,7 @@ export function ProjectHeader({
   const visualTab = isPending && pendingTab ? pendingTab : activeTab;
 
   return (
-    <header className="ws-header relative">
+    <header className="ws-header sticky top-0 z-40">
       {isPending && (
         <span
           aria-hidden="true"

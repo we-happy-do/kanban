@@ -107,14 +107,16 @@ function withQuery(href: string, changes: Record<string, string | null>): string
   return qs ? `${pathname}?${qs}` : pathname;
 }
 
-const smallBtnClass = 'ws-btn h-[26px] px-2 text-xs';
-const smallPrimaryBtnClass = 'ws-btn ws-btn-primary h-[26px] px-2 text-xs';
+const smallBtnClass = 'ws-btn h-6.5 px-2 text-xs';
+const smallPrimaryBtnClass = 'ws-btn ws-btn-primary h-6.5 px-2 text-xs';
 const fieldsetClass = 'm-0 rounded-sm border border-border px-2 py-1.5';
 const legendClass = 'px-1 text-xs font-semibold text-[var(--ws-text-secondary)]';
 const checkLabelClass = 'inline-flex cursor-pointer items-center gap-1.5 text-[13px] text-foreground';
-const selectClass = 'h-[30px] rounded-sm border border-input bg-card px-2 text-[13px] text-foreground';
+const selectClass = 'h-7.5 rounded-sm border border-input bg-card px-2 text-[13px] text-foreground';
 const bulkOverlayClass =
-  'absolute inset-0 flex min-w-0 flex-wrap content-center items-center justify-between gap-2 px-3 py-2 xl:flex-nowrap xl:gap-2.5 2xl:px-3.5';
+  'absolute inset-0 flex min-w-0 flex-wrap content-center items-center justify-between gap-2 px-3 py-2 xl:flex-nowrap xl:gap-2.5 min-[1760px]:px-3.5';
+const filterBodyClass =
+  'flex max-h-[calc(min(var(--available-height,100vh),100vh-1.5rem)-5.5rem)] flex-col gap-2.5 overflow-y-auto pr-0.5 pb-1';
 
 export function TableToolbar({
   project,
@@ -226,7 +228,7 @@ export function TableToolbar({
     <>
       <div
         className={cn(
-          'ws-toolbar relative mb-1 flex min-h-[60px] flex-wrap items-center justify-between gap-2 rounded-[var(--ws-radius-md)] border px-3 py-2.5 shadow-xs transition-colors 2xl:gap-2.5 2xl:px-3.5',
+          'ws-toolbar relative mb-1 flex min-h-15 flex-wrap items-center justify-between gap-2 rounded-[var(--ws-radius-md)] border px-3 py-2.5 shadow-xs transition-colors min-[1760px]:gap-2.5 min-[1760px]:px-3.5',
           bulkSelectionActive
             ? 'border-[var(--ws-status-started-border)] bg-[var(--ws-primary-soft)]'
             : 'border-border bg-card',
@@ -238,11 +240,11 @@ export function TableToolbar({
           aria-hidden={bulkSelectionActive || undefined}
           inert={bulkSelectionActive || undefined}
           className={cn(
-            'flex w-full min-w-0 flex-wrap items-center justify-between gap-1.5 2xl:gap-2.5',
+            'flex w-full min-w-0 flex-wrap items-center justify-between gap-1.5 min-[1760px]:gap-2.5',
             bulkSelectionActive && 'pointer-events-none invisible select-none',
           )}
         >
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5 2xl:gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 min-[1760px]:gap-2">
             <WorkspacePopover
               key={`${href}:${selectedView ? `${selectedView.id}:${selectedView.name}` : 'default-view'}`}
               label="视图"
@@ -272,7 +274,7 @@ export function TableToolbar({
                   size={14}
                   strokeWidth={1.75}
                   aria-hidden="true"
-                  className="pointer-events-none absolute left-[9px] text-muted-foreground"
+                  className="pointer-events-none absolute left-2.5 text-muted-foreground"
                 />
                 <input
                   aria-label="搜索标题或编号"
@@ -284,7 +286,7 @@ export function TableToolbar({
                   onChange={handleSearchChange}
                   onCompositionStart={handleCompositionStart}
                   onCompositionEnd={handleCompositionEnd}
-                  className={`h-[38px] w-40 max-w-full rounded-[var(--ws-radius-sm)] border border-border bg-secondary pl-8 text-sm text-foreground placeholder:text-muted-foreground 2xl:w-60 ${searchInput.length > 0 ? 'pr-7' : 'pr-2.5'}`}
+                  className={`h-9.5 w-38 max-w-full rounded-[var(--ws-radius-sm)] border border-border bg-secondary pl-8 text-sm text-foreground placeholder:text-muted-foreground min-[1440px]:w-48 min-[1760px]:w-60 ${searchInput.length > 0 ? 'pr-7' : 'pr-2.5'}`}
                 />
                 {searchInput.length > 0 && (
                   <button
@@ -297,7 +299,7 @@ export function TableToolbar({
                   </button>
                 )}
               </span>
-              <button type="submit" className="ws-btn h-[38px] px-2.5 text-sm 2xl:px-3.5">
+              <button type="submit" className="ws-btn h-9.5 px-2.5 text-sm min-[1760px]:px-3.5">
                 搜索
               </button>
             </form>
@@ -312,7 +314,7 @@ export function TableToolbar({
             >
               {(close) => (
                 <div className="flex min-w-[17rem] flex-col gap-2.5">
-                  <div className="flex max-h-[22rem] flex-col gap-2.5 overflow-y-auto pr-0.5 pb-1" tabIndex={0}>
+                  <div className={filterBodyClass} tabIndex={0}>
                     <CustomFieldFilterFieldsets
                       fields={filterableCustomFields}
                       selectedByField={filterDraft.customFields}
@@ -548,7 +550,7 @@ export function TableToolbar({
               {(close) => (
                 <div className="flex min-w-[17rem] flex-col gap-2.5">
                   {sortDraft.length > 0 && (
-                    <ol className="m-0 flex list-decimal flex-col gap-1.5 pl-[18px]">
+                    <ol className="m-0 flex list-decimal flex-col gap-1.5 pl-4.5">
                       {sortDraft.map((rule, index) => (
                         <li key={rule.key} className="text-[13px]">
                           <div className="flex items-center justify-between gap-1.5 text-[13px]">
@@ -761,7 +763,7 @@ export function TableToolbar({
             </WorkspacePopover>
           </div>
 
-          <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-1.5 2xl:gap-2">
+          <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-1.5 min-[1760px]:gap-2">
             {density && onDensityChange && <DensitySwitcher value={density} onChange={onDensityChange} />}
             {createItemDialog}
           </div>

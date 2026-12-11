@@ -424,6 +424,8 @@ test('table layout stays vertically stable across toolbar and selection interact
 
     for (const viewport of [
       { width: 1920, height: 1080 },
+      { width: 1600, height: 900 },
+      { width: 1536, height: 864 },
       { width: 1280, height: 800 },
     ]) {
       await page.setViewportSize(viewport);
@@ -490,6 +492,12 @@ test('table layout stays vertically stable across toolbar and selection interact
         await expectTableStableY(page, async () => {
           const trigger = toolbar.getByRole('button', { name: label });
           await trigger.click();
+          if (label === '筛选' && viewport.height >= 864) {
+            const filterBody = page.locator('[data-slot="popover-content"] [tabindex="0"]');
+            await expect(filterBody).toBeVisible();
+            const overflows = await filterBody.evaluate((el) => el.scrollHeight > el.clientHeight);
+            expect(overflows).toBe(false);
+          }
           await page.keyboard.press('Escape');
         });
       }

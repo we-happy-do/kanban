@@ -33,7 +33,7 @@ export default async function ItemPage({
 
   return (
     <div className="ws-page">
-      <header className="app-subbar">
+      <header className="app-subbar sticky top-0 z-40">
         <div className="app-subbar-inner min-h-[56px]">
           <div className="app-subbar-left">
             <Link

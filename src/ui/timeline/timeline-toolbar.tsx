@@ -52,8 +52,8 @@ const groupOptions: readonly { value: TimelineGroupBy; label: string }[] = [
   { value: 'assignee', label: '按负责人' },
 ];
 
-const smallBtnClass = 'ws-btn h-[26px] px-2 text-xs';
-const smallPrimaryBtnClass = 'ws-btn ws-btn-primary h-[26px] px-2 text-xs';
+const smallBtnClass = 'ws-btn h-6.5 px-2 text-xs';
+const smallPrimaryBtnClass = 'ws-btn ws-btn-primary h-6.5 px-2 text-xs';
 const fieldsetClass = 'm-0 rounded-sm border border-border px-2 py-1.5';
 const legendClass = 'px-1 text-xs font-semibold text-[var(--ws-text-secondary)]';
 const checkLabelClass = 'inline-flex cursor-pointer items-center gap-1.5 text-[13px] text-foreground';
@@ -137,7 +137,7 @@ export function TimelineToolbar({
               size={14}
               strokeWidth={1.75}
               aria-hidden="true"
-              className="pointer-events-none absolute left-[9px] text-muted-foreground"
+              className="pointer-events-none absolute left-2.5 text-muted-foreground"
             />
             <input
               aria-label="搜索标题或编号"
@@ -177,7 +177,10 @@ export function TimelineToolbar({
         >
           {(close) => (
             <div className="flex min-w-[17rem] flex-col gap-2.5">
-              <div className="flex max-h-[22rem] flex-col gap-2.5 overflow-y-auto pr-0.5 pb-1" tabIndex={0}>
+              <div
+                className="flex max-h-[calc(min(var(--available-height,100vh),100vh-1.5rem)-5.5rem)] flex-col gap-2.5 overflow-y-auto pr-0.5 pb-1"
+                tabIndex={0}
+              >
                 <fieldset className={fieldsetClass}>
                   <legend className={legendClass}>状态</legend>
                   <div className="mt-1 flex flex-col gap-1">
