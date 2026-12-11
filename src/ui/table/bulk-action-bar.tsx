@@ -1,5 +1,7 @@
 'use client';
 
+import { createPortal } from 'react-dom';
+import { cn } from '@/lib/utils';
 import type { BulkUpdateOperation } from '@/server/work-items/bulk-commands';
 import type { ProjectMember } from '@/server/projects/access';
 import type { CustomFieldDef, Status } from '@/shared/work-item-types';
@@ -9,6 +11,7 @@ import { StatusSelect } from '@/ui/workspace/status-select';
 import { BulkCustomFieldPopover } from './bulk-custom-field-popover';
 
 type Props = {
+  slot?: HTMLElement | null;
   pickedCount: number;
   statuses: Status[];
   activeMembers: ProjectMember[];
@@ -22,6 +25,7 @@ type Props = {
 };
 
 export function BulkActionBar({
+  slot = null,
   pickedCount,
   statuses,
   activeMembers,
@@ -34,14 +38,22 @@ export function BulkActionBar({
   onClearSelection,
 }: Props) {
   if (pickedCount <= 0) return null;
+  // Inline (toolbar) variant matches the 36px toolbar controls; floating variant stays compact.
+  const control = slot ? 'h-9 px-3 text-[13px]' : undefined;
+  const button = slot ? 'ws-btn h-9' : 'ws-btn ws-btn-sm';
 
-  return (
+  const bar = (
     <div
       role="region"
       aria-label="批量操作"
-      className="fixed bottom-5 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-[var(--ws-radius-md)] border border-[var(--ws-status-started-border)] bg-card px-3 py-2 shadow-lg"
+      className={cn(
+        'flex min-w-0 max-w-full flex-wrap items-center gap-2',
+        slot
+          ? 'border-l border-[var(--ws-border)] pl-3'
+          : 'fixed bottom-5 left-1/2 z-40 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-[var(--ws-radius-md)] border border-[var(--ws-status-started-border)] bg-card px-3 py-2 shadow-lg',
+      )}
     >
-      <span className="ws-bulk-count shrink-0">已选 {pickedCount} 项</span>
+      <span className={cn('ws-bulk-count shrink-0', slot && 'text-[13px]')}>已选 {pickedCount} 项</span>
       <StatusSelect
         compact
         statuses={statuses.filter((s) => s.enabled)}
@@ -49,7 +61,7 @@ export function BulkActionBar({
         ariaLabel="批量改状态"
         placeholder="批量改状态"
         disabled={pending}
-        className="w-auto min-w-[7rem]"
+        className={cn('w-auto min-w-[7rem]', control)}
         onValueChange={(statusId) => {
           if (!statusId) return;
           onQuickUpdate({ kind: 'status', statusId });
@@ -63,7 +75,7 @@ export function BulkActionBar({
         placeholder="批量改负责人"
         includeUnassigned={includeUnassigned}
         disabled={pending}
-        className="w-auto min-w-[7.5rem]"
+        className={cn('w-auto min-w-[7.5rem]', control)}
         onValueChange={(assigneeId) => onQuickUpdate({ kind: 'assignee', assigneeId })}
       />
       <PrioritySelect
@@ -72,7 +84,7 @@ export function BulkActionBar({
         ariaLabel="批量改优先级"
         placeholder="批量改优先级"
         disabled={pending}
-        className="w-auto min-w-[7rem]"
+        className={cn('w-auto min-w-[7rem]', control)}
         onValueChange={(priority) => onQuickUpdate({ kind: 'priority', priority })}
       />
       <BulkCustomFieldPopover
@@ -80,24 +92,27 @@ export function BulkActionBar({
         selectedCount={pickedCount}
         disabled={pending}
         onApply={onQuickUpdate}
+        triggerClassName={button}
       />
-      <button type="button" className="ws-btn ws-btn-sm" disabled={pending} onClick={onOpenBulkEdit}>
+      <button type="button" className={button} disabled={pending} onClick={onOpenBulkEdit}>
         批量编辑…
       </button>
-      <button type="button" className="ws-btn ws-btn-sm" disabled={pending} onClick={onOpenBulkMove}>
+      <button type="button" className={button} disabled={pending} onClick={onOpenBulkMove}>
         迁移…
       </button>
       <button
         type="button"
-        className="ws-btn ws-btn-sm ws-bulk-archive"
+        className={cn(button, 'ws-bulk-archive')}
         disabled={pending}
         onClick={() => onQuickUpdate({ kind: 'archive' })}
       >
         批量归档
       </button>
-      <button type="button" className="ws-btn ws-btn-sm ws-bulk-clear" disabled={pending} onClick={onClearSelection}>
+      <button type="button" className={cn(button, 'ws-bulk-clear')} disabled={pending} onClick={onClearSelection}>
         取消选择
       </button>
     </div>
   );
+
+  return slot ? createPortal(bar, slot) : bar;
 }

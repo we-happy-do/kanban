@@ -51,6 +51,7 @@ function flattenGroups(groups: readonly RowGroup<TableRow>[]): TableRow[] {
 
 export function TableWorkspaceShell({ toolbarProps, tableProps }: TableWorkspaceShellProps) {
   const density = useSyncExternalStore(subscribeDensity, getDensitySnapshot, getServerDensitySnapshot);
+  const [bulkSlot, setBulkSlot] = useState<HTMLDivElement | null>(null);
   const [selectionState, setSelectionState] = useState<{ href: string; ids: Id[] }>({
     href: tableProps.href,
     ids: [],
@@ -88,14 +89,22 @@ export function TableWorkspaceShell({ toolbarProps, tableProps }: TableWorkspace
   }
 
   return (
-    <div className="flex flex-col gap-3" data-density={density}>
+    <div className="flex flex-col gap-3 md:min-h-0 md:flex-1" data-density={density}>
       <TableToolbar
         {...toolbarProps}
         density={density}
         onDensityChange={handleDensityChange}
         selectedParent={selectedParent}
+        bulkSlotRef={setBulkSlot}
       />
-      <WorkTable key={tableProps.href} {...tableProps} selected={selected} onSelectedChange={handleSelectedChange} />
+      <WorkTable
+        key={tableProps.href}
+        {...tableProps}
+        selected={selected}
+        onSelectedChange={handleSelectedChange}
+        selectedParent={selectedParent}
+        bulkSlot={bulkSlot}
+      />
     </div>
   );
 }

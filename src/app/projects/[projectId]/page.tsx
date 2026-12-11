@@ -184,7 +184,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
       })
     : null;
   return (
-    <div className="ws-page">
+    <div className={activeTab === 'table' ? 'ws-page ws-page-fit md:flex md:h-dvh md:flex-col' : 'ws-page'}>
       <ProjectHeader
         project={project}
         scope={scope}
@@ -194,7 +194,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
         tabHrefs={tabHrefs}
         switchScope={setScopeAction.bind(null, projectId, at)}
       />
-      <main className="ws-main">
+      <main className={activeTab === 'table' ? 'ws-main md:flex md:min-h-0 md:flex-1 md:flex-col' : 'ws-main'}>
         {projectArchived && <ArchivedProjectBanner projectId={projectId} admin={admin} />}
         {unavailable && (
           <p role="alert" className="ws-alert">

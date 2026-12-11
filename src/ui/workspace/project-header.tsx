@@ -123,6 +123,39 @@ export function ProjectHeader({
             {selected && <span className="ws-header-dates">{formatIterationRange(selected)}</span>}
             {selected?.archivedAt && <span className="ws-badge ws-badge-archived">已归档</span>}
           </div>
+          <span className="hidden h-4 w-px shrink-0 bg-[var(--ws-border)] md:block" aria-hidden="true" />
+          <nav aria-label="项目视图" className="ws-tabs">
+            <Link href={tabHrefs.table} className="ws-tab" aria-current={activeTab === 'table' ? 'page' : undefined}>
+              <Table2 size={15} strokeWidth={1.75} aria-hidden="true" />
+              表格
+            </Link>
+            <Link href={tabHrefs.board} className="ws-tab" aria-current={activeTab === 'board' ? 'page' : undefined}>
+              <Kanban size={15} strokeWidth={1.75} aria-hidden="true" />
+              看板
+            </Link>
+            <Link
+              href={tabHrefs.timeline}
+              className="ws-tab"
+              aria-current={activeTab === 'timeline' ? 'page' : undefined}
+            >
+              <GanttChart size={15} strokeWidth={1.75} aria-hidden="true" />
+              时间线
+            </Link>
+            {tabHrefs.stats && (
+              <Link href={tabHrefs.stats} className="ws-tab" aria-current={activeTab === 'stats' ? 'page' : undefined}>
+                <BarChart3 size={15} strokeWidth={1.75} aria-hidden="true" />
+                成员统计
+              </Link>
+            )}
+            <Link
+              href={tabHrefs.changes}
+              className="ws-tab"
+              aria-current={activeTab === 'changes' ? 'page' : undefined}
+            >
+              <History size={15} strokeWidth={1.75} aria-hidden="true" />
+              变更记录
+            </Link>
+          </nav>
           <div className="ws-header-right">
             {admin && !project.archivedAt && selected && !selected.archivedAt && (
               <IterationRolloverButton
@@ -131,6 +164,7 @@ export function ProjectHeader({
                 iterationId={selected.id}
                 iterationName={selected.name}
                 navigateOnSuccess
+                className="ws-btn ws-btn-sm"
               />
             )}
             {admin && (
@@ -141,34 +175,6 @@ export function ProjectHeader({
             )}
           </div>
         </div>
-        <nav aria-label="项目视图" className="ws-tabs">
-          <Link href={tabHrefs.table} className="ws-tab" aria-current={activeTab === 'table' ? 'page' : undefined}>
-            <Table2 size={15} strokeWidth={1.75} aria-hidden="true" />
-            表格
-          </Link>
-          <Link href={tabHrefs.board} className="ws-tab" aria-current={activeTab === 'board' ? 'page' : undefined}>
-            <Kanban size={15} strokeWidth={1.75} aria-hidden="true" />
-            看板
-          </Link>
-          <Link
-            href={tabHrefs.timeline}
-            className="ws-tab"
-            aria-current={activeTab === 'timeline' ? 'page' : undefined}
-          >
-            <GanttChart size={15} strokeWidth={1.75} aria-hidden="true" />
-            时间线
-          </Link>
-          {tabHrefs.stats && (
-            <Link href={tabHrefs.stats} className="ws-tab" aria-current={activeTab === 'stats' ? 'page' : undefined}>
-              <BarChart3 size={15} strokeWidth={1.75} aria-hidden="true" />
-              成员统计
-            </Link>
-          )}
-          <Link href={tabHrefs.changes} className="ws-tab" aria-current={activeTab === 'changes' ? 'page' : undefined}>
-            <History size={15} strokeWidth={1.75} aria-hidden="true" />
-            变更记录
-          </Link>
-        </nav>
       </div>
     </header>
   );

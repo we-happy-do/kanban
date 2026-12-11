@@ -1,11 +1,10 @@
 'use client';
 
-export type DetailTabKey = 'description' | 'hierarchy' | 'checklist' | 'attachments' | 'activity';
+/** `description` stacks description, checklist and attachments; `hierarchy` holds subtasks/links; `activity` holds comments and history. */
+export type DetailTabKey = 'description' | 'hierarchy' | 'activity';
 
 export type DetailTabCounts = {
   hierarchyLabel: string | null;
-  checklistLabel: string | null;
-  attachmentsCount: number;
   activityCount: number;
 };
 
@@ -21,8 +20,6 @@ export function ItemDetailTabBar({
   const tabs: Array<{ key: DetailTabKey; label: string; badge?: string | null }> = [
     { key: 'description', label: '详情描述' },
     { key: 'hierarchy', label: '子任务与关联', badge: counts.hierarchyLabel },
-    { key: 'checklist', label: '检查清单', badge: counts.checklistLabel },
-    { key: 'attachments', label: '附件', badge: counts.attachmentsCount > 0 ? String(counts.attachmentsCount) : null },
     { key: 'activity', label: '评论与动态', badge: counts.activityCount > 0 ? String(counts.activityCount) : null },
   ];
 

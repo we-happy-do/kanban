@@ -72,9 +72,9 @@ test('select parent to create subtask, roll up estimate days, zero-shift floatin
     await createDialog.getByRole('button', { name: '创建', exact: true }).click();
     await expect(page.getByRole('link', { name: '子任务 二' })).toBeVisible();
 
-    // Parent row shows rolled-up 4 天 and is read-only (no editable number input)
+    // Parent row shows rolled-up 4 and is read-only (no editable number input)
     const parentRow = page.getByRole('row', { name: /父任务 Alpha/ });
-    await expect(parentRow.locator('[data-rolled-up="true"]')).toContainText('4 天');
+    await expect(parentRow.locator('[data-rolled-up="true"]')).toHaveText(/^4\s*汇总$/);
     await expect(parentRow.getByLabel(`预估人天 SUB-${parentA.number}`)).toHaveCount(0);
 
     // 2. Shift-click multi-select on the two subtasks and bulk edit estimateDays + custom field
@@ -90,7 +90,7 @@ test('select parent to create subtask, roll up estimate days, zero-shift floatin
     await page.getByLabel('批量预估人天').fill('2.25');
     await page.getByRole('button', { name: '应用到 2 项' }).click();
     await expect(page.getByRole('status').filter({ hasText: '已批量更新 2 项' }).last()).toBeVisible();
-    await expect(parentRow.locator('[data-rolled-up="true"]')).toContainText('4.5 天');
+    await expect(parentRow.locator('[data-rolled-up="true"]')).toHaveText(/^4\.5\s*汇总$/);
 
     // Bulk edit custom number field
     await page.getByRole('button', { name: '批量编辑…' }).click();
@@ -108,10 +108,10 @@ test('select parent to create subtask, roll up estimate days, zero-shift floatin
     await page.getByRole('button', { name: '确认迁移' }).click();
     await expect(page.getByRole('status').filter({ hasText: '已迁移 2 项' }).last()).toBeVisible();
 
-    // Navigate to iterB and verify parentB now rolls up 4.5 天
+    // Navigate to iterB and verify parentB now rolls up 4.5
     await page.goto(`${web.url}/projects/${p.id}?scope=${iterB.id}`);
     const parentBRow = page.getByRole('row', { name: /父任务 Beta/ });
-    await expect(parentBRow.locator('[data-rolled-up="true"]')).toContainText('4.5 天');
+    await expect(parentBRow.locator('[data-rolled-up="true"]')).toHaveText(/^4\.5\s*汇总$/);
     await expect(page.getByRole('link', { name: '子任务 一' })).toBeVisible();
     await expect(page.getByRole('link', { name: '子任务 二' })).toBeVisible();
 

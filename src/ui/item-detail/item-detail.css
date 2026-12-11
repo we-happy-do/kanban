@@ -66,6 +66,8 @@
 }
 
 .item-detail-tabpanel .app-card {
+  /* Flush cards: let input focus rings render past the card edge instead of being clipped */
+  overflow: visible;
   border: none;
   border-radius: 0;
   box-shadow: none;

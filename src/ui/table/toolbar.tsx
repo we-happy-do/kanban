@@ -75,6 +75,8 @@ export type TableToolbarProps = {
   density?: TableDensity;
   onDensityChange?: (next: TableDensity) => void;
   selectedParent?: SelectedParentRef | null;
+  /** Callback ref for the inline bulk-action slot rendered after the create button. */
+  bulkSlotRef?: (element: HTMLDivElement | null) => void;
 };
 
 type ColumnsDraft = {
@@ -136,6 +138,7 @@ export function TableToolbar({
   density,
   onDensityChange,
   selectedParent = null,
+  bulkSlotRef,
 }: TableToolbarProps) {
   const [isQueryPending, startQueryTransition] = useTransition();
   const [workspaceQuery, setWorkspaceQuery] = useQueryStates(workspaceQueryParsers, {
@@ -727,7 +730,7 @@ export function TableToolbar({
           </WorkspacePopover>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
           {density && onDensityChange && <DensitySwitcher value={density} onChange={onDensityChange} />}
           {canCreate && (
             <CreateItemDialog
@@ -741,6 +744,7 @@ export function TableToolbar({
               createAction={createItem}
             />
           )}
+          {bulkSlotRef && <div ref={bulkSlotRef} className="contents" />}
         </div>
       </div>
 

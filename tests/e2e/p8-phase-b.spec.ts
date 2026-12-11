@@ -281,9 +281,7 @@ test.describe.serial('P8 Phase B E2E: multi_select inline edit, bulk custom tags
     await expect(page.locator('.app-card-meta', { hasText: '本页 2 条记录' })).toBeVisible();
   });
 
-  test('4. Table summaries: flat <tfoot> and grouped subtotals + GroupedSummaryBar with Leaf-First dedup', async ({
-    page,
-  }) => {
+  test('4. Table summaries: inline grand total and grouped subtotals with Leaf-First dedup', async ({ page }) => {
     const [fields, statuses] = await Promise.all([listCustomFields(actor, projectId), listStatuses(actor, projectId)]);
     const multiField = fields.find((f) => f.name === '特性标签')!;
     const optRisk = multiField.options.find((o) => o.label === '高风险')!;
@@ -316,20 +314,11 @@ test.describe.serial('P8 Phase B E2E: multi_select inline edit, bulk custom tags
       customFields: { [multiField.id]: [optRisk.id] },
     });
 
-    // Flat view: <tfoot> shows full Leaf-First deduplicated summary (3 items, 5天)
+    // Flat view: no <tfoot>; one-line inline summary shows full Leaf-First deduplicated total (3 items, 5)
     await page.goto(`${web!.url}/projects/${projectId}?scope=${iterSummaryId}`);
-    const tfoot = page.locator('.work-table tfoot');
-    await expect(tfoot).toBeVisible();
-    await expect(tfoot).toContainText('合计（共 3 项）');
-    const flatEstimate = tfoot.getByText('5天', { exact: true });
-    await expect(flatEstimate).toBeVisible();
-    await expect(flatEstimate).toHaveAttribute('title', '已自动去重 1 个含子任务父项的预估人天');
-
-    // Pin title column and confirm tfoot title cell stays sticky
-    await page.getByRole('button', { name: /^更多/ }).click();
-    await page.getByLabel('冻结标题列').check();
-    await page.getByRole('button', { name: '应用', exact: true }).click();
-    await expect(page.locator('.work-table tfoot td.work-table-pinned')).toHaveCSS('position', 'sticky');
+    await expect(page.locator('.work-table tfoot')).toHaveCount(0);
+    const flatSummary = page.getByRole('note', { name: '表格汇总' });
+    await expect(flatSummary).toHaveText('共 3 项 · 预估人天 5');
 
     // Switch to grouped by status: parent (rolled up 3d) & standalone (2d) in 未开始, child (3d) in 进行中
     await page.getByRole('button', { name: /^分组/ }).click();
@@ -340,17 +329,12 @@ test.describe.serial('P8 Phase B E2E: multi_select inline edit, bulk custom tags
     const todoGroupSummary = page.locator('details.work-group > summary').filter({ hasText: '未开始' });
     const doingGroupSummary = page.locator('details.work-group > summary').filter({ hasText: '进行中' });
     await expect(todoGroupSummary).toContainText('未开始（2）');
-    await expect(todoGroupSummary).toContainText('· 预估 5天');
+    await expect(todoGroupSummary).toContainText('· 预估人天 5');
     await expect(doingGroupSummary).toContainText('进行中（1）');
-    await expect(doingGroupSummary).toContainText('· 预估 3天');
+    await expect(doingGroupSummary).toContainText('· 预估人天 3');
 
-    // Grand-total bar below groups deduplicates parent across groups -> 3 items, 5天 + tooltip
-    const grandBar = page.getByRole('region', { name: '表格汇总' });
-    await expect(grandBar).toBeVisible();
-    await expect(grandBar).toContainText('总计：共 3 项');
-    const groupedEstimate = grandBar.getByText(/· 预估 5天/);
-    await expect(groupedEstimate).toBeVisible();
-    await expect(groupedEstimate).toHaveAttribute('title', '已自动去重 1 个含子任务父项的预估人天');
+    // Inline grand total below groups deduplicates parent across groups -> 3 items, 5
+    await expect(page.getByRole('note', { name: '表格汇总' })).toHaveText('共 3 项 · 预估人天 5');
 
     groupedSummaryUrl = page.url();
   });
