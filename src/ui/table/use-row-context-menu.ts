@@ -59,6 +59,10 @@ export async function copyTextWithFeedback(text: string, successMessage: string)
 /** Manages single-instance table context menu state, scroll dismissal, and trigger toggle. */
 export function useRowContextMenu({ selectedIds, locked }: { selectedIds: ReadonlySet<Id>; locked: boolean }) {
   const [menuState, setMenuState] = useState<RowContextMenuState | null>(null);
+  const selectedIdsRef = useRef(selectedIds);
+  useEffect(() => {
+    selectedIdsRef.current = selectedIds;
+  }, [selectedIds]);
   const pendingSwitchRef = useRef(false);
   const switchCleanupRef = useRef<(() => void) | null>(null);
   const isMenuOpen = menuState !== null;
@@ -113,7 +117,12 @@ export function useRowContextMenu({ selectedIds, locked }: { selectedIds: Readon
       if (shouldIgnoreRowContextMenu(event.target)) return;
       event.preventDefault();
       clearPendingSwitch();
-      const mode = resolveRowContextMenuMode({ rowId: row.id, selectedIds, triggerKind: 'contextmenu', locked });
+      const mode = resolveRowContextMenuMode({
+        rowId: row.id,
+        selectedIds: selectedIdsRef.current,
+        triggerKind: 'contextmenu',
+        locked,
+      });
       setMenuState({
         rowId: row.id,
         mode,
@@ -121,7 +130,7 @@ export function useRowContextMenu({ selectedIds, locked }: { selectedIds: Readon
         anchor: { kind: 'point', x: event.clientX, y: event.clientY },
       });
     },
-    [clearPendingSwitch, locked, selectedIds],
+    [clearPendingSwitch, locked],
   );
 
   const openFromButton = useCallback(
@@ -129,18 +138,19 @@ export function useRowContextMenu({ selectedIds, locked }: { selectedIds: Readon
       event.stopPropagation();
       clearPendingSwitch();
       const button = event.currentTarget;
-      if (menuState?.triggerKind === 'button' && menuState.rowId === row.id) {
-        setMenuState(null);
-        return;
-      }
-      setMenuState({
-        rowId: row.id,
-        mode: 'single',
-        triggerKind: 'button',
-        anchor: { kind: 'element', element: button },
+      setMenuState((prev) => {
+        if (prev?.triggerKind === 'button' && prev.rowId === row.id) {
+          return null;
+        }
+        return {
+          rowId: row.id,
+          mode: 'single',
+          triggerKind: 'button',
+          anchor: { kind: 'element', element: button },
+        };
       });
     },
-    [clearPendingSwitch, menuState],
+    [clearPendingSwitch],
   );
 
   const handleOpenChange = useCallback(

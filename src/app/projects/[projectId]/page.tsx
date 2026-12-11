@@ -1,11 +1,11 @@
 import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
 import { DomainError } from '@/shared/contracts';
-import { getProject, listProjectMembers, requireProject } from '@/server/projects/access';
+import { getProject, listProjectMembers, requireProject, withProjectAccessScope } from '@/server/projects/access';
 import { listProjectItemTemplates } from '@/server/projects/item-templates';
 import { listCustomFields } from '@/server/work-items/custom-fields';
 import { getProjectWorkflowConfig } from '@/server/work-items/workflows';
-import { loadItemDetailPayload } from '@/server/work-items/detail';
+import { loadItemDetailDynamic } from '@/server/work-items/detail';
 import { listIterations, listStatuses } from '@/server/work-items/settings';
 import { queryTable } from '@/server/views/queries';
 import { queryBoard } from '@/server/views/board';
@@ -22,6 +22,7 @@ import { resolveEffectiveViewConfig } from '@/shared/view-config';
 import { ArchivedProjectBanner } from '@/ui/workspace/archived-project-banner';
 import { ProjectHeader } from '@/ui/workspace/project-header';
 import { requirePageActor } from '@/actions/session';
+import { getItemDetailFastAction } from '@/actions/item-detail';
 import {
   changeArchiveInlineAction,
   createItemInline,
@@ -81,32 +82,31 @@ export default async function ProjectPage({ params, searchParams }: Props) {
     if (problem instanceof DomainError && problem.code === 'not_found') notFound();
     throw problem;
   };
-  const [scope, views] = await Promise.all([
-    Promise.resolve().then(() => resolveScope(actor, projectId, urlScope(raw))),
-    listViews(actor, projectId),
-  ]).catch(notVisible);
-  const { selected: selectedView, unavailable, custom, config } = viewSelection(views, view, rawConfig);
-  const isDefaultView = !selectedView && (!custom || unavailable);
-  const tableInput = { config, search, archived, quickFilters, layout: 'hierarchy' as const, isDefaultView };
-  const boardInput = { filters: config.filters, search, quickFilters, swimlanes };
-  const timelineInput = { filters: config.filters, search, quickFilters };
-  const loadView = async (anchor?: string) =>
-    timelineTab
-      ? queryTimeline(actor, projectId, scope, timelineInput)
-      : boardTab
-        ? queryBoard(actor, projectId, scope, { ...boardInput, cursor: anchor })
-        : queryTable(actor, projectId, scope, { ...tableInput, cursor: anchor });
-  const [project, iterations, statuses, members, customFields, result, admin, workflow, itemTemplates] =
-    await Promise.all([
+  const {
+    scope,
+    views,
+    selectedView,
+    unavailable,
+    custom,
+    config,
+    isDefaultView,
+    project,
+    iterations,
+    statuses,
+    members,
+    customFields,
+    result,
+    admin,
+    workflow,
+    itemTemplates,
+    drawerDynamic,
+  } = await withProjectAccessScope(async () => {
+    const metadataPromise = Promise.all([
       getProject(actor, projectId),
       listIterations(actor, projectId),
       listStatuses(actor, projectId),
       listProjectMembers(actor, projectId),
       listCustomFields(actor, projectId),
-      loadView(cursor).catch((problem) => {
-        if (cursor && problem instanceof DomainError && problem.code === 'invalid') return loadView();
-        throw problem;
-      }),
       requireProject(actor, projectId, 'admin').then(
         () => true,
         (problem) => {
@@ -116,7 +116,77 @@ export default async function ProjectPage({ params, searchParams }: Props) {
       ),
       getProjectWorkflowConfig(actor, projectId),
       listProjectItemTemplates(actor, projectId),
-    ]).catch(notVisible);
+      requestedItemId
+        ? loadItemDetailDynamic(actor, projectId, requestedItemId).catch((problem) => {
+            if (problem instanceof DomainError && problem.code === 'not_found') return null;
+            throw problem;
+          })
+        : Promise.resolve(null),
+    ]);
+    // Prevent unhandled rejection if resolveScope/listViews throws before metadataPromise is awaited.
+    metadataPromise.catch(() => {});
+    const [resolvedScope, resolvedViews] = await Promise.all([
+      Promise.resolve().then(() => resolveScope(actor, projectId, urlScope(raw))),
+      listViews(actor, projectId),
+    ]);
+    const sel = viewSelection(resolvedViews, view, rawConfig);
+    const defaultViewFlag = !sel.selected && (!sel.custom || sel.unavailable);
+    const tableInput = {
+      config: sel.config,
+      search,
+      archived,
+      quickFilters,
+      layout: 'hierarchy' as const,
+      isDefaultView: defaultViewFlag,
+    };
+    const boardInput = { filters: sel.config.filters, search, quickFilters, swimlanes };
+    const timelineInput = { filters: sel.config.filters, search, quickFilters };
+    const loadView = async (anchor?: string) =>
+      timelineTab
+        ? queryTimeline(actor, projectId, resolvedScope, timelineInput)
+        : boardTab
+          ? queryBoard(actor, projectId, resolvedScope, { ...boardInput, cursor: anchor })
+          : queryTable(actor, projectId, resolvedScope, { ...tableInput, cursor: anchor });
+    const [
+      [
+        resolvedProject,
+        resolvedIterations,
+        resolvedStatuses,
+        resolvedMembers,
+        resolvedCustomFields,
+        resolvedAdmin,
+        resolvedWorkflow,
+        resolvedItemTemplates,
+        resolvedDrawerDynamic,
+      ],
+      resolvedResult,
+    ] = await Promise.all([
+      metadataPromise,
+      loadView(cursor).catch((problem) => {
+        if (cursor && problem instanceof DomainError && problem.code === 'invalid') return loadView();
+        throw problem;
+      }),
+    ]);
+    return {
+      scope: resolvedScope,
+      views: resolvedViews,
+      selectedView: sel.selected,
+      unavailable: sel.unavailable,
+      custom: sel.custom,
+      config: sel.config,
+      isDefaultView: defaultViewFlag,
+      project: resolvedProject,
+      iterations: resolvedIterations,
+      statuses: resolvedStatuses,
+      members: resolvedMembers,
+      customFields: resolvedCustomFields,
+      result: resolvedResult,
+      admin: resolvedAdmin,
+      workflow: resolvedWorkflow,
+      itemTemplates: resolvedItemTemplates,
+      drawerDynamic: resolvedDrawerDynamic,
+    };
+  }).catch(notVisible);
   const effectiveConfig = resolveEffectiveViewConfig(config, customFields, isDefaultView);
   const selected = scope.kind === 'iteration' ? iterations.find((i) => i.id === scope.iterationId) : undefined;
   const path = `/projects/${projectId}`;
@@ -177,12 +247,17 @@ export default async function ProjectPage({ params, searchParams }: Props) {
   const canCreate = !projectArchived && !selected?.archivedAt && !archived;
   const createItemAction = createItemInline.bind(null, projectId, scope);
   const todayIso = new Date().toISOString().slice(0, 10);
-  const drawerDetail = requestedItemId
-    ? await loadItemDetailPayload(actor, projectId, requestedItemId).catch((problem) => {
-        if (problem instanceof DomainError && problem.code === 'not_found') return null;
-        throw problem;
-      })
-    : null;
+  const drawerSharedContext = {
+    project,
+    statuses,
+    members,
+    iterations,
+    workflow,
+    customFields,
+    currentUserId: actor.userId,
+    isProjectAdmin: members.some((member) => member.id === actor.userId && member.active && member.role === 'admin'),
+  };
+  const drawerDetail = drawerDynamic ? { ...drawerDynamic, ...drawerSharedContext } : null;
   return (
     <div className={activeTab === 'table' ? 'ws-page ws-page-fit md:flex md:h-dvh md:flex-col' : 'ws-page'}>
       <ProjectHeader
@@ -306,7 +381,9 @@ export default async function ProjectPage({ params, searchParams }: Props) {
           projectId={project.id}
           initialItemId={requestedItemId}
           initialDetail={drawerDetail}
+          sharedContext={drawerSharedContext}
           loadDetailAction={getItemDetailAction.bind(null, project.id)}
+          loadDynamicDetailAction={getItemDetailFastAction.bind(null, project.id)}
           saveAction={saveItemInlineAction.bind(null, project.id)}
           archiveAction={changeArchiveInlineAction.bind(null, project.id)}
         />

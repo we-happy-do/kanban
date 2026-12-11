@@ -49,7 +49,7 @@ export function DatePicker({
   const selectedDate = useMemo(() => parseIsoDateStrict(committedValue) ?? undefined, [committedValue]);
   const [month, setMonth] = useState<Date>(() => selectedDate ?? new Date());
 
-  const presets = useMemo(() => quickDatePresets(), []);
+  const presets = useMemo(() => (open ? quickDatePresets() : []), [open]);
 
   function applyValue(next: string, commit: boolean) {
     setDraftText(null);
@@ -158,64 +158,66 @@ export function DatePicker({
         </PopoverTrigger>
       </div>
 
-      <PopoverContent
-        anchor={shellRef}
-        align="start"
-        className="w-auto max-w-[calc(100vw-24px)] p-2.5"
-        aria-label={ariaLabel ? `${ariaLabel}日历` : '日期选择'}
-      >
-        <Calendar
-          mode="single"
-          required
-          selected={selectedDate}
-          month={month}
-          onMonthChange={setMonth}
-          onSelect={(date) => {
-            if (!date) return;
-            applyValue(formatIsoDate(date), true);
-            setOpen(false);
-          }}
-        />
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-[var(--ws-border)] pt-2">
-          <div className="flex flex-wrap items-center gap-1">
-            {presets.map((preset) => {
-              const active = committedValue === preset.value;
-              return (
-                <button
-                  key={preset.label}
-                  type="button"
-                  onClick={() => {
-                    const parsed = parseIsoDateStrict(preset.value);
-                    if (parsed) setMonth(parsed);
-                    applyValue(preset.value, true);
-                    setOpen(false);
-                  }}
-                  className={cn(
-                    'cursor-pointer rounded-[var(--ws-radius-sm)] px-2 py-1 text-xs font-medium transition-colors',
-                    active
-                      ? 'bg-[var(--ws-primary-soft)] text-[var(--ws-primary-hover)]'
-                      : 'bg-[var(--ws-surface-subtle)] text-foreground hover:bg-muted',
-                  )}
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
+      {open && !disabled && (
+        <PopoverContent
+          anchor={shellRef}
+          align="start"
+          className="w-auto max-w-[calc(100vw-24px)] p-2.5"
+          aria-label={ariaLabel ? `${ariaLabel}日历` : '日期选择'}
+        >
+          <Calendar
+            mode="single"
+            required
+            selected={selectedDate}
+            month={month}
+            onMonthChange={setMonth}
+            onSelect={(date) => {
+              if (!date) return;
+              applyValue(formatIsoDate(date), true);
+              setOpen(false);
+            }}
+          />
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-[var(--ws-border)] pt-2">
+            <div className="flex flex-wrap items-center gap-1">
+              {presets.map((preset) => {
+                const active = committedValue === preset.value;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => {
+                      const parsed = parseIsoDateStrict(preset.value);
+                      if (parsed) setMonth(parsed);
+                      applyValue(preset.value, true);
+                      setOpen(false);
+                    }}
+                    className={cn(
+                      'cursor-pointer rounded-[var(--ws-radius-sm)] px-2 py-1 text-xs font-medium transition-colors',
+                      active
+                        ? 'bg-[var(--ws-primary-soft)] text-[var(--ws-primary-hover)]'
+                        : 'bg-[var(--ws-surface-subtle)] text-foreground hover:bg-muted',
+                    )}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+            {!required && (
+              <button
+                type="button"
+                onClick={() => {
+                  applyValue('', true);
+                  setOpen(false);
+                }}
+                className="cursor-pointer rounded-[var(--ws-radius-sm)] px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                清除
+              </button>
+            )}
           </div>
-          {!required && (
-            <button
-              type="button"
-              onClick={() => {
-                applyValue('', true);
-                setOpen(false);
-              }}
-              className="cursor-pointer rounded-[var(--ws-radius-sm)] px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              清除
-            </button>
-          )}
-        </div>
-      </PopoverContent>
+        </PopoverContent>
+      )}
     </Popover>
   );
 }

@@ -2,6 +2,8 @@
 
 import { BarChart3, GanttChart, History, Kanban, Settings, Table2 } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useCallback, useState, useTransition, type MouseEvent } from 'react';
 import type { Scope } from '@/shared/contracts';
 import type { ProjectRef } from '@/server/projects/access';
 import type { Iteration } from '@/shared/work-item-types';
@@ -29,14 +31,54 @@ export function ProjectHeader({
   tabHrefs,
   switchScope,
 }: ProjectHeaderProps) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const [pendingTab, setPendingTab] = useState<WorkspaceTab | null>(null);
   const active = iterations.filter((item) => !item.archivedAt);
   const historic = iterations.filter((item) => item.archivedAt);
   const selected = scope.kind === 'iteration' ? iterations.find((item) => item.id === scope.iterationId) : undefined;
   const currentScopeName = selected?.name ?? '待办池';
   const currentScopeValue = scope.kind === 'iteration' ? scope.iterationId : 'backlog';
 
+  const handleTabPrefetch = useCallback(
+    (href: string) => {
+      router.prefetch(href);
+    },
+    [router],
+  );
+
+  const handleTabClick = useCallback(
+    (event: MouseEvent<HTMLAnchorElement>, tab: WorkspaceTab, href: string) => {
+      if (
+        tab === activeTab ||
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setPendingTab(tab);
+      startTransition(() => {
+        router.push(href);
+      });
+    },
+    [activeTab, router],
+  );
+
+  const visualTab = isPending && pendingTab ? pendingTab : activeTab;
+
   return (
-    <header className="ws-header">
+    <header className="ws-header relative">
+      {isPending && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-0.5 animate-pulse bg-[var(--ws-primary)]"
+        />
+      )}
       <div className="ws-header-inner">
         <div className="ws-header-top">
           <div className="ws-header-left">
@@ -125,11 +167,27 @@ export function ProjectHeader({
           </div>
           <span className="hidden h-4 w-px shrink-0 bg-[var(--ws-border)] md:block" aria-hidden="true" />
           <nav aria-label="项目视图" className="ws-tabs">
-            <Link href={tabHrefs.table} className="ws-tab" aria-current={activeTab === 'table' ? 'page' : undefined}>
+            <Link
+              href={tabHrefs.table}
+              className="ws-tab"
+              aria-current={activeTab === 'table' ? 'page' : undefined}
+              data-pending={isPending && visualTab === 'table' && activeTab !== 'table' ? 'true' : undefined}
+              onMouseEnter={() => handleTabPrefetch(tabHrefs.table)}
+              onFocus={() => handleTabPrefetch(tabHrefs.table)}
+              onClick={(e) => handleTabClick(e, 'table', tabHrefs.table)}
+            >
               <Table2 size={15} strokeWidth={1.75} aria-hidden="true" />
               表格
             </Link>
-            <Link href={tabHrefs.board} className="ws-tab" aria-current={activeTab === 'board' ? 'page' : undefined}>
+            <Link
+              href={tabHrefs.board}
+              className="ws-tab"
+              aria-current={activeTab === 'board' ? 'page' : undefined}
+              data-pending={isPending && visualTab === 'board' && activeTab !== 'board' ? 'true' : undefined}
+              onMouseEnter={() => handleTabPrefetch(tabHrefs.board)}
+              onFocus={() => handleTabPrefetch(tabHrefs.board)}
+              onClick={(e) => handleTabClick(e, 'board', tabHrefs.board)}
+            >
               <Kanban size={15} strokeWidth={1.75} aria-hidden="true" />
               看板
             </Link>
@@ -137,12 +195,24 @@ export function ProjectHeader({
               href={tabHrefs.timeline}
               className="ws-tab"
               aria-current={activeTab === 'timeline' ? 'page' : undefined}
+              data-pending={isPending && visualTab === 'timeline' && activeTab !== 'timeline' ? 'true' : undefined}
+              onMouseEnter={() => handleTabPrefetch(tabHrefs.timeline)}
+              onFocus={() => handleTabPrefetch(tabHrefs.timeline)}
+              onClick={(e) => handleTabClick(e, 'timeline', tabHrefs.timeline)}
             >
               <GanttChart size={15} strokeWidth={1.75} aria-hidden="true" />
               时间线
             </Link>
             {tabHrefs.stats && (
-              <Link href={tabHrefs.stats} className="ws-tab" aria-current={activeTab === 'stats' ? 'page' : undefined}>
+              <Link
+                href={tabHrefs.stats}
+                className="ws-tab"
+                aria-current={activeTab === 'stats' ? 'page' : undefined}
+                data-pending={isPending && visualTab === 'stats' && activeTab !== 'stats' ? 'true' : undefined}
+                onMouseEnter={() => handleTabPrefetch(tabHrefs.stats!)}
+                onFocus={() => handleTabPrefetch(tabHrefs.stats!)}
+                onClick={(e) => handleTabClick(e, 'stats', tabHrefs.stats!)}
+              >
                 <BarChart3 size={15} strokeWidth={1.75} aria-hidden="true" />
                 成员统计
               </Link>
@@ -151,6 +221,10 @@ export function ProjectHeader({
               href={tabHrefs.changes}
               className="ws-tab"
               aria-current={activeTab === 'changes' ? 'page' : undefined}
+              data-pending={isPending && visualTab === 'changes' && activeTab !== 'changes' ? 'true' : undefined}
+              onMouseEnter={() => handleTabPrefetch(tabHrefs.changes)}
+              onFocus={() => handleTabPrefetch(tabHrefs.changes)}
+              onClick={(e) => handleTabClick(e, 'changes', tabHrefs.changes)}
             >
               <History size={15} strokeWidth={1.75} aria-hidden="true" />
               变更记录

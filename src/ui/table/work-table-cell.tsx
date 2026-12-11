@@ -11,6 +11,11 @@ import { parseCustomFieldKey } from '@/shared/view-config';
 import type { CustomFieldDef, Status } from '@/shared/work-item-types';
 import { allowedStatusOptions, type ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 import { DatePicker } from '@/ui/date/date-picker';
+import {
+  cancelItemDetailPrefetch,
+  prefetchItemDetailNow,
+  scheduleItemDetailPrefetch,
+} from '@/ui/item-detail/detail-prefetch';
 import { BlockedBadge } from '../workspace/blocked-badge';
 import { ItemTypeSelect } from '../workspace/item-type-select';
 import { PrioritySelect } from '../workspace/priority-select';
@@ -39,6 +44,7 @@ export type WorkTableCellProps = {
   isCollapsed: boolean;
   isMenuButtonOpen: boolean;
   detailHref: (id: Id) => string;
+  onOpenDetailLink?: (event: MouseEvent<HTMLAnchorElement>, id: Id) => void;
   onToggleParent: (id: Id) => void;
   onStartEditTitle: (id: Id) => void;
   onCancelEditTitle: () => void;
@@ -69,6 +75,7 @@ export function WorkTableCell({
   isCollapsed,
   isMenuButtonOpen,
   detailHref,
+  onOpenDetailLink,
   onToggleParent,
   onStartEditTitle,
   onCancelEditTitle,
@@ -165,7 +172,15 @@ export function WorkTableCell({
                 {project.code}-{row.parentNumber}
               </span>
             )}
-            <Link href={detailHref(row.id)} scroll={false} className="work-title-link">
+            <Link
+              href={detailHref(row.id)}
+              scroll={false}
+              className="work-title-link"
+              onMouseEnter={() => scheduleItemDetailPrefetch(project.id, row.id)}
+              onMouseLeave={() => cancelItemDetailPrefetch(project.id, row.id)}
+              onPointerDown={() => prefetchItemDetailNow(project.id, row.id)}
+              onClick={onOpenDetailLink ? (event) => onOpenDetailLink(event, row.id) : undefined}
+            >
               {row.title}
             </Link>
             <BlockedBadge count={row.blockedByCount} />
@@ -229,6 +244,7 @@ export function WorkTableCell({
       return (
         <StatusSelect
           compact
+          lazy
           statuses={rowStatuses}
           value={row.statusId}
           ariaLabel="状态"
@@ -255,6 +271,7 @@ export function WorkTableCell({
       ) : (
         <ItemTypeSelect
           compact
+          lazy
           value={row.type}
           ariaLabel="类型"
           disabled={pending}
@@ -267,6 +284,7 @@ export function WorkTableCell({
       ) : (
         <PrioritySelect
           compact
+          lazy
           value={row.priority}
           ariaLabel="优先级"
           disabled={pending}
@@ -339,6 +357,7 @@ export function WorkTableCell({
         });
       return (
         <input
+          key={row.version}
           type="number"
           min="0"
           max="999"

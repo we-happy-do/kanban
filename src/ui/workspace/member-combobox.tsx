@@ -119,9 +119,13 @@ export type MemberComboboxProps = {
   placeholder?: string;
   disabled?: boolean;
   compact?: boolean;
+  lazy?: boolean;
   includeUnassigned?: boolean;
   className?: string;
 };
+
+const LAZY_COMBOBOX_TRIGGER_BASE =
+  'inline-flex h-8 w-full min-w-[7rem] cursor-pointer items-center justify-between gap-2 rounded-sm border border-input bg-card px-2.5 text-[13px] text-foreground transition-colors outline-none select-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-50';
 
 export function MemberCombobox({
   members,
@@ -134,26 +138,131 @@ export function MemberCombobox({
   placeholder,
   disabled = false,
   compact = false,
+  lazy = false,
   includeUnassigned = true,
   className,
 }: MemberComboboxProps) {
+  const [activated, setActivated] = useState(false);
   const [query, setQuery] = useState('');
+  const useLazyButton = lazy && !activated;
 
   const allOptions = useMemo(
-    () => buildMemberComboboxOptions({ members, value, currentFormer, includeUnassigned }),
-    [members, value, currentFormer, includeUnassigned],
+    () => (useLazyButton ? [] : buildMemberComboboxOptions({ members, value, currentFormer, includeUnassigned })),
+    [useLazyButton, members, value, currentFormer, includeUnassigned],
   );
 
   const filteredOptions = useMemo(
-    () => buildMemberComboboxOptions({ members, value, currentFormer, includeUnassigned, query }),
-    [members, value, currentFormer, includeUnassigned, query],
+    () =>
+      useLazyButton ? [] : buildMemberComboboxOptions({ members, value, currentFormer, includeUnassigned, query }),
+    [useLazyButton, members, value, currentFormer, includeUnassigned, query],
   );
 
   const selected = useMemo(() => {
-    if (value) return allOptions.find((o) => o.id === value) ?? null;
-    if (!placeholder && includeUnassigned) return allOptions.find((o) => o.isUnassigned) ?? null;
+    if (!useLazyButton) {
+      if (value) return allOptions.find((o) => o.id === value) ?? null;
+      if (!placeholder && includeUnassigned) return allOptions.find((o) => o.isUnassigned) ?? null;
+      return null;
+    }
+    if (value) {
+      if (currentFormer && currentFormer.id === value) {
+        return {
+          value,
+          id: value,
+          displayName: currentFormer.displayName,
+          label: `${currentFormer.displayName}（已退出）`,
+          initial: getMemberInitial(currentFormer.displayName),
+          isUnassigned: false,
+          isFormer: true,
+          disabled: true,
+        };
+      }
+      const m = members.find((item) => item.id === value);
+      if (m) {
+        return {
+          value: m.id,
+          id: m.id,
+          displayName: m.displayName,
+          label: m.active ? m.displayName : `${m.displayName}（已退出）`,
+          initial: getMemberInitial(m.displayName),
+          isUnassigned: false,
+          isFormer: !m.active,
+          disabled: !m.active || !m.assignable,
+        };
+      }
+      return null;
+    }
+    if (!placeholder && includeUnassigned) {
+      return {
+        value: UNASSIGNED_MEMBER_VALUE,
+        id: null,
+        displayName: '未分配',
+        label: '未分配',
+        initial: null,
+        isUnassigned: true,
+        isFormer: false,
+        disabled: false,
+      };
+    }
     return null;
-  }, [allOptions, value, placeholder, includeUnassigned]);
+  }, [useLazyButton, allOptions, members, currentFormer, value, placeholder, includeUnassigned]);
+
+  const triggerClassName = cn(
+    compact ? 'h-7 min-w-[6rem] px-2 text-xs' : 'h-9 w-full text-[13px]',
+    selected?.isFormer && 'text-muted-foreground',
+    className,
+  );
+
+  const triggerInner = (
+    <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+      {selected?.initial && (
+        <span
+          className={cn(
+            'inline-flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold',
+            selected.isFormer ? 'bg-muted text-muted-foreground' : 'bg-secondary text-foreground',
+          )}
+          aria-hidden="true"
+        >
+          {selected.initial}
+        </span>
+      )}
+      <span className={cn('truncate', !selected && 'text-muted-foreground')}>
+        {selected ? selected.label : (placeholder ?? '未分配')}
+      </span>
+    </span>
+  );
+
+  if (useLazyButton) {
+    return (
+      <>
+        {name && <input type="hidden" name={name} value={value ?? ''} />}
+        <button
+          type="button"
+          id={id}
+          role="combobox"
+          aria-controls=""
+          aria-expanded={false}
+          aria-haspopup="listbox"
+          aria-label={ariaLabel}
+          disabled={disabled}
+          data-slot="combobox-trigger"
+          className={cn(LAZY_COMBOBOX_TRIGGER_BASE, triggerClassName)}
+          onClick={() => {
+            if (!disabled) setActivated(true);
+          }}
+          onKeyDown={(e) => {
+            if (disabled) return;
+            if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              setActivated(true);
+            }
+          }}
+        >
+          {triggerInner}
+          <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+        </button>
+      </>
+    );
+  }
 
   const internalValue = value ? value : !placeholder && includeUnassigned ? UNASSIGNED_MEMBER_VALUE : null;
 
@@ -161,13 +270,17 @@ export function MemberCombobox({
     <>
       {name && <input type="hidden" name={name} value={value ?? ''} />}
       <Combobox
+        defaultOpen={lazy}
         value={internalValue}
         inputValue={query}
         filter={null}
         disabled={disabled}
         onInputValueChange={(nextQuery) => setQuery(nextQuery)}
         onOpenChange={(open) => {
-          if (!open) setQuery('');
+          if (!open) {
+            setQuery('');
+            if (lazy) setActivated(false);
+          }
         }}
         onValueChange={(next) => {
           if (next === null) return;
@@ -180,32 +293,8 @@ export function MemberCombobox({
           onValueChange(next);
         }}
       >
-        <ComboboxTrigger
-          id={id}
-          role="combobox"
-          aria-label={ariaLabel}
-          className={cn(
-            compact ? 'h-7 min-w-[6rem] px-2 text-xs' : 'h-9 w-full text-[13px]',
-            selected?.isFormer && 'text-muted-foreground',
-            className,
-          )}
-        >
-          <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
-            {selected?.initial && (
-              <span
-                className={cn(
-                  'inline-flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold',
-                  selected.isFormer ? 'bg-muted text-muted-foreground' : 'bg-secondary text-foreground',
-                )}
-                aria-hidden="true"
-              >
-                {selected.initial}
-              </span>
-            )}
-            <span className={cn('truncate', !selected && 'text-muted-foreground')}>
-              {selected ? selected.label : (placeholder ?? '未分配')}
-            </span>
-          </span>
+        <ComboboxTrigger id={id} role="combobox" aria-label={ariaLabel} className={triggerClassName}>
+          {triggerInner}
           <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
         </ComboboxTrigger>
         <ComboboxContent className="min-w-[13rem] p-1.5">

@@ -1,5 +1,7 @@
 'use client';
 
+import { ChevronDown } from 'lucide-react';
+import { useState } from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import type { Priority } from '@/shared/contracts';
@@ -23,8 +25,12 @@ export type PrioritySelectProps = {
   placeholder?: string;
   disabled?: boolean;
   compact?: boolean;
+  lazy?: boolean;
   className?: string;
 };
+
+const LAZY_TRIGGER_BASE =
+  'inline-flex h-8 w-full min-w-[7rem] cursor-pointer items-center justify-between gap-2 rounded-sm border border-input bg-card px-2.5 text-[13px] text-foreground transition-colors outline-none select-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-50';
 
 export function PrioritySelect({
   value,
@@ -35,36 +41,76 @@ export function PrioritySelect({
   placeholder,
   disabled = false,
   compact = false,
+  lazy = false,
   className,
 }: PrioritySelectProps) {
+  const [activated, setActivated] = useState(false);
+  const triggerClassName = cn(compact ? 'h-7 w-auto min-w-[4.5rem] px-2 text-xs' : 'h-9 w-full text-[13px]', className);
+  const triggerInner = value ? (
+    <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+      <span
+        className={cn('size-2 shrink-0 rounded-full', priorityDotClass[value])}
+        data-priority={value}
+        aria-hidden="true"
+      />
+      <span className="truncate">{priorityLabels[value]}</span>
+    </span>
+  ) : (
+    <span className="truncate text-muted-foreground">{placeholder ?? '请选择优先级'}</span>
+  );
+
+  if (lazy && !activated) {
+    return (
+      <>
+        {name && <input type="hidden" name={name} value={value} />}
+        <button
+          type="button"
+          id={id}
+          role="combobox"
+          aria-controls=""
+          aria-expanded={false}
+          aria-haspopup="listbox"
+          aria-label={ariaLabel}
+          disabled={disabled}
+          data-slot="select-trigger"
+          className={cn(LAZY_TRIGGER_BASE, triggerClassName)}
+          onClick={() => {
+            if (!disabled) setActivated(true);
+          }}
+          onKeyDown={(e) => {
+            if (disabled) return;
+            if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              setActivated(true);
+            }
+          }}
+        >
+          <span className="truncate">{triggerInner}</span>
+          <span className="flex shrink-0 items-center text-muted-foreground">
+            <ChevronDown className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+          </span>
+        </button>
+      </>
+    );
+  }
+
   return (
     <>
       {name && <input type="hidden" name={name} value={value} />}
       <Select
+        defaultOpen={lazy}
         value={value || null}
         disabled={disabled}
+        onOpenChange={(open) => {
+          if (lazy && !open) setActivated(false);
+        }}
         onValueChange={(next) => {
           if (!next) return;
           onValueChange(next as Priority);
         }}
       >
-        <SelectTrigger
-          id={id}
-          aria-label={ariaLabel}
-          className={cn(compact ? 'h-7 w-auto min-w-[4.5rem] px-2 text-xs' : 'h-9 w-full text-[13px]', className)}
-        >
-          {value ? (
-            <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
-              <span
-                className={cn('size-2 shrink-0 rounded-full', priorityDotClass[value])}
-                data-priority={value}
-                aria-hidden="true"
-              />
-              <span className="truncate">{priorityLabels[value]}</span>
-            </span>
-          ) : (
-            <span className="truncate text-muted-foreground">{placeholder ?? '请选择优先级'}</span>
-          )}
+        <SelectTrigger id={id} aria-label={ariaLabel} className={triggerClassName}>
+          {triggerInner}
         </SelectTrigger>
         <SelectContent>
           {priorityOrder.map((p) => (

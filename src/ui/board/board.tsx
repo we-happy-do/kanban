@@ -29,8 +29,16 @@ import {
   useState,
   useSyncExternalStore,
   useTransition,
+  type MouseEvent,
   type ReactNode,
 } from 'react';
+import {
+  cancelItemDetailPrefetch,
+  invalidateItemDetailCache,
+  prefetchItemDetailNow,
+  scheduleItemDetailPrefetch,
+} from '@/ui/item-detail/detail-prefetch';
+import { useOpenItemDrawer } from '@/ui/item-detail/item-detail-drawer';
 import type { CreateItemInlineInput, CreateItemInlineResult, ManageProjectStatusInput } from '@/actions/project';
 import {
   DropdownMenu,
@@ -155,6 +163,7 @@ export function Board({
 }: Props) {
   const router = useRouter();
   const [, setWorkspaceQuery] = useQueryStates(workspaceQueryParsers, SERVER_QUERY_OPTIONS);
+  const { handleLinkClick: handleDrawerLinkClick } = useOpenItemDrawer();
   const id = useId();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -287,6 +296,7 @@ export function Board({
           return;
         }
         setError(null);
+        invalidateItemDetailCache(project.id, item.id);
         router.refresh();
         if (blockedWarning) notifyWarning(blockedWarning);
         else notifySuccess('状态已更新');
@@ -503,6 +513,7 @@ export function Board({
                           item={item}
                           project={project}
                           itemHref={detailHref(href, project.id, item.id)}
+                          onOpenDetail={handleDrawerLinkClick}
                           statusCategory={column.status.category}
                           todayIso={todayIso}
                           cardFields={cardFields}
@@ -683,6 +694,7 @@ function Card({
   item,
   project,
   itemHref,
+  onOpenDetail,
   statusCategory,
   todayIso,
   cardFields,
@@ -698,6 +710,7 @@ function Card({
   item: BoardCard;
   project: ProjectRef;
   itemHref: string;
+  onOpenDetail: (event: MouseEvent<HTMLAnchorElement>, itemId: Id) => void;
   statusCategory: Status['category'];
   todayIso: string;
   cardFields: CardFieldPrefs;
@@ -744,7 +757,15 @@ function Card({
             <GripVertical size={14} strokeWidth={1.75} aria-hidden="true" />
           </button>
         )}
-        <Link href={itemHref} scroll={false} className="board-card-link">
+        <Link
+          href={itemHref}
+          scroll={false}
+          className="board-card-link"
+          onMouseEnter={() => scheduleItemDetailPrefetch(project.id, item.id)}
+          onMouseLeave={() => cancelItemDetailPrefetch(project.id, item.id)}
+          onPointerDown={() => prefetchItemDetailNow(project.id, item.id)}
+          onClick={(event) => onOpenDetail(event, item.id)}
+        >
           {cardFields.number && <span className="board-card-number">{short} · </span>}
           {item.title}
         </Link>
@@ -831,6 +852,7 @@ function Card({
           <span className="shrink-0 whitespace-nowrap">流转状态</span>
           <StatusSelect
             compact
+            lazy
             statuses={options}
             value={source.statusId}
             ariaLabel={`流转状态 ${short}`}

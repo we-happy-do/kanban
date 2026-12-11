@@ -107,6 +107,20 @@ if [[ "$skip_build" -eq 0 ]]; then
 
   echo '==> [4/4] 端到端测试 (TEST_WEB_MODE=prod npm run test:e2e)'
   TEST_WEB_MODE=prod npm run test:e2e
+
+  # Record the verified working-tree Git tree SHA so .husky/pre-push can verify
+  # high-risk pushes passed full prod verification without re-running it.
+  if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    stamp_file=$(git rev-parse --git-path verify-pass-tree)
+    tmp_idx=$(mktemp)
+    trap 'rm -f "$tmp_idx"' EXIT
+    cp "$(git rev-parse --git-path index)" "$tmp_idx"
+    GIT_INDEX_FILE="$tmp_idx" git add -A
+    verified_tree=$(GIT_INDEX_FILE="$tmp_idx" git write-tree)
+    rm -f "$tmp_idx"
+    trap - EXIT
+    printf '%s\n' "$verified_tree" > "$stamp_file"
+  fi
 else
   echo '==> [1/3] 静态检查与单元测试 (npm run check)'
   npm run check

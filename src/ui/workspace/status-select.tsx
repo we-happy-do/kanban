@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import type { Id, StatusCategory, StatusColor } from '@/shared/contracts';
@@ -69,9 +70,13 @@ export type StatusSelectProps = {
   disabled?: boolean;
   required?: boolean;
   compact?: boolean;
+  lazy?: boolean;
   allowEmpty?: { label: string };
   className?: string;
 };
+
+const LAZY_TRIGGER_BASE =
+  'inline-flex h-8 w-full min-w-[7rem] cursor-pointer items-center justify-between gap-2 rounded-sm border border-input bg-card px-2.5 text-[13px] text-foreground transition-colors outline-none select-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-50';
 
 export function StatusSelect({
   statuses,
@@ -84,11 +89,87 @@ export function StatusSelect({
   disabled = false,
   required = false,
   compact = false,
+  lazy = false,
   allowEmpty,
   className,
 }: StatusSelectProps) {
-  const options = useMemo(() => buildStatusSelectOptions(statuses, value, allowEmpty), [statuses, value, allowEmpty]);
-  const selected = useMemo(() => options.find((o) => o.value === value), [options, value]);
+  const [activated, setActivated] = useState(false);
+  const useLazyButton = lazy && !activated;
+
+  const options = useMemo(
+    () => (useLazyButton ? [] : buildStatusSelectOptions(statuses, value, allowEmpty)),
+    [useLazyButton, statuses, value, allowEmpty],
+  );
+  const selected = useMemo(() => {
+    if (!useLazyButton) return options.find((o) => o.value === value);
+    if (!value) {
+      return allowEmpty ? { value: '', label: allowEmpty.label, disabled: false, isDisabledCurrent: false } : undefined;
+    }
+    const status = statuses.find((s) => s.id === value);
+    if (!status) return undefined;
+    return {
+      value: status.id,
+      label: status.enabled ? status.name : `${status.name}（已停用）`,
+      category: status.category,
+      color: resolveStatusColor(status.color, status.category),
+      disabled: !status.enabled,
+      isDisabledCurrent: !status.enabled,
+    };
+  }, [useLazyButton, options, statuses, value, allowEmpty]);
+
+  const triggerClassName = cn(
+    compact ? 'h-7 w-auto min-w-[5.5rem] px-2 text-xs' : 'h-9 w-full text-[13px]',
+    selected?.isDisabledCurrent && 'text-muted-foreground',
+    className,
+  );
+
+  const triggerInner = selected ? (
+    <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+      {selected.color && (
+        <span className="ws-status-dot shrink-0" data-status-color={selected.color} aria-hidden="true" />
+      )}
+      <span className="truncate">{selected.label}</span>
+    </span>
+  ) : (
+    <span className="truncate text-muted-foreground">{placeholder ?? '请选择状态'}</span>
+  );
+
+  if (useLazyButton) {
+    return (
+      <>
+        {name && <input type="hidden" name={name} value={value} />}
+        <button
+          type="button"
+          id={id}
+          role="combobox"
+          aria-controls=""
+          aria-expanded={false}
+          aria-haspopup="listbox"
+          aria-label={ariaLabel}
+          disabled={disabled}
+          data-slot="select-trigger"
+          data-status-category={selected?.category}
+          data-status-color={selected?.color}
+          className={cn(LAZY_TRIGGER_BASE, triggerClassName)}
+          onClick={() => {
+            if (!disabled) setActivated(true);
+          }}
+          onKeyDown={(e) => {
+            if (disabled) return;
+            if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              setActivated(true);
+            }
+          }}
+        >
+          <span className="truncate">{triggerInner}</span>
+          <span className="flex shrink-0 items-center text-muted-foreground">
+            <ChevronDown className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+          </span>
+        </button>
+      </>
+    );
+  }
 
   const internalValue = value ? value : allowEmpty ? EMPTY_VALUE : null;
 
@@ -96,9 +177,13 @@ export function StatusSelect({
     <>
       {name && <input type="hidden" name={name} value={value} />}
       <Select
+        defaultOpen={lazy}
         value={internalValue}
         disabled={disabled}
         required={required}
+        onOpenChange={(open) => {
+          if (lazy && !open) setActivated(false);
+        }}
         onValueChange={(next) => {
           if (next === null) return;
           const resolved = next === EMPTY_VALUE ? '' : next;
@@ -110,22 +195,9 @@ export function StatusSelect({
           aria-label={ariaLabel}
           data-status-category={selected?.category}
           data-status-color={selected?.color}
-          className={cn(
-            compact ? 'h-7 w-auto min-w-[5.5rem] px-2 text-xs' : 'h-9 w-full text-[13px]',
-            selected?.isDisabledCurrent && 'text-muted-foreground',
-            className,
-          )}
+          className={triggerClassName}
         >
-          {selected ? (
-            <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
-              {selected.color && (
-                <span className="ws-status-dot shrink-0" data-status-color={selected.color} aria-hidden="true" />
-              )}
-              <span className="truncate">{selected.label}</span>
-            </span>
-          ) : (
-            <span className="truncate text-muted-foreground">{placeholder ?? '请选择状态'}</span>
-          )}
+          {triggerInner}
         </SelectTrigger>
         <SelectContent>
           {options.map((opt) => (
