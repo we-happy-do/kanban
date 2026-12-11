@@ -48,7 +48,12 @@ export function WorkspacePopover({
   return (
     <div className="ws-popover">
       <Popover open={open} onOpenChange={handleOpenChange}>
-        <PopoverTrigger type="button" className="ws-popover-trigger" aria-label={ariaLabel} disabled={disabled}>
+        <PopoverTrigger
+          type="button"
+          className="ws-popover-trigger gap-1 px-2 2xl:gap-1.5 2xl:px-3"
+          aria-label={ariaLabel}
+          disabled={disabled}
+        >
           {icon}
           <span className="ws-popover-trigger-label">{label}</span>
           {typeof badge === 'number' && badge > 0 && <span className="ws-popover-badge">{badge}</span>}

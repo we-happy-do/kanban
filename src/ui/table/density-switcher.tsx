@@ -21,7 +21,7 @@ export function DensitySwitcher({ value, onChange }: DensitySwitcherProps) {
       role="group"
       aria-label="显示密度"
     >
-      <span className="hidden px-2 text-xs font-medium text-muted-foreground xl:inline">密度</span>
+      <span className="hidden px-2 text-xs font-medium text-muted-foreground 2xl:inline">密度</span>
       {TABLE_DENSITY_OPTIONS.map((option) => {
         const active = value === option.value;
         const Icon = densityIcons[option.value];
@@ -29,16 +29,18 @@ export function DensitySwitcher({ value, onChange }: DensitySwitcherProps) {
           <button
             key={option.value}
             type="button"
+            aria-label={option.label}
+            title={option.label}
             aria-pressed={active}
             onClick={() => onChange(option.value)}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-xs font-medium transition-colors ${
+            className={`inline-flex h-8 items-center gap-1.5 rounded-[6px] px-2 text-xs font-medium transition-colors 2xl:px-2.5 ${
               active
                 ? 'bg-card text-primary shadow-xs ring-1 ring-border'
                 : 'text-[var(--ws-text-secondary)] hover:bg-card/60 hover:text-foreground'
             }`}
           >
             <Icon size={13} strokeWidth={1.75} aria-hidden="true" />
-            <span>{option.label}</span>
+            <span className="hidden 2xl:inline">{option.label}</span>
           </button>
         );
       })}

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { startTestWeb } from '../support/fixtures';
 import { withTestDatabase } from '../support/setup-db';
 import { pickOption } from '../support/ui-helpers';
@@ -6,8 +6,27 @@ import { bootstrapAdmin } from '../../src/server/accounts/admin';
 import { login, SESSION_COOKIE } from '../../src/server/accounts/auth';
 import { createProject } from '../../src/server/projects/access';
 import { createItem, editItem, getItem } from '../../src/server/work-items/commands';
+import { saveCustomField } from '../../src/server/work-items/custom-fields';
 import { listItemChildren } from '../../src/server/work-items/hierarchy';
 import { listStatuses, saveIteration } from '../../src/server/work-items/settings';
+
+async function expectTableStableY(page: Page, action: () => Promise<void>, tolerancePx = 1): Promise<void> {
+  const table = page.locator('.work-table-scroll table').first();
+  const firstRow = table.locator('tbody tr').first();
+  const beforeTable = await table.boundingBox();
+  const beforeRow = await firstRow.boundingBox();
+  expect(beforeTable).not.toBeNull();
+  expect(beforeRow).not.toBeNull();
+
+  await action();
+
+  const afterTable = await table.boundingBox();
+  const afterRow = await firstRow.boundingBox();
+  expect(afterTable).not.toBeNull();
+  expect(afterRow).not.toBeNull();
+  expect(Math.abs(afterTable!.y - beforeTable!.y)).toBeLessThanOrEqual(tolerancePx);
+  expect(Math.abs(afterRow!.y - beforeRow!.y)).toBeLessThanOrEqual(tolerancePx);
+}
 
 test('three groups, reorder, pin, inline title edit, conflict, archive/restore and contextual bulk move', async ({
   page,
@@ -370,6 +389,118 @@ test('desktop table scrolls inside its card instead of the page', async ({ page,
     await scroller.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
     await expect(page.getByRole('columnheader', { name: '标题' }).first()).toBeInViewport();
     await expect(page.getByLabel('快速新建工作项')).toBeInViewport();
+  } finally {
+    try {
+      await web?.close();
+    } finally {
+      await clean();
+    }
+  }
+});
+
+test('table layout stays vertically stable across toolbar and selection interactions at 1080p and 800p', async ({
+  page,
+  context,
+}) => {
+  const clean = await withTestDatabase();
+  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
+  try {
+    const password = 'Table stable y 2026!';
+    const actor = {
+      kind: 'user' as const,
+      ...(await bootstrapAdmin({ login: 'root', displayName: '工作区管理员', password })),
+    };
+    const p = await createProject(actor, { code: 'STBL', name: '表格稳定性', adminUserId: actor.userId });
+    await saveCustomField(actor, p.id, {
+      name: '所属模块',
+      fieldType: 'single_select',
+      options: [{ label: '核心' }, { label: '网关' }],
+    });
+    await createItem(actor, p.id, { title: '稳定校验任务一', scope: { kind: 'backlog' } });
+    await createItem(actor, p.id, { title: '稳定校验任务二', scope: { kind: 'backlog' } });
+
+    web = await startTestWeb();
+    await context.addCookies([{ name: SESSION_COOKIE, value: (await login('root', password)).secret, url: web.url }]);
+
+    for (const viewport of [
+      { width: 1920, height: 1080 },
+      { width: 1280, height: 800 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto(`${web.url}/projects/${p.id}`);
+      await expect(page.getByRole('link', { name: '稳定校验任务一', exact: true })).toBeVisible();
+
+      const toolbar = page.locator('.ws-toolbar');
+      const bulkBar = page.getByRole('region', { name: '批量操作' });
+      const check1 = page.getByLabel('选中 STBL-1');
+      const check2 = page.getByLabel('选中 STBL-2');
+      const selectAll = page.getByLabel('全选当前列表工作项');
+
+      const idleToolbarBox = await toolbar.boundingBox();
+      expect(idleToolbarBox).not.toBeNull();
+      expect(idleToolbarBox!.height).toBeLessThan(68);
+
+      // 1. Check first row -> toolbar swaps in-place with bulk bar + 新建子任务, 0 vertical shift
+      await expectTableStableY(page, async () => {
+        await check1.check();
+        await expect(bulkBar).toBeVisible();
+        await expect(page.getByRole('button', { name: '新建子任务' })).toBeVisible();
+        await expect(bulkBar.getByRole('button', { name: '批量改标签' })).toBeVisible();
+      });
+      const bulkToolbarBox = await toolbar.boundingBox();
+      const bulkBarBox = await bulkBar.boundingBox();
+      expect(bulkToolbarBox).not.toBeNull();
+      expect(bulkBarBox).not.toBeNull();
+      expect(Math.abs(bulkToolbarBox!.height - idleToolbarBox!.height)).toBeLessThanOrEqual(1);
+      expect(bulkBarBox!.height).toBeLessThan(56);
+
+      // 2. Check second row -> multi-selection stays stable
+      await expectTableStableY(page, async () => {
+        await check2.check();
+        await expect(bulkBar.getByText('已选 2 项')).toBeVisible();
+      });
+
+      // 3. Click 取消选择 -> restores regular toolbar without shifting table
+      await expectTableStableY(page, async () => {
+        await bulkBar.getByRole('button', { name: '取消选择' }).click();
+        await expect(bulkBar).toBeHidden();
+        await expect(page.getByRole('button', { name: '新建工作项' })).toBeVisible();
+      });
+
+      // 4. Check row then immediately press Escape (focus still on checkbox) -> clears selection stably
+      await expectTableStableY(page, async () => {
+        await check1.check();
+        await expect(bulkBar).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(bulkBar).toBeHidden();
+      });
+
+      // 5. Header select-all -> deselect-all
+      await expectTableStableY(page, async () => {
+        await selectAll.check();
+        await expect(bulkBar.getByText('已选 2 项')).toBeVisible();
+      });
+      await expectTableStableY(page, async () => {
+        await selectAll.uncheck();
+        await expect(bulkBar).toBeHidden();
+      });
+
+      // 6. Toolbar popovers (筛选 / 分组 / 排序) open & close without shifting table
+      for (const label of ['筛选', '分组', '排序']) {
+        await expectTableStableY(page, async () => {
+          const trigger = toolbar.getByRole('button', { name: label });
+          await trigger.click();
+          await page.keyboard.press('Escape');
+        });
+      }
+
+      // 7. Inline status dropdown inside first row opens & closes without shifting table
+      await expectTableStableY(page, async () => {
+        const firstRow = page.getByRole('row', { name: /稳定校验任务一/ });
+        await firstRow.getByRole('combobox', { name: '状态' }).click();
+        await page.keyboard.press('Escape');
+      });
+    }
   } finally {
     try {
       await web?.close();
