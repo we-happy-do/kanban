@@ -72,6 +72,11 @@ describe('table-density helpers', () => {
     expect(shouldIgnoreRowClick(makeEl('[data-slot="popover-content"]'))).toBe(true);
     expect(shouldIgnoreRowClick(makeEl('[data-slot="combobox-content"]'))).toBe(true);
     expect(shouldIgnoreRowClick(makeEl('[data-slot="select-content"]'))).toBe(true);
+    expect(shouldIgnoreRowClick(makeEl('[role="menu"]'))).toBe(true);
+    expect(shouldIgnoreRowClick(makeEl('[role="menuitem"]'))).toBe(true);
+    expect(shouldIgnoreRowClick(makeEl('[role="menuitemradio"]'))).toBe(true);
+    expect(shouldIgnoreRowClick(makeEl('[data-slot="dropdown-menu-content"]'))).toBe(true);
+    expect(shouldIgnoreRowClick(makeEl('[data-slot="dropdown-menu-sub-content"]'))).toBe(true);
     expect(shouldIgnoreRowClick(makeEl('[data-row-click-ignore]'))).toBe(true);
     expect(shouldIgnoreRowClick(makeEl(null), true)).toBe(true);
     expect(shouldIgnoreRowClick(makeEl(null), false)).toBe(false);

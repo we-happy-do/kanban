@@ -1,11 +1,9 @@
 'use client';
 
-import { Pencil } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, useTransition, type MouseEvent, type ReactNode } from 'react';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/project';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import type { Id, ItemType, Scope } from '@/shared/contracts';
 import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
@@ -14,44 +12,34 @@ import type { BulkUpdateOperation } from '@/server/work-items/commands';
 import type { CustomFieldDef, Iteration, Status } from '@/shared/work-item-types';
 import type { BuiltinColumnKey, ColumnKey, RowGroup, TableResult, TableRow, ViewConfig } from '@/server/views/queries';
 import { applyRowCheckboxSelection, getSelectionTriState, toggleGroupSelection } from '@/shared/table-selection';
-import { DatePicker } from '@/ui/date/date-picker';
 import { parseCustomFieldKey } from '@/shared/view-config';
 import { isBlockedStatusTransition } from '@/shared/work-item-links';
-import { BlockedBadge } from '../workspace/blocked-badge';
-import { CreateItemDialog, type SelectedParentRef } from '../workspace/create-item-dialog';
-import { ItemTypeSelect } from '../workspace/item-type-select';
-import { PrioritySelect } from '../workspace/priority-select';
+import type { SelectedParentRef } from '../workspace/create-item-dialog';
 import {
   buildQuickCreateFallbackPrefill,
-  commitInlineDateValue,
-  commitInlineEstimateValue,
-  createQuickCreateDialogBinding,
   hasRequiredFields,
   type QuickCreateFallbackState,
 } from '../workspace/required-field-helpers';
-import { StatusSelect } from '../workspace/status-select';
-import {
-  allowedStatusOptions,
-  pickQuickCreateType,
-  pickRemappedStatus,
-  type ProjectWorkflowConfig,
-} from '@/shared/workflow-helpers';
-import { resolveStatusColor } from '../workspace/status-colors';
+import { pickQuickCreateType, pickRemappedStatus, type ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 import { notifySuccess, notifyWarning } from '../workspace/toast';
 import type { TableMutation } from '@/actions/table';
-import { AssigneeCell, assigneeLabel } from './assignee-cell';
-import { BulkActionBar } from './bulk-action-bar';
-import { BulkEditDialog } from './bulk-edit-dialog';
-import { BulkMoveDialog } from './bulk-move-dialog';
-import { columnWidthClass, ParentRefIcon, ParentToggleIcon, SubtaskBranchIcon } from './hierarchy-icons';
-import { columnLabels, priorityLabels, typeLabels } from './config';
-import { CustomFieldCell } from './custom-field-cell';
+import { columnWidthClass } from './hierarchy-icons';
+import { columnLabels } from './config';
 import { QuickCreateRow } from './quick-create-row';
+import { reconcileSelectionAfterSingleAction } from './row-context-menu-model';
+import { useRowContextMenu } from './row-context-menu';
 import { TriCheckbox } from './table-controls';
 import { shouldIgnoreRowClick } from './table-density';
 import { GroupSummaryBadge, TableSummaryInline } from './table-summary-row';
 import type { TableSummary } from '@/shared/table-summary';
 import { withQueryParams as link } from './toolbar-filters';
+import { WorkTableCell } from './work-table-cell';
+import {
+  WorkTableOverlays,
+  type BulkEditPresetState,
+  type MoveDialogState,
+  type RemapDialogState,
+} from './work-table-overlays';
 
 export type WorkTableProps = {
   project: ProjectRef;
@@ -104,14 +92,28 @@ export function WorkTable({
   const router = useRouter();
   const [internalSelected, setInternalSelected] = useState<Id[]>([]);
   const selected = controlledSelected ?? internalSelected;
+  const selectedRef = useRef<Id[]>([]);
+  useEffect(() => {
+    selectedRef.current = selected;
+  }, [selected]);
   const select = (next: Id[] | ((prev: Id[]) => Id[])) => {
-    const resolved = typeof next === 'function' ? next(selected) : next;
+    const current = selectedRef.current;
+    const resolved = typeof next === 'function' ? next(current) : next;
+    if (resolved === current) return;
+    selectedRef.current = resolved;
     if (onSelectedChange) onSelectedChange(resolved);
     else setInternalSelected(resolved);
   };
   const [collapsedParents, setCollapsedParents] = useState<Set<Id>>(() => new Set());
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
-  const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
+  const [bulkEditPreset, setBulkEditPreset] = useState<BulkEditPresetState | null>(null);
+  const [moveDialog, setMoveDialog] = useState<MoveDialogState>({
+    open: false,
+    rows: [],
+    initialMode: 'scope',
+    selectionMode: 'bulk',
+  });
+  const [subtaskParent, setSubtaskParent] = useState<SelectedParentRef | null>(null);
   const [editingId, setEditingId] = useState<Id | null>(null);
   const lastAnchorRef = useRef<Id | null>(null);
   const lastShiftRef = useRef(false);
@@ -126,7 +128,7 @@ export function WorkTable({
   }
   const [error, setError] = useState<{ text: string; id?: Id } | null>(null);
   const [pending, start] = useTransition();
-  const [remap, setRemap] = useState<{ row: TableRow; type: ItemType; statusId: Id }>();
+  const [remap, setRemap] = useState<RemapDialogState>();
   const [remapError, setRemapError] = useState<string | null>(null);
   function closeRemap() {
     if (pending) return;
@@ -139,7 +141,13 @@ export function WorkTable({
   const run = (
     operation: Parameters<TableMutation>[0],
     row?: TableRow,
-    callbacks?: { reset?: () => void; onSuccess?: () => void; onError?: (message: string) => void; warning?: string },
+    callbacks?: {
+      reset?: () => void;
+      onSuccess?: () => void;
+      onError?: (message: string) => void;
+      warning?: string;
+      selectionUpdate?: 'clear' | 'none' | { removeId: Id };
+    },
   ) =>
     start(async () => {
       try {
@@ -150,15 +158,21 @@ export function WorkTable({
           else setError({ text: res.error, id: row?.id });
           return;
         }
-        if (
-          operation.kind === 'move' ||
+        const selectionUpdate =
+          callbacks?.selectionUpdate ??
+          (operation.kind === 'move' ||
           operation.kind === 'bulk-reparent' ||
           (operation.kind === 'bulk-update' && operation.operation.kind === 'archive')
-        ) {
+            ? 'clear'
+            : 'none');
+        if (selectionUpdate === 'clear') {
           select([]);
           if (operation.kind === 'bulk-update') {
             setEditingId((cur) => (cur && picked.includes(cur) ? null : cur));
           }
+        } else if (typeof selectionUpdate === 'object') {
+          select((prev) => reconcileSelectionAfterSingleAction(prev, selectionUpdate.removeId));
+          setEditingId((cur) => (cur === selectionUpdate.removeId ? null : cur));
         }
         callbacks?.onSuccess?.();
         const text =
@@ -201,26 +215,59 @@ export function WorkTable({
   const visibleIds = useMemo(() => new Set(visible.map((row) => row.id)), [visible]);
   const selectedIds = useMemo(() => new Set(selected), [selected]);
   const picked = selected.filter((id) => visibleIds.has(id));
+  const pickedIds = useMemo(() => {
+    const ids = new Set<Id>();
+    for (const id of selected) {
+      if (visibleIds.has(id)) ids.add(id);
+    }
+    return ids;
+  }, [selected, visibleIds]);
+  const contextMenu = useRowContextMenu({ selectedIds: pickedIds, locked });
   const rowById = useMemo(() => new Map(visible.map((row) => [row.id, row])), [visible]);
   const pickedRows = picked.map((id) => rowById.get(id)).filter((row): row is TableRow => Boolean(row));
+  const menuRow = contextMenu.menuState ? (rowById.get(contextMenu.menuState.rowId) ?? null) : null;
+  const isMenuOpen = Boolean(contextMenu.menuState && menuRow);
+  const parentsWithChildren = useMemo(() => {
+    const set = new Set<Id>();
+    for (const item of visible) {
+      if (item.depth === 1 && item.parentId) set.add(item.parentId);
+    }
+    return set;
+  }, [visible]);
   const displayedOrder = useMemo(
     () => visible.filter((w) => !(w.depth === 1 && w.parentId && collapsedParents.has(w.parentId))).map((w) => w.id),
     [collapsedParents, visible],
   );
   const runBulkUpdate = (operation: BulkUpdateOperation) => {
     const versions = Object.fromEntries(pickedRows.map((row) => [row.id, row.version]));
-    run({ kind: 'bulk-update', ids: picked, versions, operation });
+    run({ kind: 'bulk-update', ids: picked, versions, operation }, undefined, {
+      selectionUpdate: operation.kind === 'archive' ? 'clear' : 'none',
+    });
   };
-  const submitDialogMutation = (operation: Parameters<TableMutation>[0]): Promise<{ ok: boolean; error?: string }> =>
+  const submitDialogMutation = (
+    operation: Parameters<TableMutation>[0],
+    selectionUpdate: 'clear' | 'none' | { removeId: Id },
+  ): Promise<{ ok: boolean; error?: string }> =>
     new Promise((resolve) => {
       run(operation, undefined, {
+        selectionUpdate,
         onSuccess: () => resolve({ ok: true }),
         onError: (message) => resolve({ ok: false, error: message }),
       });
     });
 
   useEffect(() => {
-    if (locked || picked.length === 0 || bulkEditOpen || bulkMoveOpen || remap) return;
+    if (
+      locked ||
+      picked.length === 0 ||
+      bulkEditOpen ||
+      moveDialog.open ||
+      Boolean(remap) ||
+      Boolean(subtaskParent) ||
+      isMenuOpen
+    ) {
+      return;
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       const el = document.activeElement;
@@ -229,7 +276,7 @@ export function WorkTable({
         (el.tagName === 'INPUT' ||
           el.tagName === 'TEXTAREA' ||
           el.tagName === 'SELECT' ||
-          el.closest('[role="dialog"]'))
+          el.closest('[role="dialog"], [role="menu"]'))
       ) {
         return;
       }
@@ -295,314 +342,37 @@ export function WorkTable({
       }
     });
   }
+  const handleStatusChange = (row: TableRow, nextStatusId: Id) => {
+    if (nextStatusId === row.statusId) return;
+    const targetStatus = statuses.find((s) => s.id === nextStatusId);
+    const warning =
+      targetStatus && isBlockedStatusTransition(row.statusCategory, targetStatus.category, row.blockedByCount)
+        ? `状态已更新，但仍有 ${row.blockedByCount} 个前置依赖未完成`
+        : undefined;
+    run({ kind: 'edit', id: row.id, version: row.version, patch: { statusId: nextStatusId } }, row, { warning });
+  };
+
+  const handleTypeChange = (row: TableRow, nextType: ItemType) => {
+    if (nextType === row.type) return;
+    if (!enabledStatuses.get(row.statusId)?.applicableTypes.includes(nextType)) {
+      const statusId = pickRemappedStatus(statuses, nextType, row.statusCategory, workflow?.typeDefaults[nextType]);
+      if (statusId) {
+        setRemapError(null);
+        setRemap({ row, type: nextType, statusId });
+      }
+      return;
+    }
+    run({ kind: 'edit', id: row.id, version: row.version, patch: { type: nextType } }, row);
+  };
+
+  const handleArchiveOrRestore = (row: TableRow) =>
+    run({ kind: archived ? 'restore' : 'archive', id: row.id, version: row.version }, row, {
+      selectionUpdate: archived ? 'none' : { removeId: row.id },
+      onSuccess: () => setEditingId((cur) => (cur === row.id ? null : cur)),
+    });
+
   const cellClass = (name: ColumnKey) =>
     `${columnWidthClass(name)}${name === 'title' ? ` work-title${config.titlePinned ? ' work-table-pinned' : ''}` : ''}`;
-  const statusLabel = (row: TableRow) =>
-    row.statusName + (statuses.find((s) => s.id === row.statusId)?.enabled ? '' : '（已停用）');
-
-  function value(row: TableRow, column: ColumnKey, hasNestedChildren = false): ReactNode {
-    const short = `${project.code}-${row.number}`;
-    const customFieldId = parseCustomFieldKey(column);
-    if (customFieldId) {
-      const def = customFieldById.get(customFieldId);
-      if (!def) return null;
-      return (
-        <CustomFieldCell
-          def={def}
-          row={row}
-          short={short}
-          locked={locked}
-          pending={pending}
-          onCommitPatch={(patch, callbacks) =>
-            run({ kind: 'edit', id: row.id, version: row.version, patch }, row, callbacks)
-          }
-          onError={(text) => setError({ text, id: row.id })}
-        />
-      );
-    }
-    switch (column) {
-      case 'title':
-        if (!locked && editingId === row.id) {
-          return (
-            <form
-              className="work-title-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const title = String(new FormData(e.currentTarget).get('title') ?? '').trim();
-                if (!title) return;
-                if (title === row.title) {
-                  setEditingId(null);
-                  return;
-                }
-                run({ kind: 'edit', id: row.id, version: row.version, patch: { title } }, row, {
-                  onSuccess: () => setEditingId((cur) => (cur === row.id ? null : cur)),
-                });
-              }}
-            >
-              <input
-                className="work-title-input"
-                aria-label={`标题输入 ${short}`}
-                name="title"
-                defaultValue={row.title}
-                maxLength={240}
-                required
-                autoFocus
-                disabled={pending}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    e.preventDefault();
-                    setEditingId(null);
-                  }
-                }}
-              />
-              <button type="submit" className="ws-btn ws-btn-primary ws-btn-xs" disabled={pending}>
-                保存
-              </button>
-              <button type="button" className="ws-btn ws-btn-xs" disabled={pending} onClick={() => setEditingId(null)}>
-                取消
-              </button>
-            </form>
-          );
-        }
-        const isCollapsed = collapsedParents.has(row.id);
-        return (
-          <div className={row.depth === 1 ? 'work-title-view work-title-child' : 'work-title-view'}>
-            <div className="work-title-main">
-              {row.depth === 1 ? (
-                <span className="work-tree-branch" aria-hidden="true">
-                  <SubtaskBranchIcon />
-                </span>
-              ) : hasNestedChildren ? (
-                <button
-                  type="button"
-                  className="work-tree-toggle"
-                  aria-expanded={!isCollapsed}
-                  aria-label={isCollapsed ? `展开 ${short} 的子工作项` : `折叠 ${short} 的子工作项`}
-                  onClick={() => toggleParent(row.id)}
-                >
-                  <ParentToggleIcon expanded={!isCollapsed} />
-                </button>
-              ) : null}
-              {row.depth === 0 && row.parentNumber !== null && (
-                <span
-                  className="work-parent-chip"
-                  title={`父工作项 ${project.code}-${row.parentNumber}${row.parentArchived ? '（已归档）' : ''}`}
-                >
-                  <ParentRefIcon />
-                  {project.code}-{row.parentNumber}
-                </span>
-              )}
-              <Link href={detail(row.id)} scroll={false} className="work-title-link">
-                {row.title}
-              </Link>
-              <BlockedBadge count={row.blockedByCount} />
-              {row.childProgress && (
-                <span
-                  className="work-child-progress"
-                  aria-label={`子工作项进度 ${row.childProgress.completed}/${row.childProgress.total}`}
-                  title={`子工作项已完成 ${row.childProgress.completed}/${row.childProgress.total}`}
-                >
-                  {row.childProgress.completed}/{row.childProgress.total}
-                </span>
-              )}
-            </div>
-            <div className="flex shrink-0 items-center gap-1">
-              {!locked && (
-                <button
-                  type="button"
-                  className="work-title-edit-btn"
-                  aria-label={`编辑标题 ${short}`}
-                  title={`编辑标题 ${short}`}
-                  disabled={pending}
-                  onClick={() => setEditingId(row.id)}
-                >
-                  <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
-                </button>
-              )}
-            </div>
-          </div>
-        );
-      case 'number':
-        return <span className="work-cell-number">{short}</span>;
-      case 'status': {
-        if (locked) {
-          return (
-            <span
-              className="work-status-badge"
-              data-status-category={row.statusCategory}
-              data-status-color={resolveStatusColor(row.statusColor, row.statusCategory)}
-            >
-              {statusLabel(row)}
-            </span>
-          );
-        }
-        const allowed = allowedStatusOptions(statuses, workflow, row.type, row.statusId);
-        const currentStatus = statuses.find((s) => s.id === row.statusId);
-        const rowStatuses =
-          currentStatus && !allowed.some((s) => s.id === currentStatus.id) ? [currentStatus, ...allowed] : allowed;
-        return (
-          <StatusSelect
-            compact
-            statuses={rowStatuses}
-            value={row.statusId}
-            ariaLabel="状态"
-            disabled={pending}
-            onValueChange={(nextStatusId) => {
-              if (nextStatusId === row.statusId) return;
-              const targetStatus = statuses.find((s) => s.id === nextStatusId);
-              const warning =
-                targetStatus && isBlockedStatusTransition(row.statusCategory, targetStatus.category, row.blockedByCount)
-                  ? `状态已更新，但仍有 ${row.blockedByCount} 个前置依赖未完成`
-                  : undefined;
-              run({ kind: 'edit', id: row.id, version: row.version, patch: { statusId: nextStatusId } }, row, {
-                warning,
-              });
-            }}
-          />
-        );
-      }
-      case 'assignee':
-        return locked ? (
-          assigneeLabel(row)
-        ) : (
-          <AssigneeCell
-            assignee={row}
-            activeMembers={activeMembers}
-            includeUnassigned={!project.requiredBuiltinFields.includes('assignee')}
-            pending={pending}
-            change={(assigneeId) => run({ kind: 'edit', id: row.id, version: row.version, patch: { assigneeId } }, row)}
-          />
-        );
-      case 'type':
-        return locked ? (
-          typeLabels[row.type]
-        ) : (
-          <ItemTypeSelect
-            compact
-            value={row.type}
-            ariaLabel="类型"
-            disabled={pending}
-            onValueChange={(nextType) => {
-              if (nextType === row.type) return;
-              if (!enabledStatuses.get(row.statusId)?.applicableTypes.includes(nextType)) {
-                const statusId = pickRemappedStatus(
-                  statuses,
-                  nextType,
-                  row.statusCategory,
-                  workflow?.typeDefaults[nextType],
-                );
-                if (statusId) {
-                  setRemapError(null);
-                  setRemap({ row, type: nextType, statusId });
-                }
-                return;
-              }
-              run({ kind: 'edit', id: row.id, version: row.version, patch: { type: nextType } }, row);
-            }}
-          />
-        );
-      case 'priority':
-        return locked ? (
-          priorityLabels[row.priority]
-        ) : (
-          <PrioritySelect
-            compact
-            value={row.priority}
-            ariaLabel="优先级"
-            disabled={pending}
-            onValueChange={(nextPriority) => {
-              if (nextPriority === row.priority) return;
-              run({ kind: 'edit', id: row.id, version: row.version, patch: { priority: nextPriority } }, row);
-            }}
-          />
-        );
-      case 'startDate':
-      case 'dueDate': {
-        const current = row[column];
-        if (locked) return <span className="work-cell-date-text">{current ?? '—'}</span>;
-        return (
-          <DatePicker
-            compact
-            className="ws-date-trigger"
-            ariaLabel={column === 'startDate' ? `计划开始 ${short}` : '截止日期'}
-            value={current ?? ''}
-            required={project.requiredBuiltinFields.includes(column)}
-            disabled={pending}
-            onCommit={(nextValue) =>
-              commitInlineDateValue({
-                nextValue,
-                previousValue: current,
-                isRequired: project.requiredBuiltinFields.includes(column),
-                fieldLabel: column === 'startDate' ? '计划开始' : '截止日期',
-                onBlocked: (text) => setError({ text, id: row.id }),
-                onCommit: (normalized) =>
-                  run({ kind: 'edit', id: row.id, version: row.version, patch: { [column]: normalized } }, row),
-              })
-            }
-          />
-        );
-      }
-      case 'estimateDays': {
-        if (locked || row.estimateRolledUp) {
-          return (
-            <span
-              className="work-cell-estimate-text inline-flex items-center gap-1"
-              title={row.estimateRolledUp ? '由子任务预估人天自动汇总，不可直接编辑' : undefined}
-              data-rolled-up={row.estimateRolledUp ? 'true' : undefined}
-            >
-              {row.estimateDays === null ? '—' : row.estimateDays}
-              {row.estimateRolledUp && (
-                <span className="rounded bg-muted px-1 py-0.5 text-[11px] font-normal text-muted-foreground">汇总</span>
-              )}
-            </span>
-          );
-        }
-        const currentText = row.estimateDays === null ? '' : String(row.estimateDays);
-        const commitEstimate = (element: HTMLInputElement) =>
-          commitInlineEstimateValue({
-            rawValue: element.value,
-            badInput: element.validity.badInput,
-            previousValue: row.estimateDays,
-            isRequired: project.requiredBuiltinFields.includes('estimateDays'),
-            resetInput: () => {
-              element.value = currentText;
-            },
-            onError: (text) => setError({ text, id: row.id }),
-            onCommit: (nextValue) =>
-              run({ kind: 'edit', id: row.id, version: row.version, patch: { estimateDays: nextValue } }, row, {
-                reset: () => {
-                  element.value = currentText;
-                },
-              }),
-          });
-        return (
-          <input
-            type="number"
-            min="0"
-            max="999"
-            step="0.5"
-            className="work-cell-number-input work-cell-estimate-input"
-            aria-label={`预估人天 ${short}`}
-            defaultValue={currentText}
-            disabled={pending}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                event.currentTarget.blur();
-              } else if (event.key === 'Escape') {
-                event.preventDefault();
-                event.currentTarget.value = currentText;
-                event.currentTarget.blur();
-              }
-            }}
-            onBlur={(event) => commitEstimate(event.currentTarget)}
-          />
-        );
-      }
-      default:
-        return null;
-    }
-  }
 
   function tableFooter(showQuickCreate: boolean, summary: TableSummary) {
     const hasSummary = summary.totalCount > 0;
@@ -624,10 +394,6 @@ export function WorkTable({
   }
 
   function rows(items: TableRow[]) {
-    const parentsWithChildren = new Set<Id>();
-    for (const item of items) {
-      if (item.depth === 1 && item.parentId) parentsWithChildren.add(item.parentId);
-    }
     const displayed = items.filter((w) => !(w.depth === 1 && w.parentId && collapsedParents.has(w.parentId)));
     const sectionIds = displayed.map((w) => w.id);
     return (
@@ -682,8 +448,14 @@ export function WorkTable({
               return (
                 <tr
                   key={`${w.id}:${w.version}`}
-                  className={w.depth === 1 ? 'group work-row-child' : 'group'}
+                  className={cn(
+                    w.depth === 1 ? 'work-row-child' : undefined,
+                    'data-[context-active=true]:[&>td]:bg-[var(--ws-surface-hover)]',
+                  )}
                   data-depth={w.depth}
+                  data-row-context-target={w.id}
+                  data-context-active={contextMenu.activeRowId === w.id ? 'true' : undefined}
+                  onContextMenu={(event) => contextMenu.openFromContextMenu(event, w)}
                 >
                   {!locked && (
                     <td
@@ -724,7 +496,32 @@ export function WorkTable({
                       }
                       onClick={c === 'title' ? handleRowClick : c === 'number' ? toggleRowSelection : undefined}
                     >
-                      {value(w, c, hasNestedChildren)}
+                      <WorkTableCell
+                        row={w}
+                        column={c}
+                        hasNestedChildren={hasNestedChildren}
+                        project={project}
+                        statuses={statuses}
+                        workflow={workflow}
+                        activeMembers={activeMembers}
+                        customFieldById={customFieldById}
+                        locked={locked}
+                        pending={pending}
+                        isEditingTitle={editingId === w.id}
+                        isCollapsed={collapsedParents.has(w.id)}
+                        isMenuButtonOpen={contextMenu.isButtonOpenFor(w.id)}
+                        detailHref={detail}
+                        onToggleParent={toggleParent}
+                        onStartEditTitle={setEditingId}
+                        onCancelEditTitle={() => setEditingId(null)}
+                        onOpenMenuButton={contextMenu.openFromButton}
+                        onCommitEdit={(row, patch, callbacks) =>
+                          run({ kind: 'edit', id: row.id, version: row.version, patch }, row, callbacks)
+                        }
+                        onStatusChange={handleStatusChange}
+                        onTypeChange={handleTypeChange}
+                        onError={(text, id) => setError({ text, id })}
+                      />
                     </td>
                   ))}
                   <td className="work-col-action">
@@ -741,11 +538,7 @@ export function WorkTable({
                         type="button"
                         className="work-row-action"
                         disabled={pending}
-                        onClick={() =>
-                          run({ kind: archived ? 'restore' : 'archive', id: w.id, version: w.version }, w, {
-                            onSuccess: () => setEditingId((cur) => (cur === w.id ? null : cur)),
-                          })
-                        }
+                        onClick={() => handleArchiveOrRestore(w)}
                       >
                         {archived ? '恢复' : '归档'}
                       </button>
@@ -805,117 +598,121 @@ export function WorkTable({
         !bulkSlot && picked.length > 0 && 'pb-20',
       )}
     >
-      <Dialog
-        open={Boolean(remap)}
-        preventClose={pending}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) closeRemap();
+      <WorkTableOverlays
+        project={project}
+        scope={scope}
+        statuses={statuses}
+        workflow={workflow}
+        members={members}
+        activeMembers={activeMembers}
+        customFields={customFields}
+        itemTemplates={itemTemplates}
+        iterations={iterations}
+        archived={archived}
+        readOnly={readOnly}
+        locked={locked}
+        allowQuickCreate={allowQuickCreate}
+        createItem={createItem}
+        pending={pending}
+        bulkSlot={bulkSlot}
+        picked={picked}
+        pickedRows={pickedRows}
+        remap={remap}
+        remapError={remapError}
+        onCloseRemap={closeRemap}
+        onRemapChange={setRemap}
+        onSubmitRemap={({ row, type, statusId }) => {
+          setRemapError(null);
+          run({ kind: 'edit', id: row.id, version: row.version, patch: { type, statusId } }, row, {
+            onSuccess: () => {
+              setRemapError(null);
+              setRemap(undefined);
+            },
+            onError: (message) => setRemapError(message),
+          });
         }}
-      >
-        <DialogContent className="work-remap-dialog w-[min(25rem,calc(100vw-2rem))]">
-          {remap && (
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (pending) return;
-                setRemapError(null);
-                const { row, type, statusId } = remap;
-                run({ kind: 'edit', id: row.id, version: row.version, patch: { type, statusId } }, row, {
-                  onSuccess: () => {
-                    setRemapError(null);
-                    setRemap(undefined);
-                  },
-                  onError: (message) => {
-                    setRemapError(message);
-                  },
-                });
-              }}
-            >
-              <DialogHeader>
-                <DialogTitle>切换工作项类型</DialogTitle>
-              </DialogHeader>
-              <div className="ws-dialog-body">
-                {remapError && (
-                  <p role="alert" className="ws-alert m-0">
-                    {remapError}
-                  </p>
-                )}
-                <div className="app-field">
-                  <span className="app-label">{typeLabels[remap.type]}的目标状态</span>
-                  <StatusSelect
-                    statuses={allowedStatusOptions(statuses, undefined, remap.type)}
-                    value={remap.statusId}
-                    ariaLabel={`${typeLabels[remap.type]}的目标状态`}
-                    disabled={pending}
-                    onValueChange={(statusId) => setRemap({ ...remap, statusId })}
-                  />
-                </div>
-              </div>
-              <DialogFooter>
-                <button type="button" className="ws-btn" disabled={pending} onClick={closeRemap}>
-                  取消
-                </button>
-                <button type="submit" className="ws-btn ws-btn-primary" disabled={pending}>
-                  确认切换
-                </button>
-              </DialogFooter>
-            </form>
-          )}
-        </DialogContent>
-      </Dialog>
-      {!locked && (
-        <>
-          <BulkActionBar
-            slot={bulkSlot}
-            pickedCount={picked.length}
-            statuses={statuses}
-            activeMembers={activeMembers}
-            includeUnassigned={!project.requiredBuiltinFields.includes('assignee')}
-            customFields={customFields}
-            pending={pending}
-            onQuickUpdate={runBulkUpdate}
-            onOpenBulkEdit={() => setBulkEditOpen(true)}
-            onOpenBulkMove={() => setBulkMoveOpen(true)}
-            onClearSelection={() => select([])}
-          />
-          <BulkEditDialog
-            open={bulkEditOpen && picked.length > 0}
-            onOpenChange={setBulkEditOpen}
-            pickedRows={pickedRows}
-            statuses={statuses}
-            members={members}
-            customFields={customFields}
-            pending={pending}
-            onSubmit={(operation) => {
-              const versions = Object.fromEntries(pickedRows.map((row) => [row.id, row.version]));
-              return submitDialogMutation({ kind: 'bulk-update', ids: picked, versions, operation });
-            }}
-          />
-          <BulkMoveDialog
-            open={bulkMoveOpen && picked.length > 0}
-            onOpenChange={setBulkMoveOpen}
-            projectId={project.id}
-            projectCode={project.code}
-            currentScope={scope}
-            iterations={iterations}
-            pickedRows={pickedRows}
-            pending={pending}
-            onMoveScope={(targetScope) =>
-              submitDialogMutation({ kind: 'move', ids: picked, source: scope, target: targetScope })
-            }
-            onReparent={(parentId, syncScopeWithParent) => {
-              const versions = Object.fromEntries(pickedRows.map((row) => [row.id, row.version]));
-              return submitDialogMutation({
-                kind: 'bulk-reparent',
-                ids: picked,
-                versions,
-                parentId,
-                syncScopeWithParent,
-              });
-            }}
-          />
-        </>
-      )}
+        bulkEditOpen={bulkEditOpen}
+        bulkEditPreset={bulkEditPreset}
+        onBulkEditOpenChange={(nextOpen) => {
+          setBulkEditOpen(nextOpen);
+          if (!nextOpen) setBulkEditPreset(null);
+        }}
+        onOpenBulkEdit={() => {
+          setBulkEditPreset(null);
+          setBulkEditOpen(true);
+        }}
+        onOpenBulkTypeRemap={(type) => {
+          setBulkEditPreset({ field: 'type', type });
+          setBulkEditOpen(true);
+        }}
+        moveDialog={moveDialog}
+        onCloseMoveDialog={() => setMoveDialog((prev) => ({ ...prev, open: false }))}
+        onOpenBulkMove={() =>
+          setMoveDialog({ open: true, rows: pickedRows, initialMode: 'scope', selectionMode: 'bulk' })
+        }
+        onOpenSingleParentMove={(row) =>
+          setMoveDialog({ open: true, rows: [row], initialMode: 'parent', selectionMode: 'single' })
+        }
+        onOpenBulkParentMove={() =>
+          setMoveDialog({ open: true, rows: pickedRows, initialMode: 'parent', selectionMode: 'bulk' })
+        }
+        quickCreateFallback={quickCreateFallback}
+        onQuickCreateFallbackChange={setQuickCreateFallback}
+        subtaskParent={subtaskParent}
+        onClearSubtaskParent={() => setSubtaskParent(null)}
+        onCreateSubtask={(row) => {
+          setQuickCreateFallback(null);
+          setSubtaskParent({ id: row.id, number: row.number, title: row.title });
+        }}
+        menuState={contextMenu.menuState}
+        onMenuOpenChange={contextMenu.handleOpenChange}
+        menuRow={menuRow}
+        menuHasNestedChildren={menuRow ? parentsWithChildren.has(menuRow.id) : false}
+        menuIsCollapsed={menuRow ? collapsedParents.has(menuRow.id) : false}
+        onOpenDetail={(id) => router.push(detail(id), { scroll: false })}
+        onEditTitle={setEditingId}
+        onToggleChildren={toggleParent}
+        onChangeStatus={handleStatusChange}
+        onChangeAssignee={(row, assigneeId) =>
+          run({ kind: 'edit', id: row.id, version: row.version, patch: { assigneeId } }, row)
+        }
+        onChangePriority={(row, priority) =>
+          run({ kind: 'edit', id: row.id, version: row.version, patch: { priority } }, row)
+        }
+        onChangeType={handleTypeChange}
+        onMoveSingleScope={(row, target) =>
+          run({ kind: 'move', ids: [row.id], source: scope, target }, row, {
+            selectionUpdate: { removeId: row.id },
+            onSuccess: () => setEditingId((cur) => (cur === row.id ? null : cur)),
+          })
+        }
+        onUnlinkSingleParent={(row) =>
+          run(
+            {
+              kind: 'bulk-reparent',
+              ids: [row.id],
+              versions: { [row.id]: row.version },
+              parentId: null,
+              syncScopeWithParent: false,
+            },
+            row,
+            { selectionUpdate: { removeId: row.id } },
+          )
+        }
+        onArchiveOrRestore={handleArchiveOrRestore}
+        onRunBulkUpdate={runBulkUpdate}
+        onMoveBulkScope={(target) =>
+          run({ kind: 'move', ids: picked, source: scope, target }, undefined, { selectionUpdate: 'clear' })
+        }
+        onUnlinkBulkParent={() => {
+          const versions = Object.fromEntries(pickedRows.map((row) => [row.id, row.version]));
+          run({ kind: 'bulk-reparent', ids: picked, versions, parentId: null, syncScopeWithParent: false }, undefined, {
+            selectionUpdate: 'clear',
+          });
+        }}
+        onClearSelection={() => select([])}
+        onSubmitDialogMutation={submitDialogMutation}
+      />
 
       {error && (
         <p role="alert" className="ws-alert">
@@ -963,19 +760,6 @@ export function WorkTable({
             下一页
           </Link>
         </p>
-      )}
-      {allowQuickCreate && createItem && (
-        <CreateItemDialog
-          hideTrigger
-          project={project}
-          statuses={statuses}
-          workflow={workflow}
-          members={members}
-          customFields={customFields}
-          itemTemplates={itemTemplates}
-          createAction={createItem}
-          {...createQuickCreateDialogBinding(quickCreateFallback, setQuickCreateFallback)}
-        />
       )}
     </section>
   );
