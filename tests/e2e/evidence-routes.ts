@@ -1,7 +1,7 @@
 export type PageEvidence = {
   route: string;
   label: string;
-  viewport: '1280x800' | '390x844';
+  viewport: '1920x1080' | '1280x800';
   overflowPx: number;
   seriousA11yViolations: number;
   screenshotRelPath: string;
@@ -12,6 +12,7 @@ export const EVIDENCE_ROUTES: ReadonlyArray<{ slug: string; label: string }> = [
   { slug: '01-login', label: '登录页' },
   { slug: '02-projects', label: '项目总览' },
   { slug: '03-project-table', label: '项目多维表格' },
+  { slug: '03-project-table-bulk', label: '项目多维表格（批量选中态）' },
   { slug: '04-item-drawer', label: '工作项详情抽屉' },
   { slug: '05-project-board', label: '项目看板' },
   { slug: '06-project-stats', label: '项目成员统计' },

@@ -271,9 +271,10 @@ export function WorkTable({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       const el = document.activeElement;
+      const isTextInput = el instanceof HTMLInputElement && el.type !== 'checkbox' && el.type !== 'radio';
       if (
         el &&
-        (el.tagName === 'INPUT' ||
+        (isTextInput ||
           el.tagName === 'TEXTAREA' ||
           el.tagName === 'SELECT' ||
           el.closest('[role="dialog"], [role="menu"]'))
