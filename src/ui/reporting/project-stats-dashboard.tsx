@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { useQueryStates } from 'nuqs';
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { useOpenItemDrawer } from '@/ui/item-detail/item-detail-drawer';
 import type { Id, Page, TypeFilter } from '@/shared/contracts';
 import type {
   AnalyticsDrilldownItem,
@@ -29,7 +30,12 @@ import {
 import { EChart, type EChartDatumClick } from '@/ui/charts/echart';
 import { formatItemDateRange, formatShortWeekRange, stepIsoDate, stepIsoMonth } from '@/ui/date/date-utils';
 import { serializeStatsQuery, SERVER_QUERY_OPTIONS, statsQueryParsers } from '@/ui/workspace/query-parsers';
-import { formatCompletionRate } from './summary';
+import {
+  formatCompletionRate,
+  formatDeltaBadge,
+  STATS_FILTER_LABELS as FILTER_LABELS,
+  STATS_TYPE_OPTIONS,
+} from './summary';
 
 export type StatsQueryState = {
   scope: Id;
@@ -54,41 +60,6 @@ type Props = {
   details: Page<AnalyticsDrilldownItem> | null;
 };
 
-const STATS_TYPE_OPTIONS: { value: TypeFilter; label: string }[] = [
-  { value: 'task', label: '任务' },
-  { value: 'requirement', label: '需求' },
-  { value: 'defect', label: '缺陷' },
-  { value: 'all', label: '全部（父子防重算）' },
-];
-
-const FILTER_LABELS: Record<DrilldownFilter, string> = {
-  all: '全部',
-  completed: '已完成',
-  open: '未完成',
-  overdue: '已逾期',
-  unscheduled: '未排日期',
-  unestimated: '未填预估人天',
-};
-
-function formatDeltaBadge(
-  current: number,
-  previous: number | null,
-  period: AnalyticsPeriod,
-  unit: AnalyticsUnit,
-): { text: string; tone: 'positive' | 'negative' | 'neutral' } | null {
-  if (previous === null || !Number.isFinite(previous) || !Number.isFinite(current)) return null;
-  const prefix = period === 'month' ? '较上月' : '较上周';
-  if (previous === 0) {
-    if (current === 0) return { text: `${prefix} 持平`, tone: 'neutral' };
-    const unitLabel = unit === 'days' ? `${formatDaysValue(current)}天` : `${Math.round(current)}项`;
-    return { text: `${prefix} +${unitLabel}`, tone: 'positive' };
-  }
-  const pct = Math.round(((current - previous) / previous) * 1000) / 10;
-  if (!Number.isFinite(pct) || pct === 0) return { text: `${prefix} 持平`, tone: 'neutral' };
-  if (pct > 0) return { text: `${prefix} +${pct}%`, tone: 'positive' };
-  return { text: `${prefix} ${pct}%`, tone: 'negative' };
-}
-
 type StatsQueryPatch = Partial<{
   type: TypeFilter;
   period: AnalyticsPeriod;
@@ -112,6 +83,7 @@ export function ProjectStatsDashboard({
   details,
 }: Props) {
   const [, setStatsQuery] = useQueryStates(statsQueryParsers, SERVER_QUERY_OPTIONS);
+  const { handleLinkClick: handleDrawerLinkClick } = useOpenItemDrawer();
   const [progressTab, setProgressTab] = useState<'burndown' | 'burnup' | 'daily'>('burndown');
   const progressExportRef = useRef<(() => void) | null>(null);
 
@@ -213,26 +185,31 @@ export function ProjectStatsDashboard({
     [analytics.typeBreakdown.slices, unit],
   );
 
-  const handleStatusSliceClick = (params: EChartDatumClick) => {
-    const data = params.data as { key?: StatusBreakdownSlice['key'] } | undefined;
-    if (!data?.key) return;
-    const nextFilter: DrilldownFilter =
-      data.key === 'completed' ? 'completed' : data.key === 'overdue' ? 'overdue' : 'open';
-    void setStatsQuery(
-      { a: null, filter: nextFilter, completed: null, cursor: null },
-      { ...SERVER_QUERY_OPTIONS, scroll: false },
-    );
-  };
-
-  const handleMemberBarClick = (params: EChartDatumClick) => {
-    const data = params.data as { assigneeId?: Id | null } | undefined;
-    if (!data || !('assigneeId' in data)) return;
-    const key = data.assigneeId ?? 'unassigned';
-    void setStatsQuery(
-      { a: key, filter: null, completed: null, cursor: null },
-      { ...SERVER_QUERY_OPTIONS, scroll: false },
-    );
-  };
+  const handleStatusSliceClick = useCallback(
+    (params: EChartDatumClick) => {
+      const data = params.data as { key?: StatusBreakdownSlice['key'] } | undefined;
+      if (!data?.key) return;
+      const nextFilter: DrilldownFilter =
+        data.key === 'completed' ? 'completed' : data.key === 'overdue' ? 'overdue' : 'open';
+      void setStatsQuery(
+        { a: null, filter: nextFilter, completed: null, cursor: null },
+        { ...SERVER_QUERY_OPTIONS, scroll: false },
+      );
+    },
+    [setStatsQuery],
+  );
+  const handleMemberBarClick = useCallback(
+    (params: EChartDatumClick) => {
+      const data = params.data as { assigneeId?: Id | null } | undefined;
+      if (!data || !('assigneeId' in data)) return;
+      const key = data.assigneeId ?? 'unassigned';
+      void setStatsQuery(
+        { a: key, filter: null, completed: null, cursor: null },
+        { ...SERVER_QUERY_OPTIONS, scroll: false },
+      );
+    },
+    [setStatsQuery],
+  );
 
   const statusFilterHref = (key: StatusBreakdownSlice['key']) => {
     const nextFilter: DrilldownFilter = key === 'completed' ? 'completed' : key === 'overdue' ? 'overdue' : 'open';
@@ -847,7 +824,12 @@ export function ProjectStatsDashboard({
                       return (
                         <li key={item.id} className="report-detail-item">
                           <div className="report-detail-item-main">
-                            <Link href={statsHref({ item: item.id })} scroll={false} className="report-detail-link">
+                            <Link
+                              href={statsHref({ item: item.id })}
+                              scroll={false}
+                              className="report-detail-link"
+                              onClick={(e) => handleDrawerLinkClick(e, item.id)}
+                            >
                               {project.code}-{item.number} · {item.title}
                             </Link>
                             <div className="report-detail-meta">

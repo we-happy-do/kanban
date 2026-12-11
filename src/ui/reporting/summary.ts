@@ -1,6 +1,44 @@
+import type { AnalyticsPeriod, AnalyticsUnit, DrilldownFilter } from '@/server/reporting/analytics';
 import type { MemberRow } from '@/server/reporting/types';
+import type { TypeFilter } from '@/shared/contracts';
 import type { ChangeCategory } from '@/shared/reporting-types';
 import type { EventKind } from '@/server/work-items/events';
+import { formatDaysValue } from '@/ui/charts/chart-options';
+
+export const STATS_TYPE_OPTIONS: { value: TypeFilter; label: string }[] = [
+  { value: 'task', label: '任务' },
+  { value: 'requirement', label: '需求' },
+  { value: 'defect', label: '缺陷' },
+  { value: 'all', label: '全部（父子防重算）' },
+];
+
+export const STATS_FILTER_LABELS: Record<DrilldownFilter, string> = {
+  all: '全部',
+  completed: '已完成',
+  open: '未完成',
+  overdue: '已逾期',
+  unscheduled: '未排日期',
+  unestimated: '未填预估人天',
+};
+
+export function formatDeltaBadge(
+  current: number,
+  previous: number | null,
+  period: AnalyticsPeriod,
+  unit: AnalyticsUnit,
+): { text: string; tone: 'positive' | 'negative' | 'neutral' } | null {
+  if (previous === null || !Number.isFinite(previous) || !Number.isFinite(current)) return null;
+  const prefix = period === 'month' ? '较上月' : '较上周';
+  if (previous === 0) {
+    if (current === 0) return { text: `${prefix} 持平`, tone: 'neutral' };
+    const unitLabel = unit === 'days' ? `${formatDaysValue(current)}天` : `${Math.round(current)}项`;
+    return { text: `${prefix} +${unitLabel}`, tone: 'positive' };
+  }
+  const pct = Math.round(((current - previous) / previous) * 1000) / 10;
+  if (!Number.isFinite(pct) || pct === 0) return { text: `${prefix} 持平`, tone: 'neutral' };
+  if (pct > 0) return { text: `${prefix} +${pct}%`, tone: 'positive' };
+  return { text: `${prefix} ${pct}%`, tone: 'negative' };
+}
 
 export type MemberSummary = {
   total: number;

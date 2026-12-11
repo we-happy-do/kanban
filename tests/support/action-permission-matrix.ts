@@ -249,6 +249,13 @@ export const ACTION_PERMISSION_MATRIX: Record<string, Record<string, ActionPermi
       domainTarget: 'src/server/work-items/templates.ts#deleteWorkflowTemplate',
     },
   },
+  'src/actions/item-detail.ts': {
+    getItemDetailFastAction: {
+      authTier: 'project-read',
+      archivedPolicy: 'allow',
+      domainTarget: 'src/server/work-items/detail.ts#loadItemDetailDynamic',
+    },
+  },
   'src/actions/project.ts': {
     addItem: {
       authTier: 'project-write',

@@ -46,6 +46,7 @@ export function AssigneeCell({
   return (
     <MemberCombobox
       compact
+      lazy
       members={comboboxMembers}
       value={assignee.assigneeId ?? null}
       currentFormer={currentFormer}

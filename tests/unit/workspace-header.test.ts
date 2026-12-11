@@ -7,6 +7,13 @@ vi.mock('next/link', () => ({
     createElement('a', { href, ...rest }, children),
 }));
 
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({
+    push: vi.fn(),
+    prefetch: vi.fn(),
+  }),
+}));
+
 vi.mock('../../src/ui/workspace/iteration-rollover-dialog', () => ({
   IterationRolloverButton: () => createElement('button', { type: 'button' }, '结转迭代'),
 }));

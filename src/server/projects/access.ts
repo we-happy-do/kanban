@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
@@ -61,6 +62,17 @@ const projectInput = z
     message: '流程模板与克隆项目不能同时指定',
   });
 
+const projectRoleScope = new AsyncLocalStorage<Map<string, Promise<ProjectRole | null>>>();
+
+/**
+ * Deduplicates read-only `requireProject` membership lookups within a single
+ * request / server action execution without caching across requests.
+ */
+export function withProjectAccessScope<T>(fn: () => Promise<T>): Promise<T> {
+  if (projectRoleScope.getStore()) return fn();
+  return projectRoleScope.run(new Map(), fn);
+}
+
 export async function requireProject(
   actor: Actor,
   projectId: Id,
@@ -73,15 +85,38 @@ export async function requireProject(
     if (permission !== 'read') throw new DomainError('forbidden');
     return;
   }
-  const {
-    rows: [member],
-  } = await sql.query<{ role: ProjectRole }>(
-    `select m.role from project_members m join accounts a on a.id=m.user_id
+  const store = sql === db ? projectRoleScope.getStore() : undefined;
+  let role: ProjectRole | null;
+  if (store) {
+    const key = `${actor.userId}:${projectId}`;
+    let pending = store.get(key);
+    if (!pending) {
+      pending = sql
+        .query<{ role: ProjectRole }>(
+          `select m.role from project_members m join accounts a on a.id=m.user_id
     where m.project_id=$1 and m.user_id=$2 and m.exited_at is null and a.disabled_at is null and a.password_hash is not null`,
-    [projectId, actor.userId],
-  );
-  if (!member) throw new DomainError('not_found');
-  if (permission === 'admin' && member.role !== 'admin') throw new DomainError('forbidden');
+          [projectId, actor.userId],
+        )
+        .then(({ rows: [member] }) => member?.role ?? null)
+        .catch((err) => {
+          store.delete(key);
+          throw err;
+        });
+      store.set(key, pending);
+    }
+    role = await pending;
+  } else {
+    const {
+      rows: [member],
+    } = await sql.query<{ role: ProjectRole }>(
+      `select m.role from project_members m join accounts a on a.id=m.user_id
+    where m.project_id=$1 and m.user_id=$2 and m.exited_at is null and a.disabled_at is null and a.password_hash is not null`,
+      [projectId, actor.userId],
+    );
+    role = member?.role ?? null;
+  }
+  if (!role) throw new DomainError('not_found');
+  if (permission === 'admin' && role !== 'admin') throw new DomainError('forbidden');
 }
 
 export async function lockProject(

@@ -2,8 +2,10 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState, useTransition, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/project';
+import { invalidateItemDetailCache } from '@/ui/item-detail/detail-prefetch';
+import { useOpenItemDrawer } from '@/ui/item-detail/item-detail-drawer';
 import { cn } from '@/lib/utils';
 import type { Id, ItemType, Scope } from '@/shared/contracts';
 import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
@@ -29,11 +31,10 @@ import { QuickCreateRow } from './quick-create-row';
 import { reconcileSelectionAfterSingleAction } from './row-context-menu-model';
 import { useRowContextMenu } from './row-context-menu';
 import { TriCheckbox } from './table-controls';
-import { shouldIgnoreRowClick } from './table-density';
 import { GroupSummaryBadge, TableSummaryInline } from './table-summary-row';
 import type { TableSummary } from '@/shared/table-summary';
 import { withQueryParams as link } from './toolbar-filters';
-import { WorkTableCell } from './work-table-cell';
+import { WorkTableRow } from './work-table-row';
 import {
   WorkTableOverlays,
   type BulkEditPresetState,
@@ -90,20 +91,24 @@ export function WorkTable({
 }: WorkTableProps) {
   const locked = archived || readOnly;
   const router = useRouter();
+  const { openItem: openDrawerItem, handleLinkClick: handleDrawerLinkClick } = useOpenItemDrawer();
   const [internalSelected, setInternalSelected] = useState<Id[]>([]);
   const selected = controlledSelected ?? internalSelected;
   const selectedRef = useRef<Id[]>([]);
   useEffect(() => {
     selectedRef.current = selected;
   }, [selected]);
-  const select = (next: Id[] | ((prev: Id[]) => Id[])) => {
-    const current = selectedRef.current;
-    const resolved = typeof next === 'function' ? next(current) : next;
-    if (resolved === current) return;
-    selectedRef.current = resolved;
-    if (onSelectedChange) onSelectedChange(resolved);
-    else setInternalSelected(resolved);
-  };
+  const select = useCallback(
+    (next: Id[] | ((prev: Id[]) => Id[])) => {
+      const current = selectedRef.current;
+      const resolved = typeof next === 'function' ? next(current) : next;
+      if (resolved === current) return;
+      selectedRef.current = resolved;
+      if (onSelectedChange) onSelectedChange(resolved);
+      else setInternalSelected(resolved);
+    },
+    [onSelectedChange],
+  );
   const [collapsedParents, setCollapsedParents] = useState<Set<Id>>(() => new Set());
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
   const [bulkEditPreset, setBulkEditPreset] = useState<BulkEditPresetState | null>(null);
@@ -118,14 +123,14 @@ export function WorkTable({
   const lastAnchorRef = useRef<Id | null>(null);
   const lastShiftRef = useRef(false);
 
-  function toggleParent(parentId: Id) {
+  const toggleParent = useCallback((parentId: Id) => {
     setCollapsedParents((prev) => {
       const next = new Set(prev);
       if (next.has(parentId)) next.delete(parentId);
       else next.add(parentId);
       return next;
     });
-  }
+  }, []);
   const [error, setError] = useState<{ text: string; id?: Id } | null>(null);
   const [pending, start] = useTransition();
   const [remap, setRemap] = useState<RemapDialogState>();
@@ -136,7 +141,7 @@ export function WorkTable({
     setRemap(undefined);
   }
 
-  const detail = (id: Id) => link(href, { item: id });
+  const detail = useCallback((id: Id) => link(href, { item: id }), [href]);
 
   const run = (
     operation: Parameters<TableMutation>[0],
@@ -194,6 +199,7 @@ export function WorkTable({
                     ? '已归档。'
                     : '已恢复。';
         setError(null);
+        invalidateItemDetailCache(project.id);
         if (callbacks?.warning) notifyWarning(callbacks.warning);
         else notifySuccess(text, row ? { actionLabel: '查看详情', href: detail(row.id) } : undefined);
         router.refresh();
@@ -205,9 +211,10 @@ export function WorkTable({
       }
     });
 
-  const columns = config.titlePinned
-    ? ['title' as const, ...config.columns.filter((c) => c !== 'title')]
-    : config.columns;
+  const columns = useMemo(
+    () => (config.titlePinned ? ['title' as const, ...config.columns.filter((c) => c !== 'title')] : config.columns),
+    [config.columns, config.titlePinned],
+  );
   const visible = useMemo(
     () => (result.kind === 'flat' ? result.items : result.kind === 'grouped' ? flatten(result.groups) : []),
     [result],
@@ -285,13 +292,13 @@ export function WorkTable({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  });
+  }, [locked, picked.length, bulkEditOpen, moveDialog.open, remap, subtaskParent, isMenuOpen, select]);
   const activeMembers = useMemo(() => members.filter((member) => member.active && member.assignable), [members]);
   const allowQuickCreate = !locked && canCreate && !!createItem;
   const hasAnyRequired = hasRequiredFields(project, customFields);
   const [quickCreateFallback, setQuickCreateFallback] = useState<QuickCreateFallbackState | null>(null);
-  const enabledStatuses = new Map(statuses.filter((s) => s.enabled).map((s) => [s.id, s]));
-  const customFieldById = new Map(customFields.map((field) => [field.id, field]));
+  const enabledStatuses = useMemo(() => new Map(statuses.filter((s) => s.enabled).map((s) => [s.id, s])), [statuses]);
+  const customFieldById = useMemo(() => new Map(customFields.map((field) => [field.id, field])), [customFields]);
   const getColumnLabel = (c: ColumnKey): string => {
     const fieldId = parseCustomFieldKey(c);
     if (fieldId) return customFieldById.get(fieldId)?.name ?? c;
@@ -343,37 +350,105 @@ export function WorkTable({
       }
     });
   }
-  const handleStatusChange = (row: TableRow, nextStatusId: Id) => {
-    if (nextStatusId === row.statusId) return;
-    const targetStatus = statuses.find((s) => s.id === nextStatusId);
-    const warning =
-      targetStatus && isBlockedStatusTransition(row.statusCategory, targetStatus.category, row.blockedByCount)
-        ? `状态已更新，但仍有 ${row.blockedByCount} 个前置依赖未完成`
-        : undefined;
-    run({ kind: 'edit', id: row.id, version: row.version, patch: { statusId: nextStatusId } }, row, { warning });
-  };
+  const runRef = useRef(run);
+  useEffect(() => {
+    runRef.current = run;
+  });
 
-  const handleTypeChange = (row: TableRow, nextType: ItemType) => {
-    if (nextType === row.type) return;
-    if (!enabledStatuses.get(row.statusId)?.applicableTypes.includes(nextType)) {
-      const statusId = pickRemappedStatus(statuses, nextType, row.statusCategory, workflow?.typeDefaults[nextType]);
-      if (statusId) {
-        setRemapError(null);
-        setRemap({ row, type: nextType, statusId });
+  const handleStatusChange = useCallback(
+    (row: TableRow, nextStatusId: Id) => {
+      if (nextStatusId === row.statusId) return;
+      const targetStatus = statuses.find((s) => s.id === nextStatusId);
+      const warning =
+        targetStatus && isBlockedStatusTransition(row.statusCategory, targetStatus.category, row.blockedByCount)
+          ? `状态已更新，但仍有 ${row.blockedByCount} 个前置依赖未完成`
+          : undefined;
+      runRef.current({ kind: 'edit', id: row.id, version: row.version, patch: { statusId: nextStatusId } }, row, {
+        warning,
+      });
+    },
+    [statuses],
+  );
+
+  const handleTypeChange = useCallback(
+    (row: TableRow, nextType: ItemType) => {
+      if (nextType === row.type) return;
+      if (!enabledStatuses.get(row.statusId)?.applicableTypes.includes(nextType)) {
+        const statusId = pickRemappedStatus(statuses, nextType, row.statusCategory, workflow?.typeDefaults[nextType]);
+        if (statusId) {
+          setRemapError(null);
+          setRemap({ row, type: nextType, statusId });
+        }
+        return;
       }
-      return;
-    }
-    run({ kind: 'edit', id: row.id, version: row.version, patch: { type: nextType } }, row);
-  };
+      runRef.current({ kind: 'edit', id: row.id, version: row.version, patch: { type: nextType } }, row);
+    },
+    [enabledStatuses, statuses, workflow],
+  );
 
-  const handleArchiveOrRestore = (row: TableRow) =>
-    run({ kind: archived ? 'restore' : 'archive', id: row.id, version: row.version }, row, {
-      selectionUpdate: archived ? 'none' : { removeId: row.id },
-      onSuccess: () => setEditingId((cur) => (cur === row.id ? null : cur)),
-    });
+  const handleArchiveOrRestore = useCallback(
+    (row: TableRow) =>
+      runRef.current({ kind: archived ? 'restore' : 'archive', id: row.id, version: row.version }, row, {
+        selectionUpdate: archived ? 'none' : { removeId: row.id },
+        onSuccess: () => setEditingId((cur) => (cur === row.id ? null : cur)),
+      }),
+    [archived],
+  );
 
-  const cellClass = (name: ColumnKey) =>
-    `${columnWidthClass(name)}${name === 'title' ? ` work-title${config.titlePinned ? ' work-table-pinned' : ''}` : ''}`;
+  const handleCancelEditTitle = useCallback(() => setEditingId(null), []);
+  const handleCommitEdit = useCallback(
+    (
+      row: TableRow,
+      patch: Extract<Parameters<TableMutation>[0], { kind: 'edit' }>['patch'],
+      callbacks?: { reset?: () => void; onSuccess?: () => void },
+    ) => runRef.current({ kind: 'edit', id: row.id, version: row.version, patch }, row, callbacks),
+    [],
+  );
+  const handleCellError = useCallback((text: string, id: Id) => setError({ text, id }), []);
+  const handleRowCheckboxClick = useCallback((shiftKey: boolean) => {
+    lastShiftRef.current = shiftKey;
+  }, []);
+  const displayedOrderRef = useRef(displayedOrder);
+  useEffect(() => {
+    displayedOrderRef.current = displayedOrder;
+  }, [displayedOrder]);
+  const handleRowCheckboxChange = useCallback(
+    (id: Id, checked: boolean) => {
+      const { next, anchorId } = applyRowCheckboxSelection(
+        selectedRef.current,
+        displayedOrderRef.current,
+        id,
+        checked,
+        lastShiftRef.current,
+        lastAnchorRef.current,
+      );
+      lastAnchorRef.current = anchorId;
+      select(next);
+    },
+    [select],
+  );
+  const handleRowCellToggleSelect = useCallback(
+    (id: Id, shiftKey: boolean) => {
+      const current = selectedRef.current;
+      const { next, anchorId } = applyRowCheckboxSelection(
+        current,
+        displayedOrderRef.current,
+        id,
+        !current.includes(id),
+        shiftKey,
+        lastAnchorRef.current,
+      );
+      lastAnchorRef.current = anchorId;
+      select(next);
+    },
+    [select],
+  );
+
+  const cellClass = useCallback(
+    (name: ColumnKey) =>
+      `${columnWidthClass(name)}${name === 'title' ? ` work-title${config.titlePinned ? ' work-table-pinned' : ''}` : ''}`,
+    [config.titlePinned],
+  );
 
   function tableFooter(showQuickCreate: boolean, summary: TableSummary) {
     const hasSummary = summary.totalCount > 0;
@@ -423,131 +498,46 @@ export function WorkTable({
             </tr>
           </thead>
           <tbody>
-            {displayed.map((w) => {
-              const hasNestedChildren = parentsWithChildren.has(w.id);
-              const isRowClickable = editingId !== w.id;
-              const handleRowClick = (event: MouseEvent<HTMLTableCellElement>) => {
-                if (!isRowClickable) return;
-                const hasSelection = typeof window !== 'undefined' && Boolean(window.getSelection()?.toString());
-                if (shouldIgnoreRowClick(event.target, hasSelection, event.currentTarget)) return;
-                router.push(detail(w.id), { scroll: false });
-              };
-              const toggleRowSelection = (event: MouseEvent<HTMLTableCellElement>) => {
-                if (locked) return;
-                if (window.getSelection()?.toString()) return;
-                const { next, anchorId } = applyRowCheckboxSelection(
-                  selected,
-                  displayedOrder,
-                  w.id,
-                  !selectedIds.has(w.id),
-                  event.shiftKey,
-                  lastAnchorRef.current,
-                );
-                lastAnchorRef.current = anchorId;
-                select(next);
-              };
-              return (
-                <tr
-                  key={`${w.id}:${w.version}`}
-                  className={cn(
-                    w.depth === 1 ? 'work-row-child' : undefined,
-                    'data-[context-active=true]:[&>td]:bg-[var(--ws-surface-hover)]',
-                  )}
-                  data-depth={w.depth}
-                  data-row-context-target={w.id}
-                  data-context-active={contextMenu.activeRowId === w.id ? 'true' : undefined}
-                  onContextMenu={(event) => contextMenu.openFromContextMenu(event, w)}
-                >
-                  {!locked && (
-                    <td
-                      className="work-col-check"
-                      data-clickable-cell="true"
-                      onClick={(event) => {
-                        if (event.target === event.currentTarget) toggleRowSelection(event);
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        aria-label={`选中 ${project.code}-${w.number}`}
-                        checked={selectedIds.has(w.id)}
-                        onClick={(e) => {
-                          lastShiftRef.current = e.shiftKey;
-                        }}
-                        onChange={(e) => {
-                          const { next, anchorId } = applyRowCheckboxSelection(
-                            selected,
-                            displayedOrder,
-                            w.id,
-                            e.target.checked,
-                            lastShiftRef.current,
-                            lastAnchorRef.current,
-                          );
-                          lastAnchorRef.current = anchorId;
-                          select(next);
-                        }}
-                      />
-                    </td>
-                  )}
-                  {columns.map((c) => (
-                    <td
-                      key={c}
-                      className={cellClass(c)}
-                      data-clickable-cell={
-                        (c === 'title' && isRowClickable) || (c === 'number' && !locked) ? 'true' : undefined
-                      }
-                      onClick={c === 'title' ? handleRowClick : c === 'number' ? toggleRowSelection : undefined}
-                    >
-                      <WorkTableCell
-                        row={w}
-                        column={c}
-                        hasNestedChildren={hasNestedChildren}
-                        project={project}
-                        statuses={statuses}
-                        workflow={workflow}
-                        activeMembers={activeMembers}
-                        customFieldById={customFieldById}
-                        locked={locked}
-                        pending={pending}
-                        isEditingTitle={editingId === w.id}
-                        isCollapsed={collapsedParents.has(w.id)}
-                        isMenuButtonOpen={contextMenu.isButtonOpenFor(w.id)}
-                        detailHref={detail}
-                        onToggleParent={toggleParent}
-                        onStartEditTitle={setEditingId}
-                        onCancelEditTitle={() => setEditingId(null)}
-                        onOpenMenuButton={contextMenu.openFromButton}
-                        onCommitEdit={(row, patch, callbacks) =>
-                          run({ kind: 'edit', id: row.id, version: row.version, patch }, row, callbacks)
-                        }
-                        onStatusChange={handleStatusChange}
-                        onTypeChange={handleTypeChange}
-                        onError={(text, id) => setError({ text, id })}
-                      />
-                    </td>
-                  ))}
-                  <td className="work-col-action">
-                    {readOnly ? (
-                      <Link href={detail(w.id)} scroll={false} className="work-row-link">
-                        查看
-                      </Link>
-                    ) : archived && !enabledStatuses.get(w.statusId)?.applicableTypes.includes(w.type) ? (
-                      <Link href={detail(w.id)} scroll={false} className="work-row-link">
-                        选择恢复状态
-                      </Link>
-                    ) : (
-                      <button
-                        type="button"
-                        className="work-row-action"
-                        disabled={pending}
-                        onClick={() => handleArchiveOrRestore(w)}
-                      >
-                        {archived ? '恢复' : '归档'}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
+            {displayed.map((w) => (
+              <WorkTableRow
+                key={w.id}
+                row={w}
+                columns={columns}
+                cellClass={cellClass}
+                hasNestedChildren={parentsWithChildren.has(w.id)}
+                project={project}
+                statuses={statuses}
+                enabledStatuses={enabledStatuses}
+                workflow={workflow}
+                activeMembers={activeMembers}
+                customFieldById={customFieldById}
+                archived={archived}
+                readOnly={readOnly}
+                locked={locked}
+                pending={pending}
+                isSelected={selectedIds.has(w.id)}
+                isEditingTitle={editingId === w.id}
+                isCollapsed={collapsedParents.has(w.id)}
+                isContextActive={contextMenu.activeRowId === w.id}
+                isMenuButtonOpen={contextMenu.isButtonOpenFor(w.id)}
+                detailHref={detail}
+                onOpenDetail={openDrawerItem}
+                onOpenDetailLink={handleDrawerLinkClick}
+                onRowCheckboxClick={handleRowCheckboxClick}
+                onRowCheckboxChange={handleRowCheckboxChange}
+                onRowCellToggleSelect={handleRowCellToggleSelect}
+                onContextMenu={contextMenu.openFromContextMenu}
+                onToggleParent={toggleParent}
+                onStartEditTitle={setEditingId}
+                onCancelEditTitle={handleCancelEditTitle}
+                onOpenMenuButton={contextMenu.openFromButton}
+                onCommitEdit={handleCommitEdit}
+                onStatusChange={handleStatusChange}
+                onTypeChange={handleTypeChange}
+                onArchiveOrRestore={handleArchiveOrRestore}
+                onError={handleCellError}
+              />
+            ))}
           </tbody>
         </table>
       </div>
@@ -670,7 +660,7 @@ export function WorkTable({
         menuRow={menuRow}
         menuHasNestedChildren={menuRow ? parentsWithChildren.has(menuRow.id) : false}
         menuIsCollapsed={menuRow ? collapsedParents.has(menuRow.id) : false}
-        onOpenDetail={(id) => router.push(detail(id), { scroll: false })}
+        onOpenDetail={openDrawerItem}
         onEditTitle={setEditingId}
         onToggleChildren={toggleParent}
         onChangeStatus={handleStatusChange}

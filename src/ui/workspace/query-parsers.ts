@@ -14,7 +14,7 @@ export const SERVER_QUERY_OPTIONS = {
 } as const;
 
 export const DRAWER_QUERY_OPTIONS = {
-  shallow: false,
+  shallow: true,
   scroll: false,
   history: 'push',
 } as const;

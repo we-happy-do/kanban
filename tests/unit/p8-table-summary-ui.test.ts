@@ -11,6 +11,14 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: vi.fn() }),
 }));
 
+vi.mock('nuqs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('nuqs')>();
+  return {
+    ...actual,
+    useQueryStates: () => [{ item: null, drawerProject: null }, vi.fn()],
+  };
+});
+
 vi.mock('next/link', () => ({
   default: ({
     href,

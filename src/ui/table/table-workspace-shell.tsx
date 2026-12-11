@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import type { RowGroup } from '@/server/views/queries';
 import type { Id } from '@/shared/contracts';
 import type { TableRow } from '@/shared/view-config';
@@ -61,9 +61,12 @@ export function TableWorkspaceShell({ toolbarProps, tableProps }: TableWorkspace
     [selectionState, tableProps.href],
   );
 
-  function handleSelectedChange(next: Id[]) {
-    setSelectionState({ href: tableProps.href, ids: next });
-  }
+  const handleSelectedChange = useCallback(
+    (next: Id[]) => {
+      setSelectionState({ href: tableProps.href, ids: next });
+    },
+    [tableProps.href],
+  );
 
   const allRows = useMemo(() => {
     if (tableProps.result.kind === 'flat') return tableProps.result.items;

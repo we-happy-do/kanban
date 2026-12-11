@@ -1,7 +1,7 @@
 'use client';
 
 import { Download } from 'lucide-react';
-import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
+import { memo, useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { echarts, type ECElementEvent, type ECharts, type EChartsCoreOption } from './echarts-setup';
 
 export type EChartDatumClick = {
@@ -22,7 +22,7 @@ export type EChartProps = {
   className?: string;
 };
 
-export function EChart({
+export const EChart = memo(function EChart({
   option,
   height,
   ariaLabel,
@@ -35,6 +35,8 @@ export function EChart({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<ECharts | null>(null);
   const optionRef = useRef<EChartsCoreOption>(option);
+  const lastAppliedOptionRef = useRef<EChartsCoreOption | null>(null);
+  const lastAppliedHeightRef = useRef<number>(height);
   const onClickRef = useRef(onDatumClick);
 
   useEffect(() => {
@@ -81,7 +83,9 @@ export function EChart({
 
     const chart = echarts.init(el, undefined, { renderer: 'svg' });
     chartRef.current = chart;
-    chart.setOption(optionRef.current, { notMerge: true });
+    const initialOption = optionRef.current;
+    chart.setOption(initialOption, { notMerge: true });
+    lastAppliedOptionRef.current = initialOption;
 
     const onChartClick = (params: ECElementEvent) => {
       onClickRef.current?.({
@@ -94,30 +98,49 @@ export function EChart({
     chart.on('click', onChartClick);
 
     let observer: ResizeObserver | null = null;
+    let resizeRafId: number | null = null;
+    let lastWidth = el.clientWidth;
+    let lastHeight = el.clientHeight;
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(() => {
-        if (!chart.isDisposed()) {
+        if (resizeRafId !== null) return;
+        resizeRafId = window.requestAnimationFrame(() => {
+          resizeRafId = null;
+          if (chart.isDisposed()) return;
+          const nextWidth = el.clientWidth;
+          const nextHeight = el.clientHeight;
+          if (nextWidth === lastWidth && nextHeight === lastHeight) return;
+          lastWidth = nextWidth;
+          lastHeight = nextHeight;
           chart.resize();
-        }
+        });
       });
       observer.observe(el);
     }
 
     return () => {
+      if (resizeRafId !== null) {
+        window.cancelAnimationFrame(resizeRafId);
+      }
       observer?.disconnect();
       chart.off('click', onChartClick);
       chart.dispose();
       chartRef.current = null;
+      lastAppliedOptionRef.current = null;
     };
   }, []);
 
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart || chart.isDisposed()) return;
+    if (lastAppliedOptionRef.current === option) return;
     chart.setOption(option, { notMerge: true });
+    lastAppliedOptionRef.current = option;
   }, [option]);
 
   useEffect(() => {
+    if (lastAppliedHeightRef.current === height) return;
+    lastAppliedHeightRef.current = height;
     const chart = chartRef.current;
     if (!chart || chart.isDisposed()) return;
     chart.resize({ height });
@@ -138,4 +161,4 @@ export function EChart({
       <div ref={containerRef} className="chart-canvas" role="img" aria-label={ariaLabel} style={{ height }} />
     </div>
   );
-}
+});

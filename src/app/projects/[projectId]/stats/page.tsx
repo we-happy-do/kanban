@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import { DomainError, idSchema, typeFilterSchema } from '@/shared/contracts';
-import { getProject, requireProject } from '@/server/projects/access';
+import { getProject, requireProject, withProjectAccessScope } from '@/server/projects/access';
 import {
   getIterationAnalytics,
   listAnalyticsDrilldownItems,
@@ -126,31 +126,33 @@ export default async function StatsPage({
   const parsedFilter = parseDrilldownFilter(query.filter, query.completed);
   const requestedItemId = idSchema.safeParse(query.item).data ?? null;
 
-  const [project, analytics, iterations, statuses, admin, drawerDetail] = await Promise.all([
-    getProject(actor, projectId),
-    getIterationAnalytics(actor, projectId, iterationId, {
-      period,
-      month: validMonth,
-      week: validWeek,
-      type,
-      unit: explicitUnit,
-    }),
-    listIterations(actor, projectId),
-    listStatuses(actor, projectId),
-    requireProject(actor, projectId, 'admin').then(
-      () => true,
-      (problem) => {
-        if (problem instanceof DomainError && problem.code === 'forbidden') return false;
-        throw problem;
-      },
-    ),
-    requestedItemId
-      ? loadItemDetailPayload(actor, projectId, requestedItemId).catch((problem) => {
-          if (problem instanceof DomainError && problem.code === 'not_found') return null;
+  const [project, analytics, iterations, statuses, admin, drawerDetail] = await withProjectAccessScope(() =>
+    Promise.all([
+      getProject(actor, projectId),
+      getIterationAnalytics(actor, projectId, iterationId, {
+        period,
+        month: validMonth,
+        week: validWeek,
+        type,
+        unit: explicitUnit,
+      }),
+      listIterations(actor, projectId),
+      listStatuses(actor, projectId),
+      requireProject(actor, projectId, 'admin').then(
+        () => true,
+        (problem) => {
+          if (problem instanceof DomainError && problem.code === 'forbidden') return false;
           throw problem;
-        })
-      : Promise.resolve(null),
-  ]).catch(missing);
+        },
+      ),
+      requestedItemId
+        ? loadItemDetailPayload(actor, projectId, requestedItemId).catch((problem) => {
+            if (problem instanceof DomainError && problem.code === 'not_found') return null;
+            throw problem;
+          })
+        : Promise.resolve(null),
+    ]),
+  ).catch(missing);
 
   const selectedAssignee = query.a === 'unassigned' ? null : query.a;
   const selectedMember =
