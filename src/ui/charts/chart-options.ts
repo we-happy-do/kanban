@@ -40,7 +40,7 @@ export const PROJECT_PALETTE = [
 ] as const;
 
 const CHART_FONT =
-  "'HarmonyOS Sans SC', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif";
+  "'Inter Variable', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Segoe UI', 'HarmonyOS Sans SC', sans-serif";
 
 function escapeHtml(value: string): string {
   return value
