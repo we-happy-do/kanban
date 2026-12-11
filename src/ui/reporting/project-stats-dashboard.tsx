@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useQueryStates } from 'nuqs';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useOpenItemDrawer } from '@/ui/item-detail/item-detail-drawer';
 import type { Id, Page, TypeFilter } from '@/shared/contracts';
 import type {
@@ -30,6 +30,7 @@ import {
 import { EChart, type EChartDatumClick } from '@/ui/charts/echart';
 import { formatItemDateRange, formatShortWeekRange, stepIsoDate, stepIsoMonth } from '@/ui/date/date-utils';
 import { serializeStatsQuery, SERVER_QUERY_OPTIONS, statsQueryParsers } from '@/ui/workspace/query-parsers';
+import { isPlainLeftClick, StatsAlertStrip } from './stats-alert-strip';
 import {
   formatCompletionRate,
   formatDeltaBadge,
@@ -86,6 +87,24 @@ export function ProjectStatsDashboard({
   const { handleLinkClick: handleDrawerLinkClick } = useOpenItemDrawer();
   const [progressTab, setProgressTab] = useState<'burndown' | 'burnup' | 'daily'>('burndown');
   const progressExportRef = useRef<(() => void) | null>(null);
+  const detailCardRef = useRef<HTMLElement | null>(null);
+  const scrollToDetailRef = useRef(false);
+
+  const requestDetailScroll = useCallback((event: MouseEvent<HTMLAnchorElement>, alreadyActive: boolean) => {
+    if (!isPlainLeftClick(event)) return;
+    if (alreadyActive && detailCardRef.current) {
+      detailCardRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      scrollToDetailRef.current = false;
+      return;
+    }
+    scrollToDetailRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (!scrollToDetailRef.current || !drilldownActive || !details) return;
+    scrollToDetailRef.current = false;
+    detailCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [drilldownActive, details, activeFilter, queryState.assigneeParam]);
 
   const basePath = `/projects/${project.id}/stats`;
 
@@ -356,30 +375,15 @@ export function ProjectStatsDashboard({
         )}
 
         {hasAlerts && (
-          <div className="report-alert-strip" role="region" aria-label="数据完整性提醒">
-            <div className="report-alert-items">
-              <span className="report-alert-prefix">数据提醒：</span>
-              {alerts.unestimatedCount > 0 && (
-                <Link href={statsHref({ a: null, filter: 'unestimated' })} className="report-alert-link">
-                  未填预估人天 {alerts.unestimatedCount} 项
-                </Link>
-              )}
-              {alerts.unestimatedCount > 0 && alerts.unscheduledCount > 0 && (
-                <span className="report-alert-sep" aria-hidden="true">
-                  ·
-                </span>
-              )}
-              {alerts.unscheduledCount > 0 && (
-                <Link href={statsHref({ a: null, filter: 'unscheduled' })} className="report-alert-link">
-                  未排日期 {alerts.unscheduledCount} 项
-                  {alerts.unscheduledDays > 0 ? `（共 ${formatDaysValue(alerts.unscheduledDays)} 人天）` : ''}
-                </Link>
-              )}
-            </div>
-            <Link href={statsHref({ a: null, filter: defaultAlertFilter })} className="report-alert-cta">
-              点击补填 →
-            </Link>
-          </div>
+          <StatsAlertStrip
+            alerts={alerts}
+            defaultAlertFilter={defaultAlertFilter}
+            unestimatedHref={statsHref({ a: null, filter: 'unestimated' })}
+            unscheduledHref={statsHref({ a: null, filter: 'unscheduled' })}
+            defaultHref={statsHref({ a: null, filter: defaultAlertFilter })}
+            isFilterActive={(filter) => drilldownActive && activeFilter === filter && !selectedMember}
+            onSelectFilter={requestDetailScroll}
+          />
         )}
       </section>
 
@@ -428,7 +432,13 @@ export function ProjectStatsDashboard({
           <div className="report-kpi-top">
             <span className="report-kpi-label">未完成（含已逾期）</span>
             {kpis.overdueCount > 0 && (
-              <Link href={statsHref({ a: null, filter: 'overdue' })} className="report-overdue-badge">
+              <Link
+                href={statsHref({ a: null, filter: 'overdue' })}
+                className="report-overdue-badge"
+                onClick={(event) =>
+                  requestDetailScroll(event, drilldownActive && activeFilter === 'overdue' && !selectedMember)
+                }
+              >
                 其中已逾期 {kpis.overdueCount} 项
               </Link>
             )}
@@ -769,7 +779,7 @@ export function ProjectStatsDashboard({
           </div>
         </section>
 
-        <section className="app-card report-detail-card">
+        <section ref={detailCardRef} className="app-card report-detail-card scroll-mt-24 md:scroll-mt-16">
           {drilldownActive && details ? (
             <>
               <div className="app-card-header report-detail-header">

@@ -21,7 +21,7 @@ export default async function TokensPage({ params }: { params: Promise<{ project
 
   return (
     <div className="ws-page">
-      <header className="app-subbar">
+      <header className="app-subbar sticky top-0 z-40">
         <div className="app-subbar-inner">
           <div className="app-subbar-left">
             <Link href={`/projects/${projectId}/settings`} className="app-subbar-back">

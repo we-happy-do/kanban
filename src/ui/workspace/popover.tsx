@@ -50,7 +50,7 @@ export function WorkspacePopover({
       <Popover open={open} onOpenChange={handleOpenChange}>
         <PopoverTrigger
           type="button"
-          className="ws-popover-trigger gap-1 px-2 2xl:gap-1.5 2xl:px-3"
+          className="ws-popover-trigger gap-1 px-2 min-[1760px]:gap-1.5 min-[1760px]:px-3"
           aria-label={ariaLabel}
           disabled={disabled}
         >

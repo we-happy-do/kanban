@@ -35,7 +35,7 @@ export function QuickFilterBar({
   const resetKeys = includeOpen ? [] : active.filter((key) => key === 'open');
 
   return (
-    <div className="ws-qf-bar gap-1 2xl:gap-1.5" role="group" aria-label="快捷筛选">
+    <div className="ws-qf-bar gap-1 min-[1760px]:gap-1.5" role="group" aria-label="快捷筛选">
       {options.map((option) => {
         const isActive = activeSet.has(option.key);
         const nextKeys = isActive ? active.filter((key) => key !== option.key) : [...active, option.key];
@@ -43,7 +43,7 @@ export function QuickFilterBar({
           <Link
             key={option.key}
             href={buildQuickFilterHref(href, nextKeys)}
-            className="ws-qf-pill px-2 2xl:px-[11px]"
+            className="ws-qf-pill px-2 min-[1760px]:px-3"
             data-active={isActive ? 'true' : undefined}
             aria-current={isActive ? 'true' : undefined}
             prefetch={false}

@@ -115,7 +115,7 @@ export function ProjectGeneralPanel({ project }: ProjectGeneralPanelProps) {
           )}
 
           <div className="flex justify-end">
-            <button type="submit" className="ws-btn ws-btn-primary" disabled={disabled}>
+            <button type="submit" className="ws-btn ws-btn-primary h-9" disabled={disabled}>
               {pending ? '保存中...' : '保存基本信息'}
             </button>
           </div>

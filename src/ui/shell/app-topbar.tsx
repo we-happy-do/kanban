@@ -7,7 +7,7 @@ export type AppTopBarProps = {
 
 export function AppTopBar({ title, actions }: AppTopBarProps) {
   return (
-    <header className="app-topbar">
+    <header className="app-topbar sticky top-0 z-40">
       <div className="app-topbar-inner">
         <div className="app-topbar-brand">
           <span className="app-topbar-mark" aria-hidden="true">

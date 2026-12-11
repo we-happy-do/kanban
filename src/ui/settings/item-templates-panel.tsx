@@ -96,7 +96,7 @@ export function ItemTemplatesPanel({ projectId, initialTemplates, disabled = fal
             </span>
           </div>
           <textarea
-            className="min-h-[168px] w-full rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card px-3 py-2 font-mono text-sm leading-relaxed text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60"
+            className="app-textarea min-h-[168px] font-mono text-[13px] leading-relaxed disabled:cursor-not-allowed disabled:opacity-60"
             value={currentValue}
             maxLength={MAX_LENGTH}
             disabled={disabled || pending}
@@ -112,7 +112,7 @@ export function ItemTemplatesPanel({ projectId, initialTemplates, disabled = fal
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              className="ws-btn"
+              className="ws-btn h-9"
               disabled={disabled || pending}
               onClick={() => setDrafts((prev) => ({ ...prev, [activeType]: recommendedItemTemplates[activeType] }))}
             >
@@ -120,7 +120,7 @@ export function ItemTemplatesPanel({ projectId, initialTemplates, disabled = fal
             </button>
             <button
               type="button"
-              className="ws-btn"
+              className="ws-btn h-9"
               disabled={disabled || pending || currentValue.length === 0}
               onClick={() => setDrafts((prev) => ({ ...prev, [activeType]: '' }))}
             >
@@ -129,7 +129,7 @@ export function ItemTemplatesPanel({ projectId, initialTemplates, disabled = fal
           </div>
           <button
             type="button"
-            className="ws-btn ws-btn-primary"
+            className="ws-btn ws-btn-primary h-9"
             disabled={disabled || pending || !isDirty}
             onClick={handleSave}
           >
