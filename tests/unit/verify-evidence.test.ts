@@ -24,10 +24,10 @@ describe('verify-evidence', () => {
       screenshotsOnly: true,
       routes: ['01-login', '05-project-board'],
     });
-    expect(parseVerifyEvidenceArgs(['--routes=03-project-table,09-project-timeline'])).toEqual({
+    expect(parseVerifyEvidenceArgs(['--routes=03-project-table,03-project-table-bulk,09-project-timeline'])).toEqual({
       skipScreenshots: false,
       screenshotsOnly: false,
-      routes: ['03-project-table', '09-project-timeline'],
+      routes: ['03-project-table', '03-project-table-bulk', '09-project-timeline'],
     });
 
     expect(() => parseVerifyEvidenceArgs(['--skip-screenshots', '--screenshots-only'])).toThrow(/不能同时使用/);
@@ -46,6 +46,14 @@ describe('verify-evidence', () => {
         executed: true,
         passed: true,
         pages: [
+          {
+            route: '/login',
+            label: '登录页',
+            viewport: '1920x1080',
+            overflowPx: 0,
+            seriousA11yViolations: 0,
+            screenshotRelPath: 'screenshots/01-login-1920x1080.png',
+          },
           {
             route: '/login',
             label: '登录页',

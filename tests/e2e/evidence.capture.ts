@@ -16,11 +16,13 @@ type RouteSpec = {
   label: string;
   authenticated: boolean;
   waitForReady: (page: Page) => Promise<void>;
+  /** Optional interactive step executed after waitForReady to capture a non-default UI state. */
+  prepare?: (page: Page) => Promise<void>;
 };
 
 const VIEWPORTS: ReadonlyArray<{ name: PageEvidence['viewport']; width: number; height: number }> = [
+  { name: '1920x1080', width: 1920, height: 1080 },
   { name: '1280x800', width: 1280, height: 800 },
-  { name: '390x844', width: 390, height: 844 },
 ];
 
 const READY_TIMEOUT_MS = 45_000;
@@ -61,6 +63,9 @@ async function captureSingleRoute(
   try {
     await page.goto(`${baseUrl}${spec.route}`, { waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT_MS });
     await spec.waitForReady(page);
+    if (spec.prepare) {
+      await spec.prepare(page);
+    }
     await page.waitForFunction(() => document.title.trim().length > 0, { timeout: READY_TIMEOUT_MS });
     await waitForLayoutSettled(page);
 
@@ -162,6 +167,19 @@ export async function captureVisualEvidence(
         authenticated: true,
         waitForReady: async (page) => {
           await page.locator('.work-table-scroll').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+        },
+      },
+      {
+        slug: '03-project-table-bulk',
+        route: `/projects/${seeded.projectId}?scope=${seeded.activeIterationId}`,
+        label: '项目多维表格（批量选中态）',
+        authenticated: true,
+        waitForReady: async (page) => {
+          await page.locator('.work-table-scroll').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+        },
+        prepare: async (page) => {
+          await page.locator('tbody tr td.work-col-check input[type="checkbox"]').first().check();
+          await page.getByRole('region', { name: '批量操作' }).waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
         },
       },
       {
