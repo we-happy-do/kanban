@@ -1,7 +1,7 @@
 'use client';
 
 import { Search, X } from 'lucide-react';
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { searchParentCandidatesAction } from '@/actions/project';
 import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList } from '@/components/ui/combobox';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -10,7 +10,7 @@ import type { Id, Scope } from '@/shared/contracts';
 import type { TableRow } from '@/shared/view-config';
 import type { Iteration } from '@/shared/work-item-types';
 
-type MoveMode = 'scope' | 'parent' | 'unlink';
+export type BulkMoveMode = 'scope' | 'parent' | 'unlink';
 
 type Props = {
   open: boolean;
@@ -21,6 +21,7 @@ type Props = {
   iterations: Iteration[];
   pickedRows: readonly TableRow[];
   pending: boolean;
+  initialMode?: BulkMoveMode;
   onMoveScope: (target: Scope) => Promise<{ ok: boolean; error?: string }>;
   onReparent: (parentId: Id | null, syncScopeWithParent: boolean) => Promise<{ ok: boolean; error?: string }>;
 };
@@ -36,20 +37,39 @@ export function BulkMoveDialog({
   iterations,
   pickedRows,
   pending,
+  initialMode = 'scope',
   onMoveScope,
   onReparent,
 }: Props) {
-  const [mode, setMode] = useState<MoveMode>('scope');
+  const [prevOpen, setPrevOpen] = useState(open);
+  const [mode, setMode] = useState<BulkMoveMode>(initialMode);
   const [error, setError] = useState<string | null>(null);
 
   const [targetScopeId, setTargetScopeId] = useState('');
   const [search, setSearch] = useState('');
   const [popupOpen, setPopupOpen] = useState(false);
   const [searching, setSearching] = useState(false);
+  const [candidatesFetched, setCandidatesFetched] = useState(false);
   const [candidates, setCandidates] = useState<ParentCandidate[]>([]);
   const [selectedParent, setSelectedParent] = useState<ParentCandidate | null>(null);
   const [syncScopeWithParent, setSyncScopeWithParent] = useState(true);
   const searchSeqRef = useRef(0);
+
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) {
+      setMode(initialMode);
+      setError(null);
+      setTargetScopeId('');
+      setSearch('');
+      setPopupOpen(false);
+      setSearching(false);
+      setCandidatesFetched(false);
+      setCandidates([]);
+      setSelectedParent(null);
+      setSyncScopeWithParent(true);
+    }
+  }
 
   const pickedIdSet = useMemo(() => new Set(pickedRows.map((row) => row.id)), [pickedRows]);
   const iterationById = useMemo(() => new Map(iterations.map((iter) => [iter.id, iter])), [iterations]);
@@ -75,33 +95,49 @@ export function BulkMoveDialog({
   const scopeLabel = (scope: Scope) =>
     scope.kind === 'backlog' ? '待办池' : (iterationById.get(scope.iterationId)?.name ?? '迭代');
 
-  async function loadCandidates(query: string) {
-    const seq = ++searchSeqRef.current;
-    setSearching(true);
-    setError(null);
-    try {
-      const res = await searchParentCandidatesAction(projectId, undefined, query);
-      if (seq !== searchSeqRef.current) return;
-      if (!res.ok) {
-        setError(res.error);
-        setCandidates([]);
-        return;
+  const loadCandidates = useCallback(
+    async (query: string) => {
+      const seq = ++searchSeqRef.current;
+      setCandidatesFetched(true);
+      setSearching(true);
+      setError(null);
+      try {
+        const res = await searchParentCandidatesAction(projectId, undefined, query);
+        if (seq !== searchSeqRef.current) return;
+        if (!res.ok) {
+          setError(res.error);
+          setCandidates([]);
+          return;
+        }
+        setCandidates(res.items.filter((item) => !pickedIdSet.has(item.id)));
+      } catch {
+        if (seq !== searchSeqRef.current) return;
+        setError('加载候选父工作项失败，请重试。');
+      } finally {
+        if (seq === searchSeqRef.current) setSearching(false);
       }
-      setCandidates(res.items.filter((item) => !pickedIdSet.has(item.id)));
-    } catch {
-      if (seq !== searchSeqRef.current) return;
-      setError('加载候选父工作项失败，请重试。');
-    } finally {
-      if (seq === searchSeqRef.current) setSearching(false);
-    }
-  }
+    },
+    [pickedIdSet, projectId],
+  );
 
-  function handleModeSwitch(nextMode: MoveMode) {
+  useEffect(() => {
+    if (!open) {
+      searchSeqRef.current += 1;
+      return;
+    }
+    if (mode !== 'parent' || candidatesFetched) return;
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void loadCandidates('');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [candidatesFetched, loadCandidates, mode, open]);
+
+  function handleModeSwitch(nextMode: BulkMoveMode) {
     setMode(nextMode);
     setError(null);
-    if (nextMode === 'parent' && candidates.length === 0) {
-      void loadCandidates('');
-    }
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -152,7 +188,11 @@ export function BulkMoveDialog({
       <DialogContent>
         <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle>批量迁移（已选 {pickedRows.length} 项）</DialogTitle>
+            <DialogTitle>
+              {pickedRows.length === 1
+                ? `迁移 ${projectCode}-${pickedRows[0].number}`
+                : `批量迁移（已选 ${pickedRows.length} 项）`}
+            </DialogTitle>
             <button
               type="button"
               className="ws-btn h-7 px-2"

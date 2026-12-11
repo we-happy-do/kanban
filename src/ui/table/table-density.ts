@@ -10,7 +10,7 @@ export const TABLE_DENSITY_OPTIONS: readonly { value: TableDensity; label: strin
 ];
 
 const ROW_CLICK_IGNORE_SELECTOR =
-  'button, a, input, select, textarea, label, [role="button"], [role="combobox"], [role="listbox"], [role="option"], [role="dialog"], [data-slot="popover-content"], [data-slot="combobox-content"], [data-slot="select-content"], [data-row-click-ignore]';
+  'button, a, input, select, textarea, label, [role="button"], [role="combobox"], [role="listbox"], [role="option"], [role="menu"], [role="menuitem"], [role="menuitemradio"], [role="dialog"], [data-slot="popover-content"], [data-slot="combobox-content"], [data-slot="select-content"], [data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-row-click-ignore]';
 
 export function parseTableDensity(raw: unknown): TableDensity {
   if (raw === 'compact' || raw === 'comfortable' || raw === 'spacious') {

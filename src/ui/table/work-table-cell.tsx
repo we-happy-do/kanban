@@ -1,0 +1,367 @@
+'use client';
+
+import { MoreHorizontal, Pencil } from 'lucide-react';
+import Link from 'next/link';
+import type { MouseEvent, ReactNode } from 'react';
+import type { TableMutation } from '@/actions/table';
+import type { ProjectMember, ProjectRef } from '@/server/projects/access';
+import type { ColumnKey, TableRow } from '@/server/views/queries';
+import type { Id, ItemType } from '@/shared/contracts';
+import { parseCustomFieldKey } from '@/shared/view-config';
+import type { CustomFieldDef, Status } from '@/shared/work-item-types';
+import { allowedStatusOptions, type ProjectWorkflowConfig } from '@/shared/workflow-helpers';
+import { DatePicker } from '@/ui/date/date-picker';
+import { BlockedBadge } from '../workspace/blocked-badge';
+import { ItemTypeSelect } from '../workspace/item-type-select';
+import { PrioritySelect } from '../workspace/priority-select';
+import { commitInlineDateValue, commitInlineEstimateValue } from '../workspace/required-field-helpers';
+import { resolveStatusColor } from '../workspace/status-colors';
+import { StatusSelect } from '../workspace/status-select';
+import { AssigneeCell, assigneeLabel } from './assignee-cell';
+import { priorityLabels, typeLabels } from './config';
+import { CustomFieldCell } from './custom-field-cell';
+import { ParentRefIcon, ParentToggleIcon, SubtaskBranchIcon } from './hierarchy-icons';
+
+type EditMutation = Extract<Parameters<TableMutation>[0], { kind: 'edit' }>;
+
+export type WorkTableCellProps = {
+  row: TableRow;
+  column: ColumnKey;
+  hasNestedChildren: boolean;
+  project: ProjectRef;
+  statuses: Status[];
+  workflow?: ProjectWorkflowConfig;
+  activeMembers: ProjectMember[];
+  customFieldById: ReadonlyMap<Id, CustomFieldDef>;
+  locked: boolean;
+  pending: boolean;
+  isEditingTitle: boolean;
+  isCollapsed: boolean;
+  isMenuButtonOpen: boolean;
+  detailHref: (id: Id) => string;
+  onToggleParent: (id: Id) => void;
+  onStartEditTitle: (id: Id) => void;
+  onCancelEditTitle: () => void;
+  onOpenMenuButton: (event: MouseEvent<HTMLButtonElement>, row: TableRow) => void;
+  onCommitEdit: (
+    row: TableRow,
+    patch: EditMutation['patch'],
+    callbacks?: { reset?: () => void; onSuccess?: () => void },
+  ) => void;
+  onStatusChange: (row: TableRow, statusId: Id) => void;
+  onTypeChange: (row: TableRow, type: ItemType) => void;
+  onError: (text: string, id: Id) => void;
+};
+
+/** Renders a single WorkTable body cell for built-in or custom field columns. */
+export function WorkTableCell({
+  row,
+  column,
+  hasNestedChildren,
+  project,
+  statuses,
+  workflow,
+  activeMembers,
+  customFieldById,
+  locked,
+  pending,
+  isEditingTitle,
+  isCollapsed,
+  isMenuButtonOpen,
+  detailHref,
+  onToggleParent,
+  onStartEditTitle,
+  onCancelEditTitle,
+  onOpenMenuButton,
+  onCommitEdit,
+  onStatusChange,
+  onTypeChange,
+  onError,
+}: WorkTableCellProps): ReactNode {
+  const short = `${project.code}-${row.number}`;
+  const customFieldId = parseCustomFieldKey(column);
+  if (customFieldId) {
+    const def = customFieldById.get(customFieldId);
+    if (!def) return null;
+    return (
+      <CustomFieldCell
+        def={def}
+        row={row}
+        short={short}
+        locked={locked}
+        pending={pending}
+        onCommitPatch={(patch, callbacks) => onCommitEdit(row, patch, callbacks)}
+        onError={(text) => onError(text, row.id)}
+      />
+    );
+  }
+
+  switch (column) {
+    case 'title':
+      if (!locked && isEditingTitle) {
+        return (
+          <form
+            className="work-title-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const title = String(new FormData(e.currentTarget).get('title') ?? '').trim();
+              if (!title) return;
+              if (title === row.title) {
+                onCancelEditTitle();
+                return;
+              }
+              onCommitEdit(row, { title }, { onSuccess: onCancelEditTitle });
+            }}
+          >
+            <input
+              className="work-title-input"
+              aria-label={`标题输入 ${short}`}
+              name="title"
+              defaultValue={row.title}
+              maxLength={240}
+              required
+              autoFocus
+              disabled={pending}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  onCancelEditTitle();
+                }
+              }}
+            />
+            <button type="submit" className="ws-btn ws-btn-primary ws-btn-xs" disabled={pending}>
+              保存
+            </button>
+            <button type="button" className="ws-btn ws-btn-xs" disabled={pending} onClick={onCancelEditTitle}>
+              取消
+            </button>
+          </form>
+        );
+      }
+      return (
+        <div className={row.depth === 1 ? 'work-title-view work-title-child' : 'work-title-view'}>
+          <div className="work-title-main">
+            {row.depth === 1 ? (
+              <span className="work-tree-branch" aria-hidden="true">
+                <SubtaskBranchIcon />
+              </span>
+            ) : hasNestedChildren ? (
+              <button
+                type="button"
+                className="work-tree-toggle"
+                aria-expanded={!isCollapsed}
+                aria-label={isCollapsed ? `展开 ${short} 的子工作项` : `折叠 ${short} 的子工作项`}
+                onClick={() => onToggleParent(row.id)}
+              >
+                <ParentToggleIcon expanded={!isCollapsed} />
+              </button>
+            ) : null}
+            {row.depth === 0 && row.parentNumber !== null && (
+              <span
+                className="work-parent-chip"
+                title={`父工作项 ${project.code}-${row.parentNumber}${row.parentArchived ? '（已归档）' : ''}`}
+              >
+                <ParentRefIcon />
+                {project.code}-{row.parentNumber}
+              </span>
+            )}
+            <Link href={detailHref(row.id)} scroll={false} className="work-title-link">
+              {row.title}
+            </Link>
+            <BlockedBadge count={row.blockedByCount} />
+            {row.childProgress && (
+              <span
+                className="work-child-progress"
+                aria-label={`子工作项进度 ${row.childProgress.completed}/${row.childProgress.total}`}
+                title={`子工作项已完成 ${row.childProgress.completed}/${row.childProgress.total}`}
+              >
+                {row.childProgress.completed}/{row.childProgress.total}
+              </span>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {!locked && (
+              <button
+                type="button"
+                className="work-title-edit-btn"
+                aria-label={`编辑标题 ${short}`}
+                title={`编辑标题 ${short}`}
+                disabled={pending}
+                onClick={() => onStartEditTitle(row.id)}
+              >
+                <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            )}
+            <button
+              type="button"
+              className="work-title-edit-btn aria-expanded:border-[var(--ws-border)] aria-expanded:bg-[var(--ws-surface-subtle)] aria-expanded:text-foreground aria-expanded:opacity-100"
+              aria-label={`行操作 ${short}`}
+              title={`行操作 ${short}`}
+              aria-haspopup="menu"
+              aria-expanded={isMenuButtonOpen}
+              data-row-menu-trigger={row.id}
+              onClick={(event) => onOpenMenuButton(event, row)}
+            >
+              <MoreHorizontal size={14} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      );
+    case 'number':
+      return <span className="work-cell-number">{short}</span>;
+    case 'status': {
+      if (locked) {
+        const enabled = statuses.find((s) => s.id === row.statusId)?.enabled;
+        return (
+          <span
+            className="work-status-badge"
+            data-status-category={row.statusCategory}
+            data-status-color={resolveStatusColor(row.statusColor, row.statusCategory)}
+          >
+            {row.statusName + (enabled ? '' : '（已停用）')}
+          </span>
+        );
+      }
+      const allowed = allowedStatusOptions(statuses, workflow, row.type, row.statusId);
+      const currentStatus = statuses.find((s) => s.id === row.statusId);
+      const rowStatuses =
+        currentStatus && !allowed.some((s) => s.id === currentStatus.id) ? [currentStatus, ...allowed] : allowed;
+      return (
+        <StatusSelect
+          compact
+          statuses={rowStatuses}
+          value={row.statusId}
+          ariaLabel="状态"
+          disabled={pending}
+          onValueChange={(nextStatusId) => onStatusChange(row, nextStatusId)}
+        />
+      );
+    }
+    case 'assignee':
+      return locked ? (
+        assigneeLabel(row)
+      ) : (
+        <AssigneeCell
+          assignee={row}
+          activeMembers={activeMembers}
+          includeUnassigned={!project.requiredBuiltinFields.includes('assignee')}
+          pending={pending}
+          change={(assigneeId) => onCommitEdit(row, { assigneeId })}
+        />
+      );
+    case 'type':
+      return locked ? (
+        typeLabels[row.type]
+      ) : (
+        <ItemTypeSelect
+          compact
+          value={row.type}
+          ariaLabel="类型"
+          disabled={pending}
+          onValueChange={(nextType) => onTypeChange(row, nextType)}
+        />
+      );
+    case 'priority':
+      return locked ? (
+        priorityLabels[row.priority]
+      ) : (
+        <PrioritySelect
+          compact
+          value={row.priority}
+          ariaLabel="优先级"
+          disabled={pending}
+          onValueChange={(nextPriority) => {
+            if (nextPriority !== row.priority) onCommitEdit(row, { priority: nextPriority });
+          }}
+        />
+      );
+    case 'startDate':
+    case 'dueDate': {
+      const current = row[column];
+      if (locked) return <span className="work-cell-date-text">{current ?? '—'}</span>;
+      return (
+        <DatePicker
+          compact
+          className="ws-date-trigger"
+          ariaLabel={column === 'startDate' ? `计划开始 ${short}` : '截止日期'}
+          value={current ?? ''}
+          required={project.requiredBuiltinFields.includes(column)}
+          disabled={pending}
+          onCommit={(nextValue) =>
+            commitInlineDateValue({
+              nextValue,
+              previousValue: current,
+              isRequired: project.requiredBuiltinFields.includes(column),
+              fieldLabel: column === 'startDate' ? '计划开始' : '截止日期',
+              onBlocked: (text) => onError(text, row.id),
+              onCommit: (normalized) => onCommitEdit(row, { [column]: normalized }),
+            })
+          }
+        />
+      );
+    }
+    case 'estimateDays': {
+      if (locked || row.estimateRolledUp) {
+        return (
+          <span
+            className="work-cell-estimate-text inline-flex items-center gap-1"
+            title={row.estimateRolledUp ? '由子任务预估人天自动汇总，不可直接编辑' : undefined}
+            data-rolled-up={row.estimateRolledUp ? 'true' : undefined}
+          >
+            {row.estimateDays === null ? '—' : row.estimateDays}
+            {row.estimateRolledUp && (
+              <span className="rounded bg-muted px-1 py-0.5 text-[11px] font-normal text-muted-foreground">汇总</span>
+            )}
+          </span>
+        );
+      }
+      const currentText = row.estimateDays === null ? '' : String(row.estimateDays);
+      const commitEstimate = (element: HTMLInputElement) =>
+        commitInlineEstimateValue({
+          rawValue: element.value,
+          badInput: element.validity.badInput,
+          previousValue: row.estimateDays,
+          isRequired: project.requiredBuiltinFields.includes('estimateDays'),
+          resetInput: () => {
+            element.value = currentText;
+          },
+          onError: (text) => onError(text, row.id),
+          onCommit: (nextValue) =>
+            onCommitEdit(
+              row,
+              { estimateDays: nextValue },
+              {
+                reset: () => {
+                  element.value = currentText;
+                },
+              },
+            ),
+        });
+      return (
+        <input
+          type="number"
+          min="0"
+          max="999"
+          step="0.5"
+          className="work-cell-number-input work-cell-estimate-input"
+          aria-label={`预估人天 ${short}`}
+          defaultValue={currentText}
+          disabled={pending}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              event.currentTarget.blur();
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              event.currentTarget.value = currentText;
+              event.currentTarget.blur();
+            }
+          }}
+          onBlur={(event) => commitEstimate(event.currentTarget)}
+        />
+      );
+    }
+    default:
+      return null;
+  }
+}

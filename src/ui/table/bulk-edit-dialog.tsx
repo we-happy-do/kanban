@@ -17,6 +17,8 @@ import { StatusSelect } from '@/ui/workspace/status-select';
 
 type FieldChoice = 'type' | 'status' | 'assignee' | 'priority' | 'startDate' | 'dueDate' | 'estimateDays' | `cf:${Id}`;
 
+export type BulkEditFieldChoice = FieldChoice;
+
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -25,6 +27,8 @@ type Props = {
   members: ProjectMember[];
   customFields: CustomFieldDef[];
   pending: boolean;
+  initialField?: BulkEditFieldChoice;
+  initialType?: ItemType;
   onSubmit: (operation: BulkUpdateOperation) => Promise<{ ok: boolean; error?: string }>;
 };
 
@@ -40,12 +44,15 @@ export function BulkEditDialog({
   members,
   customFields,
   pending,
+  initialField = 'status',
+  initialType = 'task',
   onSubmit,
 }: Props) {
-  const [field, setField] = useState<FieldChoice>('status');
+  const [prevOpen, setPrevOpen] = useState(open);
+  const [field, setField] = useState<FieldChoice>(initialField);
   const [error, setError] = useState<string | null>(null);
 
-  const [typeValue, setTypeValue] = useState<ItemType>('task');
+  const [typeValue, setTypeValue] = useState<ItemType>(initialType);
   const [typeStatusId, setTypeStatusId] = useState<Id>('');
   const [statusId, setStatusId] = useState<Id>('');
   const [assigneeId, setAssigneeId] = useState<Id | null>(null);
@@ -56,6 +63,25 @@ export function BulkEditDialog({
   const [singleOptionId, setSingleOptionId] = useState<Id>('');
   const [multiOptionIds, setMultiOptionIds] = useState<Id[]>([]);
   const [numberText, setNumberText] = useState('');
+
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) {
+      setField(initialField);
+      setError(null);
+      setTypeValue(initialType);
+      setTypeStatusId('');
+      setStatusId('');
+      setAssigneeId(null);
+      setPriority('normal');
+      setDateValue('');
+      setClearValue(false);
+      setEstimateText('');
+      setSingleOptionId('');
+      setMultiOptionIds([]);
+      setNumberText('');
+    }
+  }
 
   const enabledCustomFields = useMemo(() => customFields.filter((f) => f.enabled), [customFields]);
   const activeMembers = useMemo(() => members.filter((m) => m.active), [members]);
