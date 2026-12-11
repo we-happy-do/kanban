@@ -1,5 +1,62 @@
 ZERO_SHA="0000000000000000000000000000000000000000"
 
+check_verify_stamp() {
+  local_sha="$1"
+  if [ "${SKIP_VERIFY_GUARD:-0}" = "1" ]; then
+    echo "警告：已通过 SKIP_VERIFY_GUARD=1 跳过本地 npm run verify 门禁校验。" >&2
+    return 0
+  fi
+
+  base_ref="origin/main"
+  if ! git rev-parse --verify "$base_ref" >/dev/null 2>&1; then
+    return 0
+  fi
+  merge_base=$(git merge-base "$base_ref" "$local_sha" 2>/dev/null || true)
+  if [ -z "$merge_base" ]; then
+    return 0
+  fi
+
+  changed_files=$(git diff --name-only "$merge_base" "$local_sha")
+  if [ -z "$changed_files" ]; then
+    return 0
+  fi
+
+  high_risk_reason=""
+  ui_count=0
+  while IFS= read -r file; do
+    case "$file" in
+      next.config.*|package.json|package-lock.json|db/migrations/*|src/server/*|src/actions/*|src/app/*|src/shared/*)
+        high_risk_reason="$file"
+        break
+        ;;
+      src/ui/*|src/components/ui/*)
+        ui_count=$((ui_count + 1))
+        ;;
+    esac
+  done <<EOF
+$changed_files
+EOF
+
+  if [ -z "$high_risk_reason" ] && [ "$ui_count" -ge 3 ]; then
+    high_risk_reason="src/ui/* (${ui_count} 个 UI 文件)"
+  fi
+
+  if [ -z "$high_risk_reason" ]; then
+    return 0
+  fi
+
+  stamp_file=$(git rev-parse --git-path verify-pass-tree)
+  target_tree=$(git rev-parse "${local_sha}^{tree}")
+  recorded_tree=$(cat "$stamp_file" 2>/dev/null || true)
+
+  if [ "$recorded_tree" != "$target_tree" ]; then
+    echo "推送被拦截：本次改动命中高风险范围（${high_risk_reason}），尚未通过当前树对应的本地全量验证。" >&2
+    echo "请先执行 \`npm run verify\`（完整 prod 构建 + 集成 + 全量 E2E）后再推送。" >&2
+    echo "如确需紧急跳过，请显式执行：SKIP_VERIFY_GUARD=1 git push ..." >&2
+    exit 1
+  fi
+}
+
 while read -r local_ref local_sha remote_ref _remote_sha; do
   if [ -z "$local_sha" ] || [ "$local_sha" = "$ZERO_SHA" ]; then
     continue
@@ -10,4 +67,5 @@ while read -r local_ref local_sha remote_ref _remote_sha; do
       ;;
   esac
   npm run check:pr-commits -- --head "$local_sha"
+  check_verify_stamp "$local_sha"
 done
