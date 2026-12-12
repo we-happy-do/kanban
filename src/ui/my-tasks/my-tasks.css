@@ -21,36 +21,33 @@
 
 /* KPI Strip */
 .mt-kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-  margin-bottom: 18px;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin-bottom: 20px;
 }
 
 .mt-kpi-card {
-  background: var(--ws-surface);
-  border: 1px solid var(--ws-border);
-  border-radius: var(--ws-radius-md);
-  box-shadow: var(--ws-shadow-sm);
-  padding: 16px 18px;
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.mt-kpi-card + .mt-kpi-card {
+  border-left: 1px solid var(--ws-border-strong);
+  padding-left: 24px;
 }
 
 .mt-kpi-label {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
   color: var(--ws-text-secondary);
 }
 
 .mt-kpi-value {
-  font-size: 28px;
-  font-weight: 700;
-  line-height: 1.15;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
-  color: var(--ws-text);
 }
 
 .mt-kpi-card[data-tone='started'] .mt-kpi-value {
@@ -61,23 +58,14 @@
   color: var(--ws-danger-fg);
 }
 
-.mt-kpi-hint {
-  font-size: 12px;
-  color: var(--ws-text-muted);
-}
-
-/* Filter Toolbar */
 .mt-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  padding: 12px 14px;
-  margin-bottom: 18px;
-  background: var(--ws-surface);
-  border: 1px solid var(--ws-border);
-  border-radius: var(--ws-radius-md);
-  box-shadow: var(--ws-shadow-sm);
+  padding-top: 16px;
+  border-top: 1px solid var(--ws-border);
+  margin-bottom: 16px;
 }
 
 .mt-filter-select {
@@ -105,9 +93,6 @@
   flex-wrap: wrap;
   gap: 2px;
   padding: 2px;
-  border: 1px solid var(--ws-border);
-  border-radius: var(--ws-radius-sm);
-  background: var(--ws-surface-subtle);
   max-width: 100%;
 }
 
@@ -131,10 +116,8 @@
 }
 
 .mt-seg-btn[aria-pressed='true'] {
-  background: var(--ws-surface);
+  background: var(--ws-primary-soft);
   color: var(--ws-primary);
-  border-color: var(--ws-border);
-  box-shadow: var(--ws-shadow-sm);
   font-weight: 600;
 }
 
@@ -263,7 +246,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 11px 16px;
+  padding: 11px 4px;
   border-bottom: 1px solid var(--ws-border);
   min-width: 0;
 }
@@ -285,37 +268,41 @@
 }
 
 .mt-row-key {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   color: var(--ws-text-muted);
   white-space: nowrap;
   flex-shrink: 0;
 }
 
-.mt-row-type {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border-radius: 4px;
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
+.mt-row-type,
+.mt-priority {
   flex-shrink: 0;
-  border: 1px solid var(--ws-border);
-  background: var(--ws-surface-hover);
+  font-size: 12px;
+  white-space: nowrap;
   color: var(--ws-text-secondary);
 }
 
 .mt-row-type[data-item-type='requirement'] {
-  background: var(--ws-primary-soft);
-  border-color: var(--ws-status-started-border);
-  color: var(--ws-primary);
+  color: var(--ws-violet-fg);
 }
 
-.mt-row-type[data-item-type='defect'] {
-  background: var(--ws-danger-bg);
-  border-color: var(--ws-danger-border);
+.mt-priority[data-priority='normal'] {
+  color: var(--ws-slate-fg);
+}
+
+.mt-priority[data-priority='low'] {
+  color: var(--ws-text-muted);
+}
+
+.mt-row-type[data-item-type='defect'],
+.mt-priority[data-priority='urgent'] {
+  font-weight: 600;
   color: var(--ws-danger-fg);
+}
+
+.mt-priority[data-priority='high'] {
+  color: var(--ws-orange-fg);
 }
 
 .mt-row-title-btn {
@@ -353,31 +340,6 @@
   max-width: 12rem;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.mt-priority {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-  border: 1px solid var(--ws-border);
-  background: var(--ws-surface-hover);
-  color: var(--ws-text-secondary);
-}
-
-.mt-priority[data-priority='urgent'] {
-  background: var(--ws-danger-bg);
-  border-color: var(--ws-danger-border);
-  color: var(--ws-danger-fg);
-}
-
-.mt-priority[data-priority='high'] {
-  background: var(--ws-warn-bg);
-  border-color: var(--ws-warn-border);
-  color: var(--ws-warn-fg);
 }
 
 .mt-due {
@@ -452,7 +414,7 @@
 
 @media (max-width: 640px) {
   .mt-kpi-grid {
-    grid-template-columns: 1fr;
+    flex-wrap: wrap;
     gap: 10px;
   }
 

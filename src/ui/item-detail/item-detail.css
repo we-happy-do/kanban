@@ -24,11 +24,11 @@
 }
 
 .item-page-main {
-  height: calc(100dvh - 52px);
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  padding-top: 12px;
-  padding-bottom: 12px;
+  padding-block: 0;
   overflow: hidden;
 }
 
@@ -44,8 +44,6 @@
   grid-template-columns: minmax(0, 1fr) 348px;
   flex: 1 1 auto;
   min-height: 0;
-  border: 1px solid var(--ws-border);
-  border-radius: var(--ws-radius-md);
   background: var(--ws-surface);
   overflow: hidden;
 }
@@ -158,10 +156,10 @@
 .item-archive-warning {
   margin: 0;
   padding: 6px 8px;
-  border: 1px solid #fcd34d;
+  border: 1px solid var(--ws-warn-border);
   border-radius: var(--ws-radius-sm);
-  background: #fffbeb;
-  color: #92400e;
+  background: var(--ws-warn-bg);
+  color: var(--ws-warn-fg);
   font-size: 11px;
   line-height: 1.45;
 }
@@ -209,7 +207,7 @@
   background: var(--ws-surface);
   border-left: 1px solid var(--ws-border);
   border-radius: 12px 0 0 12px;
-  box-shadow: -12px 0 36px rgba(15, 23, 42, 0.16);
+  box-shadow: -12px 0 36px var(--ws-shadow-drawer);
   overflow: hidden;
   outline: none;
 }
@@ -256,15 +254,15 @@
 }
 
 .item-drawer-type-chip[data-item-type='requirement'] {
-  background: #ede9fe;
-  border-color: #ddd6fe;
-  color: #6d28d9;
+  background: var(--ws-violet-bg);
+  border-color: var(--ws-violet-border);
+  color: var(--ws-violet-fg);
 }
 
 .item-drawer-type-chip[data-item-type='defect'] {
-  background: #ffe4e6;
-  border-color: #fecdd3;
-  color: #be123c;
+  background: var(--ws-danger-bg);
+  border-color: var(--ws-danger-border);
+  color: var(--ws-danger-fg);
 }
 
 .item-drawer-open-link {
@@ -304,11 +302,6 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-}
-
-.item-drawer-body .item-detail-grid {
-  border: none;
-  border-radius: 0;
 }
 
 .item-detail-grid-drawer {
@@ -354,13 +347,6 @@
   gap: 2px;
 }
 
-.item-description-toggle {
-  padding: 2px;
-  border: 1px solid var(--ws-border);
-  border-radius: var(--ws-radius-sm);
-  background: var(--ws-surface-subtle);
-}
-
 .item-description-toggle button,
 .item-activity-tabs button,
 .item-checklist-rename-button {
@@ -378,9 +364,9 @@
 }
 
 .item-description-toggle button[aria-pressed='true'] {
-  background: var(--ws-surface);
+  background: var(--ws-surface-hover);
   color: var(--ws-text);
-  box-shadow: var(--ws-shadow-sm);
+  font-weight: 600;
 }
 
 .item-description-preview {
@@ -640,7 +626,7 @@
 .item-checklist-progress {
   appearance: none;
   width: 100%;
-  height: 6px;
+  height: 3px;
   overflow: hidden;
   border: 0;
   border-radius: 999px;
@@ -668,17 +654,12 @@
   list-style: none;
 }
 
-.item-checklist-rows {
-  border: 1px solid var(--ws-border);
-  border-radius: var(--ws-radius-sm);
-}
-
 .item-checklist-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px 9px;
-  padding: 7px 9px;
+  padding: 5px 0;
 }
 
 .item-checklist-row + .item-checklist-row {

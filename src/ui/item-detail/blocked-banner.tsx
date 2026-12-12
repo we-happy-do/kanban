@@ -39,30 +39,30 @@ export function BlockedBanner({ mode, projectId, blockers }: Props) {
     <div
       role="status"
       aria-label="前置依赖阻塞预警"
-      className="mb-4 flex items-start gap-2.5 rounded-[var(--ws-radius-sm)] border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-900"
+      className="mb-4 flex items-start gap-2.5 rounded-[var(--ws-radius-sm)] border border-warning-border bg-warning-surface px-3.5 py-2.5 text-[13px] text-warning"
     >
-      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700" strokeWidth={2} aria-hidden="true" />
+      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" strokeWidth={2} aria-hidden="true" />
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1">
         <span className="font-medium">当前被 {blockers.length} 个未完成前置项阻塞：</span>
         {visible.map((blocker, idx) => (
           <span key={blocker.id} className="inline-flex min-w-0 max-w-full items-center">
             {idx > 0 && (
-              <span className="mr-1.5 text-amber-700" aria-hidden="true">
+              <span className="mr-1.5 text-warning" aria-hidden="true">
                 、
               </span>
             )}
             <Link
               href={itemHref(blocker.target.id)}
               scroll={mode !== 'drawer'}
-              className="inline-flex min-w-0 max-w-full items-center gap-1 rounded px-1 py-0.5 font-medium text-amber-950 underline decoration-amber-400 underline-offset-2 hover:bg-amber-100/80"
+              className="inline-flex min-w-0 max-w-full items-center gap-1 rounded px-1 py-0.5 font-medium text-warning underline decoration-warning underline-offset-2 hover:bg-warning-surface"
             >
               <span className="shrink-0 font-mono text-xs">{blocker.target.shortNumber}</span>
               <span className="truncate">{blocker.target.title}</span>
-              <span className="shrink-0 text-xs font-normal text-amber-800">（{blocker.target.statusName}）</span>
+              <span className="shrink-0 text-xs font-normal text-warning">（{blocker.target.statusName}）</span>
             </Link>
           </span>
         ))}
-        {remaining > 0 && <span className="text-xs text-amber-800">… 等共 {blockers.length} 项</span>}
+        {remaining > 0 && <span className="text-xs text-warning">… 等共 {blockers.length} 项</span>}
       </div>
     </div>
   );

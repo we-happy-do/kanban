@@ -35,7 +35,7 @@
 
 /* Filter Bar Card */
 .report-filter-bar {
-  padding: 14px 18px;
+  padding: 4px 0;
 }
 
 .report-filter-row {
@@ -81,10 +81,7 @@
 .report-tz-badge {
   display: inline-flex;
   align-items: center;
-  padding: 4px 10px;
-  border: 1px solid var(--ws-border);
-  border-radius: var(--ws-radius-sm);
-  background: var(--ws-surface-subtle);
+  padding-block: 4px;
   color: var(--ws-text-secondary);
   font-size: 12px;
   line-height: 1.4;
@@ -254,7 +251,7 @@
 .report-kpi-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 0;
 }
 
 .report-kpi-grid-4 {
@@ -262,10 +259,9 @@
 }
 
 .report-kpi-card {
-  padding: 16px 18px;
+  padding: 2px 18px;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   gap: 8px;
   min-width: 0;
 }
@@ -293,8 +289,8 @@
 }
 
 .report-kpi-value {
-  font-size: 26px;
-  font-weight: 700;
+  font-size: 20px;
+  font-weight: 600;
   line-height: 1.2;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
@@ -630,7 +626,7 @@
 
 .report-members-table tbody tr[data-selected='true'] .report-avatar {
   background: var(--ws-primary);
-  color: #ffffff;
+  color: var(--ws-surface);
   border-color: var(--ws-primary);
 }
 

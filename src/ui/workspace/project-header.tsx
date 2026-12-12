@@ -165,88 +165,89 @@ export function ProjectHeader({
             {selected && <span className="ws-header-dates">{formatIterationRange(selected)}</span>}
             {selected?.archivedAt && <span className="ws-badge ws-badge-archived">已归档</span>}
           </div>
-          <span className="hidden h-4 w-px shrink-0 bg-[var(--ws-border)] md:block" aria-hidden="true" />
-          <nav aria-label="项目视图" className="ws-tabs">
-            <Link
-              href={tabHrefs.table}
-              className="ws-tab"
-              aria-current={activeTab === 'table' ? 'page' : undefined}
-              data-pending={isPending && visualTab === 'table' && activeTab !== 'table' ? 'true' : undefined}
-              onMouseEnter={() => handleTabPrefetch(tabHrefs.table)}
-              onFocus={() => handleTabPrefetch(tabHrefs.table)}
-              onClick={(e) => handleTabClick(e, 'table', tabHrefs.table)}
-            >
-              <Table2 size={15} strokeWidth={1.75} aria-hidden="true" />
-              表格
-            </Link>
-            <Link
-              href={tabHrefs.board}
-              className="ws-tab"
-              aria-current={activeTab === 'board' ? 'page' : undefined}
-              data-pending={isPending && visualTab === 'board' && activeTab !== 'board' ? 'true' : undefined}
-              onMouseEnter={() => handleTabPrefetch(tabHrefs.board)}
-              onFocus={() => handleTabPrefetch(tabHrefs.board)}
-              onClick={(e) => handleTabClick(e, 'board', tabHrefs.board)}
-            >
-              <Kanban size={15} strokeWidth={1.75} aria-hidden="true" />
-              看板
-            </Link>
-            <Link
-              href={tabHrefs.timeline}
-              className="ws-tab"
-              aria-current={activeTab === 'timeline' ? 'page' : undefined}
-              data-pending={isPending && visualTab === 'timeline' && activeTab !== 'timeline' ? 'true' : undefined}
-              onMouseEnter={() => handleTabPrefetch(tabHrefs.timeline)}
-              onFocus={() => handleTabPrefetch(tabHrefs.timeline)}
-              onClick={(e) => handleTabClick(e, 'timeline', tabHrefs.timeline)}
-            >
-              <GanttChart size={15} strokeWidth={1.75} aria-hidden="true" />
-              时间线
-            </Link>
-            {tabHrefs.stats && (
+          <div className="flex min-w-0 grow flex-wrap items-center gap-2">
+            <nav aria-label="项目视图" className="ws-tabs">
               <Link
-                href={tabHrefs.stats}
+                href={tabHrefs.table}
                 className="ws-tab"
-                aria-current={activeTab === 'stats' ? 'page' : undefined}
-                data-pending={isPending && visualTab === 'stats' && activeTab !== 'stats' ? 'true' : undefined}
-                onMouseEnter={() => handleTabPrefetch(tabHrefs.stats!)}
-                onFocus={() => handleTabPrefetch(tabHrefs.stats!)}
-                onClick={(e) => handleTabClick(e, 'stats', tabHrefs.stats!)}
+                aria-current={activeTab === 'table' ? 'page' : undefined}
+                data-pending={isPending && visualTab === 'table' && activeTab !== 'table' ? 'true' : undefined}
+                onMouseEnter={() => handleTabPrefetch(tabHrefs.table)}
+                onFocus={() => handleTabPrefetch(tabHrefs.table)}
+                onClick={(e) => handleTabClick(e, 'table', tabHrefs.table)}
               >
-                <BarChart3 size={15} strokeWidth={1.75} aria-hidden="true" />
-                成员统计
+                <Table2 size={15} strokeWidth={1.75} aria-hidden="true" />
+                表格
               </Link>
-            )}
-            <Link
-              href={tabHrefs.changes}
-              className="ws-tab"
-              aria-current={activeTab === 'changes' ? 'page' : undefined}
-              data-pending={isPending && visualTab === 'changes' && activeTab !== 'changes' ? 'true' : undefined}
-              onMouseEnter={() => handleTabPrefetch(tabHrefs.changes)}
-              onFocus={() => handleTabPrefetch(tabHrefs.changes)}
-              onClick={(e) => handleTabClick(e, 'changes', tabHrefs.changes)}
-            >
-              <History size={15} strokeWidth={1.75} aria-hidden="true" />
-              变更记录
-            </Link>
-          </nav>
-          <div className="ws-header-right">
-            {admin && !project.archivedAt && selected && !selected.archivedAt && (
-              <IterationRolloverButton
-                projectId={project.id}
-                projectCode={project.code}
-                iterationId={selected.id}
-                iterationName={selected.name}
-                navigateOnSuccess
-                className="ws-btn ws-btn-sm"
-              />
-            )}
-            {admin && (
-              <Link href={`/projects/${project.id}/settings`} className="ws-settings-link">
-                <Settings size={15} strokeWidth={1.75} aria-hidden="true" />
-                项目设置
+              <Link
+                href={tabHrefs.board}
+                className="ws-tab"
+                aria-current={activeTab === 'board' ? 'page' : undefined}
+                data-pending={isPending && visualTab === 'board' && activeTab !== 'board' ? 'true' : undefined}
+                onMouseEnter={() => handleTabPrefetch(tabHrefs.board)}
+                onFocus={() => handleTabPrefetch(tabHrefs.board)}
+                onClick={(e) => handleTabClick(e, 'board', tabHrefs.board)}
+              >
+                <Kanban size={15} strokeWidth={1.75} aria-hidden="true" />
+                看板
               </Link>
-            )}
+              <Link
+                href={tabHrefs.timeline}
+                className="ws-tab"
+                aria-current={activeTab === 'timeline' ? 'page' : undefined}
+                data-pending={isPending && visualTab === 'timeline' && activeTab !== 'timeline' ? 'true' : undefined}
+                onMouseEnter={() => handleTabPrefetch(tabHrefs.timeline)}
+                onFocus={() => handleTabPrefetch(tabHrefs.timeline)}
+                onClick={(e) => handleTabClick(e, 'timeline', tabHrefs.timeline)}
+              >
+                <GanttChart size={15} strokeWidth={1.75} aria-hidden="true" />
+                时间线
+              </Link>
+              {tabHrefs.stats && (
+                <Link
+                  href={tabHrefs.stats}
+                  className="ws-tab"
+                  aria-current={activeTab === 'stats' ? 'page' : undefined}
+                  data-pending={isPending && visualTab === 'stats' && activeTab !== 'stats' ? 'true' : undefined}
+                  onMouseEnter={() => handleTabPrefetch(tabHrefs.stats!)}
+                  onFocus={() => handleTabPrefetch(tabHrefs.stats!)}
+                  onClick={(e) => handleTabClick(e, 'stats', tabHrefs.stats!)}
+                >
+                  <BarChart3 size={15} strokeWidth={1.75} aria-hidden="true" />
+                  成员统计
+                </Link>
+              )}
+              <Link
+                href={tabHrefs.changes}
+                className="ws-tab"
+                aria-current={activeTab === 'changes' ? 'page' : undefined}
+                data-pending={isPending && visualTab === 'changes' && activeTab !== 'changes' ? 'true' : undefined}
+                onMouseEnter={() => handleTabPrefetch(tabHrefs.changes)}
+                onFocus={() => handleTabPrefetch(tabHrefs.changes)}
+                onClick={(e) => handleTabClick(e, 'changes', tabHrefs.changes)}
+              >
+                <History size={15} strokeWidth={1.75} aria-hidden="true" />
+                变更记录
+              </Link>
+            </nav>
+            <div className="ws-header-right">
+              {admin && !project.archivedAt && selected && !selected.archivedAt && (
+                <IterationRolloverButton
+                  projectId={project.id}
+                  projectCode={project.code}
+                  iterationId={selected.id}
+                  iterationName={selected.name}
+                  navigateOnSuccess
+                  className="ws-btn ws-btn-sm"
+                />
+              )}
+              {admin && (
+                <Link href={`/projects/${project.id}/settings`} className="ws-settings-link">
+                  <Settings size={15} strokeWidth={1.75} aria-hidden="true" />
+                  项目设置
+                </Link>
+              )}
+            </div>
           </div>
         </div>
       </div>

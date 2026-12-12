@@ -114,7 +114,7 @@ const legendClass = 'px-1 text-xs font-semibold text-[var(--ws-text-secondary)]'
 const checkLabelClass = 'inline-flex cursor-pointer items-center gap-1.5 text-[13px] text-foreground';
 const selectClass = 'h-7.5 rounded-sm border border-input bg-card px-2 text-[13px] text-foreground';
 const bulkOverlayClass =
-  'absolute inset-0 flex min-w-0 flex-wrap content-center items-center justify-between gap-2 px-3 py-2 xl:flex-nowrap xl:gap-2.5 min-[1760px]:px-3.5';
+  'absolute inset-0 flex min-w-0 flex-wrap content-center items-center justify-between gap-2 px-3 py-1 xl:flex-nowrap xl:gap-2.5 min-[1760px]:px-3.5';
 const filterBodyClass =
   'flex max-h-[calc(min(var(--available-height,100vh),100vh-1.5rem)-5.5rem)] flex-col gap-2.5 overflow-y-auto pr-0.5 pb-1';
 
@@ -228,10 +228,8 @@ export function TableToolbar({
     <>
       <div
         className={cn(
-          'ws-toolbar relative mb-1 flex min-h-15 flex-wrap items-center justify-between gap-2 rounded-[var(--ws-radius-md)] border px-3 py-2.5 shadow-xs transition-colors min-[1760px]:gap-2.5 min-[1760px]:px-3.5',
-          bulkSelectionActive
-            ? 'border-[var(--ws-status-started-border)] bg-[var(--ws-primary-soft)]'
-            : 'border-border bg-card',
+          'ws-toolbar relative mb-1 flex min-h-11 flex-wrap items-center justify-between gap-2 transition-colors min-[1760px]:gap-2.5',
+          bulkSelectionActive ? 'bg-[var(--ws-primary-soft)]' : 'bg-transparent',
         )}
         role="toolbar"
         aria-label="表格工具栏"
@@ -268,7 +266,7 @@ export function TableToolbar({
               )}
             </WorkspacePopover>
 
-            <form onSubmit={submitSearch} className="inline-flex items-center gap-1">
+            <form role="search" onSubmit={submitSearch} className="inline-flex items-center gap-1">
               <span className="relative inline-flex max-w-full items-center">
                 <Search
                   size={14}

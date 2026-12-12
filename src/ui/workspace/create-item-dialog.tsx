@@ -60,7 +60,6 @@ type Props = {
 };
 
 const fieldClass = 'flex min-w-0 flex-col gap-1.5 text-[13px] font-medium text-foreground';
-const gridClass = 'grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-3';
 const controlClass =
   'h-9 w-full rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card px-2.5 text-sm text-foreground';
 
@@ -260,7 +259,7 @@ export function CreateItemDialog({
         </button>
       )}
       <Dialog open={open} preventClose={pending} onOpenChange={handleOpenChange}>
-        <DialogContent>
+        <DialogContent className="w-[min(42rem,calc(100vw-2rem))]">
           <form
             key={sessionKey}
             ref={formRef}
@@ -272,7 +271,7 @@ export function CreateItemDialog({
               <DialogTitle>{activeParent ? '新建子任务' : '新建工作项'}</DialogTitle>
               <button
                 type="button"
-                className="ws-btn h-7 px-2"
+                className="ws-btn h-7 border-transparent px-2"
                 aria-label="关闭"
                 disabled={pending}
                 onClick={closeDialog}
@@ -284,7 +283,7 @@ export function CreateItemDialog({
               {initialPrefill?.notice && (
                 <p
                   role="note"
-                  className="m-0 rounded-[var(--ws-radius-md)] border border-[var(--ws-primary)]/30 bg-[var(--ws-primary-soft)] px-3 py-2 text-[13px] font-medium text-[var(--ws-primary-hover)]"
+                  className="m-0 rounded-[var(--ws-radius-md)] border border-[var(--ws-blue-border)] bg-[var(--ws-primary-soft)] px-3 py-2 text-[13px] font-medium text-[var(--ws-primary-hover)]"
                 >
                   {initialPrefill.notice}
                 </p>
@@ -311,14 +310,14 @@ export function CreateItemDialog({
                   maxLength={240}
                   value={title}
                   disabled={pending}
-                  className={controlClass}
+                  className={`${controlClass} font-medium`}
                   onChange={(event) => {
                     updateForm({ title: event.currentTarget.value });
                     event.currentTarget.setCustomValidity('');
                   }}
                 />
               </label>
-              <div className={gridClass}>
+              <div className="grid grid-cols-4 gap-3">
                 <div className={fieldClass}>
                   <label htmlFor={`${baseId}-status`}>初始状态</label>
                   <StatusSelect
@@ -386,6 +385,8 @@ export function CreateItemDialog({
                     disabled={pending}
                   />
                 </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
                 <div className={fieldClass}>
                   <label htmlFor={`${baseId}-start-date`}>
                     计划开始日期
@@ -478,7 +479,7 @@ export function CreateItemDialog({
                   value={description}
                   onChange={(event) => updateForm({ description: event.currentTarget.value })}
                   placeholder="支持 Markdown 语法；如项目已配置该类型模板会自动预填"
-                  className="min-h-[112px] w-full rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card px-2.5 py-2 font-mono text-[13px] leading-relaxed text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-60"
+                  className="min-h-[112px] w-full rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card px-2.5 py-2 text-sm leading-relaxed text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-60"
                 />
               </div>
             </div>

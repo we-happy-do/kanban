@@ -123,15 +123,15 @@ export function DateTimePicker({
   }
 
   const timeSelectClass =
-    'h-7 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card px-1.5 text-xs text-foreground tabular-nums outline-none focus-visible:border-[var(--ws-primary)] focus-visible:ring-2 focus-visible:ring-[var(--ws-primary)]/20';
+    'h-7 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card px-1.5 text-xs text-foreground tabular-nums outline-none focus-visible:border-[var(--ws-primary)] focus-visible:ring-2 focus-visible:ring-focus-tint';
 
   return (
     <Popover open={open && !disabled} onOpenChange={handleOpenChange}>
       <div
         ref={shellRef}
         className={cn(
-          'relative inline-flex h-9 w-full items-center rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card transition-colors focus-within:border-[var(--ws-primary)] focus-within:ring-2 focus-within:ring-[var(--ws-primary)]/20 has-[>input:disabled]:cursor-not-allowed has-[>input:disabled]:bg-[var(--ws-surface-subtle)] has-[>input:disabled]:opacity-70',
-          open && !disabled && 'border-[var(--ws-primary)] ring-2 ring-[var(--ws-primary)]/20',
+          'relative inline-flex h-9 w-full items-center rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card transition-colors focus-within:border-[var(--ws-primary)] focus-within:ring-2 focus-within:ring-focus-tint has-[>input:disabled]:cursor-not-allowed has-[>input:disabled]:bg-[var(--ws-surface-subtle)] has-[>input:disabled]:opacity-70',
+          open && !disabled && 'border-[var(--ws-primary)] ring-2 ring-focus-tint',
           disabled && 'cursor-not-allowed bg-[var(--ws-surface-subtle)] opacity-70',
           className,
         )}
@@ -161,7 +161,7 @@ export function DateTimePicker({
               setOpen(false);
             }
           }}
-          className="h-full w-full min-w-0 bg-transparent pl-2.5 pr-8 text-[13px] text-foreground outline-none placeholder:text-muted-foreground/70 focus-visible:shadow-none tabular-nums"
+          className="h-full w-full min-w-0 bg-transparent pl-2.5 pr-8 text-[13px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:shadow-none tabular-nums"
         />
         <PopoverTrigger
           type="button"

@@ -9,11 +9,8 @@ import { requirePageActor } from '@/actions/session';
 export default async function ProjectsPage() {
   const actor = await requirePageActor();
   const [projects, admin] = await Promise.all([listProjectCards(actor), canAdministerWorkspace(actor)]);
-  const activeCount = projects.filter((p) => !p.archivedAt).length;
-  const archivedCount = projects.length - activeCount;
-
   return (
-    <div className="ws-page">
+    <div className="ws-page bg-[var(--ws-surface)]">
       <AppTopBar
         title="团队项目管理"
         actions={
@@ -43,31 +40,19 @@ export default async function ProjectsPage() {
       <main className="app-container">
         <div className="projects-header">
           <h1 className="projects-title">我的项目</h1>
-          <p className="projects-subtitle">
-            {projects.length > 0
-              ? archivedCount > 0
-                ? `共 ${activeCount} 个活跃项目、${archivedCount} 个已归档项目 · 选择项目进入工作台`
-                : `共 ${projects.length} 个可访问项目 · 选择项目进入工作台`
-              : '当前账号暂无已分配的项目'}
-          </p>
+          {admin && (
+            <Link href="/admin" className="text-[13px] text-primary hover:underline">
+              管理项目和成员
+            </Link>
+          )}
         </div>
 
         {projects.length > 0 ? (
           <ProjectsHome projects={projects} />
         ) : (
-          <div className="app-card projects-empty">
+          <div className="projects-empty">
             <p className="projects-empty-text">暂无项目。请联系管理员。</p>
           </div>
-        )}
-
-        {admin && (
-          <p className="projects-footnote">
-            如需新建项目或管理团队成员账户，请前往{' '}
-            <Link href="/admin" className="projects-footnote-link">
-              「工作区管理」
-            </Link>
-            。
-          </p>
         )}
       </main>
     </div>

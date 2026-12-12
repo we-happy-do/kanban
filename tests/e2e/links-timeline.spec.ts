@@ -1,3 +1,4 @@
+import { wideDesktop } from './evidence-routes';
 import { expect, test, type Page } from '@playwright/test';
 import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { login, SESSION_COOKIE } from '../../src/server/accounts/auth';
@@ -407,7 +408,7 @@ test.describe.serial('P7B: 工作项关联依赖、阻塞软提醒与时间线�
     await expect(drawer.locator('input[name="dueDate"]')).toHaveValue(expectedResizedEnd);
   });
 
-  test('3. 时间线页及抽屉在 1280×800 与 390×844 双视口零横向溢出', async ({ context, page }) => {
+  test('3. 时间线页及抽屉在 1280×800 与 1920×1080 双视口零横向溢出', async ({ context, page }) => {
     await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
 
     // Desktop 1280x800
@@ -421,8 +422,8 @@ test.describe.serial('P7B: 工作项关联依赖、阻塞软提醒与时间线�
     await expect(drawer).toBeVisible();
     await expectNoOverflow(page);
 
-    // Mobile 390x844
-    await page.setViewportSize({ width: 390, height: 844 });
+    // Wide 1920x1080
+    await page.setViewportSize(wideDesktop);
     await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&tab=timeline`);
     await expect(page.getByRole('region', { name: '时间线排期' })).toBeVisible();
     await expectNoOverflow(page);

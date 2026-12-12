@@ -193,7 +193,7 @@ export default async function StatsPage({
   };
 
   return (
-    <div className="ws-page">
+    <div className="ws-page bg-card">
       <ProjectHeader
         project={project}
         scope={scope}

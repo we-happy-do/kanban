@@ -39,10 +39,10 @@ export function ProjectDangerPanel({ project, workspaceAdmin }: ProjectDangerPan
   }
 
   return (
-    <section className="app-card border-rose-200/90">
-      <div className="app-card-header border-rose-200/80 bg-rose-50/50">
-        <h2 className="app-card-title text-rose-950">项目状态与危险操作</h2>
-        <span className="text-xs text-rose-700/80">影响整个项目的可见性或数据留存，请谨慎操作</span>
+    <section className="app-card border-danger-border">
+      <div className="app-card-header border-danger-border bg-danger-surface">
+        <h2 className="app-card-title text-destructive">项目状态与危险操作</h2>
+        <span className="text-xs text-destructive">影响整个项目的可见性或数据留存，请谨慎操作</span>
       </div>
       <div className="app-card-body flex flex-col gap-4">
         <div className="flex flex-col items-start gap-3 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-bg)] p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -78,10 +78,10 @@ export function ProjectDangerPanel({ project, workspaceAdmin }: ProjectDangerPan
         )}
 
         {workspaceAdmin && (
-          <div className="flex flex-col items-start gap-3 rounded-[var(--ws-radius-sm)] border border-rose-200 bg-rose-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col items-start gap-3 rounded-[var(--ws-radius-sm)] border border-danger-border bg-danger-surface p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0 flex-1">
-              <h3 className="m-0 text-sm font-semibold text-rose-800">永久删除项目</h3>
-              <p className="mt-1 mb-0 text-xs leading-relaxed text-rose-700">
+              <h3 className="m-0 text-sm font-semibold text-destructive">永久删除项目</h3>
+              <p className="mt-1 mb-0 text-xs leading-relaxed text-destructive">
                 物理清除该项目下的全部工作项、迭代、评论、自定义字段、变更历史、已保存视图与 AI
                 只读令牌，操作不可恢复。仅工作区管理员可执行。
               </p>

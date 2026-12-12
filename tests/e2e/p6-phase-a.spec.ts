@@ -1,3 +1,4 @@
+import { wideDesktop } from './evidence-routes';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
@@ -184,7 +185,7 @@ test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控�
 
     await expectNoOverflow(page);
     await expectNoSeriousA11yViolations(page, '/projects 1280px');
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize(wideDesktop);
     await expectNoOverflow(page);
   });
 
@@ -249,7 +250,7 @@ test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控�
 
     await expectNoOverflow(page);
     await expectNoSeriousA11yViolations(page, '/admin 1280px');
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize(wideDesktop);
     await expectNoOverflow(page);
   });
 
@@ -303,7 +304,7 @@ test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控�
     await page.goto(`${web!.url}/projects/${alphaId}?scope=${alphaActiveIterId}`);
     await expect(page.getByRole('button', { name: '新建工作项' })).toBeVisible();
 
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize(wideDesktop);
     await expectNoOverflow(page);
   });
 

@@ -29,7 +29,7 @@ export function ComboboxInput({ className, ...props }: ComboboxPrimitive.Input.P
     <ComboboxPrimitive.Input
       data-slot="combobox-input"
       className={cn(
-        'h-8 w-full rounded-sm border border-input bg-card px-2.5 text-[13px] text-foreground placeholder:text-muted-foreground outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/30 disabled:pointer-events-none disabled:opacity-50',
+        'h-8 w-full rounded-sm border border-input bg-card px-2.5 text-[13px] text-foreground placeholder:text-muted-foreground outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-focus-tint disabled:pointer-events-none disabled:opacity-50',
         className,
       )}
       {...props}

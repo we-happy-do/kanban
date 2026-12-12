@@ -125,9 +125,7 @@
 .work-table-scroll {
   overflow-x: auto;
   background: var(--ws-surface);
-  border: 1px solid var(--ws-border);
-  border-radius: var(--ws-radius-md);
-  box-shadow: var(--ws-shadow-sm);
+  border-block: 1px solid var(--ws-border);
 }
 
 .work-table {
@@ -191,7 +189,7 @@
   background: var(--ws-surface);
   box-shadow:
     1px 0 0 var(--ws-border),
-    4px 0 8px -4px rgba(15, 23, 42, 0.12);
+    4px 0 8px -4px var(--ws-shadow-dark);
 }
 
 .work-table thead th.work-table-pinned {
@@ -316,6 +314,15 @@
   white-space: nowrap;
 }
 
+[data-density]:not([data-density='compact']) .work-title-link {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
 .work-title-link:hover {
   color: var(--ws-primary);
   text-decoration: underline;
@@ -326,8 +333,6 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--ws-radius-sm);
@@ -336,7 +341,7 @@
   font-size: 13px;
   line-height: 1;
   cursor: pointer;
-  opacity: 0.45;
+  opacity: 0;
   transition:
     opacity 0.12s ease,
     background-color 0.12s ease,
@@ -344,6 +349,7 @@
     color 0.12s ease;
 }
 
+.work-table tbody tr:focus-within .work-title-edit-btn,
 .work-table tbody tr:hover .work-title-edit-btn,
 .work-title-edit-btn:hover,
 .work-title-edit-btn:focus-visible {
@@ -631,16 +637,17 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 4px;
-  padding: 6px 10px;
-  border: 1px dashed var(--ws-border-strong);
-  border-radius: var(--ws-radius-md);
-  background: var(--ws-surface-subtle);
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--ws-radius-sm);
   max-width: 100%;
 }
 
+.work-quick-create:hover {
+  background: var(--ws-surface-subtle);
+}
+
 .work-quick-create:focus-within {
-  border-style: solid;
   border-color: var(--ws-primary);
   background: var(--ws-surface);
 }

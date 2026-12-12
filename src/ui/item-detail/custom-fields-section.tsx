@@ -87,11 +87,16 @@ export function CustomFieldsSection({ baseId, fields, savedValues, drafts, disab
                 {field.name}
                 {field.required && <RequiredMark />}
               </span>
+              {field.required && (
+                <span className="sr-only" id={`${controlId}-required`}>
+                  必填，至少选择一项
+                </span>
+              )}
               <div
                 className="item-cf-multi"
                 role="group"
                 aria-labelledby={`${controlId}-label`}
-                aria-required={field.required || undefined}
+                aria-describedby={field.required ? `${controlId}-required` : undefined}
               >
                 {selectableOptions.length === 0 ? (
                   <span className="item-readonly-meta">暂无可用选项</span>

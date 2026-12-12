@@ -15,7 +15,7 @@ function PasswordInput({
   id: string;
   name: string;
   autoComplete: string;
-  placeholder: string;
+  placeholder?: string;
   minLength?: number;
   maxLength: number;
 }) {
@@ -62,27 +62,13 @@ export function SignInForm() {
         <label htmlFor={loginId} className="app-label">
           登录名
         </label>
-        <input
-          id={loginId}
-          name="login"
-          required
-          autoComplete="username"
-          maxLength={120}
-          placeholder="请输入登录名"
-          className="app-input"
-        />
+        <input id={loginId} name="login" required autoComplete="username" maxLength={120} className="app-input" />
       </div>
       <div className="app-field">
         <label htmlFor={passwordId} className="app-label">
           密码或临时凭据
         </label>
-        <PasswordInput
-          id={passwordId}
-          name="password"
-          autoComplete="current-password"
-          placeholder="请输入密码或临时凭据"
-          maxLength={256}
-        />
+        <PasswordInput id={passwordId} name="password" autoComplete="current-password" maxLength={256} />
       </div>
       {state.error && (
         <p role="alert" className="ws-alert app-auth-alert">
@@ -110,7 +96,7 @@ export function ChangePasswordForm() {
           id={passwordId}
           name="password"
           autoComplete="new-password"
-          placeholder="请输入至少 12 位新密码"
+          placeholder="至少 6 个字符"
           minLength={6}
           maxLength={256}
         />

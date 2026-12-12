@@ -204,13 +204,13 @@ export function DateRangePicker({
   }
 
   const inputShellClass = cn(
-    'relative inline-flex h-9 w-full items-center rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card transition-colors focus-within:border-[var(--ws-primary)] focus-within:ring-2 focus-within:ring-[var(--ws-primary)]/20 has-[>input:disabled]:cursor-not-allowed has-[>input:disabled]:bg-[var(--ws-surface-subtle)] has-[>input:disabled]:opacity-70',
-    open && !disabled && 'border-[var(--ws-primary)] ring-2 ring-[var(--ws-primary)]/20',
+    'relative inline-flex h-9 w-full items-center rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card transition-colors focus-within:border-[var(--ws-primary)] focus-within:ring-2 focus-within:ring-focus-tint has-[>input:disabled]:cursor-not-allowed has-[>input:disabled]:bg-[var(--ws-surface-subtle)] has-[>input:disabled]:opacity-70',
+    open && !disabled && 'border-[var(--ws-primary)] ring-2 ring-focus-tint',
     disabled && 'cursor-not-allowed bg-[var(--ws-surface-subtle)] opacity-70',
   );
 
   const inputClass =
-    'h-full w-full min-w-0 bg-transparent pl-2.5 pr-8 text-[13px] text-foreground outline-none placeholder:text-muted-foreground/70 focus-visible:shadow-none tabular-nums';
+    'h-full w-full min-w-0 bg-transparent pl-2.5 pr-8 text-[13px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:shadow-none tabular-nums';
 
   const triggerBtnClass =
     'absolute right-0.5 inline-flex size-7 cursor-pointer items-center justify-center rounded-[var(--ws-radius-sm)] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-primary)] focus-visible:shadow-none disabled:pointer-events-none disabled:opacity-40';
@@ -371,7 +371,7 @@ export function DateRangePicker({
             type="button"
             disabled={!pendingRange.startDate}
             onClick={handleApplyRange}
-            className="cursor-pointer rounded-[var(--ws-radius-sm)] bg-[var(--ws-primary)] px-3 py-1 text-xs font-medium text-white transition-colors hover:bg-[var(--ws-primary-hover)] disabled:pointer-events-none disabled:opacity-50"
+            className="cursor-pointer rounded-[var(--ws-radius-sm)] bg-[var(--ws-primary)] px-3 py-1 text-xs font-medium text-primary-foreground transition-colors hover:bg-[var(--ws-primary-hover)] disabled:pointer-events-none disabled:opacity-50"
           >
             应用
           </button>

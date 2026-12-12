@@ -125,13 +125,9 @@ export function TimelineToolbar({
   }
 
   return (
-    <div
-      role="toolbar"
-      aria-label="时间线工具栏"
-      className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-2"
-    >
+    <div role="toolbar" aria-label="时间线工具栏" className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-        <form onSubmit={submitSearch} className="inline-flex max-w-full items-center gap-1">
+        <form role="search" onSubmit={submitSearch} className="inline-flex max-w-full items-center gap-1">
           <span className="relative inline-flex max-w-full items-center">
             <Search
               size={14}
@@ -406,7 +402,7 @@ export function TimelineToolbar({
           <span>今天</span>
         </button>
 
-        <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-sm border border-border bg-card px-2.5 text-[13px] font-medium whitespace-nowrap text-foreground hover:border-[var(--ws-border-strong)] hover:bg-[var(--ws-surface-subtle)]">
+        <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-sm px-2.5 text-[13px] font-medium whitespace-nowrap text-foreground hover:border-[var(--ws-border-strong)] hover:bg-[var(--ws-surface-subtle)]">
           <input
             type="checkbox"
             checked={showConnectors}

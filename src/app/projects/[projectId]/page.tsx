@@ -259,7 +259,9 @@ export default async function ProjectPage({ params, searchParams }: Props) {
   };
   const drawerDetail = drawerDynamic ? { ...drawerDynamic, ...drawerSharedContext } : null;
   return (
-    <div className={activeTab === 'table' ? 'ws-page ws-page-fit md:flex md:h-dvh md:flex-col' : 'ws-page'}>
+    <div
+      className={activeTab === 'table' ? 'ws-page bg-card ws-page-fit md:flex md:h-dvh md:flex-col' : 'ws-page bg-card'}
+    >
       <ProjectHeader
         project={project}
         scope={scope}

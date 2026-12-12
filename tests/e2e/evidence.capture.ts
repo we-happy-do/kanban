@@ -2,11 +2,18 @@ import { mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { createAccount } from '../../src/server/accounts/admin';
 import { login, SESSION_COOKIE } from '../../src/server/accounts/auth';
 import { startTestWeb } from '../support/fixtures';
 import { seedScenario } from '../support/seed-scenarios';
 import { withTestDatabase } from '../support/setup-db';
-import { EVIDENCE_ROUTES, validateEvidenceRouteSlugs, type PageEvidence } from './evidence-routes';
+import {
+  desktop,
+  wideDesktop,
+  EVIDENCE_ROUTES,
+  validateEvidenceRouteSlugs,
+  type PageEvidence,
+} from './evidence-routes';
 
 export { EVIDENCE_ROUTES, type PageEvidence };
 
@@ -14,15 +21,15 @@ type RouteSpec = {
   slug: string;
   route: string;
   label: string;
-  authenticated: boolean;
+  authenticated: boolean | 'temporary';
   waitForReady: (page: Page) => Promise<void>;
   /** Optional interactive step executed after waitForReady to capture a non-default UI state. */
   prepare?: (page: Page) => Promise<void>;
 };
 
 const VIEWPORTS: ReadonlyArray<{ name: PageEvidence['viewport']; width: number; height: number }> = [
-  { name: '1920x1080', width: 1920, height: 1080 },
-  { name: '1280x800', width: 1280, height: 800 },
+  { name: '1920x1080', ...wideDesktop },
+  { name: '1280x800', ...desktop },
 ];
 
 const READY_TIMEOUT_MS = 45_000;
@@ -113,7 +120,7 @@ async function captureSingleRoute(
 
 /**
  * 在隔离 `kanban_test` 上初始化 `complex-workspace` 场景并采集核心路由双视口截图与 WCAG 2 A/AA 审计证据。
- * 未传 `options.slugs` 时默认采集全部 9 条路由（向后兼容）。
+ * 未传 `options.slugs` 时默认采集全部页面和交互状态。
  */
 export async function captureVisualEvidence(
   outDir: string,
@@ -248,6 +255,75 @@ export async function captureVisualEvidence(
           await page.locator('[data-conflict="true"]').first().waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
         },
       },
+      {
+        slug: '10-changes',
+        route: `/projects/${seeded.projectId}/changes?scope=${seeded.activeIterationId}`,
+        label: '变更记录',
+        authenticated: true,
+        waitForReady: async (page) => {
+          await page.locator('.report-changes-form').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+        },
+      },
+      {
+        slug: '11-item',
+        route: `/projects/${seeded.projectId}/items/${seeded.parentItemId}`,
+        label: '工作项独立详情',
+        authenticated: true,
+        waitForReady: async (page) => {
+          await page.locator('.item-detail-grid').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+        },
+      },
+      {
+        slug: '12-settings',
+        route: `/projects/${seeded.projectId}/settings`,
+        label: '项目设置',
+        authenticated: true,
+        waitForReady: async (page) => {
+          await page.locator('#settings-iterations').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+        },
+      },
+      {
+        slug: '13-tokens',
+        route: `/projects/${seeded.projectId}/settings/tokens`,
+        label: '只读令牌',
+        authenticated: true,
+        waitForReady: async (page) => {
+          await page.locator('.mgmt-tokens-issue-card').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+        },
+      },
+      {
+        slug: '14-admin',
+        route: '/admin',
+        label: '工作区管理',
+        authenticated: true,
+        waitForReady: async (page) => {
+          await page.locator('.mgmt-stack').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+        },
+      },
+      {
+        slug: '15-create',
+        route: `/projects/${seeded.projectId}?scope=${seeded.activeIterationId}`,
+        label: '新建工作项',
+        authenticated: true,
+        waitForReady: async (page) => {
+          await page.locator('.work-table-scroll').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+        },
+        prepare: async (page) => {
+          await page.getByRole('button', { name: '新建工作项', exact: true }).click();
+          await page.getByRole('dialog', { name: '新建工作项' }).waitFor();
+        },
+      },
+      {
+        slug: '16-password',
+        route: '/change-password',
+        label: '首次更换密码',
+        authenticated: 'temporary',
+        waitForReady: async (page) => {
+          await page
+            .locator('.app-auth-card input[autocomplete="new-password"]')
+            .waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+        },
+      },
     ];
 
     const targetSpecs =
@@ -261,13 +337,22 @@ export async function captureVisualEvidence(
     const evidence: PageEvidence[] = [];
 
     for (const spec of targetSpecs) {
+      let session = adminSession;
+      if (spec.authenticated === 'temporary') {
+        const name = 'evidence_first_login';
+        const account = await createAccount(
+          { kind: 'user', userId: adminSession.userId },
+          { login: name, displayName: '首次登录成员' },
+        );
+        session = await login(name, account.credential);
+      }
       for (const viewport of VIEWPORTS) {
         const context = await browser.newContext({
           viewport: { width: viewport.width, height: viewport.height },
         });
         try {
           if (spec.authenticated) {
-            await context.addCookies([{ name: SESSION_COOKIE, value: adminSession.secret, url: web.url }]);
+            await context.addCookies([{ name: SESSION_COOKIE, value: session.secret, url: web.url }]);
           }
           const result = await captureSingleRoute(context, web.url, spec, viewport.name, screenshotsDir);
           evidence.push(result);

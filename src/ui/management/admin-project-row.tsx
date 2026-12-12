@@ -147,7 +147,7 @@ export function AdminProjectRow({ project, administrators, supplementSlot }: Adm
                 </button>
                 <button
                   type="button"
-                  className="rounded border border-rose-200 bg-card px-1.5 py-0.5 text-[11px] text-rose-700 transition-colors hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-45"
+                  className="rounded border border-danger-border bg-card px-1.5 py-0.5 text-[11px] text-destructive transition-colors hover:bg-danger-surface disabled:cursor-not-allowed disabled:opacity-45"
                   aria-label={`将 ${admin.displayName} 移出项目`}
                   disabled={pending || protectLastAdmin}
                   title={disabledReason}

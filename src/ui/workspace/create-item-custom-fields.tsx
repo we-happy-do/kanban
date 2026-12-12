@@ -90,16 +90,21 @@ export function CreateItemCustomFields({ baseId, fields, values, disabled = fals
           if (field.fieldType === 'multi_select') {
             const currentArr = Array.isArray(values[field.id]) ? (values[field.id] as Id[]) : [];
             return (
-              <div key={field.id} className={`${fieldClass} col-span-full`}>
+              <div key={field.id} className={enabledOptions.length > 3 ? `${fieldClass} col-span-full` : fieldClass}>
                 <span id={`${controlId}-label`}>
                   {field.name}
                   {field.required && <RequiredMark />}
                 </span>
+                {field.required && (
+                  <span className="sr-only" id={`${controlId}-required`}>
+                    必填，至少选择一项
+                  </span>
+                )}
                 <div
-                  className="flex flex-wrap gap-1.5"
+                  className="flex min-h-9 flex-wrap items-center gap-2"
                   role="group"
                   aria-labelledby={`${controlId}-label`}
-                  aria-required={field.required || undefined}
+                  aria-describedby={field.required ? `${controlId}-required` : undefined}
                 >
                   {enabledOptions.length === 0 ? (
                     <span className="text-xs text-muted-foreground">暂无可用选项</span>
@@ -109,7 +114,7 @@ export function CreateItemCustomFields({ baseId, fields, values, disabled = fals
                       return (
                         <label
                           key={opt.id}
-                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--ws-border-strong)] bg-card px-2.5 py-1 text-xs font-medium text-foreground transition-colors has-[:checked]:border-[var(--ws-primary)] has-[:checked]:bg-[var(--ws-primary-soft)] has-[:checked]:text-[var(--ws-primary-hover)] has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60"
+                          className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 py-1 text-[13px] wrap-anywhere has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60"
                         >
                           <input
                             type="checkbox"

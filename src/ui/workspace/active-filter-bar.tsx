@@ -157,7 +157,7 @@ export function ActiveFilterBar({
       {pills.map((pill) => (
         <span
           key={pill.key}
-          className="inline-flex max-w-full items-center gap-1 overflow-hidden rounded-full border border-border bg-card px-2 py-0.5 text-xs text-foreground shadow-[var(--ws-shadow-xs)]"
+          className="inline-flex max-w-full items-center gap-1 overflow-hidden rounded-full border border-border bg-card px-2 py-0.5 text-xs text-foreground shadow-xs"
         >
           <span className="min-w-0 max-w-[9rem] truncate text-[var(--ws-text-muted)]">{pill.fieldLabel}:</span>
           {pill.dotColor && <CustomFieldDot color={pill.dotColor} />}

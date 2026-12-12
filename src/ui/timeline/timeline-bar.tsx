@@ -193,18 +193,18 @@ export function TimelineBar({
         onMouseEnter={() => onHoverItem(item.id)}
         onMouseLeave={() => onHoverItem(null)}
         className={cn(
-          'absolute z-[15] flex items-center rounded-t-[3px] border border-slate-500/45 bg-slate-500/18 text-[11px] font-medium text-[var(--ws-text-secondary)] select-none',
-          isHovered && 'border-[#2563eb] bg-[#2563eb]/15',
+          'absolute z-[15] flex items-center rounded-t-[3px] border border-input bg-muted text-[11px] font-medium text-[var(--ws-text-secondary)] select-none',
+          isHovered && 'border-primary bg-accent',
           isHighlighted && 'ring-2 ring-[var(--ws-primary)] ring-offset-1',
         )}
       >
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute -bottom-[5px] left-[-1px] h-0 w-0 border-t-[5px] border-r-[5px] border-t-slate-600/75 border-r-transparent"
+          className="pointer-events-none absolute -bottom-[5px] left-[-1px] h-0 w-0 border-t-[5px] border-r-[5px] border-t-muted-foreground border-r-transparent"
         />
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute right-[-1px] -bottom-[5px] h-0 w-0 border-t-[5px] border-l-[5px] border-t-slate-600/75 border-l-transparent"
+          className="pointer-events-none absolute right-[-1px] -bottom-[5px] h-0 w-0 border-t-[5px] border-l-[5px] border-t-muted-foreground border-l-transparent"
         />
         <button
           type="button"
@@ -213,10 +213,7 @@ export function TimelineBar({
           onClick={handleBodyClick}
           className="flex h-full w-full min-w-0 cursor-pointer items-center justify-between gap-1.5 overflow-hidden px-2 text-left"
         >
-          <span className="truncate">
-            {codeLabel}
-            {rect.width >= 110 ? ` ${item.title}` : ''}
-          </span>
+          <span className="truncate">{rect.width >= 110 ? item.title : `#${item.number}`}</span>
           {progressText && rect.width >= 68 && (
             <span className="shrink-0 text-[10px] font-semibold tabular-nums">{progressText}</span>
           )}
@@ -243,7 +240,7 @@ export function TimelineBar({
           isSingle
             ? 'rounded-full border-[1.5px] border-dashed border-[var(--ws-status-dot)]'
             : 'rounded-[5px] border border-[var(--ws-status-border)]',
-          isHovered && 'ring-1 ring-[#2563eb]',
+          isHovered && 'ring-1 ring-primary',
           isHighlighted && 'ring-2 ring-[var(--ws-primary)] ring-offset-1',
         )}
       >
@@ -252,7 +249,7 @@ export function TimelineBar({
             type="button"
             aria-label="调整开始日期"
             onPointerDown={(e) => startPointerDrag(e, 'resize-start')}
-            className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-ew-resize rounded-l-[inherit] bg-transparent opacity-0 transition-opacity hover:bg-black/20 focus-visible:opacity-100 group-hover/bar:opacity-100"
+            className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-ew-resize rounded-l-[inherit] bg-transparent opacity-0 transition-opacity hover:bg-[var(--ws-focus-tint)] focus-visible:opacity-100 group-hover/bar:opacity-100"
           />
         )}
         <div
@@ -271,16 +268,16 @@ export function TimelineBar({
         >
           <span className="flex min-w-0 items-center gap-1 overflow-hidden">
             {item.blockedByCount > 0 && (
-              <AlertTriangle size={12} strokeWidth={2} aria-hidden="true" className="shrink-0 text-amber-700" />
+              <AlertTriangle size={12} strokeWidth={2} aria-hidden="true" className="shrink-0 text-warning" />
             )}
             <span className="truncate">
-              {rect.width >= 52
-                ? `${codeLabel} ${item.title}`
+              {rect.width >= 88
+                ? item.title
                 : isSingle
                   ? bar.kind === 'single_start'
                     ? '始'
                     : '止'
-                  : codeLabel}
+                  : `#${item.number}`}
             </span>
           </span>
           {showMeta && (
@@ -296,7 +293,7 @@ export function TimelineBar({
             type="button"
             aria-label="调整截止日期"
             onPointerDown={(e) => startPointerDrag(e, 'resize-end')}
-            className="absolute inset-y-0 right-0 z-10 w-1.5 cursor-ew-resize rounded-r-[inherit] bg-transparent opacity-0 transition-opacity hover:bg-black/20 focus-visible:opacity-100 group-hover/bar:opacity-100"
+            className="absolute inset-y-0 right-0 z-10 w-1.5 cursor-ew-resize rounded-r-[inherit] bg-transparent opacity-0 transition-opacity hover:bg-[var(--ws-focus-tint)] focus-visible:opacity-100 group-hover/bar:opacity-100"
           />
         )}
       </div>

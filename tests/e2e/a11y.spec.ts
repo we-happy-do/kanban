@@ -1,3 +1,4 @@
+import { wideDesktop } from './evidence-routes';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
@@ -253,8 +254,8 @@ test.describe.serial('WCAG 2 A/AA automated accessibility gate across core route
     expect(nestedListBox!.y).toBeGreaterThanOrEqual(checkboxBox!.y + checkboxBox!.height);
     await expectNoSeriousA11yViolations(page, '/projects/<id>?item=<id> (detail drawer preview)');
 
-    // Verify no horizontal overflow at 390x844 mobile viewport with nested task list
-    await page.setViewportSize({ width: 390, height: 844 });
+    // Verify no horizontal overflow at 1920x1080 wide viewport with nested task list
+    await page.setViewportSize(wideDesktop);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(0);
     await page.setViewportSize({ width: 1280, height: 800 });

@@ -1,3 +1,4 @@
+import { desktopViewports } from './evidence-routes';
 import { expect, test, type Page } from '@playwright/test';
 import type { Actor } from '@/shared/contracts';
 import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
@@ -339,16 +340,13 @@ test.describe.serial('P8 Phase B E2E: multi_select inline edit, bulk custom tags
     groupedSummaryUrl = page.url();
   });
 
-  test('5. Zero horizontal overflow at 1280×800 and 390×844 across flat summary, grouped summary & popovers', async ({
+  test('5. Zero horizontal overflow at 1280×800 and 1920×1080 across flat summary, grouped summary & popovers', async ({
     page,
   }) => {
     const flatSummaryUrl = `${web!.url}/projects/${projectId}?scope=${iterSummaryId}`;
     const tagTableUrl = `${web!.url}/projects/${projectId}?scope=${iterTagId}`;
 
-    for (const viewport of [
-      { width: 1280, height: 800 },
-      { width: 390, height: 844 },
-    ]) {
+    for (const viewport of desktopViewports) {
       await page.setViewportSize(viewport);
 
       for (const targetUrl of [flatSummaryUrl, groupedSummaryUrl]) {

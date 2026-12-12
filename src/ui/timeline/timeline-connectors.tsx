@@ -42,7 +42,11 @@ export function TimelineConnectors({
           hoveredEdgeId === connector.id ||
           hoveredItemId === connector.sourceId ||
           hoveredItemId === connector.targetId;
-        const stroke = connector.conflict ? '#e11d48' : isHighlighted ? '#2563eb' : '#94a3b8';
+        const stroke = connector.conflict
+          ? 'var(--ws-rose-dot)'
+          : isHighlighted
+            ? 'var(--ws-primary)'
+            : 'var(--ws-slate-dot)';
         const strokeWidth = connector.conflict ? (isHighlighted ? 2.5 : 2) : isHighlighted ? 2 : 1.5;
         const sourceLabel = `${projectCode}-${connector.sourceNumber}`;
         const targetLabel = `${projectCode}-${connector.targetNumber}`;

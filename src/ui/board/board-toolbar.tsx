@@ -171,7 +171,7 @@ export function BoardToolbar({
     <>
       <div className="board-toolbar" role="toolbar" aria-label="看板工具栏">
         <div className="board-toolbar-left">
-          <form onSubmit={submitSearch} className="board-search-form">
+          <form role="search" onSubmit={submitSearch} className="board-search-form">
             <span className="relative inline-flex max-w-full items-center">
               <Search
                 size={14}

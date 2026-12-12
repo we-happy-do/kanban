@@ -1,5 +1,6 @@
 'use client';
 
+import { palette } from '../palette';
 import { Download } from 'lucide-react';
 import { memo, useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { echarts, type ECElementEvent, type ECharts, type EChartsCoreOption } from './echarts-setup';
@@ -55,7 +56,7 @@ export const EChart = memo(function EChart({
       const dataUrl = chart.getDataURL({
         type: 'png',
         pixelRatio: 2,
-        backgroundColor: '#ffffff',
+        backgroundColor: palette.surface,
       });
       const isSvg = dataUrl.startsWith('data:image/svg+xml');
       const link = document.createElement('a');

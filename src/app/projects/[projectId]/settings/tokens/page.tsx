@@ -20,9 +20,9 @@ export default async function TokensPage({ params }: { params: Promise<{ project
   const projectArchived = Boolean(project.archivedAt);
 
   return (
-    <div className="ws-page">
+    <div className="ws-page bg-card">
       <header className="app-subbar sticky top-0 z-40">
-        <div className="app-subbar-inner">
+        <div className="app-subbar-inner max-w-[1080px]">
           <div className="app-subbar-left">
             <Link href={`/projects/${projectId}/settings`} className="app-subbar-back">
               ← 返回项目设置

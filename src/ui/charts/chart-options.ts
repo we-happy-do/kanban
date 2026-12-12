@@ -1,3 +1,6 @@
+import type { ItemType } from '@/shared/contracts';
+import { PROJECT_PALETTE } from './project-colors';
+import { accents, palette, type AccentColor } from '../palette';
 import type {
   AnalyticsMemberRow,
   AnalyticsUnit,
@@ -12,32 +15,21 @@ import { formatWorkloadEndLabel, wrapWorkloadStackedResponsive } from './workloa
 export { formatWorkloadEndLabel } from './workload-chart-media';
 
 export const CHART_COLORS = {
-  primary: '#2563eb',
-  completed: '#10b981',
-  started: '#3b82f6',
-  unstarted: '#94a3b8',
-  danger: '#e11d48',
-  overdue: '#f59e0b',
-  border: '#e2e5ec',
-  gridLine: '#eef2f6',
-  text: '#111827',
-  textSecondary: '#4b5563',
-  textMuted: '#6b7280',
-  surface: '#ffffff',
-  highlightBand: 'rgba(37, 99, 235, 0.08)',
-  placeholder: '#e2e5ec',
+  primary: palette.primary,
+  completed: accents.emerald.dot,
+  started: accents.blue.dot,
+  unstarted: accents.slate.dot,
+  danger: accents.rose.dot,
+  high: accents.orange.dot,
+  border: palette.border,
+  gridLine: palette['surface-hover'],
+  text: palette.text,
+  textSecondary: palette['text-secondary'],
+  textMuted: palette['text-muted'],
+  surface: palette.surface,
+  highlightBand: palette['chart-highlight'],
+  placeholder: palette.border,
 } as const;
-
-export const PROJECT_PALETTE = [
-  '#2563eb',
-  '#10b981',
-  '#f59e0b',
-  '#8b5cf6',
-  '#ec4899',
-  '#06b6d4',
-  '#ea580c',
-  '#4f46e5',
-] as const;
 
 const CHART_FONT =
   "'Inter Variable', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Segoe UI', 'HarmonyOS Sans SC', sans-serif";
@@ -157,7 +149,7 @@ export function buildBurndownOption(params: {
         showSymbol: points.length <= 21,
         itemStyle: { color: CHART_COLORS.primary },
         lineStyle: { color: CHART_COLORS.primary, width: 2.5 },
-        areaStyle: { color: 'rgba(37, 99, 235, 0.06)' },
+        areaStyle: { color: palette['chart-highlight'] },
         ...(highlight
           ? {
               markArea: {
@@ -255,7 +247,7 @@ export function buildBurnupOption(params: {
         showSymbol: points.length <= 21,
         itemStyle: { color: CHART_COLORS.completed },
         lineStyle: { color: CHART_COLORS.completed, width: 2.5 },
-        areaStyle: { color: 'rgba(16, 185, 129, 0.08)' },
+        areaStyle: { color: palette['chart-completed'] },
         ...(highlight
           ? {
               markArea: {
@@ -357,7 +349,7 @@ export function buildDailyTrendOption(params: {
   };
 }
 
-export const STATUS_SLICE_COLORS: Record<StatusBreakdownSlice['key'], string> = {
+export const STATUS_SLICE_COLORS: Record<StatusBreakdownSlice['key'], AccentColor> = {
   completed: CHART_COLORS.completed,
   started: CHART_COLORS.started,
   unstarted: CHART_COLORS.unstarted,
@@ -420,13 +412,14 @@ export function buildStatusDonutOption(params: {
   };
 }
 
-export const BREAKDOWN_SLICE_COLORS: Record<string, string> = {
-  requirement: CHART_COLORS.primary,
-  task: CHART_COLORS.completed,
+export const BREAKDOWN_SLICE_COLORS: Record<ItemType, AccentColor> &
+  Record<string, AccentColor | typeof accents.slate.fg> = {
+  requirement: accents.violet.dot,
+  task: accents.slate.dot,
   defect: CHART_COLORS.danger,
   urgent: CHART_COLORS.danger,
-  high: CHART_COLORS.overdue,
-  normal: CHART_COLORS.started,
+  high: CHART_COLORS.high,
+  normal: accents.slate.fg,
   low: CHART_COLORS.unstarted,
 };
 
@@ -614,9 +607,9 @@ export function buildMemberStackedBarOption(params: {
                   show: true,
                   position: 'start',
                   formatter: `${formatDaysValue(benchmarkCapacityDays)} 天基准`,
-                  color: CHART_COLORS.danger,
-                  backgroundColor: '#fef2f2',
-                  borderColor: '#fecaca',
+                  color: palette['danger-fg'],
+                  backgroundColor: palette['danger-bg'],
+                  borderColor: palette['danger-border'],
                   borderWidth: 1,
                   borderRadius: 4,
                   padding: [2, 6],
@@ -651,7 +644,7 @@ export type WorkloadChartProject = {
   id: string;
   code: string;
   name: string;
-  color?: string;
+  color?: AccentColor;
 };
 
 export function buildProjectStackedWorkloadOption(params: {
@@ -687,9 +680,9 @@ export function buildProjectStackedWorkloadOption(params: {
           show: true,
           position: 'start' as const,
           formatter: `${formatDaysValue(companyStandardDays)} 天标准线`,
-          color: CHART_COLORS.danger,
-          backgroundColor: '#fef2f2',
-          borderColor: '#fecaca',
+          color: palette['danger-fg'],
+          backgroundColor: palette['danger-bg'],
+          borderColor: palette['danger-border'],
           borderWidth: 1,
           borderRadius: 4,
           padding: [2, 6],
@@ -732,7 +725,7 @@ export function buildProjectStackedWorkloadOption(params: {
         position: 'right' as const,
         distance: 8,
         formatter: formatWorkloadEndLabel(m),
-        color: m.status === 'overloaded' ? CHART_COLORS.danger : CHART_COLORS.textSecondary,
+        color: m.status === 'overloaded' ? palette['danger-fg'] : CHART_COLORS.textSecondary,
         fontWeight: m.status === 'overloaded' ? 600 : 500,
         fontSize: 11,
       },
@@ -830,7 +823,7 @@ export type WorkloadDonutSlice = {
   label: string;
   days: number;
   share: number;
-  color: string;
+  color: AccentColor;
 };
 
 export function buildWorkloadDonutOption(params: {

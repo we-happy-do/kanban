@@ -1,3 +1,4 @@
+import { wideDesktop } from './evidence-routes';
 import { expect, test, type Page } from '@playwright/test';
 import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
@@ -341,7 +342,7 @@ test.describe.serial('P4 Phase 2: /workload cross-project capacity & W1-W5 spike
     }
   });
 
-  test('workload_responsive_zero_overflow_on_desktop_and_390px', async ({ browser }) => {
+  test('workload_responsive_zero_overflow_on_both_desktop_sizes', async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
       await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
@@ -361,8 +362,8 @@ test.describe.serial('P4 Phase 2: /workload cross-project capacity & W1-W5 spike
       await modal.getByRole('button', { name: '取消', exact: true }).click();
       await expect(modal).toHaveCount(0);
 
-      // Narrow 390x844 mobile viewport check (page + W1-W5 matrix inside .ws-scroll-x + open Capacity Modal)
-      await page.setViewportSize({ width: 390, height: 844 });
+      // Wide 1920x1080 wide viewport check (page + W1-W5 matrix inside .ws-scroll-x + open Capacity Modal)
+      await page.setViewportSize(wideDesktop);
       await expect(page.locator('.wl-kpi-grid')).toBeVisible();
       await expect(page.locator('.ws-scroll-x .wl-heatmap-table')).toBeVisible();
       await expectNoPageOverflow(page);

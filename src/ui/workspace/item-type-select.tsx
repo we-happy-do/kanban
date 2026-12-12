@@ -1,5 +1,6 @@
 'use client';
 
+import { itemTypeDotClass } from './status-colors';
 import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
@@ -8,12 +9,6 @@ import type { ItemType } from '@/shared/contracts';
 import { typeLabels } from '@/ui/table/config';
 
 const itemTypeOrder: readonly ItemType[] = ['task', 'requirement', 'defect'];
-
-const itemTypeDotClass: Record<ItemType, string> = {
-  task: 'bg-blue-500',
-  requirement: 'bg-violet-500',
-  defect: 'bg-rose-500',
-};
 
 export type ItemTypeSelectProps = {
   value: ItemType | '';

@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 import type { ProjectMember } from '@/server/projects/access';
 import type { Id, ItemType, Priority, Scope } from '@/shared/contracts';
 import type { Status } from '@/shared/work-item-types';
+import { itemTypeDotClass, priorityDotClass } from '../workspace/status-colors';
 import { resolveStatusColor } from '../workspace/status-colors';
 import { priorityLabels, typeLabels } from './config';
 import type { InactiveCurrentStatus, MoveScopeTarget } from './row-context-menu-model';
@@ -21,18 +22,6 @@ import type { InactiveCurrentStatus, MoveScopeTarget } from './row-context-menu-
 export const UNASSIGNED_MENU_VALUE = '__unassigned__';
 const priorityOrder: readonly Priority[] = ['low', 'normal', 'high', 'urgent'];
 const itemTypeOrder: readonly ItemType[] = ['task', 'requirement', 'defect'];
-const priorityDotClass: Record<Priority, string> = {
-  low: 'bg-slate-400',
-  normal: 'bg-sky-500',
-  high: 'bg-orange-500',
-  urgent: 'bg-rose-600',
-};
-const itemTypeDotClass: Record<ItemType, string> = {
-  task: 'bg-blue-500',
-  requirement: 'bg-violet-500',
-  defect: 'bg-rose-500',
-};
-
 /** Renders the status radio submenu shared by single-row and bulk context menus. */
 export function StatusSubmenu({
   label,

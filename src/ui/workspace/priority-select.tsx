@@ -1,5 +1,6 @@
 'use client';
 
+import { priorityDotClass } from './status-colors';
 import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
@@ -8,13 +9,6 @@ import type { Priority } from '@/shared/contracts';
 import { priorityLabels } from '@/ui/table/config';
 
 const priorityOrder: readonly Priority[] = ['low', 'normal', 'high', 'urgent'];
-
-const priorityDotClass: Record<Priority, string> = {
-  low: 'bg-slate-400',
-  normal: 'bg-sky-500',
-  high: 'bg-orange-500',
-  urgent: 'bg-rose-600',
-};
 
 export type PrioritySelectProps = {
   value: Priority | '';

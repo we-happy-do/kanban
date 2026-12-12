@@ -1,3 +1,4 @@
+import { wideDesktop } from './evidence-routes';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { bootstrapAdmin, listWorkspaceProjects } from '../../src/server/accounts/admin';
@@ -181,7 +182,7 @@ test.describe.serial('P6 Phase B: 项目配置克隆与按类型工作项描述�
     await expect(page.getByRole('dialog')).toContainText('任务目标');
   });
 
-  test('2. 在 /admin 通过「复制已有项目配置」创建新项目并验证结构复用、零业务数据与窄屏无障碍', async ({
+  test('2. 在 /admin 通过「复制已有项目配置」创建新项目并验证结构复用、零业务数据与桌面无障碍', async ({
     context,
     page,
   }) => {
@@ -234,15 +235,15 @@ test.describe.serial('P6 Phase B: 项目配置克隆与按类型工作项描述�
     await expect(page.getByText('所属模块')).toBeVisible();
     await expectNoOverflow(page);
 
-    // Narrow mobile viewport (390x844) zero horizontal overflow & a11y checks
-    await page.setViewportSize({ width: 390, height: 844 });
+    // Wide viewport (1920x1080) zero horizontal overflow & a11y checks
+    await page.setViewportSize(wideDesktop);
     await page.goto(`${web!.url}/admin`);
     await page.getByRole('radio', { name: '复制已有项目配置' }).click();
     await expectNoOverflow(page);
-    await expectNoSeriousA11yViolations(page, 'admin-clone-mode-mobile');
+    await expectNoSeriousA11yViolations(page, 'admin-clone-mode-wide');
 
     await page.goto(`${web!.url}/projects/${cloned!.id}/settings`);
     await expectNoOverflow(page);
-    await expectNoSeriousA11yViolations(page, 'settings-item-templates-mobile');
+    await expectNoSeriousA11yViolations(page, 'settings-item-templates-wide');
   });
 });

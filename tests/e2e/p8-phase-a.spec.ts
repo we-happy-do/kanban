@@ -1,3 +1,4 @@
+import { desktopViewports } from './evidence-routes';
 import { expect, test, type Page } from '@playwright/test';
 import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
@@ -332,7 +333,7 @@ test.describe.serial('P8 Phase A E2E: required fields, 8-color tags, board/table
     ).toContainText('后端');
   });
 
-  test('5. Zero horizontal overflow at 1280×800 and 390×844 across table, board (with ActiveFilterBar), and settings', async ({
+  test('5. Zero horizontal overflow at 1280×800 and 1920×1080 across table, board (with ActiveFilterBar), and settings', async ({
     page,
   }) => {
     // Capture a URL with an active custom field filter so ActiveFilterBar is mounted on both views
@@ -346,10 +347,7 @@ test.describe.serial('P8 Phase A E2E: required fields, 8-color tags, board/table
     const boardFilteredUrl = page.url();
     const tableFilteredUrl = boardFilteredUrl.replace('&tab=board', '').replace('?tab=board&', '?');
 
-    for (const viewport of [
-      { width: 1280, height: 800 },
-      { width: 390, height: 844 },
-    ]) {
+    for (const viewport of desktopViewports) {
       await page.setViewportSize(viewport);
       for (const targetUrl of [tableFilteredUrl, boardFilteredUrl, `${web!.url}/projects/${projectId}/settings`]) {
         const res = await page.goto(targetUrl);

@@ -179,7 +179,7 @@ describe('timeline UI components & optimistic schedule rollback (Review Focus #5
     expect(editableHtml).toContain('aria-label="调整开始日期"');
     expect(editableHtml).toContain('aria-label="调整截止日期"');
     expect(editableHtml).toContain('data-connector-id="edge-1" data-conflict="true"');
-    expect(editableHtml).toContain('stroke="#e11d48"');
+    expect(editableHtml).toContain('stroke="var(--ws-rose-dot)"');
     expect(editableHtml).toContain('DEV-2 阻塞 DEV-3（排期倒挂：前置截止 12-06，后置计划 12-04 开始）');
     expect(editableHtml).toContain(`当前范围超过 ${TIMELINE_MAX_ITEMS} 项（共 ${TIMELINE_MAX_ITEMS + 2} 项）`);
     expect(editableHtml).toContain('未排期工作项（1）');
@@ -332,10 +332,10 @@ describe('timeline UI components & optimistic schedule rollback (Review Focus #5
       }),
     );
     expect(connectorMarkup).toContain('data-conflict="false"');
-    expect(connectorMarkup).toContain('stroke="#94a3b8"');
+    expect(connectorMarkup).toContain('stroke="var(--ws-slate-dot)"');
   });
 
-  it('renders TimelineGrid sticky column classes with responsive 150px/260px widths', () => {
+  it('renders TimelineGrid sticky column classes with a bounded desktop width', () => {
     const item = makeItem({ id: 'g1', number: 1, startDate: '2026-12-01', dueDate: '2026-12-03' });
     const viewport = resolveTimelineRange([item], undefined, '2026-12-02', 'day');
     const { rows } = buildTimelineRows([item], 'hierarchy', new Set());
@@ -363,7 +363,7 @@ describe('timeline UI components & optimistic schedule rollback (Review Focus #5
         onCommitSchedule: vi.fn(),
       }),
     );
-    expect(html).toContain('w-[150px] shrink-0 border-r border-border bg-card sm:w-[260px]');
+    expect(html).toContain('w-[150px] shrink-0 border-r border-border bg-card sm:w-[clamp(310px,25vw,420px)]');
     expect(html).toContain('sticky top-0 z-20');
     expect(html).toContain('overflow-auto');
   });

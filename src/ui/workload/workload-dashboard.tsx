@@ -20,9 +20,9 @@ import {
   buildProjectStackedWorkloadOption,
   buildWorkloadDonutOption,
   formatDaysValue,
-  PROJECT_PALETTE,
   type WorkloadChartProject,
 } from '@/ui/charts/chart-options';
+import { PROJECT_PALETTE, projectChartColors } from '@/ui/charts/project-colors';
 import { EChart, type EChartDatumClick } from '@/ui/charts/echart';
 import { formatItemDateRange, formatShortWeekRange, stepIsoDate, stepIsoMonth } from '@/ui/date/date-utils';
 import { ItemDetailDrawer } from '@/ui/item-detail/item-detail-drawer';
@@ -203,13 +203,7 @@ export function WorkloadDashboard({
     [queryState, setWorkloadQuery],
   );
 
-  const projectColorMap = useMemo(() => {
-    const map = new Map<Id, string>();
-    workload.visibleProjects.forEach((p, idx) => {
-      map.set(p.id, PROJECT_PALETTE[idx % PROJECT_PALETTE.length]!);
-    });
-    return map;
-  }, [workload.visibleProjects]);
+  const projectColorMap = useMemo(() => projectChartColors(workload.visibleProjects), [workload.visibleProjects]);
 
   const chartProjects: WorkloadChartProject[] = useMemo(
     () =>
@@ -626,8 +620,8 @@ export function WorkloadDashboard({
       ) : (
         <>
           {/* 4 KPI Cards */}
-          <section className="wl-kpi-grid" aria-label="团队人力关键指标">
-            <article className="app-card wl-kpi-card">
+          <section className="app-card divide-x divide-border wl-kpi-grid" aria-label="团队人力关键指标">
+            <article className="wl-kpi-card">
               <div className="wl-kpi-top">
                 <span className="wl-kpi-label">团队总可用人天</span>
               </div>
@@ -638,7 +632,7 @@ export function WorkloadDashboard({
               </div>
             </article>
 
-            <article className="app-card wl-kpi-card">
+            <article className="wl-kpi-card">
               <div className="wl-kpi-top">
                 <span className="wl-kpi-label">当期已排总人天</span>
               </div>
@@ -649,7 +643,7 @@ export function WorkloadDashboard({
               </div>
             </article>
 
-            <article className="app-card wl-kpi-card">
+            <article className="wl-kpi-card">
               <div className="wl-kpi-top">
                 <span className="wl-kpi-label">团队整体负载率</span>
                 <span className="wl-kpi-threshold">80%–100% 饱和 / &gt;100% 超标</span>
@@ -667,7 +661,7 @@ export function WorkloadDashboard({
 
             <button
               type="button"
-              className={`app-card wl-kpi-card wl-kpi-card-btn${
+              className={`wl-kpi-card wl-kpi-card-btn${
                 kpis.overloadedCount > 0 ? ' wl-kpi-card-danger' : ''
               }${workload.onlyOverloaded ? ' wl-kpi-card-active' : ''}`}
               aria-pressed={workload.onlyOverloaded}

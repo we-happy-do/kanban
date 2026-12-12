@@ -55,15 +55,15 @@ export function Calendar({
         day_button:
           'inline-flex size-8 cursor-pointer items-center justify-center rounded-[var(--ws-radius-sm)] text-[13px] font-normal text-foreground transition-colors hover:bg-muted focus-visible:rounded-[var(--ws-radius-sm)] focus-visible:outline-none focus-visible:shadow-[var(--ws-focus-ring)]',
         selected:
-          '[&:not(.rdp-range-middle)>button]:bg-[var(--ws-primary)] [&>button]:font-medium [&:not(.rdp-range-middle)>button]:text-white [&:not(.rdp-range-middle)>button]:hover:bg-[var(--ws-primary-hover)]',
+          '[&:not(.rdp-range-middle)>button]:bg-[var(--ws-primary)] [&>button]:font-medium [&:not(.rdp-range-middle)>button]:text-primary-foreground [&:not(.rdp-range-middle)>button]:hover:bg-[var(--ws-primary-hover)]',
         range_start:
-          'rounded-l-[var(--ws-radius-sm)] bg-[var(--ws-primary-soft)] [&>button]:bg-[var(--ws-primary)] [&>button]:font-medium [&>button]:text-white [&>button]:hover:bg-[var(--ws-primary-hover)]',
+          'rounded-l-[var(--ws-radius-sm)] bg-[var(--ws-primary-soft)] [&>button]:bg-[var(--ws-primary)] [&>button]:font-medium [&>button]:text-primary-foreground [&>button]:hover:bg-[var(--ws-primary-hover)]',
         range_end:
-          'rounded-r-[var(--ws-radius-sm)] bg-[var(--ws-primary-soft)] [&>button]:bg-[var(--ws-primary)] [&>button]:font-medium [&>button]:text-white [&>button]:hover:bg-[var(--ws-primary-hover)]',
+          'rounded-r-[var(--ws-radius-sm)] bg-[var(--ws-primary-soft)] [&>button]:bg-[var(--ws-primary)] [&>button]:font-medium [&>button]:text-primary-foreground [&>button]:hover:bg-[var(--ws-primary-hover)]',
         range_middle:
           'rdp-range-middle bg-[var(--ws-primary-soft)] [&>button]:rounded-none [&>button]:bg-transparent [&>button]:text-[var(--ws-primary-hover)]! [&>button]:hover:bg-[var(--ws-primary-soft)]',
         today:
-          '[&>button]:font-semibold [&>button]:text-[var(--ws-primary)] [&:not(.rdp-range-middle)>button]:ring-1 [&:not(.rdp-range-middle)>button]:ring-[var(--ws-primary)]/40 [&.rdp-range-middle>button]:rounded-[var(--ws-radius-sm)] [&.rdp-range-middle>button]:ring-1 [&.rdp-range-middle>button]:ring-inset [&.rdp-range-middle>button]:ring-[var(--ws-primary)]/45',
+          '[&>button]:font-semibold [&>button]:text-[var(--ws-primary)] [&:not(.rdp-range-middle)>button]:ring-1 [&:not(.rdp-range-middle)>button]:ring-focus-tint [&.rdp-range-middle>button]:rounded-[var(--ws-radius-sm)] [&.rdp-range-middle>button]:ring-1 [&.rdp-range-middle>button]:ring-inset [&.rdp-range-middle>button]:ring-focus-tint',
         outside: '[&>button]:text-muted-foreground',
         disabled: '[&>button]:pointer-events-none [&>button]:opacity-40',
         hidden: 'invisible',
