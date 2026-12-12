@@ -74,8 +74,7 @@ test('context menu performs high-frequency single-row actions on 1920x1080 witho
     await expect(menu).toContainText(`CTX-${item.number}`);
     await expect(row).toHaveAttribute('data-context-active', 'true');
     await clickSubmenuRadio(page, '修改状态', taskOnlyStatus.name);
-    await expect(page.getByRole('status').filter({ hasText: '已更新' }).last()).toBeVisible();
-    expect((await getItem(actor, p.id, item.id)).statusId).toBe(taskOnlyStatus.id);
+    await expect.poll(async () => (await getItem(actor, p.id, item.id)).statusId).toBe(taskOnlyStatus.id);
 
     // Change assignee via right-click menu
     await openRowContextMenu(row);

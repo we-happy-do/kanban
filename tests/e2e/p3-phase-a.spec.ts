@@ -641,8 +641,10 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       // Inline edit in table while drawer is closed, then reopen drawer to verify fresh state (no stale cache)
       const versionBeforeInline = (await getItem(adminActor, projectId, mineOverdueId)).version;
       await pickOption(targetRow, '优先级', '低', true);
-      await expect(page.getByRole('status')).toContainText('已更新');
       await expect(targetRow.getByRole('combobox', { name: '优先级', exact: true })).toContainText('低');
+      await expect
+        .poll(async () => (await getItem(adminActor, projectId, mineOverdueId)).version)
+        .toBe(versionBeforeInline + 1);
 
       await page.getByRole('link', { name: '外部并发修改标题' }).click();
       await page.waitForURL(new RegExp(`item=${mineOverdueId}`));

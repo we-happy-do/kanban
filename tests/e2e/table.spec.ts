@@ -104,11 +104,10 @@ test('three groups, reorder, pin, inline title edit, conflict, archive/restore a
     await expect(pinnedCell).toHaveCSS('position', 'sticky');
     await expect(pinnedCell).toHaveCSS('background-color', 'rgb(255, 255, 255)');
 
-    // Inline status change updates group and data-status-category
+    // Inline status change updates group and data-status-category silently (no edit toast)
     await pickOption(page.getByRole('row', { name: /排入迭代/ }), '状态', done.name, true);
-    await expect(page.getByRole('status').filter({ hasText: '已更新' }).last()).toBeVisible();
-    await page.getByRole('button', { name: '关闭提示' }).first().click();
     await expect(page.locator('[data-group-level="1"] > summary').filter({ hasText: '已完成' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: '已更新' })).toHaveCount(0);
     const updatedStatus = page
       .getByRole('row', { name: /排入迭代/ })
       .getByRole('combobox', { name: '状态', exact: true });
@@ -131,14 +130,14 @@ test('three groups, reorder, pin, inline title edit, conflict, archive/restore a
     await expect(page.getByRole('link', { name: '排入迭代' })).toBeVisible();
     expect(postsDuringCancel).toBe(0);
 
-    // Inline title edit: Enter submits and shows role="status"
+    // Inline title edit: Enter submits silently and updates row title
     await page.getByRole('button', { name: '编辑标题 BOARD-1' }).click();
     const editInput = page.getByLabel('标题输入 BOARD-1');
     await editInput.fill('排入迭代已改名');
     await editInput.press('Enter');
-    await expect(page.getByRole('status').filter({ hasText: '已更新' }).last()).toBeVisible();
     await expect(page.getByLabel('标题输入 BOARD-1')).toHaveCount(0);
     await expect(page.getByRole('link', { name: '排入迭代已改名' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: '已更新' })).toHaveCount(0);
 
     // Archive, enter archived view via 更多, verify banner and status category, restore and return
     await page

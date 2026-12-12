@@ -227,7 +227,9 @@ test('C2 自定义字段：配置、表格与抽屉编辑、筛选分组保存�
   const rowB = page.getByRole('row').filter({ has: page.getByRole('link', { name: '字段项乙', exact: true }) });
 
   await pickOption(rowA, `所属模块 ${project.code}-${itemA.number}`, formulaOpt.label, true);
-  await expect(page.getByRole('status').filter({ hasText: '已更新' })).toBeVisible();
+  await expect(
+    rowA.getByRole('combobox', { name: `所属模块 ${project.code}-${itemA.number}`, exact: true }),
+  ).toContainText(formulaOpt.label);
 
   const pointsInput = rowA.getByLabel(`故事点 ${project.code}-${itemA.number}`);
   await pointsInput.fill('8');
