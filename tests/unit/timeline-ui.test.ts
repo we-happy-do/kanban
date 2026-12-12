@@ -368,6 +368,42 @@ describe('timeline UI components & optimistic schedule rollback (Review Focus #5
     expect(html).toContain('overflow-auto');
   });
 
+  it('renders TimelineGrid empty state above weekend shading and marker lines (z-[15], below z-20 sticky header)', () => {
+    const viewport = resolveTimelineRange([], undefined, '2026-12-05', 'day');
+    const html = renderToStaticMarkup(
+      createElement(TimelineGrid, {
+        projectCode: 'DEV',
+        viewport,
+        rows: [],
+        rowHeights: { item: 40, groupHeader: 34 },
+        connectors: [],
+        showConnectors: true,
+        iteration: undefined,
+        readOnly: false,
+        pendingItemIds: new Set<string>(),
+        highlightedId: null,
+        hoveredItemId: null,
+        hoveredEdgeId: null,
+        scrollContainerRef: { current: null },
+        leftColumnRef: { current: null },
+        onHoverItem: vi.fn(),
+        onHoverEdge: vi.fn(),
+        onToggleCollapse: vi.fn(),
+        onOpenItem: vi.fn(),
+        onDragPreview: vi.fn(),
+        onCommitSchedule: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain('当前范围或筛选条件下暂无已排期工作项，可在下方「未排期工作项」一键排期。');
+    expect(html).toMatch(
+      /class="[^"]*\brelative\b[^"]*\bz-\[15\][^"]*"[^>]*>[\s\S]*当前范围或筛选条件下暂无已排期工作项/,
+    );
+    expect(html).toMatch(
+      /class="[^"]*\bsticky\b[^"]*\bbg-card\b[^"]*"[^>]*>当前范围或筛选条件下暂无已排期工作项，可在下方「未排期工作项」一键排期。/,
+    );
+  });
+
   it('uses z-[15] on TimelineBar (below z-20 sticky header) and disables drag/resize handles when isPending is true', () => {
     const explicitItem = makeItem({
       id: 'b-exp',
