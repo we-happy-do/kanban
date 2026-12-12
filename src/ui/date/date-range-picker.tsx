@@ -197,10 +197,13 @@ export function DateRangePicker({
   }
 
   function handleClear() {
-    setPendingRange({ startDate: '', endDate: '' });
+    const empty = { startDate: '', endDate: '' };
+    setPendingRange(empty);
     setStartDraft(null);
     setEndDraft(null);
-    onChange({ startDate: '', endDate: '' });
+    onChange(empty);
+    onApply?.(empty);
+    setOpen(false);
   }
 
   const inputShellClass = cn(
@@ -247,8 +250,13 @@ export function DateRangePicker({
                   event.preventDefault();
                   commitStartDraft();
                 } else if (event.key === 'Escape') {
-                  setStartDraft(null);
-                  setOpen(false);
+                  if (open || startDraft !== null) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    event.nativeEvent.stopImmediatePropagation();
+                    setStartDraft(null);
+                    setOpen(false);
+                  }
                 }
               }}
               className={inputClass}
@@ -294,8 +302,13 @@ export function DateRangePicker({
                   event.preventDefault();
                   commitEndDraft();
                 } else if (event.key === 'Escape') {
-                  setEndDraft(null);
-                  setOpen(false);
+                  if (open || endDraft !== null) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    event.nativeEvent.stopImmediatePropagation();
+                    setEndDraft(null);
+                    setOpen(false);
+                  }
                 }
               }}
               className={inputClass}

@@ -108,7 +108,7 @@ export function CustomFieldsSection({ baseId, fields, savedValues, drafts, disab
                         <input
                           type="checkbox"
                           checked={checked}
-                          disabled={disabled}
+                          disabled={disabled || (!opt.enabled && !checked)}
                           onChange={(event) => {
                             const isChecked = event.currentTarget.checked;
                             onDraftsChange((prev) => {

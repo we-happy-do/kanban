@@ -1,7 +1,7 @@
 'use client';
 
 import { ChevronDown } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import type { Id, StatusCategory, StatusColor } from '@/shared/contracts';
@@ -94,6 +94,7 @@ export function StatusSelect({
   className,
 }: StatusSelectProps) {
   const [activated, setActivated] = useState(false);
+  const lazyTriggerRef = useRef<HTMLButtonElement>(null);
   const useLazyButton = lazy && !activated;
 
   const options = useMemo(
@@ -139,6 +140,7 @@ export function StatusSelect({
       <>
         {name && <input type="hidden" name={name} value={value} />}
         <button
+          ref={lazyTriggerRef}
           type="button"
           id={id}
           role="combobox"
@@ -182,7 +184,15 @@ export function StatusSelect({
         disabled={disabled}
         required={required}
         onOpenChange={(open) => {
-          if (lazy && !open) setActivated(false);
+          if (lazy && !open) {
+            setActivated(false);
+            requestAnimationFrame(() => {
+              const active = document.activeElement;
+              if (!active || active === document.body || active === document.documentElement) {
+                lazyTriggerRef.current?.focus();
+              }
+            });
+          }
         }}
         onValueChange={(next) => {
           if (next === null) return;

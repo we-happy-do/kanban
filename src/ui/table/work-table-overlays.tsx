@@ -240,6 +240,7 @@ export function WorkTableOverlays({
             statuses={statuses}
             members={members}
             customFields={customFields}
+            requiredBuiltinFields={project.requiredBuiltinFields}
             pending={pending}
             initialField={bulkEditPreset?.field}
             initialType={bulkEditPreset?.type}

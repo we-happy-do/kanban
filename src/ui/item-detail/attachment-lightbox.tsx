@@ -50,14 +50,16 @@ function LightboxBody({ image, onClose }: { image: LightboxImage; onClose: () =>
           <span />
         )}
         <div className="flex shrink-0 items-center gap-2">
-          <a
-            href={`${image.src}?download=1`}
-            download={image.filename}
-            className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}
-          >
-            <Download className="size-3.5" aria-hidden="true" />
-            下载
-          </a>
+          {!failed && (
+            <a
+              href={`${image.src}?download=1`}
+              download={image.filename}
+              className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}
+            >
+              <Download className="size-3.5" aria-hidden="true" />
+              下载
+            </a>
+          )}
           <Button type="button" variant="outline" size="sm" onClick={onClose}>
             关闭
           </Button>

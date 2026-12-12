@@ -136,8 +136,13 @@ export function DatePicker({
                 commitDraft();
               }
             } else if (event.key === 'Escape') {
-              setDraftText(null);
-              setOpen(false);
+              if (open || draftText !== null) {
+                event.preventDefault();
+                event.stopPropagation();
+                event.nativeEvent.stopImmediatePropagation();
+                setDraftText(null);
+                setOpen(false);
+              }
             }
           }}
           className={cn(

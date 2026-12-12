@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useId, useState, useTransition, type FormEvent } from 'react';
 import type { ItemDetailPayload } from '@/actions/project';
 import type { Id, ItemType, Priority } from '@/shared/contracts';
+import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import { buildAttachmentUrl, type WorkItemAttachment } from '@/shared/attachments';
 import { isBlockedStatusTransition, type WorkItemLinkItem } from '@/shared/work-item-links';
 import type { BuiltinRequiredFieldKey, CustomFieldValue, WorkItem, WorkItemEditPatch } from '@/shared/work-item-types';
@@ -52,22 +53,23 @@ type Props = {
   mode: 'page' | 'drawer';
   initialDetail: ItemDetailPayload;
   initialError?: string | null;
+  itemTemplates?: ProjectItemTemplatesMap;
   saveAction: SaveItemAction;
   archiveAction: ArchiveItemAction;
   onItemChange?: (item: WorkItem) => void;
+  onDetailMutated?: () => void;
 };
 
-/**
- * Shared active/archived work item detail editor used by both the standalone item page
- * and the slide-over workspace drawer.
- */
+/** Shared active/archived work item detail editor for standalone page and slide-over drawer. */
 export function ItemDetailEditor({
   mode,
   initialDetail,
   initialError = null,
+  itemTemplates,
   saveAction,
   archiveAction,
   onItemChange,
+  onDetailMutated,
 }: Props) {
   const router = useRouter();
   const baseId = useId();
@@ -86,9 +88,10 @@ export function ItemDetailEditor({
     source: WorkItemAttachment[];
     items: WorkItemAttachment[];
   }>();
-  const [linksOverride, setLinksOverride] = useState<{
-    source: WorkItemLinkItem[];
-    items: WorkItemLinkItem[];
+  const [linksOverride, setLinksOverride] = useState<{ source: WorkItemLinkItem[]; items: WorkItemLinkItem[] }>();
+  const [commentCountOverride, setCommentCountOverride] = useState<{
+    source: ItemDetailPayload['comments'];
+    count: number;
   }>();
   const [deletedAttachmentUrls, setDeletedAttachmentUrls] = useState<ReadonlySet<string>>(() => new Set());
   const [previewImage, setPreviewImage] = useState<LightboxImage | null>(null);
@@ -137,31 +140,28 @@ export function ItemDetailEditor({
   }
   function replaceLinks(next: WorkItemLinkItem[]) {
     setLinksOverride({ source: initialDetail.links, items: next });
+    onDetailMutated?.();
+  }
+  function adjustCommentCount(delta: 1 | -1) {
+    setCommentCountOverride((cur) => ({
+      source: initialDetail.comments,
+      count: Math.max(0, (cur?.source === initialDetail.comments ? cur.count : initialDetail.comments.length) + delta),
+    }));
+    onDetailMutated?.();
   }
   function appendAttachment(attachment: WorkItemAttachment) {
     setAttachmentsOverride((current) => {
       const base = current?.source === initialDetail.attachments ? current.items : initialDetail.attachments;
-      return {
-        source: initialDetail.attachments,
-        items: mergeUploadedAttachment(base, attachment),
-      };
+      return { source: initialDetail.attachments, items: mergeUploadedAttachment(base, attachment) };
     });
   }
   function removeAttachment(attachmentId: Id) {
     setAttachmentsOverride((current) => {
       const base = current?.source === initialDetail.attachments ? current.items : initialDetail.attachments;
-      return {
-        source: initialDetail.attachments,
-        items: removeAttachmentById(base, attachmentId),
-      };
+      return { source: initialDetail.attachments, items: removeAttachmentById(base, attachmentId) };
     });
     const url = buildAttachmentUrl(project.id, attachmentId).toLowerCase();
-    setDeletedAttachmentUrls((current) => {
-      if (current.has(url)) return current;
-      const next = new Set(current);
-      next.add(url);
-      return next;
-    });
+    setDeletedAttachmentUrls((current) => (current.has(url) ? current : new Set(current).add(url)));
   }
   const stage = statuses.find((s) => s.id === item.statusId);
   const selected = selection?.version === item.version ? selection : { type: item.type, statusId: item.statusId };
@@ -398,7 +398,10 @@ export function ItemDetailEditor({
       : initialDetail.parent || links.length > 0
         ? String((initialDetail.parent ? 1 : 0) + links.length)
         : null,
-    activityCount: initialDetail.comments.length + initialDetail.activities.length,
+    activityCount:
+      (commentCountOverride?.source === initialDetail.comments
+        ? commentCountOverride.count
+        : initialDetail.comments.length) + initialDetail.activities.length,
   };
 
   const descriptionExtras = (
@@ -438,6 +441,7 @@ export function ItemDetailEditor({
           members={members}
           customFields={customFields}
           customFieldValues={savedCustomValues}
+          itemTemplates={itemTemplates}
           iterations={iterations}
           parent={initialDetail.parent}
           childrenItems={initialDetail.children}
@@ -448,6 +452,7 @@ export function ItemDetailEditor({
             setOverrideItem(next);
             onItemChange?.(next);
           }}
+          onHierarchyChange={onDetailMutated}
         />
         <LinksSection
           mode={mode}
@@ -471,6 +476,7 @@ export function ItemDetailEditor({
           readOnly={effectiveReadOnly}
           onAttachmentUploaded={appendAttachment}
           onPreviewImage={setPreviewImage}
+          onCommentCountDelta={adjustCommentCount}
         />
       </div>
     </>

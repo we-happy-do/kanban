@@ -14,6 +14,7 @@ import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList } 
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { ChildItemSummary, ParentCandidate } from '@/server/work-items/hierarchy';
 import type { Id, Scope } from '@/shared/contracts';
+import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import type {
   CustomFieldDef,
   CustomFieldValue,
@@ -41,12 +42,14 @@ type Props = {
   members: ProjectMember[];
   customFields: CustomFieldDef[];
   customFieldValues: Record<Id, CustomFieldValue>;
+  itemTemplates?: ProjectItemTemplatesMap;
   iterations: Iteration[];
   parent: ParentInfo;
   childrenItems: ChildItemSummary[];
   childProgress: ItemProgress | null;
   saveAction: SaveItemAction;
   onItemUpdated: (item: WorkItem) => void;
+  onHierarchyChange?: () => void;
   readOnly?: boolean;
 };
 
@@ -70,12 +73,14 @@ export function HierarchySection({
   members,
   customFields,
   customFieldValues,
+  itemTemplates,
   iterations,
   parent,
   childrenItems,
   childProgress,
   saveAction,
   onItemUpdated,
+  onHierarchyChange,
   readOnly: externalReadOnly = false,
 }: Props) {
   const headingId = useId();
@@ -193,6 +198,7 @@ export function HierarchySection({
         });
         closePicker();
         onItemUpdated(res.item);
+        onHierarchyChange?.();
         router.refresh();
       } catch {
         setError('关联父工作项失败，请重试。');
@@ -211,6 +217,7 @@ export function HierarchySection({
         }
         setParentOverride({ itemId: item.id, parentId: null, info: null });
         onItemUpdated(res.item);
+        onHierarchyChange?.();
         router.refresh();
       } catch {
         setError('解除父工作项关联失败，请重试。');
@@ -243,6 +250,7 @@ export function HierarchySection({
         }
         setUpdatedChildren({ previous: childrenItems, items: res.children });
         setChildTitle('');
+        onHierarchyChange?.();
         router.refresh();
       } catch {
         setError('创建子任务失败，请重试。');
@@ -393,7 +401,9 @@ export function HierarchySection({
         )}
 
         {readOnly ? (
-          <p className="item-collaboration-empty">已归档工作项不可添加子任务。</p>
+          <p className="item-collaboration-empty">
+            {project.archivedAt ? '所属项目已归档，当前不可添加子任务。' : '已归档工作项不可添加子任务。'}
+          </p>
         ) : item.parentId ? (
           <p className="item-collaboration-empty">当前工作项已是子工作项，仅支持两层层级，不可再添加子任务。</p>
         ) : (
@@ -429,6 +439,7 @@ export function HierarchySection({
               workflow={workflow}
               members={members}
               customFields={customFields}
+              itemTemplates={itemTemplates}
               createAction={createItemInline.bind(null, projectId, writableScope)}
               externalOpen={childPrefill !== null}
               onExternalOpenChange={(nextOpen) => {
@@ -437,6 +448,7 @@ export function HierarchySection({
               initialPrefill={childPrefill}
               onCreated={() => {
                 setChildTitle('');
+                onHierarchyChange?.();
                 void getItemDetailAction(projectId, item.id).then((res) => {
                   if (res.ok) {
                     setUpdatedChildren({ previous: childrenItems, items: res.data.children });

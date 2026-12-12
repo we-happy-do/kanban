@@ -114,7 +114,7 @@ const legendClass = 'px-1 text-xs font-semibold text-[var(--ws-text-secondary)]'
 const checkLabelClass = 'inline-flex cursor-pointer items-center gap-1.5 text-[13px] text-foreground';
 const selectClass = 'h-7.5 rounded-sm border border-input bg-card px-2 text-[13px] text-foreground';
 const bulkOverlayClass =
-  'absolute inset-0 flex min-w-0 flex-wrap content-center items-center justify-between gap-2 px-3 py-1 xl:flex-nowrap xl:gap-2.5 min-[1760px]:px-3.5';
+  'flex w-full min-w-0 flex-wrap items-center justify-between gap-2 px-3 py-1 xl:flex-nowrap xl:gap-2.5 min-[1760px]:px-3.5';
 const filterBodyClass =
   'flex max-h-[calc(min(var(--available-height,100vh),100vh-1.5rem)-5.5rem)] flex-col gap-2.5 overflow-y-auto pr-0.5 pb-1';
 
@@ -235,11 +235,9 @@ export function TableToolbar({
         aria-label="表格工具栏"
       >
         <div
-          aria-hidden={bulkSelectionActive || undefined}
-          inert={bulkSelectionActive || undefined}
           className={cn(
             'flex w-full min-w-0 flex-wrap items-center justify-between gap-1.5 min-[1760px]:gap-2.5',
-            bulkSelectionActive && 'pointer-events-none invisible select-none',
+            bulkSelectionActive && 'hidden',
           )}
         >
           <div className="flex min-w-0 flex-wrap items-center gap-1.5 min-[1760px]:gap-2">
@@ -284,7 +282,7 @@ export function TableToolbar({
                   onChange={handleSearchChange}
                   onCompositionStart={handleCompositionStart}
                   onCompositionEnd={handleCompositionEnd}
-                  className={`h-9.5 w-38 max-w-full rounded-[var(--ws-radius-sm)] border border-border bg-secondary pl-8 text-sm text-foreground placeholder:text-muted-foreground min-[1440px]:w-48 min-[1760px]:w-60 ${searchInput.length > 0 ? 'pr-7' : 'pr-2.5'}`}
+                  className={`h-9.5 w-44 max-w-full rounded-[var(--ws-radius-sm)] border border-border bg-secondary pl-8 text-sm text-foreground placeholder:text-muted-foreground min-[1440px]:w-48 min-[1760px]:w-60 ${searchInput.length > 0 ? 'pr-7' : 'pr-2.5'}`}
                 />
                 {searchInput.length > 0 && (
                   <button
@@ -789,7 +787,11 @@ export function TableToolbar({
           aria-label="归档模式"
           className="ws-archive-banner mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-md border border-[var(--ws-warn-border)] bg-[var(--ws-warn-bg)] px-3.5 py-2.5 text-[13px] font-medium text-[var(--ws-warn-fg)]"
         >
-          <span>当前正在查看已归档工作项（只读列表，可恢复工作项）。</span>
+          <span>
+            {project.archivedAt
+              ? '当前正在查看已归档工作项（所属项目已归档，仅支持只读查看）。'
+              : '当前正在查看已归档工作项（只读列表，可恢复工作项）。'}
+          </span>
           <Link href={activeHref} className="ws-btn">
             返回当前工作项
           </Link>

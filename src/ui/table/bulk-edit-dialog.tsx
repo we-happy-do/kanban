@@ -7,7 +7,7 @@ import type { BulkUpdateOperation } from '@/server/work-items/bulk-commands';
 import type { ProjectMember } from '@/server/projects/access';
 import type { Id, ItemType, Priority } from '@/shared/contracts';
 import type { TableRow } from '@/shared/view-config';
-import type { CustomFieldDef, Status } from '@/shared/work-item-types';
+import type { BuiltinRequiredFieldKey, CustomFieldDef, Status } from '@/shared/work-item-types';
 import { allowedStatusOptions } from '@/shared/workflow-helpers';
 import { DatePicker } from '@/ui/date/date-picker';
 import { ItemTypeSelect } from '@/ui/workspace/item-type-select';
@@ -26,6 +26,7 @@ type Props = {
   statuses: Status[];
   members: ProjectMember[];
   customFields: CustomFieldDef[];
+  requiredBuiltinFields?: readonly BuiltinRequiredFieldKey[];
   pending: boolean;
   initialField?: BulkEditFieldChoice;
   initialType?: ItemType;
@@ -43,6 +44,7 @@ export function BulkEditDialog({
   statuses,
   members,
   customFields,
+  requiredBuiltinFields = [],
   pending,
   initialField = 'status',
   initialType = 'task',
@@ -103,6 +105,17 @@ export function BulkEditDialog({
   }, [pickedRows, typeAllowedStatuses, typeValue]);
 
   const hasRolledUpParent = useMemo(() => pickedRows.some((row) => row.estimateRolledUp), [pickedRows]);
+  const isAssigneeRequired = requiredBuiltinFields.includes('assignee');
+  const isDateRequired =
+    (field === 'startDate' && requiredBuiltinFields.includes('startDate')) ||
+    (field === 'dueDate' && requiredBuiltinFields.includes('dueDate'));
+  const isEstimateRequired = requiredBuiltinFields.includes('estimateDays');
+  const isActiveCustomRequired = Boolean(activeCustomField?.required);
+  const enabledMultiOptions = useMemo(
+    () =>
+      activeCustomField?.fieldType === 'multi_select' ? activeCustomField.options.filter((opt) => opt.enabled) : [],
+    [activeCustomField],
+  );
 
   function resetValueState(nextField: FieldChoice) {
     setField(nextField);
@@ -118,6 +131,7 @@ export function BulkEditDialog({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     setError(null);
 
     let operation: BulkUpdateOperation;
@@ -138,23 +152,27 @@ export function BulkEditDialog({
       }
       operation = { kind: 'status', statusId };
     } else if (field === 'assignee') {
+      if (isAssigneeRequired && !assigneeId) {
+        setError('负责人为必填字段，请选择目标负责人。');
+        return;
+      }
       operation = { kind: 'assignee', assigneeId };
     } else if (field === 'priority') {
       operation = { kind: 'priority', priority };
     } else if (field === 'startDate') {
-      if (!clearValue && !dateValue) {
-        setError('请选择计划开始日期，或勾选清空日期。');
+      if ((isDateRequired || !clearValue) && !dateValue) {
+        setError(isDateRequired ? '计划开始日期为必填字段，请选择日期。' : '请选择计划开始日期，或勾选清空日期。');
         return;
       }
-      operation = { kind: 'startDate', startDate: clearValue ? null : dateValue };
+      operation = { kind: 'startDate', startDate: !isDateRequired && clearValue ? null : dateValue };
     } else if (field === 'dueDate') {
-      if (!clearValue && !dateValue) {
-        setError('请选择截止日期，或勾选清空日期。');
+      if ((isDateRequired || !clearValue) && !dateValue) {
+        setError(isDateRequired ? '截止日期为必填字段，请选择日期。' : '请选择截止日期，或勾选清空日期。');
         return;
       }
-      operation = { kind: 'dueDate', dueDate: clearValue ? null : dateValue };
+      operation = { kind: 'dueDate', dueDate: !isDateRequired && clearValue ? null : dateValue };
     } else if (field === 'estimateDays') {
-      if (clearValue) {
+      if (!isEstimateRequired && clearValue) {
         operation = { kind: 'estimateDays', estimateDays: null };
       } else {
         const parsed = Number(estimateText.trim());
@@ -165,30 +183,46 @@ export function BulkEditDialog({
           parsed > 999 ||
           Math.round(parsed * 100) / 100 !== parsed
         ) {
-          setError('请输入 0 到 999 之间的有效数字（最多两位小数），或勾选清空。');
+          setError(
+            isEstimateRequired
+              ? '请输入 0 到 999 之间的有效数字（最多两位小数）。'
+              : '请输入 0 到 999 之间的有效数字（最多两位小数），或勾选清空。',
+          );
           return;
         }
         operation = { kind: 'estimateDays', estimateDays: parsed };
       }
     } else if (activeCustomField) {
-      if (clearValue) {
+      if (!isActiveCustomRequired && clearValue) {
         operation = { kind: 'customField', fieldId: activeCustomField.id, value: null };
       } else if (activeCustomField.fieldType === 'single_select') {
         if (!singleOptionId) {
-          setError(`请选择「${activeCustomField.name}」的选项，或勾选清空。`);
+          setError(
+            isActiveCustomRequired
+              ? `请选择「${activeCustomField.name}」的选项。`
+              : `请选择「${activeCustomField.name}」的选项，或勾选清空。`,
+          );
           return;
         }
         operation = { kind: 'customField', fieldId: activeCustomField.id, value: singleOptionId };
       } else if (activeCustomField.fieldType === 'multi_select') {
         if (multiOptionIds.length === 0) {
-          setError(`请至少选择一个「${activeCustomField.name}」选项，或勾选清空。`);
+          setError(
+            isActiveCustomRequired
+              ? `请至少选择一个「${activeCustomField.name}」选项。`
+              : `请至少选择一个「${activeCustomField.name}」选项，或勾选清空。`,
+          );
           return;
         }
         operation = { kind: 'customField', fieldId: activeCustomField.id, value: multiOptionIds };
       } else {
         const parsed = Number(numberText.trim());
         if (!numberText.trim() || !Number.isFinite(parsed)) {
-          setError(`请输入「${activeCustomField.name}」的有效数字，或勾选清空。`);
+          setError(
+            isActiveCustomRequired
+              ? `请输入「${activeCustomField.name}」的有效数字。`
+              : `请输入「${activeCustomField.name}」的有效数字，或勾选清空。`,
+          );
           return;
         }
         operation = { kind: 'customField', fieldId: activeCustomField.id, value: parsed };
@@ -205,6 +239,18 @@ export function BulkEditDialog({
     }
     onOpenChange(false);
   }
+
+  const renderClearToggle = (label: string) => (
+    <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+      <input
+        type="checkbox"
+        checked={clearValue}
+        disabled={pending}
+        onChange={(e) => setClearValue(e.currentTarget.checked)}
+      />
+      {label}
+    </label>
+  );
 
   return (
     <Dialog open={open} preventClose={pending} onOpenChange={(next) => !pending && onOpenChange(next)}>
@@ -313,8 +359,8 @@ export function BulkEditDialog({
                   members={activeMembers}
                   value={assigneeId}
                   ariaLabel="批量目标负责人"
-                  placeholder="未分配"
-                  includeUnassigned
+                  placeholder={isAssigneeRequired ? '请选择负责人' : '未分配'}
+                  includeUnassigned={!isAssigneeRequired}
                   disabled={pending}
                   onValueChange={setAssigneeId}
                 />
@@ -335,21 +381,14 @@ export function BulkEditDialog({
 
             {(field === 'startDate' || field === 'dueDate') && (
               <div className="flex flex-col gap-2">
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                  <input
-                    type="checkbox"
-                    checked={clearValue}
-                    disabled={pending}
-                    onChange={(event) => setClearValue(event.currentTarget.checked)}
-                  />
-                  清空该日期
-                </label>
-                {!clearValue && (
+                {!isDateRequired && renderClearToggle('清空该日期')}
+                {(isDateRequired || !clearValue) && (
                   <DatePicker
                     value={dateValue}
                     onChange={setDateValue}
                     ariaLabel={field === 'startDate' ? '批量计划开始日期' : '批量截止日期'}
                     placeholder="选择日期"
+                    required={isDateRequired}
                     disabled={pending}
                   />
                 )}
@@ -363,16 +402,8 @@ export function BulkEditDialog({
                     所选包含存在未归档子任务的父工作项，其预估人天由子任务自动汇总，提交修改将被拒绝。请先取消勾选这些父工作项。
                   </p>
                 )}
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                  <input
-                    type="checkbox"
-                    checked={clearValue}
-                    disabled={pending}
-                    onChange={(event) => setClearValue(event.currentTarget.checked)}
-                  />
-                  清空预估人天
-                </label>
-                {!clearValue && (
+                {!isEstimateRequired && renderClearToggle('清空预估人天')}
+                {(isEstimateRequired || !clearValue) && (
                   <input
                     type="number"
                     min={0}
@@ -391,16 +422,8 @@ export function BulkEditDialog({
 
             {activeCustomField && (
               <div className="flex flex-col gap-2">
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                  <input
-                    type="checkbox"
-                    checked={clearValue}
-                    disabled={pending}
-                    onChange={(event) => setClearValue(event.currentTarget.checked)}
-                  />
-                  清空「{activeCustomField.name}」
-                </label>
-                {!clearValue && activeCustomField.fieldType === 'single_select' && (
+                {!isActiveCustomRequired && renderClearToggle(`清空「${activeCustomField.name}」`)}
+                {(isActiveCustomRequired || !clearValue) && activeCustomField.fieldType === 'single_select' && (
                   <select
                     aria-label={`批量设置${activeCustomField.name}`}
                     className={controlClass}
@@ -418,11 +441,12 @@ export function BulkEditDialog({
                       ))}
                   </select>
                 )}
-                {!clearValue && activeCustomField.fieldType === 'multi_select' && (
+                {(isActiveCustomRequired || !clearValue) && activeCustomField.fieldType === 'multi_select' && (
                   <div className="flex flex-col gap-1.5 rounded-[var(--ws-radius-sm)] border border-border p-2.5">
-                    {activeCustomField.options
-                      .filter((opt) => opt.enabled)
-                      .map((opt) => {
+                    {enabledMultiOptions.length === 0 ? (
+                      <span className="text-xs text-muted-foreground">暂无可用选项</span>
+                    ) : (
+                      enabledMultiOptions.map((opt) => {
                         const checked = multiOptionIds.includes(opt.id);
                         return (
                           <label
@@ -442,10 +466,11 @@ export function BulkEditDialog({
                             {opt.label}
                           </label>
                         );
-                      })}
+                      })
+                    )}
                   </div>
                 )}
-                {!clearValue && activeCustomField.fieldType === 'number' && (
+                {(isActiveCustomRequired || !clearValue) && activeCustomField.fieldType === 'number' && (
                   <input
                     type="number"
                     step="any"

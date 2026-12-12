@@ -1,7 +1,7 @@
 'use client';
 
 import { ChevronDown, Search } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   Combobox,
   ComboboxContent,
@@ -144,6 +144,7 @@ export function MemberCombobox({
 }: MemberComboboxProps) {
   const [activated, setActivated] = useState(false);
   const [query, setQuery] = useState('');
+  const lazyTriggerRef = useRef<HTMLButtonElement>(null);
   const useLazyButton = lazy && !activated;
 
   const allOptions = useMemo(
@@ -236,6 +237,7 @@ export function MemberCombobox({
       <>
         {name && <input type="hidden" name={name} value={value ?? ''} />}
         <button
+          ref={lazyTriggerRef}
           type="button"
           id={id}
           role="combobox"
@@ -279,7 +281,15 @@ export function MemberCombobox({
         onOpenChange={(open) => {
           if (!open) {
             setQuery('');
-            if (lazy) setActivated(false);
+            if (lazy) {
+              setActivated(false);
+              requestAnimationFrame(() => {
+                const active = document.activeElement;
+                if (!active || active === document.body || active === document.documentElement) {
+                  lazyTriggerRef.current?.focus();
+                }
+              });
+            }
           }
         }}
         onValueChange={(next) => {

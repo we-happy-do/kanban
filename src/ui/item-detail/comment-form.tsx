@@ -262,6 +262,8 @@ export function CommentForm({
               selectMention(candidates[activeOption]);
             } else if (event.key === 'Escape') {
               event.preventDefault();
+              event.stopPropagation();
+              event.nativeEvent.stopImmediatePropagation();
               setTrigger(null);
             } else if (
               event.key === 'ArrowLeft' ||

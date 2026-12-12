@@ -123,6 +123,7 @@ export function CustomFieldCell({ def, row, short, locked, pending, onCommitPatc
       });
     return (
       <input
+        key={row.version}
         type="number"
         step="any"
         className="work-cell-number-input"

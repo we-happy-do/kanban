@@ -136,6 +136,8 @@ export function ChecklistSection({ projectId, itemId, checklists, readOnly }: Pr
                         onKeyDown={(event) => {
                           if (event.key !== 'Escape') return;
                           event.preventDefault();
+                          event.stopPropagation();
+                          event.nativeEvent.stopImmediatePropagation();
                           setRenaming(null);
                         }}
                       >

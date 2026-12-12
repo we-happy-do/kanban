@@ -158,7 +158,12 @@ export function DateTimePicker({
           }}
           onKeyDown={(event) => {
             if (event.key === 'Escape') {
-              setOpen(false);
+              if (open) {
+                event.preventDefault();
+                event.stopPropagation();
+                event.nativeEvent.stopImmediatePropagation();
+                setOpen(false);
+              }
             }
           }}
           className="h-full w-full min-w-0 bg-transparent pl-2.5 pr-8 text-[13px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:shadow-none tabular-nums"
@@ -254,16 +259,18 @@ export function DateTimePicker({
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              applyValue('');
-              setOpen(false);
-            }}
-            className="cursor-pointer rounded-[var(--ws-radius-sm)] px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            清除
-          </button>
+          {!required && (
+            <button
+              type="button"
+              onClick={() => {
+                applyValue('');
+                setOpen(false);
+              }}
+              className="cursor-pointer rounded-[var(--ws-radius-sm)] px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              清除
+            </button>
+          )}
         </div>
       </PopoverContent>
     </Popover>

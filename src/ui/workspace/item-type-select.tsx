@@ -2,7 +2,7 @@
 
 import { itemTypeDotClass } from './status-colors';
 import { ChevronDown } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import type { ItemType } from '@/shared/contracts';
@@ -39,6 +39,7 @@ export function ItemTypeSelect({
   className,
 }: ItemTypeSelectProps) {
   const [activated, setActivated] = useState(false);
+  const lazyTriggerRef = useRef<HTMLButtonElement>(null);
   const triggerClassName = cn(compact ? 'h-7 w-auto min-w-[4.5rem] px-2 text-xs' : 'h-9 w-full text-[13px]', className);
   const triggerInner = value ? (
     <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
@@ -58,6 +59,7 @@ export function ItemTypeSelect({
       <>
         {name && <input type="hidden" name={name} value={value} />}
         <button
+          ref={lazyTriggerRef}
           type="button"
           id={id}
           role="combobox"
@@ -96,7 +98,15 @@ export function ItemTypeSelect({
         value={value || null}
         disabled={disabled}
         onOpenChange={(open) => {
-          if (lazy && !open) setActivated(false);
+          if (lazy && !open) {
+            setActivated(false);
+            requestAnimationFrame(() => {
+              const active = document.activeElement;
+              if (!active || active === document.body || active === document.documentElement) {
+                lazyTriggerRef.current?.focus();
+              }
+            });
+          }
         }}
         onValueChange={(next) => {
           if (!next) return;

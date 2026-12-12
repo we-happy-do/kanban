@@ -111,39 +111,29 @@ export function ProjectHeader({
               ariaLabel="切换范围"
               panelClassName="ws-scope-popover"
             >
-              {() => (
-                <form action={switchScope} className="ws-scope-form">
-                  <button
-                    type="submit"
-                    name="scope"
-                    value="backlog"
-                    className="ws-scope-option"
-                    aria-current={currentScopeValue === 'backlog' ? 'true' : undefined}
-                  >
-                    <span>待办池</span>
-                  </button>
-                  {active.length > 0 && (
-                    <div className="ws-scope-group">
-                      {active.map((iter) => (
-                        <button
-                          key={iter.id}
-                          type="submit"
-                          name="scope"
-                          value={iter.id}
-                          className="ws-scope-option"
-                          aria-current={currentScopeValue === iter.id ? 'true' : undefined}
-                        >
-                          <span className="ws-scope-option-name">{iter.name}</span>
-                          <span className="ws-scope-option-meta">{formatIterationRange(iter)}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {historic.length > 0 && (
-                    <details className="ws-scope-historic">
-                      <summary className="ws-scope-historic-summary">历史迭代（{historic.length}）</summary>
-                      <div className="ws-scope-historic-list">
-                        {historic.map((iter) => (
+              {(close) => {
+                const closeIfCurrent = (value: string) =>
+                  currentScopeValue === value
+                    ? (event: MouseEvent<HTMLButtonElement>) => {
+                        event.preventDefault();
+                        close();
+                      }
+                    : undefined;
+                return (
+                  <form action={switchScope} className="ws-scope-form">
+                    <button
+                      type="submit"
+                      name="scope"
+                      value="backlog"
+                      className="ws-scope-option"
+                      aria-current={currentScopeValue === 'backlog' ? 'true' : undefined}
+                      onClick={closeIfCurrent('backlog')}
+                    >
+                      <span>待办池</span>
+                    </button>
+                    {active.length > 0 && (
+                      <div className="ws-scope-group">
+                        {active.map((iter) => (
                           <button
                             key={iter.id}
                             type="submit"
@@ -151,16 +141,38 @@ export function ProjectHeader({
                             value={iter.id}
                             className="ws-scope-option"
                             aria-current={currentScopeValue === iter.id ? 'true' : undefined}
+                            onClick={closeIfCurrent(iter.id)}
                           >
                             <span className="ws-scope-option-name">{iter.name}</span>
-                            <span className="ws-badge ws-badge-archived">已归档</span>
+                            <span className="ws-scope-option-meta">{formatIterationRange(iter)}</span>
                           </button>
                         ))}
                       </div>
-                    </details>
-                  )}
-                </form>
-              )}
+                    )}
+                    {historic.length > 0 && (
+                      <details className="ws-scope-historic">
+                        <summary className="ws-scope-historic-summary">历史迭代（{historic.length}）</summary>
+                        <div className="ws-scope-historic-list">
+                          {historic.map((iter) => (
+                            <button
+                              key={iter.id}
+                              type="submit"
+                              name="scope"
+                              value={iter.id}
+                              className="ws-scope-option"
+                              aria-current={currentScopeValue === iter.id ? 'true' : undefined}
+                              onClick={closeIfCurrent(iter.id)}
+                            >
+                              <span className="ws-scope-option-name">{iter.name}</span>
+                              <span className="ws-badge ws-badge-archived">已归档</span>
+                            </button>
+                          ))}
+                        </div>
+                      </details>
+                    )}
+                  </form>
+                );
+              }}
             </WorkspacePopover>
             {selected && <span className="ws-header-dates">{formatIterationRange(selected)}</span>}
             {selected?.archivedAt && <span className="ws-badge ws-badge-archived">已归档</span>}

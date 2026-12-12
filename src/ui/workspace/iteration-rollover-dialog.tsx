@@ -2,7 +2,7 @@
 
 import { Plus, RefreshCw, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useId, useState, useTransition, type FormEvent } from 'react';
+import { useId, useRef, useState, useTransition, type FormEvent } from 'react';
 import { executeRolloverAction, loadRolloverPreviewAction } from '@/actions/project-rollover';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { Id } from '@/shared/contracts';
@@ -47,6 +47,7 @@ export function IterationRolloverButton({
   const [newEndsOn, setNewEndsOn] = useState('');
   const [archiveSource, setArchiveSource] = useState(true);
   const [pending, startTransition] = useTransition();
+  const fetchSeqRef = useRef(0);
 
   function initializeForm(data: RolloverPreview) {
     setSelectedIds(new Set(data.candidates.map((c) => c.id)));
@@ -64,10 +65,12 @@ export function IterationRolloverButton({
   }
 
   async function fetchPreview() {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     setError(null);
     try {
       const res = await loadRolloverPreviewAction(projectId, iterationId);
+      if (seq !== fetchSeqRef.current) return;
       if (!res.ok) {
         setPreview(null);
         setError(res.error);
@@ -76,10 +79,11 @@ export function IterationRolloverButton({
       setPreview(res.data);
       initializeForm(res.data);
     } catch {
+      if (seq !== fetchSeqRef.current) return;
       setPreview(null);
       setError('加载迭代结转预览失败，请稍后重试。');
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }
 
@@ -92,6 +96,8 @@ export function IterationRolloverButton({
 
   function closeDialog() {
     if (pending) return;
+    fetchSeqRef.current += 1;
+    setLoading(false);
     setError(null);
     setOpen(false);
   }
@@ -99,6 +105,8 @@ export function IterationRolloverButton({
   function handleOpenChange(nextOpen: boolean) {
     if (!nextOpen) {
       if (pending) return;
+      fetchSeqRef.current += 1;
+      setLoading(false);
       setError(null);
     }
     setOpen(nextOpen);
@@ -312,14 +320,10 @@ export function IterationRolloverButton({
                                     </td>
                                     <td>{typeLabels[item.type]}</td>
                                     <td>
-                                      <span
-                                        className="ws-status-pill"
-                                        data-category="started"
-                                        data-status-color={item.statusColor ?? undefined}
-                                      >
+                                      <span className="ws-status-pill" data-status-color={item.statusColor ?? 'slate'}>
                                         <span
                                           className="ws-status-dot"
-                                          data-status-color={item.statusColor ?? undefined}
+                                          data-status-color={item.statusColor ?? 'slate'}
                                           aria-hidden="true"
                                         />
                                         {item.statusName}

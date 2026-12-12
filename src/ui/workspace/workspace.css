@@ -395,29 +395,6 @@ body:has(.ws-page) {
   line-height: 1;
 }
 
-.ws-popover-panel {
-  position: absolute;
-  top: calc(100% + 6px);
-  z-index: 40;
-  width: max-content;
-  min-width: 13rem;
-  max-width: min(var(--ws-popover-width, 21rem), calc(100vw - 1.5rem));
-  padding: 8px;
-  border: 1px solid var(--ws-border);
-  border-radius: var(--ws-radius-md);
-  background: var(--ws-surface);
-  color: var(--ws-text);
-  box-shadow: var(--ws-shadow-md);
-}
-
-.ws-popover-panel[data-align='left'] {
-  left: 0;
-}
-
-.ws-popover-panel[data-align='right'] {
-  right: 0;
-}
-
 /* Scope Switcher inside Popover */
 .ws-scope-popover {
   --ws-popover-width: 19rem;

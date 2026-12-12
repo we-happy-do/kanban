@@ -101,7 +101,7 @@ export function CreateItemCustomFields({ baseId, fields, values, disabled = fals
                   </span>
                 )}
                 <div
-                  className="flex min-h-9 flex-wrap items-center gap-2"
+                  className="flex min-h-9 flex-wrap items-center gap-x-2.5 gap-y-1.5 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-card px-2 py-1.5"
                   role="group"
                   aria-labelledby={`${controlId}-label`}
                   aria-describedby={field.required ? `${controlId}-required` : undefined}
