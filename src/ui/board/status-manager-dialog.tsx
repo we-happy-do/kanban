@@ -55,6 +55,7 @@ export function StatusManagerDialog({
   onClose,
 }: Props) {
   const router = useRouter();
+  const addFormRef = useRef<HTMLFormElement>(null);
   const addInputRef = useRef<HTMLInputElement>(null);
   const [newName, setNewName] = useState('');
   const [newCategory, setNewCategory] = useState<StatusCategory>('started');
@@ -62,9 +63,17 @@ export function StatusManagerDialog({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
+  function resetAddDraft() {
+    addFormRef.current?.reset();
+    setNewName('');
+    setNewCategory('started');
+    setNewColor(null);
+  }
+
   function handleRequestClose() {
     if (pending) return;
     setError(null);
+    resetAddDraft();
     onClose();
   }
 
@@ -74,19 +83,21 @@ export function StatusManagerDialog({
     }
   }
 
-  function runMutation(input: ManageProjectStatusInput, onSuccess?: () => void) {
+  function runMutation(input: ManageProjectStatusInput, onSuccess?: () => void, onFailure?: () => void) {
     setError(null);
     startTransition(async () => {
       try {
         const result = await manageStatus(input);
         if (!result.ok) {
           setError(result.error);
+          onFailure?.();
           return;
         }
         onSuccess?.();
         router.refresh();
       } catch {
         setError('状态操作失败，请刷新后重试。');
+        onFailure?.();
       }
     });
   }
@@ -109,9 +120,7 @@ export function StatusManagerDialog({
         applicableTypes: new FormData(form).getAll('applicableTypes').map((value) => itemTypeSchema.parse(value)),
       },
       () => {
-        form.reset();
-        setNewName('');
-        setNewColor(null);
+        resetAddDraft();
       },
     );
   }
@@ -142,7 +151,7 @@ export function StatusManagerDialog({
             </p>
           )}
 
-          <form className="board-status-add-strip" onSubmit={handleAddSubmit}>
+          <form ref={addFormRef} className="board-status-add-strip" onSubmit={handleAddSubmit}>
             <StatusTypeFields disabled={pending} />
             <div className="board-status-add-fields">
               <label className="board-status-field board-status-field-grow">
@@ -246,7 +255,7 @@ function StatusManagerRow({
   defaultTypes: ItemType[];
   pending: boolean;
   onValidationError: (message: string) => void;
-  onMutate: (input: ManageProjectStatusInput) => void;
+  onMutate: (input: ManageProjectStatusInput, onSuccess?: () => void, onFailure?: () => void) => void;
 }) {
   const [prevStatus, setPrevStatus] = useState(status);
   const [draftName, setDraftName] = useState(status.name);
@@ -279,8 +288,11 @@ function StatusManagerRow({
       onValidationError('状态名称不能为空。');
       return;
     }
+    const prevColor = status.color;
     setDraftColor(nextColor);
-    onMutate({ kind: 'save', id: status.id, name: trimmed, color: nextColor });
+    onMutate({ kind: 'save', id: status.id, name: trimmed, color: nextColor }, undefined, () =>
+      setDraftColor(prevColor),
+    );
   }
 
   return (

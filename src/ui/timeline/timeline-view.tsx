@@ -452,6 +452,7 @@ export function TimelineView({
         showConnectors={showConnectors}
         iteration={iteration}
         readOnly={readOnly}
+        unscheduledCount={committedBuilt.unscheduled.length}
         pendingItemIds={pendingIds}
         highlightedId={highlightedId}
         hoveredItemId={hoveredItemId}

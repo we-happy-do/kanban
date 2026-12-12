@@ -73,7 +73,8 @@ export function TimelineBar({
   const isEnvelope = bar.kind === 'envelope';
   const isSingle = bar.kind === 'single_start' || bar.kind === 'single_due';
   const canDrag = !readOnly && !isEnvelope && !isPending;
-  const showResizeHandles = canDrag && rect.width >= 20;
+  const showResizeHandles = canDrag && rect.width >= 16;
+  const resizeHandleWidthClass = rect.width < 24 ? 'w-1' : 'w-1.5';
   const statusColor = resolveStatusColor(item.statusColor, item.statusCategory);
 
   const [dragTooltip, setDragTooltip] = useState<DragTooltip | null>(null);
@@ -143,15 +144,23 @@ export function TimelineBar({
 
     const handleUp = () => finish(true);
     const handleCancel = () => finish(false);
+    const handleKeyDown = (keyEvent: globalThis.KeyboardEvent) => {
+      if (keyEvent.key === 'Escape') {
+        keyEvent.preventDefault();
+        finish(false);
+      }
+    };
 
     window.addEventListener('pointermove', handleMove);
     window.addEventListener('pointerup', handleUp);
     window.addEventListener('pointercancel', handleCancel);
+    window.addEventListener('keydown', handleKeyDown);
 
     cleanupDragRef.current = () => {
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
       window.removeEventListener('pointercancel', handleCancel);
+      window.removeEventListener('keydown', handleKeyDown);
     };
   }
 
@@ -232,14 +241,16 @@ export function TimelineBar({
         data-timeline-bar={item.id}
         data-bar-kind={bar.kind}
         data-status-color={statusColor}
+        aria-busy={isPending || undefined}
         style={{ left: rect.left, width: rect.width, top, height: barHeight }}
         onMouseEnter={() => onHoverItem(item.id)}
         onMouseLeave={() => onHoverItem(null)}
         className={cn(
-          'group/bar absolute z-[15] flex items-center bg-[var(--ws-status-bg)] text-[var(--ws-status-fg)] shadow-xs select-none transition-shadow',
+          'group/bar absolute z-[15] flex items-center bg-[var(--ws-status-bg)] text-[var(--ws-status-fg)] shadow-xs select-none transition-[box-shadow,opacity]',
           isSingle
             ? 'rounded-full border-[1.5px] border-dashed border-[var(--ws-status-dot)]'
             : 'rounded-[5px] border border-[var(--ws-status-border)]',
+          isPending && 'opacity-65',
           isHovered && 'ring-1 ring-primary',
           isHighlighted && 'ring-2 ring-[var(--ws-primary)] ring-offset-1',
         )}
@@ -249,7 +260,10 @@ export function TimelineBar({
             type="button"
             aria-label="调整开始日期"
             onPointerDown={(e) => startPointerDrag(e, 'resize-start')}
-            className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-ew-resize rounded-l-[inherit] bg-transparent opacity-0 transition-opacity hover:bg-[var(--ws-focus-tint)] focus-visible:opacity-100 group-hover/bar:opacity-100"
+            className={cn(
+              'absolute inset-y-0 left-0 z-10 cursor-ew-resize rounded-l-[inherit] bg-transparent opacity-0 transition-opacity hover:bg-[var(--ws-focus-tint)] focus-visible:opacity-100 group-hover/bar:opacity-100',
+              resizeHandleWidthClass,
+            )}
           />
         )}
         <div
@@ -293,7 +307,10 @@ export function TimelineBar({
             type="button"
             aria-label="调整截止日期"
             onPointerDown={(e) => startPointerDrag(e, 'resize-end')}
-            className="absolute inset-y-0 right-0 z-10 w-1.5 cursor-ew-resize rounded-r-[inherit] bg-transparent opacity-0 transition-opacity hover:bg-[var(--ws-focus-tint)] focus-visible:opacity-100 group-hover/bar:opacity-100"
+            className={cn(
+              'absolute inset-y-0 right-0 z-10 cursor-ew-resize rounded-r-[inherit] bg-transparent opacity-0 transition-opacity hover:bg-[var(--ws-focus-tint)] focus-visible:opacity-100 group-hover/bar:opacity-100',
+              resizeHandleWidthClass,
+            )}
           />
         )}
       </div>
@@ -301,7 +318,10 @@ export function TimelineBar({
       {dragTooltip && (
         <div
           role="status"
-          style={{ left: dragTooltip.clientX + 12, top: Math.max(8, dragTooltip.clientY - 30) }}
+          style={{
+            left: Math.max(8, Math.min(dragTooltip.clientX + 12, window.innerWidth - 180)),
+            top: Math.max(8, dragTooltip.clientY - 30),
+          }}
           className="pointer-events-none fixed z-50 rounded-sm bg-foreground px-2 py-1 text-xs font-medium whitespace-nowrap text-card shadow-[var(--ws-shadow-md)] tabular-nums"
         >
           {formatDragBadge(dragTooltip)}
