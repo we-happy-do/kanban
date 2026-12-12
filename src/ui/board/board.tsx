@@ -68,7 +68,7 @@ import {
   hasRequiredFields,
   type QuickCreateFallbackState,
 } from '../workspace/required-field-helpers';
-import { resolveStatusColor } from '../workspace/status-colors';
+import { priorityDotClass, resolveStatusColor } from '../workspace/status-colors';
 import { StatusSelect } from '../workspace/status-select';
 import { notifySuccess, notifyWarning } from '../workspace/toast';
 import { BoardCardOverlay } from './board-card-overlay';
@@ -631,6 +631,7 @@ function Column({
   children: ReactNode;
   footer?: ReactNode;
 }) {
+  const headingId = useId();
   const { setNodeRef, isOver, active } = useDroppable({
     id: `${laneId}:${column.status.id}`,
     data: { laneId, statusId: column.status.id },
@@ -641,6 +642,7 @@ function Column({
   return (
     <section
       aria-label={column.status.name}
+      aria-labelledby={headingId}
       className="board-column"
       data-status-id={column.status.id}
       data-over={isValidOver}
@@ -649,7 +651,9 @@ function Column({
       <div className="board-column-header">
         <h4 className="board-column-title" data-status-color={statusColor}>
           <span className="ws-status-dot" data-status-color={statusColor} aria-hidden="true" />
-          <span className="board-column-name">{column.status.name}</span>
+          <span id={headingId} className="board-column-name">
+            {column.status.name}
+          </span>
           <span className="board-column-count">{column.items.length}</span>
         </h4>
         {adminMenu}
@@ -762,13 +766,23 @@ function Card({
     disabled: busy,
   });
   const short = `${project.code}-${item.number}`;
-  const { overdue, selectChips, numberChips, showBadges } = getCardBadgeInfo(
+  const { overdue, selectChips, numberChips } = getCardBadgeInfo(
     item,
     statusCategory,
     todayIso,
     cardFields,
     customFields,
   );
+  const showMeta = cardFields.number || cardFields.priority || !readOnly;
+  const showOptionalBadges =
+    cardFields.type ||
+    (cardFields.estimateDays && item.estimateDays !== null) ||
+    (cardFields.startDate && Boolean(item.startDate)) ||
+    (cardFields.dueDate && Boolean(item.dueDate)) ||
+    (cardFields.childProgress && Boolean(item.childProgress)) ||
+    item.blockedByCount > 0 ||
+    selectChips.length > 0 ||
+    numberChips.length > 0;
 
   return (
     <article
@@ -776,45 +790,53 @@ function Card({
       data-dragging={isDragging ? 'true' : undefined}
       ref={setNodeRef}
     >
-      <div className="board-card-top">
-        {!readOnly && (
-          <button
-            type="button"
-            className="board-drag"
-            data-testid={`drag-${item.id}`}
-            {...attributes}
-            {...listeners}
-            aria-label={`拖动 ${short}`}
-            disabled={busy}
-          >
-            <GripVertical size={14} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-        )}
-        <Link
-          href={itemHref}
-          scroll={false}
-          className="board-card-link"
-          aria-label={cardFields.number ? `${short} · ${item.title}` : undefined}
-          onMouseEnter={() => scheduleItemDetailPrefetch(project.id, item.id)}
-          onMouseLeave={() => cancelItemDetailPrefetch(project.id, item.id)}
-          onPointerDown={() => prefetchItemDetailNow(project.id, item.id)}
-          onClick={(event) => onOpenDetail(event, item.id)}
-        >
-          {cardFields.number && <span className="board-card-number">{short}</span>}
-          {item.title}
-        </Link>
-      </div>
+      {showMeta && (
+        <div className="board-card-meta">
+          {cardFields.number ? <span className="board-card-number">{short}</span> : <span aria-hidden="true" />}
+          <div className="board-card-meta-right">
+            {cardFields.priority && (
+              <span className="board-chip board-chip-priority" data-priority={item.priority}>
+                <span className={`board-priority-dot ${priorityDotClass[item.priority]}`} aria-hidden="true" />
+                {priorityLabels[item.priority]}
+              </span>
+            )}
+            {!readOnly && (
+              <button
+                type="button"
+                className="board-drag"
+                data-testid={`drag-${item.id}`}
+                {...attributes}
+                {...listeners}
+                aria-label={`拖动 ${short}`}
+                disabled={busy}
+              >
+                <GripVertical size={14} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
-      {showBadges && (
+      <Link
+        href={itemHref}
+        scroll={false}
+        data-detail-guarded="true"
+        data-detail-scroll="false"
+        className="board-card-link"
+        aria-label={cardFields.number ? `${short} · ${item.title}` : undefined}
+        onMouseEnter={() => scheduleItemDetailPrefetch(project.id, item.id)}
+        onMouseLeave={() => cancelItemDetailPrefetch(project.id, item.id)}
+        onPointerDown={() => prefetchItemDetailNow(project.id, item.id)}
+        onClick={(event) => onOpenDetail(event, item.id)}
+      >
+        {item.title}
+      </Link>
+
+      {showOptionalBadges && (
         <div className="board-card-badges">
           {cardFields.type && (
             <span className="board-chip board-chip-type" data-item-type={item.type}>
               {typeLabels[item.type]}
-            </span>
-          )}
-          {cardFields.priority && (
-            <span className="board-chip board-chip-priority" data-priority={item.priority}>
-              {priorityLabels[item.priority]}
             </span>
           )}
           {item.blockedByCount > 0 && <BlockedBadge count={item.blockedByCount} compact />}

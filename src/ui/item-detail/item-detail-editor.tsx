@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useId, useState, useTransition, type FormEvent } from 'react';
+import { startTransition, useId, useState, type FormEvent } from 'react';
 import type { ItemDetailPayload } from '@/actions/project';
 import type { Id, ItemType, Priority } from '@/shared/contracts';
 import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
@@ -31,6 +31,7 @@ import { ChecklistSection } from './checklist-section';
 import { buildCustomFieldPatch, formatCustomFieldReadonly } from './custom-field-helpers';
 import { CustomFieldsSection } from './custom-fields-section';
 import { DescriptionField } from './description-field';
+import { detailFieldsSource, isItemDetailFieldsDirty, useDetailEditState } from './detail-navigation';
 import { HierarchySection } from './hierarchy-section';
 import { ItemDetailTabBar, type DetailTabKey } from './item-detail-tabs';
 import { LinksSection } from './links-section';
@@ -81,7 +82,7 @@ export function ItemDetailEditor({
   const [customDrafts, setCustomDrafts] = useState<Record<Id, string | Id[]>>({});
   const [error, setError] = useState<string | null>(initialError);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [archiving, setArchiving] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [preview, setPreview] = useState(false);
   const [attachmentsOverride, setAttachmentsOverride] = useState<{
@@ -100,6 +101,14 @@ export function ItemDetailEditor({
   const [selection, setSelection] = useState<{ version: number; type: ItemType; statusId: Id }>();
   const [assigneeDraft, setAssigneeDraft] = useState<{ version: number; value: Id | null }>();
   const [priorityDraft, setPriorityDraft] = useState<{ version: number; value: Priority }>();
+  const [fieldDrafts, setFieldDrafts] = useState<{
+    version: number;
+    title?: string;
+    schedule?: { startDate: string; dueDate: string };
+    estimate?: { value: string; badInput: boolean };
+  }>();
+  const [savingState, setSavingState] = useState({ saving: false, failed: false });
+  const pending = savingState.saving || archiving;
   const [restoreStatusDraft, setRestoreStatusDraft] = useState<{ version: number; value: Id | '' }>();
   const { project, statuses, members, iterations, workflow, customFields, customFieldValues } = initialDetail;
   const projectArchived = Boolean(project.archivedAt);
@@ -123,25 +132,15 @@ export function ItemDetailEditor({
     (link) =>
       link.direction === 'blocked_by' && link.target.archivedAt === null && link.target.statusCategory !== 'completed',
   );
-  const resolvedPreviewImage = previewImage
-    ? (() => {
-        const matched = attachments.find((att) => att.url === previewImage.src);
-        return matched
-          ? {
-              ...previewImage,
-              filename: previewImage.filename ?? matched.filename,
-              sizeBytes: previewImage.sizeBytes ?? matched.sizeBytes,
-            }
-          : previewImage;
-      })()
-    : null;
-  function replaceAttachments(next: WorkItemAttachment[]) {
-    setAttachmentsOverride({ source: initialDetail.attachments, items: next });
-  }
-  function replaceLinks(next: WorkItemLinkItem[]) {
-    setLinksOverride({ source: initialDetail.links, items: next });
-    onDetailMutated?.();
-  }
+  const matchedPreview = previewImage ? attachments.find((att) => att.url === previewImage.src) : undefined;
+  const resolvedPreviewImage =
+    previewImage && matchedPreview
+      ? {
+          ...previewImage,
+          filename: previewImage.filename ?? matchedPreview.filename,
+          sizeBytes: previewImage.sizeBytes ?? matchedPreview.sizeBytes,
+        }
+      : previewImage;
   function adjustCommentCount(delta: 1 | -1) {
     setCommentCountOverride((cur) => ({
       source: initialDetail.comments,
@@ -167,7 +166,40 @@ export function ItemDetailEditor({
   const selected = selection?.version === item.version ? selection : { type: item.type, statusId: item.statusId };
   const selectedAssigneeId = assigneeDraft?.version === item.version ? assigneeDraft.value : (item.assigneeId ?? null);
   const selectedPriority = priorityDraft?.version === item.version ? priorityDraft.value : item.priority;
+  const activeFieldDrafts = fieldDrafts?.version === item.version ? fieldDrafts : undefined;
+  const currentTitle = activeFieldDrafts?.title ?? item.title;
+  const currentSchedule = activeFieldDrafts?.schedule ?? {
+    startDate: item.startDate ?? '',
+    dueDate: item.dueDate ?? '',
+  };
+  const baseEstimateText = item.estimateDays === null ? '' : String(item.estimateDays);
+  const estimateState = activeFieldDrafts?.estimate;
+  const updateFieldDraft = (patch: Partial<NonNullable<typeof fieldDrafts>>) =>
+    setFieldDrafts((prev) => ({ ...(prev?.version === item.version ? prev : { version: item.version }), ...patch }));
   const selectedRestoreStatus = restoreStatusDraft?.version === item.version ? restoreStatusDraft.value : '';
+  const fieldsDirty = isItemDetailFieldsDirty({
+    item,
+    effectiveReadOnly,
+    estimateRolledUp: Boolean(initialDetail.estimateRolledUp),
+    title: currentTitle,
+    description,
+    type: selected.type,
+    statusId: selected.statusId,
+    assigneeId: selectedAssigneeId,
+    priority: selectedPriority,
+    startDate: currentSchedule.startDate,
+    dueDate: currentSchedule.dueDate,
+    estimateText: estimateState?.value ?? baseEstimateText,
+    estimateBadInput: estimateState?.badInput ?? false,
+    customFields,
+    savedCustomValues,
+    customDrafts,
+  });
+  useDetailEditState(
+    detailFieldsSource(project.id, item.id),
+    savingState.saving ? 'saving' : fieldsDirty ? 'dirty' : 'clean',
+    savingState.failed,
+  );
   const allowedStatuses = allowedStatusOptions(
     statuses,
     workflow,
@@ -201,61 +233,58 @@ export function ItemDetailEditor({
     ? `${currentAssignee.displayName}${currentAssignee.active ? '' : '（已退出）'}`
     : '未分配';
 
-  const titleId = `${baseId}-title`;
-  const descId = `${baseId}-description`;
-  const statusId = `${baseId}-status`;
-  const assigneeId = `${baseId}-assignee`;
-  const typeId = `${baseId}-type`;
-  const priorityId = `${baseId}-priority`;
-  const estimateDaysId = `${baseId}-estimate-days`;
-  const restoreStatusId = `${baseId}-restore-status`;
-  const editFormId = `${baseId}-edit-form`;
+  const fieldId = (suffix: string) => `${baseId}-${suffix}`;
+  const editFormId = fieldId('edit-form');
 
   const drawerLayout = mode === 'drawer' ? ' item-detail-grid-drawer' : '';
   const gridClass = `item-detail-grid${drawerLayout}`;
 
-  function executeSave(
+  async function executeSave(
     targetItemId: Id,
     targetVersion: number,
     patch: WorkItemEditPatch,
     customPatch: Record<Id, CustomFieldValue | null>,
     blockedWarningCount: number,
   ) {
-    startTransition(async () => {
-      try {
-        const res = await saveAction(targetItemId, targetVersion, patch);
-        if (!res.ok) {
-          setError(res.error);
-          setSavedNotice(null);
-          return;
-        }
-        const nextValues: Record<Id, CustomFieldValue> = { ...savedCustomValues };
-        for (const [fieldId, val] of Object.entries(customPatch)) {
-          if (val === null) delete nextValues[fieldId];
-          else nextValues[fieldId] = val;
-        }
-        setOverrideItem(res.item);
-        setOverrideCustomValues({ version: res.item.version, values: nextValues });
-        setCustomDrafts({});
-        setDraft(null);
-        setError(null);
-        setSavedNotice('已保存工作项');
-        if (blockedWarningCount > 0) {
-          notifyWarning(`状态已更新，但仍有 ${blockedWarningCount} 个前置依赖未完成`);
-        } else {
-          notifySuccess(`已保存 ${project.code}-${res.item.number}`);
-        }
-        onItemChange?.(res.item);
-        router.refresh();
-      } catch {
-        setError('保存失败，请刷新后重试。');
+    setSavingState({ saving: true, failed: false });
+    try {
+      const res = await saveAction(targetItemId, targetVersion, patch);
+      if (!res.ok) {
+        setError(res.error);
         setSavedNotice(null);
+        setSavingState({ saving: false, failed: true });
+        return;
       }
-    });
+      const nextValues: Record<Id, CustomFieldValue> = { ...savedCustomValues };
+      for (const [fieldId, val] of Object.entries(customPatch)) {
+        if (val === null) delete nextValues[fieldId];
+        else nextValues[fieldId] = val;
+      }
+      setOverrideItem(res.item);
+      setOverrideCustomValues({ version: res.item.version, values: nextValues });
+      setCustomDrafts({});
+      setDraft(null);
+      setFieldDrafts(undefined);
+      setError(null);
+      setSavedNotice('已保存工作项');
+      if (blockedWarningCount > 0) {
+        notifyWarning(`状态已更新，但仍有 ${blockedWarningCount} 个前置依赖未完成`);
+      } else {
+        notifySuccess(`已保存 ${project.code}-${res.item.number}`);
+      }
+      onItemChange?.(res.item);
+      setSavingState({ saving: false, failed: false });
+      startTransition(() => router.refresh());
+    } catch {
+      setError('保存失败，请刷新后重试。');
+      setSavedNotice(null);
+      setSavingState({ saving: false, failed: true });
+    }
   }
 
   function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     const form = new FormData(event.currentTarget);
     const title = String(form.get('title') ?? '');
     if (!title.trim()) {
@@ -329,29 +358,36 @@ export function ItemDetailEditor({
       }
     }
 
-    executeSave(item.id, item.version, patch, customPatch, blockedWarningCount);
+    void executeSave(item.id, item.version, patch, customPatch, blockedWarningCount);
+  }
+
+  async function runArchiveTransition(restore: boolean, nextStatusId?: Id) {
+    if (pending) return;
+    setArchiving(true);
+    try {
+      const res = await archiveAction(item.id, item.version, restore, nextStatusId);
+      if (!res.ok) {
+        setError(res.error);
+        setSavedNotice(null);
+        return;
+      }
+      setOverrideItem(res.item);
+      setError(null);
+      setSavedNotice(restore ? '已恢复工作项' : null);
+      if (restore) notifySuccess(`已恢复 ${project.code}-${res.item.number}`);
+      onItemChange?.(res.item);
+      startTransition(() => router.refresh());
+    } catch {
+      setError(restore ? '恢复失败，请刷新后重试。' : '归档失败，请刷新后重试。');
+      setSavedNotice(null);
+    } finally {
+      setArchiving(false);
+    }
   }
 
   function handleArchive(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    startTransition(async () => {
-      try {
-        const res = await archiveAction(item.id, item.version, false);
-        if (!res.ok) {
-          setError(res.error);
-          setSavedNotice(null);
-          return;
-        }
-        setOverrideItem(res.item);
-        setError(null);
-        setSavedNotice(null);
-        onItemChange?.(res.item);
-        router.refresh();
-      } catch {
-        setError('归档失败，请刷新后重试。');
-        setSavedNotice(null);
-      }
-    });
+    void runArchiveTransition(false);
   }
 
   function handleRestore(event: FormEvent<HTMLFormElement>) {
@@ -364,25 +400,7 @@ export function ItemDetailEditor({
       setSavedNotice(null);
       return;
     }
-    startTransition(async () => {
-      try {
-        const res = await archiveAction(item.id, item.version, true, nextStatusId);
-        if (!res.ok) {
-          setError(res.error);
-          setSavedNotice(null);
-          return;
-        }
-        setOverrideItem(res.item);
-        setError(null);
-        setSavedNotice('已恢复工作项');
-        notifySuccess(`已恢复 ${project.code}-${res.item.number}`);
-        onItemChange?.(res.item);
-        router.refresh();
-      } catch {
-        setError('恢复失败，请刷新后重试。');
-        setSavedNotice(null);
-      }
-    });
+    void runArchiveTransition(true, nextStatusId);
   }
 
   const statusPill = stage ? (
@@ -419,7 +437,7 @@ export function ItemDetailEditor({
         currentUserId={initialDetail.currentUserId}
         isProjectAdmin={initialDetail.isProjectAdmin}
         readOnly={effectiveReadOnly}
-        onAttachmentsChange={replaceAttachments}
+        onAttachmentsChange={(next) => setAttachmentsOverride({ source: initialDetail.attachments, items: next })}
         onAttachmentAdded={appendAttachment}
         onAttachmentRemoved={removeAttachment}
         onPreviewImage={setPreviewImage}
@@ -460,7 +478,10 @@ export function ItemDetailEditor({
           item={item}
           links={links}
           readOnly={effectiveReadOnly}
-          onLinksChange={replaceLinks}
+          onLinksChange={(next) => {
+            setLinksOverride({ source: initialDetail.links, items: next });
+            onDetailMutated?.();
+          }}
         />
       </div>
       <div className={activeTab === 'activity' ? undefined : 'hidden'} hidden={activeTab !== 'activity'}>
@@ -543,49 +564,30 @@ export function ItemDetailEditor({
               <div className="item-detail-rail max-[900px]:contents">
                 <aside className="item-detail-props max-[900px]:-order-2">
                   <div className="grid grid-cols-2 gap-x-3 gap-y-4">
-                    <div className="app-field">
-                      <span className="item-rail-label">状态</span>
-                      <div className="item-readonly-value">{stage?.name ?? '未知状态'}</div>
-                    </div>
-                    <div className="app-field">
-                      <span className="item-rail-label">优先级</span>
-                      <div className="item-readonly-value">{priorityLabels[item.priority]}</div>
-                    </div>
-                    <div className="app-field">
-                      <span className="item-rail-label">负责人</span>
-                      <div className="item-readonly-value">{assigneeLabel}</div>
-                    </div>
-                    <div className="app-field">
-                      <span className="item-rail-label">类型</span>
-                      <div className="item-readonly-value">{typeLabels[item.type]}</div>
-                    </div>
-                    <div className="app-field">
-                      <span className="item-rail-label">计划开始日期</span>
-                      <div className="item-readonly-value">{item.startDate ?? '未设置'}</div>
-                    </div>
-                    <div className="app-field">
-                      <span className="item-rail-label">截止日期</span>
-                      <div className="item-readonly-value">{item.dueDate ?? '未设置'}</div>
-                    </div>
-                    <div className="app-field">
-                      <span className="item-rail-label">
-                        预估人天{initialDetail.estimateRolledUp ? '（由子任务汇总）' : ''}
-                      </span>
-                      <div className="item-readonly-value">
-                        {item.estimateDays !== null ? `${item.estimateDays} 天` : '未设置'}
+                    {[
+                      ['状态', stage?.name ?? '未知状态'],
+                      ['优先级', priorityLabels[item.priority]],
+                      ['负责人', assigneeLabel],
+                      ['类型', typeLabels[item.type]],
+                      ['计划开始日期', item.startDate ?? '未设置'],
+                      ['截止日期', item.dueDate ?? '未设置'],
+                      [
+                        `预估人天${initialDetail.estimateRolledUp ? '（由子任务汇总）' : ''}`,
+                        item.estimateDays !== null ? `${item.estimateDays} 天` : '未设置',
+                      ],
+                      [
+                        '所属范围',
+                        scopeLabel,
+                        currentIteration ? `${currentIteration.startsOn} ~ ${currentIteration.endsOn}` : undefined,
+                      ],
+                    ].map(([label, value, title]) => (
+                      <div key={label} className="app-field">
+                        <span className="item-rail-label">{label}</span>
+                        <div className="item-readonly-value" title={title}>
+                          {label === '所属范围' ? <span className="truncate">{value}</span> : value}
+                        </div>
                       </div>
-                    </div>
-                    <div className="app-field">
-                      <span className="item-rail-label">所属范围</span>
-                      <div
-                        className="item-readonly-value"
-                        title={
-                          currentIteration ? `${currentIteration.startsOn} ~ ${currentIteration.endsOn}` : undefined
-                        }
-                      >
-                        <span className="truncate">{scopeLabel}</span>
-                      </div>
-                    </div>
+                    ))}
                   </div>
                   {visibleCustomFields.length > 0 && (
                     <div className="item-cf-section">
@@ -619,11 +621,11 @@ export function ItemDetailEditor({
                   >
                     {(!stage?.enabled || !stage.applicableTypes.includes(item.type)) && (
                       <div className="app-field mb-2">
-                        <label className="item-rail-label" htmlFor={restoreStatusId}>
+                        <label className="item-rail-label" htmlFor={fieldId('restore-status')}>
                           恢复后状态（原状态不可用）
                         </label>
                         <StatusSelect
-                          id={restoreStatusId}
+                          id={fieldId('restore-status')}
                           name="statusId"
                           statuses={allowedStatusOptions(statuses, undefined, item.type)}
                           value={selectedRestoreStatus}
@@ -659,15 +661,16 @@ export function ItemDetailEditor({
                 </h1>
               )}
               <div className="flex shrink-0 items-center gap-2 px-4 pt-3 pb-2">
-                <label className="sr-only" htmlFor={titleId}>
+                <label className="sr-only" htmlFor={fieldId('title')}>
                   标题
                 </label>
                 <input
-                  id={titleId}
+                  id={fieldId('title')}
                   form={editFormId}
                   className="-ml-1 h-9 min-w-0 flex-1 rounded-sm border border-transparent bg-transparent px-1 text-[18px] font-semibold text-foreground transition-colors hover:border-border focus:border-primary focus:bg-card focus:outline-none"
                   name="title"
-                  defaultValue={item.title}
+                  value={currentTitle}
+                  onChange={(event) => updateFieldDraft({ title: event.currentTarget.value })}
                   required
                   maxLength={240}
                   disabled={pending}
@@ -685,7 +688,7 @@ export function ItemDetailEditor({
                   <DescriptionField
                     projectId={project.id}
                     itemId={item.id}
-                    descId={descId}
+                    descId={fieldId('description')}
                     mode={mode}
                     description={description}
                     preview={preview}
@@ -725,11 +728,11 @@ export function ItemDetailEditor({
               <aside className="item-detail-props max-[900px]:-order-2">
                 <div className="grid grid-cols-2 gap-x-3 gap-y-4">
                   <div className="app-field">
-                    <label className="item-rail-label" htmlFor={statusId}>
+                    <label className="item-rail-label" htmlFor={fieldId('status')}>
                       状态
                     </label>
                     <StatusSelect
-                      id={statusId}
+                      id={fieldId('status')}
                       statuses={statusOptions}
                       value={selected.statusId}
                       ariaLabel="状态"
@@ -740,11 +743,11 @@ export function ItemDetailEditor({
                     />
                   </div>
                   <div className="app-field">
-                    <label className="item-rail-label" htmlFor={priorityId}>
+                    <label className="item-rail-label" htmlFor={fieldId('priority')}>
                       优先级
                     </label>
                     <PrioritySelect
-                      id={priorityId}
+                      id={fieldId('priority')}
                       value={selectedPriority}
                       ariaLabel="优先级"
                       disabled={pending}
@@ -752,12 +755,12 @@ export function ItemDetailEditor({
                     />
                   </div>
                   <div className="app-field">
-                    <label className="item-rail-label" htmlFor={assigneeId}>
+                    <label className="item-rail-label" htmlFor={fieldId('assignee')}>
                       负责人
                       {isRequiredBuiltin('assignee') && <RequiredMark />}
                     </label>
                     <MemberCombobox
-                      id={assigneeId}
+                      id={fieldId('assignee')}
                       members={members}
                       value={selectedAssigneeId}
                       currentFormer={
@@ -772,11 +775,11 @@ export function ItemDetailEditor({
                     />
                   </div>
                   <div className="app-field">
-                    <label className="item-rail-label" htmlFor={typeId}>
+                    <label className="item-rail-label" htmlFor={fieldId('type')}>
                       类型
                     </label>
                     <ItemTypeSelect
-                      id={typeId}
+                      id={fieldId('type')}
                       value={selected.type}
                       ariaLabel="类型"
                       disabled={pending}
@@ -784,22 +787,23 @@ export function ItemDetailEditor({
                     />
                   </div>
                   <SchedulePicker
-                    key={`schedule-${item.id}:${item.startDate}:${item.dueDate}`}
+                    key={`schedule-${item.id}:${item.version}:${item.startDate}:${item.dueDate}`}
                     baseId={baseId}
                     form={editFormId}
-                    defaultValue={{ startDate: item.startDate ?? '', dueDate: item.dueDate ?? '' }}
+                    value={currentSchedule}
+                    onChange={(schedule) => updateFieldDraft({ schedule })}
                     requireStartDate={isRequiredBuiltin('startDate')}
                     requireDueDate={isRequiredBuiltin('dueDate')}
                     disabled={pending}
                   />
                   <div className="app-field">
-                    <label className="item-rail-label" htmlFor={estimateDaysId}>
+                    <label className="item-rail-label" htmlFor={fieldId('estimate-days')}>
                       预估人天{initialDetail.estimateRolledUp ? '（由子任务汇总）' : ''}
                       {!initialDetail.estimateRolledUp && isRequiredBuiltin('estimateDays') && <RequiredMark />}
                     </label>
                     <input
-                      key={`est-${item.id}:${item.estimateDays ?? ''}:${initialDetail.estimateRolledUp}`}
-                      id={estimateDaysId}
+                      key={`est-${item.id}:${item.version}:${item.estimateDays ?? ''}:${initialDetail.estimateRolledUp}`}
+                      id={fieldId('estimate-days')}
                       form={editFormId}
                       className="app-input h-8 text-[13px]"
                       type="number"
@@ -811,8 +815,16 @@ export function ItemDetailEditor({
                       aria-required={
                         (!initialDetail.estimateRolledUp && isRequiredBuiltin('estimateDays')) || undefined
                       }
-                      defaultValue={item.estimateDays === null ? '' : String(item.estimateDays)}
+                      defaultValue={baseEstimateText}
                       disabled={pending || initialDetail.estimateRolledUp}
+                      onChange={(event) =>
+                        updateFieldDraft({
+                          estimate: {
+                            value: event.currentTarget.value,
+                            badInput: event.currentTarget.validity.badInput,
+                          },
+                        })
+                      }
                     />
                   </div>
                   <div className="app-field">

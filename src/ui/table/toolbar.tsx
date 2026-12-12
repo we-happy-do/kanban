@@ -114,7 +114,39 @@ const legendClass = 'px-1 text-xs font-semibold text-[var(--ws-text-secondary)]'
 const checkLabelClass = 'inline-flex cursor-pointer items-center gap-1.5 text-[13px] text-foreground';
 const selectClass = 'h-7.5 rounded-sm border border-input bg-card px-2 text-[13px] text-foreground';
 const bulkOverlayClass =
-  'flex w-full min-w-0 flex-wrap items-center justify-between gap-2 px-3 py-1 xl:flex-nowrap xl:gap-2.5 min-[1760px]:px-3.5';
+  'flex w-full min-w-0 flex-wrap items-center justify-between gap-2 px-3 py-1 @min-[1000px]:flex-nowrap @min-[1000px]:gap-2.5 min-[1760px]:px-3.5';
+const menuLinkClass =
+  'flex items-center gap-1.5 rounded-sm px-2 py-1.5 text-[13px] text-foreground no-underline transition-colors hover:bg-muted';
+
+function FilterOptionFieldset({
+  legend,
+  options,
+  selected,
+  onToggle,
+}: {
+  legend: string;
+  options: readonly [string, string][];
+  selected: readonly string[];
+  onToggle: (value: string, checked: boolean) => void;
+}) {
+  return (
+    <fieldset className={fieldsetClass}>
+      <legend className={legendClass}>{legend}</legend>
+      <div className="mt-1 flex flex-col gap-1">
+        {options.map(([value, label]) => (
+          <label key={value} className={checkLabelClass}>
+            <input
+              type="checkbox"
+              checked={selected.includes(value)}
+              onChange={(event) => onToggle(value, event.target.checked)}
+            />
+            {label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
 const filterBodyClass =
   'flex max-h-[calc(min(var(--available-height,100vh),100vh-1.5rem)-5.5rem)] flex-col gap-2.5 overflow-y-auto pr-0.5 pb-1';
 
@@ -228,7 +260,7 @@ export function TableToolbar({
     <>
       <div
         className={cn(
-          'ws-toolbar relative mb-1 flex min-h-11 flex-wrap items-center justify-between gap-2 transition-colors min-[1760px]:gap-2.5',
+          'ws-toolbar @container relative flex min-h-11 w-full flex-wrap items-center justify-between gap-1.5 transition-colors min-[1760px]:gap-2.5',
           bulkSelectionActive ? 'bg-[var(--ws-primary-soft)]' : 'bg-transparent',
         )}
         role="toolbar"
@@ -282,7 +314,7 @@ export function TableToolbar({
                   onChange={handleSearchChange}
                   onCompositionStart={handleCompositionStart}
                   onCompositionEnd={handleCompositionEnd}
-                  className={`h-9.5 w-44 max-w-full rounded-[var(--ws-radius-sm)] border border-border bg-secondary pl-8 text-sm text-foreground placeholder:text-muted-foreground min-[1440px]:w-48 min-[1760px]:w-60 ${searchInput.length > 0 ? 'pr-7' : 'pr-2.5'}`}
+                  className={`h-9 w-36 max-w-full rounded-[var(--ws-radius-sm)] border border-border bg-secondary pl-8 text-sm text-foreground placeholder:text-muted-foreground min-[1440px]:w-48 min-[1760px]:w-60 ${searchInput.length > 0 ? 'pr-7' : 'pr-2.5'}`}
                 />
                 {searchInput.length > 0 && (
                   <button
@@ -295,7 +327,7 @@ export function TableToolbar({
                   </button>
                 )}
               </span>
-              <button type="submit" className="ws-btn h-9.5 px-2.5 text-sm min-[1760px]:px-3.5">
+              <button type="submit" className="ws-btn h-9 px-2.5 text-sm min-[1760px]:px-3.5">
                 搜索
               </button>
             </form>
@@ -327,93 +359,40 @@ export function TableToolbar({
                       }}
                     />
 
-                    <fieldset className={fieldsetClass}>
-                      <legend className={legendClass}>状态</legend>
-                      <div className="mt-1 flex flex-col gap-1">
-                        {statuses.map((status) => (
-                          <label key={status.id} className={checkLabelClass}>
-                            <input
-                              type="checkbox"
-                              checked={filterDraft.statusIds.includes(status.id)}
-                              onChange={(event) =>
-                                setFilterDraft((draft) => ({
-                                  ...draft,
-                                  statusIds: toggleValue(draft.statusIds, status.id, event.target.checked),
-                                }))
-                              }
-                            />
-                            {status.name}
-                          </label>
-                        ))}
-                      </div>
-                    </fieldset>
-
-                    <fieldset className={fieldsetClass}>
-                      <legend className={legendClass}>负责人</legend>
-                      <div className="mt-1 flex flex-col gap-1">
-                        {assigneeOptions.map(([value, label]) => (
-                          <label key={value} className={checkLabelClass}>
-                            <input
-                              type="checkbox"
-                              checked={filterDraft.assignees.includes(value)}
-                              onChange={(event) =>
-                                setFilterDraft((draft) => ({
-                                  ...draft,
-                                  assignees: toggleValue(draft.assignees, value, event.target.checked),
-                                }))
-                              }
-                            />
-                            {label}
-                          </label>
-                        ))}
-                      </div>
-                    </fieldset>
-
-                    <fieldset className={fieldsetClass}>
-                      <legend className={legendClass}>类型</legend>
-                      <div className="mt-1 flex flex-col gap-1">
-                        {(Object.entries(typeLabels) as [NonNullable<Filters['types']>[number], string][]).map(
-                          ([value, label]) => (
-                            <label key={value} className={checkLabelClass}>
-                              <input
-                                type="checkbox"
-                                checked={filterDraft.types.includes(value)}
-                                onChange={(event) =>
-                                  setFilterDraft((draft) => ({
-                                    ...draft,
-                                    types: toggleValue(draft.types, value, event.target.checked),
-                                  }))
-                                }
-                              />
-                              {label}
-                            </label>
-                          ),
-                        )}
-                      </div>
-                    </fieldset>
-
-                    <fieldset className={fieldsetClass}>
-                      <legend className={legendClass}>优先级</legend>
-                      <div className="mt-1 flex flex-col gap-1">
-                        {(Object.entries(priorityLabels) as [NonNullable<Filters['priorities']>[number], string][]).map(
-                          ([value, label]) => (
-                            <label key={value} className={checkLabelClass}>
-                              <input
-                                type="checkbox"
-                                checked={filterDraft.priorities.includes(value)}
-                                onChange={(event) =>
-                                  setFilterDraft((draft) => ({
-                                    ...draft,
-                                    priorities: toggleValue(draft.priorities, value, event.target.checked),
-                                  }))
-                                }
-                              />
-                              {label}
-                            </label>
-                          ),
-                        )}
-                      </div>
-                    </fieldset>
+                    <FilterOptionFieldset
+                      legend="状态"
+                      options={statuses.map((s): [string, string] => [s.id, s.name])}
+                      selected={filterDraft.statusIds}
+                      onToggle={(v, c) => setFilterDraft((d) => ({ ...d, statusIds: toggleValue(d.statusIds, v, c) }))}
+                    />
+                    <FilterOptionFieldset
+                      legend="负责人"
+                      options={assigneeOptions}
+                      selected={filterDraft.assignees}
+                      onToggle={(v, c) => setFilterDraft((d) => ({ ...d, assignees: toggleValue(d.assignees, v, c) }))}
+                    />
+                    <FilterOptionFieldset
+                      legend="类型"
+                      options={Object.entries(typeLabels)}
+                      selected={filterDraft.types}
+                      onToggle={(v, c) =>
+                        setFilterDraft((d) => ({
+                          ...d,
+                          types: toggleValue(d.types, v as NonNullable<Filters['types']>[number], c),
+                        }))
+                      }
+                    />
+                    <FilterOptionFieldset
+                      legend="优先级"
+                      options={Object.entries(priorityLabels)}
+                      selected={filterDraft.priorities}
+                      onToggle={(v, c) =>
+                        setFilterDraft((d) => ({
+                          ...d,
+                          priorities: toggleValue(d.priorities, v as NonNullable<Filters['priorities']>[number], c),
+                        }))
+                      }
+                    />
                   </div>
 
                   <div className="flex items-center justify-end gap-1.5 border-t border-border pt-2">
@@ -638,7 +617,7 @@ export function TableToolbar({
               label="更多"
               icon={<MoreHorizontal size={14} strokeWidth={1.75} aria-hidden="true" />}
               align="right"
-              onDismiss={() => setColumnsDraft({ columns: [...config.columns], titlePinned: config.titlePinned })}
+              onDismiss={() => setColumnsDraft(cloneColumns(config))}
             >
               {(close) => (
                 <div className="flex min-w-[17rem] flex-col gap-2.5">
@@ -729,14 +708,21 @@ export function TableToolbar({
                     </div>
                   </fieldset>
 
+                  {density && onDensityChange && (
+                    <div className="flex items-center justify-between gap-2 border-t border-border pt-2 min-[1440px]:hidden">
+                      <span className="text-xs font-semibold text-[var(--ws-text-secondary)]">显示密度</span>
+                      <DensitySwitcher value={density} onChange={onDensityChange} />
+                    </div>
+                  )}
+
                   <div className="flex flex-col gap-1 border-t border-border pt-2">
                     <a
                       href={exportHref}
                       onClick={() => {
-                        setColumnsDraft({ columns: [...config.columns], titlePinned: config.titlePinned });
+                        setColumnsDraft(cloneColumns(config));
                         close();
                       }}
-                      className="flex items-center gap-1.5 rounded-sm px-2 py-1.5 text-[13px] text-foreground no-underline transition-colors hover:bg-muted"
+                      className={menuLinkClass}
                     >
                       <Download size={14} strokeWidth={1.75} aria-hidden="true" />
                       导出 CSV
@@ -745,10 +731,10 @@ export function TableToolbar({
                       <Link
                         href={archivedHref}
                         onClick={() => {
-                          setColumnsDraft({ columns: [...config.columns], titlePinned: config.titlePinned });
+                          setColumnsDraft(cloneColumns(config));
                           close();
                         }}
-                        className="flex items-center gap-1.5 rounded-sm px-2 py-1.5 text-[13px] text-foreground no-underline transition-colors hover:bg-muted"
+                        className={menuLinkClass}
                       >
                         已归档
                       </Link>
@@ -760,7 +746,11 @@ export function TableToolbar({
           </div>
 
           <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-1.5 min-[1760px]:gap-2">
-            {density && onDensityChange && <DensitySwitcher value={density} onChange={onDensityChange} />}
+            {density && onDensityChange && (
+              <div className="hidden min-[1440px]:inline-flex">
+                <DensitySwitcher value={density} onChange={onDensityChange} />
+              </div>
+            )}
             {createItemDialog}
           </div>
         </div>

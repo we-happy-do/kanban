@@ -1,3 +1,4 @@
+import { WorkspaceFrame } from '@/app/workspace-frame';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { DomainError, typeFilterSchema } from '@/shared/contracts';
@@ -85,7 +86,7 @@ export default async function ChangesPage({
   };
 
   return (
-    <div className="ws-page bg-card">
+    <WorkspaceFrame actor={actor} projectId={projectId}>
       <ProjectHeader
         project={project}
         scope={scope}
@@ -234,6 +235,6 @@ export default async function ChangesPage({
           </section>
         )}
       </main>
-    </div>
+    </WorkspaceFrame>
   );
 }

@@ -412,6 +412,7 @@ export function BoardToolbar({
           )}
           {(firstHref || nextHref) && <span className="board-toolbar-note">列计数仅含当前页</span>}
           {ignoredFilter && <span className="board-toolbar-note">表格的状态筛选不作用于看板</span>}
+          {quickFilters.includes('open') && <span className="board-toolbar-note">「未完成」快捷筛选不作用于看板</span>}
         </div>
 
         {(admin || (canCreate && createItem)) && (

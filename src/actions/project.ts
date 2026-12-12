@@ -125,6 +125,7 @@ export async function createItemInline(
         ...(raw.customFields !== undefined ? { customFields: raw.customFields } : {}),
       });
       revalidatePath(`/projects/${projectId}`);
+      revalidatePath('/my-tasks');
       if (item.parentId) revalidatePath(itemUrl(projectId, item.parentId));
       return { ok: true, item: { id: item.id, number: item.number, title: item.title } };
     },

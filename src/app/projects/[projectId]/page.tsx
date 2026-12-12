@@ -1,3 +1,4 @@
+import { WorkspaceFrame } from '@/app/workspace-frame';
 import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
 import { DomainError } from '@/shared/contracts';
@@ -259,8 +260,10 @@ export default async function ProjectPage({ params, searchParams }: Props) {
   };
   const drawerDetail = drawerDynamic ? { ...drawerDynamic, ...drawerSharedContext } : null;
   return (
-    <div
-      className={activeTab === 'table' ? 'ws-page bg-card ws-page-fit md:flex md:h-dvh md:flex-col' : 'ws-page bg-card'}
+    <WorkspaceFrame
+      actor={actor}
+      projectId={projectId}
+      className={activeTab === 'table' ? 'ws-page-fit md:flex md:h-dvh md:flex-col' : ''}
     >
       <ProjectHeader
         project={project}
@@ -271,125 +274,130 @@ export default async function ProjectPage({ params, searchParams }: Props) {
         tabHrefs={tabHrefs}
         switchScope={setScopeAction.bind(null, projectId, at)}
       />
-      <main className={activeTab === 'table' ? 'ws-main md:flex md:min-h-0 md:flex-1 md:flex-col' : 'ws-main'}>
-        {projectArchived && <ArchivedProjectBanner projectId={projectId} admin={admin} />}
-        {unavailable && (
-          <p role="alert" className="ws-alert">
-            所选视图已删除或不可见，已恢复默认视图。
-          </p>
-        )}
-        {(error || (rawConfig && !custom)) && (
-          <p role="alert" className="ws-alert">
-            无法使用所选配置或保存操作，请检查输入。
-          </p>
-        )}
-        {'lanes' in result ? (
-          <Board
-            pageKey={cursor ?? ''}
-            board={result}
-            project={project}
-            statuses={statuses}
-            workflow={workflow}
-            members={members}
-            customFields={customFields}
-            admin={admin}
-            swimlanes={swimlanes}
-            ignoredFilter={!!effectiveConfig.filters.statusIds?.length}
-            config={effectiveConfig}
-            search={search}
-            quickFilters={quickFilters}
-            href={tabHref(true, swimlanes, cursor)}
-            today={todayIso}
-            firstHref={cursor ? tabHref(true) : undefined}
-            nextHref={result.nextCursor ? tabHref(true, swimlanes, result.nextCursor) : undefined}
-            toggleHref={tabHref(true, !swimlanes)}
-            changeStatus={updateBoardStatus.bind(null, projectId)}
-            manageStatus={admin && !projectArchived ? manageProjectStatus.bind(null, projectId) : undefined}
-            readOnly={projectArchived}
-            canCreate={!projectArchived && !selected?.archivedAt}
-            createItem={createItemAction}
-            itemTemplates={itemTemplates}
+      <div className={activeTab === 'table' ? 'md:flex md:min-h-0 md:flex-1' : undefined}>
+        <main
+          className={activeTab === 'table' ? 'ws-main md:flex md:min-h-0 md:min-w-0 md:flex-1 md:flex-col' : 'ws-main'}
+        >
+          {projectArchived && <ArchivedProjectBanner projectId={projectId} admin={admin} />}
+          {unavailable && (
+            <p role="alert" className="ws-alert">
+              所选视图已删除或不可见，已恢复默认视图。
+            </p>
+          )}
+          {(error || (rawConfig && !custom)) && (
+            <p role="alert" className="ws-alert">
+              无法使用所选配置或保存操作，请检查输入。
+            </p>
+          )}
+          {'lanes' in result ? (
+            <Board
+              pageKey={cursor ?? ''}
+              board={result}
+              project={project}
+              statuses={statuses}
+              workflow={workflow}
+              members={members}
+              customFields={customFields}
+              admin={admin}
+              swimlanes={swimlanes}
+              ignoredFilter={!!effectiveConfig.filters.statusIds?.length}
+              config={effectiveConfig}
+              search={search}
+              quickFilters={quickFilters}
+              href={tabHref(true, swimlanes, cursor)}
+              today={todayIso}
+              firstHref={cursor ? tabHref(true) : undefined}
+              nextHref={result.nextCursor ? tabHref(true, swimlanes, result.nextCursor) : undefined}
+              toggleHref={tabHref(true, !swimlanes)}
+              changeStatus={updateBoardStatus.bind(null, projectId)}
+              manageStatus={admin && !projectArchived ? manageProjectStatus.bind(null, projectId) : undefined}
+              readOnly={projectArchived}
+              canCreate={!projectArchived && !selected?.archivedAt}
+              createItem={createItemAction}
+              itemTemplates={itemTemplates}
+            />
+          ) : 'edges' in result ? (
+            <TimelineView
+              project={project}
+              iteration={selected}
+              result={result}
+              scale={scale}
+              group={group}
+              statuses={statuses}
+              workflow={workflow}
+              members={members}
+              customFields={customFields}
+              config={effectiveConfig}
+              search={search}
+              quickFilters={quickFilters}
+              href={timelineHref}
+              readOnly={projectArchived}
+              canCreate={!projectArchived && !selected?.archivedAt}
+              createItem={createItemAction}
+              itemTemplates={itemTemplates}
+            />
+          ) : (
+            <TableWorkspaceShell
+              toolbarProps={{
+                project,
+                path,
+                scopeValue,
+                config: effectiveConfig,
+                search,
+                quickFilters,
+                href,
+                exportHref,
+                archived,
+                readOnly: projectArchived,
+                canCreate,
+                views,
+                selectedView,
+                admin,
+                statuses,
+                workflow,
+                members,
+                customFields,
+                itemTemplates,
+                createView: change.bind(null, 'create'),
+                updateView: change.bind(null, 'update'),
+                removeView: change.bind(null, 'delete'),
+                createItem: createItemAction,
+              }}
+              tableProps={{
+                project,
+                scope,
+                statuses,
+                members,
+                iterations,
+                config: effectiveConfig,
+                result,
+                archived,
+                readOnly: projectArchived,
+                canCreate,
+                href,
+                workflow,
+                customFields,
+                itemTemplates,
+                mutate: tableMutation.bind(null, projectId),
+                createItem: createItemAction,
+              }}
+            />
+          )}
+        </main>
+        <Suspense fallback={null}>
+          <ItemDetailDrawer
+            placement={activeTab === 'table' ? 'inline' : 'overlay'}
+            projectId={project.id}
+            initialItemId={requestedItemId}
+            initialDetail={drawerDetail}
+            sharedContext={drawerSharedContext}
+            loadDetailAction={getItemDetailAction.bind(null, project.id)}
+            loadDynamicDetailAction={getItemDetailFastAction.bind(null, project.id)}
+            saveAction={saveItemInlineAction.bind(null, project.id)}
+            archiveAction={changeArchiveInlineAction.bind(null, project.id)}
           />
-        ) : 'edges' in result ? (
-          <TimelineView
-            project={project}
-            iteration={selected}
-            result={result}
-            scale={scale}
-            group={group}
-            statuses={statuses}
-            workflow={workflow}
-            members={members}
-            customFields={customFields}
-            config={effectiveConfig}
-            search={search}
-            quickFilters={quickFilters}
-            href={timelineHref}
-            readOnly={projectArchived}
-            canCreate={!projectArchived && !selected?.archivedAt}
-            createItem={createItemAction}
-            itemTemplates={itemTemplates}
-          />
-        ) : (
-          <TableWorkspaceShell
-            toolbarProps={{
-              project,
-              path,
-              scopeValue,
-              config: effectiveConfig,
-              search,
-              quickFilters,
-              href,
-              exportHref,
-              archived,
-              readOnly: projectArchived,
-              canCreate,
-              views,
-              selectedView,
-              admin,
-              statuses,
-              workflow,
-              members,
-              customFields,
-              itemTemplates,
-              createView: change.bind(null, 'create'),
-              updateView: change.bind(null, 'update'),
-              removeView: change.bind(null, 'delete'),
-              createItem: createItemAction,
-            }}
-            tableProps={{
-              project,
-              scope,
-              statuses,
-              members,
-              iterations,
-              config: effectiveConfig,
-              result,
-              archived,
-              readOnly: projectArchived,
-              canCreate,
-              href,
-              workflow,
-              customFields,
-              itemTemplates,
-              mutate: tableMutation.bind(null, projectId),
-              createItem: createItemAction,
-            }}
-          />
-        )}
-      </main>
-      <Suspense fallback={null}>
-        <ItemDetailDrawer
-          projectId={project.id}
-          initialItemId={requestedItemId}
-          initialDetail={drawerDetail}
-          sharedContext={drawerSharedContext}
-          loadDetailAction={getItemDetailAction.bind(null, project.id)}
-          loadDynamicDetailAction={getItemDetailFastAction.bind(null, project.id)}
-          saveAction={saveItemInlineAction.bind(null, project.id)}
-          archiveAction={changeArchiveInlineAction.bind(null, project.id)}
-        />
-      </Suspense>
-    </div>
+        </Suspense>
+      </div>
+    </WorkspaceFrame>
   );
 }

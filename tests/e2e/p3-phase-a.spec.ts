@@ -580,36 +580,9 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await page.waitForURL(new RegExp(`item=${mineOverdueId}`));
       expect(page.url()).toContain('qf=mine');
 
-      const drawer = page.getByRole('dialog');
+      const drawer = page.getByRole('region', { name: '工作项详情' });
       await expect(drawer).toBeVisible();
       await expectNoPageOverflow(page);
-
-      // Focus trap: repeated Tab / Shift+Tab must remain inside the dialog
-      await expect
-        .poll(() =>
-          drawer.evaluate((dialog) => Boolean(document.activeElement && dialog.contains(document.activeElement))),
-        )
-        .toBe(true);
-      for (let step = 0; step < 25; step += 1) {
-        await page.keyboard.press('Tab');
-        await expect
-          .poll(
-            () =>
-              drawer.evaluate((dialog) => Boolean(document.activeElement && dialog.contains(document.activeElement))),
-            { message: `Tab step ${step + 1} escaped dialog` },
-          )
-          .toBe(true);
-      }
-      for (let step = 0; step < 3; step += 1) {
-        await page.keyboard.press('Shift+Tab');
-        await expect
-          .poll(
-            () =>
-              drawer.evaluate((dialog) => Boolean(document.activeElement && dialog.contains(document.activeElement))),
-            { message: `Shift+Tab step ${step + 1} escaped dialog` },
-          )
-          .toBe(true);
-      }
 
       // Invalid date entry in ItemDetailEditor rolls back on Enter & blur without submitting invalid value
       // Including clearing to empty first, then typing an invalid date (must restore originalDue, not empty!)
@@ -663,8 +636,12 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await expect(drawer.getByRole('alert')).toContainText('工作项已更改');
       expect((await getItem(adminActor, projectId, mineOverdueId)).title).toBe('外部并发修改标题');
 
-      // Escape closes drawer and preserves qf=mine
+      // Unsaved conflict draft prompts before Escape closes drawer, preserving qf=mine
       await page.keyboard.press('Escape');
+      const discardDialog = page.getByRole('alertdialog', { name: '放弃未保存的修改？' });
+      await expect(discardDialog).toBeVisible();
+      await discardDialog.getByRole('button', { name: '放弃修改' }).click();
+      await expect(discardDialog).toHaveCount(0);
       await page.waitForURL((url) => !url.searchParams.has('item'));
       await expect(drawer).toBeHidden();
       expect(page.url()).toContain('qf=mine');
@@ -712,24 +689,58 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&tab=board`);
       await page.getByRole('link', { name: /成员高优需求/ }).click();
       await page.waitForURL(new RegExp(`item=${memberHighId}`));
-      await expect(drawer).toBeVisible();
+      const boardDrawer = page.getByRole('dialog');
+      await expect(boardDrawer).toBeVisible();
+
+      // Focus trap on modal Sheet (board overlay): repeated Tab / Shift+Tab must remain inside the dialog
+      await expect
+        .poll(() =>
+          boardDrawer.evaluate((dialog) => Boolean(document.activeElement && dialog.contains(document.activeElement))),
+        )
+        .toBe(true);
+      for (let step = 0; step < 25; step += 1) {
+        await page.keyboard.press('Tab');
+        await expect
+          .poll(
+            () =>
+              boardDrawer.evaluate((dialog) =>
+                Boolean(document.activeElement && dialog.contains(document.activeElement)),
+              ),
+            { message: `Tab step ${step + 1} escaped dialog` },
+          )
+          .toBe(true);
+      }
+      for (let step = 0; step < 3; step += 1) {
+        await page.keyboard.press('Shift+Tab');
+        await expect
+          .poll(
+            () =>
+              boardDrawer.evaluate((dialog) =>
+                Boolean(document.activeElement && dialog.contains(document.activeElement)),
+              ),
+            { message: `Shift+Tab step ${step + 1} escaped dialog` },
+          )
+          .toBe(true);
+      }
 
       // Check 1920x1080 drawer overflow before navigating away
       await page.setViewportSize(wideDesktop);
       await expectNoPageOverflow(page);
       await page.setViewportSize({ width: 1280, height: 800 });
 
-      await drawer.getByRole('link', { name: /独立页打开/ }).click();
+      await boardDrawer.getByRole('link', { name: /独立页打开/ }).click();
       await page.waitForURL(new RegExp(`/projects/${projectId}/items/${memberHighId}$`));
       await expect(page.getByRole('heading', { level: 1 })).toContainText('成员高优需求');
 
-      // Invalid ?item= param safely dismisses without crash or open dialog
+      // Invalid ?item= param safely dismisses without crash or open detail panel
       await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&item=00000000-0000-4000-8000-000000000000`);
       await expect(page.locator('.work-table')).toBeVisible();
+      await expect(page.getByRole('region', { name: '工作项详情' })).toHaveCount(0);
       await expect(page.getByRole('dialog')).toHaveCount(0);
 
       await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&item=not-a-uuid`);
       await expect(page.locator('.work-table')).toBeVisible();
+      await expect(page.getByRole('region', { name: '工作项详情' })).toHaveCount(0);
       await expect(page.getByRole('dialog')).toHaveCount(0);
     } finally {
       await ctx.close();

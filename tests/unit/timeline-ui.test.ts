@@ -600,4 +600,108 @@ describe('timeline UI components & optimistic schedule rollback (Review Focus #5
     expect(readOnlySingleDueHtml).not.toContain('拖动左右手柄可补齐区间');
     expect(readOnlySingleDueHtml).toContain('仅截止日期 2026-12-08）');
   });
+
+  it('marks aria-current="date" only on the day tick containing today and never on week ticks or ranges without today', () => {
+    const item = makeItem({ id: 't1', number: 1, startDate: '2026-12-01', dueDate: '2026-12-10' });
+    const { rows } = buildTimelineRows([item], 'hierarchy', new Set());
+    const baseGridProps = {
+      projectCode: 'DEV',
+      rows,
+      rowHeights: { item: 40, groupHeader: 34 },
+      connectors: [],
+      showConnectors: false,
+      iteration: undefined,
+      readOnly: false,
+      pendingItemIds: new Set<string>(),
+      highlightedId: null,
+      hoveredItemId: null,
+      hoveredEdgeId: null,
+      scrollContainerRef: { current: null },
+      leftColumnRef: { current: null },
+      onHoverItem: vi.fn(),
+      onHoverEdge: vi.fn(),
+      onToggleCollapse: vi.fn(),
+      onOpenItem: vi.fn(),
+      onDragPreview: vi.fn(),
+      onCommitSchedule: vi.fn(),
+    };
+
+    const dayWithTodayHtml = renderToStaticMarkup(
+      createElement(TimelineGrid, {
+        ...baseGridProps,
+        viewport: resolveTimelineRange([item], undefined, '2026-12-05', 'day'),
+      }),
+    );
+    expect(dayWithTodayHtml.match(/aria-current="date"/g)).toHaveLength(1);
+
+    const weekWithTodayHtml = renderToStaticMarkup(
+      createElement(TimelineGrid, {
+        ...baseGridProps,
+        viewport: resolveTimelineRange([item], undefined, '2026-12-05', 'week'),
+      }),
+    );
+    expect(weekWithTodayHtml).not.toContain('aria-current="date"');
+
+    const dayWithoutTodayHtml = renderToStaticMarkup(
+      createElement(TimelineGrid, {
+        ...baseGridProps,
+        viewport: resolveTimelineRange([item], undefined, '2027-02-01', 'day'),
+      }),
+    );
+    expect(dayWithoutTodayHtml).not.toContain('aria-current="date"');
+  });
+
+  it('marks overdue non-completed bars with rose color and explicit overdue text while leaving completed bars normal', () => {
+    const overdueItem = makeItem({
+      id: 'ov-1',
+      number: 20,
+      title: '已逾期任务',
+      statusCategory: 'started',
+      statusColor: 'blue',
+      startDate: '2026-12-01',
+      dueDate: '2026-12-04',
+    });
+    const completedPastItem = makeItem({
+      id: 'done-1',
+      number: 21,
+      title: '已完成历史任务',
+      statusCategory: 'completed',
+      statusColor: 'emerald',
+      startDate: '2026-12-01',
+      dueDate: '2026-12-04',
+    });
+    const items = [overdueItem, completedPastItem];
+    const viewport = resolveTimelineRange(items, undefined, '2026-12-06', 'day');
+    const { rows } = buildTimelineRows(items, 'hierarchy', new Set());
+    const rowFor = (id: string) => {
+      const found = rows.find((r) => r.kind === 'item' && r.item.id === id);
+      if (found?.kind !== 'item') throw new Error(`Missing row ${id}`);
+      return found;
+    };
+    const commonProps = {
+      projectCode: 'DEV',
+      rowTop: 0,
+      rowHeight: 40,
+      viewport,
+      readOnly: false,
+      isPending: false,
+      isHighlighted: false,
+      isHovered: false,
+      onHoverItem: vi.fn(),
+      onOpenItem: vi.fn(),
+      onDragPreview: vi.fn(),
+      onCommitSchedule: vi.fn(),
+    };
+
+    const overdueHtml = renderToStaticMarkup(createElement(TimelineBar, { ...commonProps, row: rowFor('ov-1') }));
+    expect(overdueHtml).toContain('data-overdue="true"');
+    expect(overdueHtml).toContain('data-status-color="rose"');
+    expect(overdueHtml).toContain('逾期 2 天');
+    expect(overdueHtml).toContain('已逾期 2 天');
+
+    const completedHtml = renderToStaticMarkup(createElement(TimelineBar, { ...commonProps, row: rowFor('done-1') }));
+    expect(completedHtml).not.toContain('data-overdue="true"');
+    expect(completedHtml).toContain('data-status-color="emerald"');
+    expect(completedHtml).not.toContain('已逾期');
+  });
 });

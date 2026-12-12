@@ -1,40 +1,35 @@
 'use client';
 
-import { X } from 'lucide-react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQueryStates } from 'nuqs';
-import { useCallback, useMemo, useState, useTransition, type FormEvent } from 'react';
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
+import { useCallback, useMemo, useState, useTransition, type FormEvent, type MouseEvent } from 'react';
 import type { ErrorCode, Id } from '@/shared/contracts';
+import type { ProjectCardSummary } from '@/server/projects/favorites';
 import type { ItemDetailPayload } from '@/server/work-items/detail';
 import type { MyTaskItem, MyTasksCategory, MyTasksOrder, MyTasksResult } from '@/server/work-items/my-tasks';
-import type { Status, WorkItem, WorkItemEditPatch } from '@/shared/work-item-types';
+import type { WorkItem, WorkItemEditPatch } from '@/shared/work-item-types';
+import { isPlainLeftClick, useDetailNavigation } from '@/ui/item-detail/detail-navigation';
 import { ItemDetailDrawer } from '@/ui/item-detail/item-detail-drawer';
-import { priorityLabels, typeLabels } from '@/ui/table/config';
 import { DRAWER_QUERY_OPTIONS, myTasksQueryParsers, SERVER_QUERY_OPTIONS } from '@/ui/workspace/query-parsers';
-import { BlockedBadge } from '@/ui/workspace/blocked-badge';
-import { StatusSelect } from '@/ui/workspace/status-select';
 import { notifySuccess, notifyWarning } from '@/ui/workspace/toast';
-import { allowedStatusOptions } from '@/shared/workflow-helpers';
 import { isBlockedStatusTransition } from '@/shared/work-item-links';
+import { HomeCreate, type HomeCreatedItem, type HomeCreateState } from './home-create';
+import { MyTasksHero, MyTasksToolbar, type MyTasksFilters } from './my-tasks-header';
+import { MyTasksList, type MyTasksDisplayOrder } from './my-tasks-list';
+import { MyTasksSidebar } from './my-tasks-sidebar';
 
-export type MyTasksFilters = {
-  projectId: string;
-  category: MyTasksCategory;
-  overdueOnly: boolean;
-  search: string;
-  order: MyTasksOrder;
-};
+export type { MyTasksDisplayOrder, MyTasksFilters };
 
 type Props = {
   result: MyTasksResult;
+  projectCards: ProjectCardSummary[];
   filters: MyTasksFilters;
   today: string;
   dueSoonLimit: string;
   initialDrawerProjectId: Id | null;
   initialItemId: Id | null;
   initialDetail: ItemDetailPayload | null;
+  createState: HomeCreateState;
   updateStatusAction: (
     projectId: Id,
     itemId: Id,
@@ -60,32 +55,29 @@ type Props = {
   ) => Promise<{ ok: true; item: WorkItem } | { ok: false; error: string }>;
 };
 
-const categoryOptions: readonly { value: MyTasksCategory; label: string }[] = [
-  { value: 'open', label: '全部未完成' },
-  { value: 'unstarted', label: '未开始' },
-  { value: 'started', label: '进行中' },
-  { value: 'completed', label: '已完成' },
-];
-
 export function MyTasksWorkbench({
   result,
+  projectCards,
   filters,
   today,
   dueSoonLimit,
   initialDrawerProjectId,
   initialItemId,
   initialDetail,
+  createState,
   updateStatusAction,
   loadDetailAction,
   saveDetailAction,
   archiveDetailAction,
 }: Props) {
   const router = useRouter();
+  const { requestLeave } = useDetailNavigation();
   const [isQueryPending, startQueryTransition] = useTransition();
-  const [myTasksQuery, setMyTasksQuery] = useQueryStates(myTasksQueryParsers, {
-    ...SERVER_QUERY_OPTIONS,
-    startTransition: startQueryTransition,
-  });
+  const [myTasksQuery, setMyTasksQuery] = useQueryStates(myTasksQueryParsers, SERVER_QUERY_OPTIONS);
+  const activeDrawerProject = myTasksQuery.drawerProject?.trim() || null;
+  const activeItemId = myTasksQuery.item?.trim() || null;
+  const isDetailOpen = Boolean(activeDrawerProject && activeItemId);
+
   const [prevSearch, setPrevSearch] = useState(filters.search);
   const [searchDraft, setSearchDraft] = useState(filters.search);
   if (prevSearch !== filters.search) {
@@ -94,30 +86,127 @@ export function MyTasksWorkbench({
   }
   const [pendingIds, setPendingIds] = useState<Record<Id, boolean>>({});
   const [error, setError] = useState<string | null>(null);
+  const [lastCreated, setLastCreated] = useState<HomeCreatedItem | null>(null);
 
-  const navigateWith = useCallback(
-    (patch: Partial<MyTasksFilters>) => {
-      const updates: Partial<{
-        project: string | null;
-        category: MyTasksCategory;
-        overdue: boolean;
-        q: string | null;
-        order: MyTasksOrder;
-        item: string | null;
-        drawerProject: string | null;
-      }> = {
-        item: null,
-        drawerProject: null,
-      };
-      if (patch.projectId !== undefined) updates.project = patch.projectId || null;
-      if (patch.category !== undefined) updates.category = patch.category;
-      if (patch.overdueOnly !== undefined) updates.overdue = patch.overdueOnly;
-      if (patch.search !== undefined) updates.q = patch.search.trim() || null;
-      if (patch.order !== undefined) updates.order = patch.order;
-      void setMyTasksQuery(updates, SERVER_QUERY_OPTIONS);
+  const writableProjects = useMemo(() => projectCards.filter((project) => !project.archivedAt), [projectCards]);
+
+  const handleOpenCreate = useCallback(() => {
+    if (writableProjects.length === 0) return;
+    const defaultProjectId = writableProjects.some((project) => project.id === filters.projectId)
+      ? filters.projectId
+      : writableProjects[0].id;
+    requestLeave(() => {
+      setLastCreated(null);
+      void setMyTasksQuery(
+        { createProject: defaultProjectId, createScope: 'backlog' },
+        { ...SERVER_QUERY_OPTIONS, startTransition: startQueryTransition },
+      );
+    });
+  }, [filters.projectId, requestLeave, setMyTasksQuery, writableProjects]);
+
+  const handleSelectCreateTarget = useCallback(
+    (projectId: Id, scopeKey: string) => {
+      void setMyTasksQuery(
+        { createProject: projectId, createScope: scopeKey },
+        { ...SERVER_QUERY_OPTIONS, startTransition: startQueryTransition },
+      );
     },
     [setMyTasksQuery],
   );
+
+  const handleCloseCreate = useCallback(() => {
+    void setMyTasksQuery(
+      { createProject: null, createScope: null },
+      { ...SERVER_QUERY_OPTIONS, startTransition: startQueryTransition },
+    );
+  }, [setMyTasksQuery]);
+
+  const navigateWith = useCallback(
+    (patch: Partial<MyTasksFilters>) => {
+      requestLeave(() => {
+        if (patch.search === '') setSearchDraft('');
+        const updates: Partial<{
+          project: string | null;
+          category: MyTasksCategory;
+          overdue: boolean;
+          due: string | null;
+          q: string | null;
+          order: MyTasksOrder | null;
+          item: string | null;
+          drawerProject: string | null;
+        }> = { item: null, drawerProject: null };
+        if (patch.projectId !== undefined) updates.project = patch.projectId || null;
+        if (patch.category !== undefined) updates.category = patch.category;
+        if (patch.overdueOnly !== undefined) updates.overdue = patch.overdueOnly;
+        if (patch.dueOn !== undefined) updates.due = patch.dueOn || null;
+        if (patch.search !== undefined) updates.q = patch.search.trim() || null;
+        if (patch.order !== undefined) updates.order = patch.order === 'agenda' ? null : patch.order;
+        void setMyTasksQuery(updates, { ...SERVER_QUERY_OPTIONS, startTransition: startQueryTransition });
+      });
+    },
+    [requestLeave, setMyTasksQuery],
+  );
+
+  const handleGuardedNavigate = useCallback(
+    (event: MouseEvent<HTMLAnchorElement>, href: string) => {
+      if (!isPlainLeftClick(event)) return;
+      event.preventDefault();
+      if (`${window.location.pathname}${window.location.search}` === href) return;
+      requestLeave(() => {
+        router.push(href);
+      });
+    },
+    [requestLeave, router],
+  );
+
+  const handleSelectDay = useCallback(
+    (date: string) => {
+      if (!date) {
+        navigateWith({ dueOn: '' });
+        return;
+      }
+      navigateWith({
+        dueOn: date,
+        overdueOnly: false,
+        ...(filters.category === 'completed' ? { category: 'open' } : {}),
+      });
+    },
+    [filters.category, navigateWith],
+  );
+
+  const handleCategoryChange = useCallback(
+    (nextCategory: MyTasksCategory) => {
+      if (nextCategory === 'completed') {
+        navigateWith({ category: 'completed', dueOn: '', overdueOnly: false });
+        return;
+      }
+      navigateWith({ category: nextCategory });
+    },
+    [navigateWith],
+  );
+
+  const handleToggleOverdue = useCallback(() => {
+    if (!filters.overdueOnly) {
+      navigateWith({
+        overdueOnly: true,
+        dueOn: '',
+        ...(filters.category === 'completed' ? { category: 'open' } : {}),
+      });
+      return;
+    }
+    navigateWith({ overdueOnly: false });
+  }, [filters.category, filters.overdueOnly, navigateWith]);
+
+  const handleResetFilters = useCallback(() => {
+    navigateWith({
+      projectId: '',
+      category: 'open',
+      overdueOnly: false,
+      dueOn: '',
+      search: '',
+      order: 'agenda',
+    });
+  }, [navigateWith]);
 
   const handleSearchSubmit = useCallback(
     (event: FormEvent<HTMLFormElement>) => {
@@ -131,9 +220,12 @@ export function MyTasksWorkbench({
 
   const openDrawer = useCallback(
     (row: MyTaskItem) => {
-      void setMyTasksQuery({ drawerProject: row.projectId, item: row.id }, DRAWER_QUERY_OPTIONS);
+      if (row.id === activeItemId && row.projectId === activeDrawerProject) return;
+      requestLeave(() => {
+        void setMyTasksQuery({ drawerProject: row.projectId, item: row.id }, DRAWER_QUERY_OPTIONS);
+      });
     },
-    [setMyTasksQuery],
+    [activeDrawerProject, activeItemId, requestLeave, setMyTasksQuery],
   );
 
   const handleStatusChange = useCallback(
@@ -172,26 +264,6 @@ export function MyTasksWorkbench({
     [result.statusesByProject, router, updateStatusAction],
   );
 
-  const groups = useMemo(() => {
-    const map = new Map<Id, { projectId: Id; projectCode: string; projectName: string; items: MyTaskItem[] }>();
-    for (const item of result.items) {
-      let group = map.get(item.projectId);
-      if (!group) {
-        group = {
-          projectId: item.projectId,
-          projectCode: item.projectCode,
-          projectName: item.projectName,
-          items: [],
-        };
-        map.set(item.projectId, group);
-      }
-      group.items.push(item);
-    }
-    return [...map.values()];
-  }, [result.items]);
-
-  const activeDrawerProject = myTasksQuery.drawerProject?.trim() || null;
-
   const boundLoadDetail = useCallback(
     (itemId: Id) => {
       if (!activeDrawerProject) return Promise.resolve({ ok: false as const, code: 'not_found' as const });
@@ -217,277 +289,99 @@ export function MyTasksWorkbench({
   );
 
   const hasActiveFilters =
-    Boolean(filters.projectId) || filters.category !== 'open' || filters.overdueOnly || Boolean(filters.search.trim());
-
-  const renderRow = (row: MyTaskItem, showProjectBadge: boolean) => {
-    const projectStatuses = result.statusesByProject[row.projectId] ?? [];
-    const projectWorkflow = result.workflowsByProject[row.projectId];
-    const allowed = allowedStatusOptions(projectStatuses, projectWorkflow, row.type, row.statusId);
-    const hasCurrent = allowed.some((s) => s.id === row.statusId);
-    const currentFromProject = projectStatuses.find((s) => s.id === row.statusId);
-    const options: Status[] = hasCurrent
-      ? allowed
-      : [
-          currentFromProject ?? {
-            id: row.statusId,
-            name: row.statusName,
-            category: row.statusCategory,
-            color: null,
-            position: 0,
-            isDefault: false,
-            enabled: false,
-            applicableTypes: [row.type],
-          },
-          ...allowed,
-        ];
-
-    const isOpen = row.statusCategory !== 'completed';
-    const isOverdue = isOpen && Boolean(row.dueDate && row.dueDate < today);
-    const isDueSoon = isOpen && !isOverdue && Boolean(row.dueDate && row.dueDate <= dueSoonLimit);
-    const dueClass = isOverdue ? 'mt-due mt-due-overdue' : isDueSoon ? 'mt-due mt-due-soon' : 'mt-due';
-
-    return (
-      <li key={row.id} className="mt-row">
-        <div className="mt-row-main">
-          {showProjectBadge && (
-            <Link href={`/projects/${row.projectId}`} className="ws-project-code" title={row.projectName}>
-              {row.projectCode}
-            </Link>
-          )}
-          <span className="mt-row-key">
-            {row.projectCode}-{row.number}
-          </span>
-          <span className="mt-row-type" data-item-type={row.type}>
-            {typeLabels[row.type]}
-          </span>
-          <button type="button" className="mt-row-title-btn" onClick={() => openDrawer(row)}>
-            {row.title}
-          </button>
-          <BlockedBadge count={row.blockedByCount} compact />
-        </div>
-        <div className="mt-row-meta">
-          <span className="mt-row-scope">
-            {row.scope.kind === 'backlog' ? '待办池' : (row.iterationName ?? '迭代')}
-          </span>
-          <span className="mt-priority" data-priority={row.priority}>
-            {priorityLabels[row.priority]}
-          </span>
-          {row.dueDate && <span className={dueClass}>{isOverdue ? `已逾期 ${row.dueDate}` : row.dueDate}</span>}
-          <StatusSelect
-            compact
-            statuses={options}
-            value={row.statusId}
-            ariaLabel={`修改 ${row.projectCode}-${row.number} 状态`}
-            disabled={Boolean(pendingIds[row.id])}
-            className="ml-auto max-w-[10rem]"
-            onValueChange={(nextStatusId) => handleStatusChange(row, nextStatusId)}
-          />
-        </div>
-      </li>
-    );
-  };
+    Boolean(filters.projectId) ||
+    filters.category !== 'open' ||
+    filters.overdueOnly ||
+    Boolean(filters.dueOn) ||
+    Boolean(filters.search.trim());
 
   return (
-    <>
-      <div className="mt-header">
-        <h1 className="mt-title">我的工作台</h1>
-        <p className="mt-subtitle">待办池和活跃迭代中由我负责的未归档工作项</p>
-      </div>
+    <div className="flex min-w-0 flex-col gap-5">
+      <MyTasksHero
+        summary={result.summary}
+        canCreate={writableProjects.length > 0}
+        isCreatePending={isQueryPending}
+        onOpenCreate={handleOpenCreate}
+      />
 
-      <section className="mt-kpi-grid" aria-label="工作项概览">
-        <div className="mt-kpi-card" data-tone="unstarted">
-          <span className="mt-kpi-label">待处理</span>
-          <span className="mt-kpi-value">{result.summary.pendingCount}</span>
-        </div>
-        <div className="mt-kpi-card" data-tone="started">
-          <span className="mt-kpi-label">进行中</span>
-          <span className="mt-kpi-value">{result.summary.inProgressCount}</span>
-        </div>
-        <div className="mt-kpi-card" data-tone={result.summary.dueSoonOrOverdueCount > 0 ? 'alert' : 'unstarted'}>
-          <span className="mt-kpi-label">已逾期 / 近 3 天到期</span>
-          <span className="mt-kpi-value">{result.summary.dueSoonOrOverdueCount}</span>
-        </div>
-      </section>
+      <HomeCreate
+        writableProjects={writableProjects}
+        createState={createState}
+        lastCreated={lastCreated}
+        isSwitching={isQueryPending}
+        onSelectTarget={handleSelectCreateTarget}
+        onClose={handleCloseCreate}
+        onCreatedItem={setLastCreated}
+        onDismissCreated={() => setLastCreated(null)}
+        onGuardedNavigate={handleGuardedNavigate}
+      />
 
-      <div className="mt-toolbar">
-        <Select
-          value={filters.projectId || '__all__'}
-          onValueChange={(next) => {
-            if (next === null) return;
-            navigateWith({ projectId: next === '__all__' ? '' : next });
-          }}
+      <div className="flex min-w-0 flex-col items-start gap-4 min-[960px]:flex-row">
+        <div
+          className="mt-list-panel w-full min-w-0 flex-1 rounded-[var(--ws-radius-md)] border border-[var(--ws-border)] bg-card px-5 py-4"
+          tabIndex={-1}
+          data-detail-fallback-focus=""
         >
-          <SelectTrigger aria-label="按项目筛选" className="h-8 w-auto max-w-[16rem] min-w-[10.5rem] truncate">
-            <span className="truncate">
-              {filters.projectId
-                ? (() => {
-                    const found = result.projects.find((p) => p.id === filters.projectId);
-                    return found ? `${found.code} · ${found.name}` : `全部项目（${result.projects.length}）`;
-                  })()
-                : `全部项目（${result.projects.length}）`}
-            </span>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__all__">全部项目（{result.projects.length}）</SelectItem>
-            {result.projects.map((p) => (
-              <SelectItem key={p.id} value={p.id}>
-                {p.code} · {p.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          <MyTasksToolbar
+            projects={result.projects}
+            filters={filters}
+            searchDraft={searchDraft}
+            isQueryPending={isQueryPending}
+            onSearchDraftChange={setSearchDraft}
+            onSearchSubmit={handleSearchSubmit}
+            onNavigate={navigateWith}
+            onCategoryChange={handleCategoryChange}
+            onToggleOverdue={handleToggleOverdue}
+            onClearDay={() => handleSelectDay('')}
+          />
 
-        <div className="mt-segmented" role="group" aria-label="按状态分类筛选">
-          {categoryOptions.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              className="mt-seg-btn"
-              aria-pressed={filters.category === opt.value}
-              onClick={() => navigateWith({ category: opt.value })}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-
-        <button
-          type="button"
-          className="mt-toggle-btn"
-          aria-pressed={filters.overdueOnly}
-          onClick={() => navigateWith({ overdueOnly: !filters.overdueOnly })}
-        >
-          仅看已逾期
-        </button>
-
-        <form className="mt-search-form" onSubmit={handleSearchSubmit}>
-          <span className="relative inline-flex min-w-0 flex-1 items-center">
-            <input
-              type="search"
-              name="q"
-              className="mt-search-input pr-7"
-              aria-label="搜索标题或编号"
-              placeholder="搜索标题或编号（如 DEV-1）"
-              value={searchDraft}
-              maxLength={240}
-              disabled={isQueryPending}
-              onChange={(event) => setSearchDraft(event.target.value)}
-            />
-            {searchDraft.length > 0 && (
-              <button
-                type="button"
-                aria-label="清空搜索"
-                disabled={isQueryPending}
-                onClick={() => {
-                  setSearchDraft('');
-                  navigateWith({ search: '' });
-                }}
-                className="absolute right-1.5 inline-flex h-5 w-5 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                <X size={13} strokeWidth={1.75} aria-hidden="true" />
+          {error && (
+            <div role="alert" className="mt-alert">
+              <span>{error}</span>
+              <button type="button" className="mt-alert-dismiss" aria-label="关闭提示" onClick={() => setError(null)}>
+                ×
               </button>
-            )}
-          </span>
-          <button type="submit" className="ws-btn" disabled={isQueryPending}>
-            搜索
-          </button>
-        </form>
-
-        <div className="mt-segmented mt-toolbar-spacer" role="group" aria-label="排序方式">
-          <button
-            type="button"
-            className="mt-seg-btn"
-            aria-pressed={filters.order === 'project'}
-            onClick={() => navigateWith({ order: 'project' })}
-          >
-            按项目分组
-          </button>
-          <button
-            type="button"
-            className="mt-seg-btn"
-            aria-pressed={filters.order === 'dueDate'}
-            onClick={() => navigateWith({ order: 'dueDate' })}
-          >
-            按截止日期
-          </button>
-        </div>
-      </div>
-
-      {error && (
-        <div role="alert" className="mt-alert">
-          <span>{error}</span>
-          <button type="button" className="mt-alert-dismiss" aria-label="关闭提示" onClick={() => setError(null)}>
-            ×
-          </button>
-        </div>
-      )}
-
-      {result.items.length === 0 ? (
-        <div className="app-card mt-empty">
-          <p className="mt-empty-text">
-            {hasActiveFilters ? '当前筛选条件下暂无归属你的工作项。' : '当前暂无归属你的未完成工作项。'}
-          </p>
-          {hasActiveFilters && (
-            <button
-              type="button"
-              className="ws-btn"
-              onClick={() => {
-                setSearchDraft('');
-                void setMyTasksQuery(
-                  {
-                    project: null,
-                    category: 'open',
-                    overdue: false,
-                    q: null,
-                    order: 'project',
-                    item: null,
-                    drawerProject: null,
-                  },
-                  SERVER_QUERY_OPTIONS,
-                );
-              }}
-            >
-              重置筛选
-            </button>
+            </div>
           )}
-        </div>
-      ) : filters.order === 'project' ? (
-        <div className="mt-groups">
-          {groups.map((group) => (
-            <section key={group.projectId} className="app-card">
-              <header className="app-card-header">
-                <div className="mt-group-head-left">
-                  <span className="ws-project-code">{group.projectCode}</span>
-                  <Link href={`/projects/${group.projectId}`} className="mt-group-project-link">
-                    {group.projectName}
-                  </Link>
-                </div>
-                <span className="app-card-meta">共 {group.items.length} 项</span>
-              </header>
-              <ul className="mt-list">{group.items.map((row) => renderRow(row, false))}</ul>
-            </section>
-          ))}
-        </div>
-      ) : (
-        <section className="app-card">
-          <header className="app-card-header">
-            <h2 className="app-card-title">按截止日期排序</h2>
-            <span className="app-card-meta">共 {result.items.length} 项</span>
-          </header>
-          <ul className="mt-list">{result.items.map((row) => renderRow(row, true))}</ul>
-        </section>
-      )}
 
-      {activeDrawerProject && (
+          <MyTasksList
+            result={result}
+            order={filters.order}
+            category={filters.category}
+            today={today}
+            dueSoonLimit={dueSoonLimit}
+            activeItemId={activeItemId}
+            pendingIds={pendingIds}
+            hasActiveFilters={hasActiveFilters}
+            onOpenDrawer={openDrawer}
+            onStatusChange={handleStatusChange}
+            onResetFilters={handleResetFilters}
+            onGuardedNavigate={handleGuardedNavigate}
+          />
+        </div>
+
+        {!isDetailOpen && (
+          <MyTasksSidebar
+            today={today}
+            selectedDueOn={filters.dueOn}
+            summary={result.summary}
+            projectCards={projectCards}
+            onSelectDay={handleSelectDay}
+            onGuardedNavigate={handleGuardedNavigate}
+          />
+        )}
+
         <ItemDetailDrawer
+          placement="inline"
+          className="sticky top-[52px] h-[calc(100dvh-52px)] self-start"
           projectId={activeDrawerProject}
-          initialItemId={activeDrawerProject === initialDrawerProjectId ? initialItemId : null}
-          initialDetail={activeDrawerProject === initialDrawerProjectId ? initialDetail : null}
+          initialItemId={activeDrawerProject && activeDrawerProject === initialDrawerProjectId ? initialItemId : null}
+          initialDetail={activeDrawerProject && activeDrawerProject === initialDrawerProjectId ? initialDetail : null}
           loadDetailAction={boundLoadDetail}
           saveAction={boundSaveDetail}
           archiveAction={boundArchiveDetail}
         />
-      )}
-    </>
+      </div>
+    </div>
   );
 }

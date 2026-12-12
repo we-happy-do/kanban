@@ -207,10 +207,13 @@ test.describe.serial('P4 Phase 2: /workload cross-project capacity & W1-W5 spike
       await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
       const page = await ctx.newPage();
 
-      // Navigate from /projects via TopBar 团队人力 -> /workload
+      // Navigate from /projects via workspace rail 团队人力 -> /workload
       await page.goto(`${web!.url}/projects`);
-      await expect(page.locator('.app-topbar')).toBeVisible();
-      await page.locator('.app-topbar').getByRole('link', { name: '团队人力', exact: true }).click();
+      await expect(page.getByRole('navigation', { name: '工作区导航' })).toBeVisible();
+      await page
+        .getByRole('navigation', { name: '工作区导航' })
+        .getByRole('link', { name: '团队人力', exact: true })
+        .click();
       await page.waitForURL(/\/workload/);
       await expect(page.getByRole('heading', { level: 1, name: '团队人力总览' })).toBeVisible();
 
@@ -267,6 +270,30 @@ test.describe.serial('P4 Phase 2: /workload cross-project capacity & W1-W5 spike
 
       // Alert count decremented from 1 -> 0 so banner disappears
       await expect(page.locator('.wl-alert-banner')).toHaveCount(0);
+
+      // Change period + type, open detail drawer from drilldown, close it, and verify exact URL & filter region
+      await drilldown.getByRole('button', { name: '重置', exact: true }).click();
+      await page.waitForURL((url) => !url.searchParams.has('alert'));
+      await expect(drilldown.locator('.wl-drilldown-title')).toContainText('人力明细');
+      await page.getByRole('button', { name: '按周', exact: true }).click();
+      await page.waitForURL(/period=week/);
+      await expect(page.getByRole('button', { name: '按周', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await page.getByLabel('工作项类型筛选', { exact: true }).selectOption('task');
+      await page.waitForURL(/type=task/);
+      await expect(page.getByLabel('工作项类型筛选', { exact: true })).toHaveValue('task');
+      const taskBtn = drilldown.locator('.wl-task-title-btn').first();
+      await expect(taskBtn).toBeVisible();
+      const before = page.url();
+      await taskBtn.click();
+      await expect(drawer).toBeVisible();
+      await drawer.getByRole('button', { name: '关闭', exact: true }).click();
+      await expect(drawer).toHaveCount(0);
+      await expect(page).toHaveURL(before);
+      await expect(
+        page.getByRole('navigation', { name: '工作区导航' }).getByRole('link', { name: '团队人力' }),
+      ).toBeVisible();
+      await expect(page.getByRole('region', { name: '报表筛选' })).toBeVisible();
+      await expect(page.getByRole('region', { name: '人力筛选条件' })).toBeVisible();
     } finally {
       await ctx.close();
     }

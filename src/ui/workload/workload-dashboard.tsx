@@ -421,187 +421,189 @@ export function WorkloadDashboard({
         </div>
       </div>
 
-      <section className="app-card wl-filter-card" aria-label="人力筛选条件">
-        <div className="wl-filter-row">
-          <div className="wl-filter-left">
-            <div className="report-segment" role="group" aria-label="统计周期">
+      <div role="region" aria-label="报表筛选">
+        <section className="app-card wl-filter-card" aria-label="人力筛选条件">
+          <div className="wl-filter-row">
+            <div className="wl-filter-left">
+              <div className="report-segment" role="group" aria-label="统计周期">
+                <button
+                  type="button"
+                  className="report-segment-btn"
+                  data-active={workload.period === 'month' ? 'true' : undefined}
+                  aria-pressed={workload.period === 'month'}
+                  onClick={() => navigate({ period: 'month', weekIdx: null })}
+                >
+                  按月
+                </button>
+                <button
+                  type="button"
+                  className="report-segment-btn"
+                  data-active={workload.period === 'week' ? 'true' : undefined}
+                  aria-pressed={workload.period === 'week'}
+                  onClick={() => navigate({ period: 'week', weekIdx: null })}
+                >
+                  按周
+                </button>
+              </div>
+
+              <div className="wl-stepper" aria-label="周期切换">
+                <button
+                  type="button"
+                  className="wl-stepper-btn"
+                  onClick={() =>
+                    workload.period === 'month'
+                      ? navigate({ month: stepIsoMonth(workload.month, -1), weekIdx: null })
+                      : navigate({ week: stepIsoDate(workload.weekStart, -7), weekIdx: null })
+                  }
+                >
+                  <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
+                  {workload.period === 'month' ? '上月' : '上周'}
+                </button>
+                <span className="wl-stepper-label">
+                  <Calendar size={14} strokeWidth={1.75} aria-hidden="true" />
+                  {periodLabel}（标准 {formatDaysValue(workload.companyStandardDays)} 天）
+                </span>
+                <button
+                  type="button"
+                  className="wl-stepper-btn"
+                  onClick={() =>
+                    workload.period === 'month'
+                      ? navigate({ month: stepIsoMonth(workload.month, 1), weekIdx: null })
+                      : navigate({ week: stepIsoDate(workload.weekStart, 7), weekIdx: null })
+                  }
+                >
+                  {workload.period === 'month' ? '下月' : '下周'}
+                  <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              </div>
+
+              {/* Project multi-select popover */}
+              <Popover
+                open={projectPopoverOpen}
+                onOpenChange={(nextOpen) => {
+                  if (nextOpen) setProjectDraft(workload.selectedProjectIds);
+                  setProjectPopoverOpen(nextOpen);
+                }}
+              >
+                <PopoverTrigger
+                  type="button"
+                  className="ws-btn wl-popover-trigger"
+                  disabled={workload.visibleProjects.length === 0}
+                >
+                  <span>{projectButtonLabel}</span>
+                  <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
+                </PopoverTrigger>
+                <PopoverContent
+                  align="start"
+                  aria-label="选择项目范围"
+                  className="flex w-[280px] flex-col gap-2.5 px-3 py-2.5"
+                >
+                  <div className="wl-popover-head">
+                    <span className="wl-popover-title">选择可见项目</span>
+                    <button
+                      type="button"
+                      className="wl-link-btn"
+                      onClick={() => setProjectDraft(workload.visibleProjects.map((p) => p.id))}
+                    >
+                      全选
+                    </button>
+                  </div>
+                  <div className="wl-popover-list">
+                    {workload.visibleProjects.map((proj) => {
+                      const checked = projectDraft.includes(proj.id);
+                      return (
+                        <label key={proj.id} className="wl-popover-item">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              setProjectDraft((prev) =>
+                                e.target.checked ? [...prev, proj.id] : prev.filter((id) => id !== proj.id),
+                              );
+                            }}
+                          />
+                          <span className="ws-project-code">{proj.code}</span>
+                          <span className="wl-popover-proj-name">{proj.name}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <div className="wl-popover-foot">
+                    <button type="button" className="ws-btn" onClick={() => setProjectPopoverOpen(false)}>
+                      取消
+                    </button>
+                    <button type="button" className="ws-btn ws-btn-primary" onClick={applyProjectFilter}>
+                      应用
+                    </button>
+                  </div>
+                </PopoverContent>
+              </Popover>
+
+              {/* Type select */}
+              <label className="wl-type-select-wrap">
+                <span className="wl-inline-label">类型</span>
+                <select
+                  className="app-select wl-type-select"
+                  aria-label="工作项类型筛选"
+                  value={workload.type}
+                  onChange={(e) => navigate({ type: e.target.value as TypeFilter })}
+                >
+                  {TYPE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="report-segment" role="group" aria-label="状态范围">
+                <button
+                  type="button"
+                  className="report-segment-btn"
+                  data-active={workload.statusScope === 'active' ? 'true' : undefined}
+                  aria-pressed={workload.statusScope === 'active'}
+                  onClick={() => navigate({ status: 'active' })}
+                >
+                  含已完成
+                </button>
+                <button
+                  type="button"
+                  className="report-segment-btn"
+                  data-active={workload.statusScope === 'open' ? 'true' : undefined}
+                  aria-pressed={workload.statusScope === 'open'}
+                  onClick={() => navigate({ status: 'open' })}
+                >
+                  仅未完成
+                </button>
+              </div>
+
               <button
                 type="button"
-                className="report-segment-btn"
-                data-active={workload.period === 'month' ? 'true' : undefined}
-                aria-pressed={workload.period === 'month'}
-                onClick={() => navigate({ period: 'month', weekIdx: null })}
+                className={`wl-overloaded-pill${workload.onlyOverloaded ? ' is-active' : ''}`}
+                aria-pressed={workload.onlyOverloaded}
+                onClick={() => navigate({ onlyOverloaded: !workload.onlyOverloaded, member: null, weekIdx: null })}
               >
-                按月
-              </button>
-              <button
-                type="button"
-                className="report-segment-btn"
-                data-active={workload.period === 'week' ? 'true' : undefined}
-                aria-pressed={workload.period === 'week'}
-                onClick={() => navigate({ period: 'week', weekIdx: null })}
-              >
-                按周
+                <span className="wl-pill-dot" aria-hidden="true" />
+                <span>仅看超标 ({kpis.overloadedCount})</span>
               </button>
             </div>
 
-            <div className="wl-stepper" aria-label="周期切换">
-              <button
-                type="button"
-                className="wl-stepper-btn"
-                onClick={() =>
-                  workload.period === 'month'
-                    ? navigate({ month: stepIsoMonth(workload.month, -1), weekIdx: null })
-                    : navigate({ week: stepIsoDate(workload.weekStart, -7), weekIdx: null })
-                }
-              >
-                <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
-                {workload.period === 'month' ? '上月' : '上周'}
-              </button>
-              <span className="wl-stepper-label">
-                <Calendar size={14} strokeWidth={1.75} aria-hidden="true" />
-                {periodLabel}（标准 {formatDaysValue(workload.companyStandardDays)} 天）
-              </span>
-              <button
-                type="button"
-                className="wl-stepper-btn"
-                onClick={() =>
-                  workload.period === 'month'
-                    ? navigate({ month: stepIsoMonth(workload.month, 1), weekIdx: null })
-                    : navigate({ week: stepIsoDate(workload.weekStart, 7), weekIdx: null })
-                }
-              >
-                {workload.period === 'month' ? '下月' : '下周'}
-                <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
-              </button>
-            </div>
-
-            {/* Project multi-select popover */}
-            <Popover
-              open={projectPopoverOpen}
-              onOpenChange={(nextOpen) => {
-                if (nextOpen) setProjectDraft(workload.selectedProjectIds);
-                setProjectPopoverOpen(nextOpen);
-              }}
-            >
-              <PopoverTrigger
-                type="button"
-                className="ws-btn wl-popover-trigger"
-                disabled={workload.visibleProjects.length === 0}
-              >
-                <span>{projectButtonLabel}</span>
-                <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
-              </PopoverTrigger>
-              <PopoverContent
-                align="start"
-                aria-label="选择项目范围"
-                className="flex w-[280px] flex-col gap-2.5 px-3 py-2.5"
-              >
-                <div className="wl-popover-head">
-                  <span className="wl-popover-title">选择可见项目</span>
-                  <button
-                    type="button"
-                    className="wl-link-btn"
-                    onClick={() => setProjectDraft(workload.visibleProjects.map((p) => p.id))}
-                  >
-                    全选
-                  </button>
-                </div>
-                <div className="wl-popover-list">
-                  {workload.visibleProjects.map((proj) => {
-                    const checked = projectDraft.includes(proj.id);
-                    return (
-                      <label key={proj.id} className="wl-popover-item">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={(e) => {
-                            setProjectDraft((prev) =>
-                              e.target.checked ? [...prev, proj.id] : prev.filter((id) => id !== proj.id),
-                            );
-                          }}
-                        />
-                        <span className="ws-project-code">{proj.code}</span>
-                        <span className="wl-popover-proj-name">{proj.name}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-                <div className="wl-popover-foot">
-                  <button type="button" className="ws-btn" onClick={() => setProjectPopoverOpen(false)}>
-                    取消
-                  </button>
-                  <button type="button" className="ws-btn ws-btn-primary" onClick={applyProjectFilter}>
-                    应用
-                  </button>
-                </div>
-              </PopoverContent>
-            </Popover>
-
-            {/* Type select */}
-            <label className="wl-type-select-wrap">
-              <span className="wl-inline-label">类型</span>
-              <select
-                className="app-select wl-type-select"
-                aria-label="工作项类型筛选"
-                value={workload.type}
-                onChange={(e) => navigate({ type: e.target.value as TypeFilter })}
-              >
-                {TYPE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <div className="report-segment" role="group" aria-label="状态范围">
-              <button
-                type="button"
-                className="report-segment-btn"
-                data-active={workload.statusScope === 'active' ? 'true' : undefined}
-                aria-pressed={workload.statusScope === 'active'}
-                onClick={() => navigate({ status: 'active' })}
-              >
-                含已完成
-              </button>
-              <button
-                type="button"
-                className="report-segment-btn"
-                data-active={workload.statusScope === 'open' ? 'true' : undefined}
-                aria-pressed={workload.statusScope === 'open'}
-                onClick={() => navigate({ status: 'open' })}
-              >
-                仅未完成
-              </button>
-            </div>
-
-            <button
-              type="button"
-              className={`wl-overloaded-pill${workload.onlyOverloaded ? ' is-active' : ''}`}
-              aria-pressed={workload.onlyOverloaded}
-              onClick={() => navigate({ onlyOverloaded: !workload.onlyOverloaded, member: null, weekIdx: null })}
-            >
-              <span className="wl-pill-dot" aria-hidden="true" />
-              <span>仅看超标 ({kpis.overloadedCount})</span>
-            </button>
+            {canOpenCapacityModal && (
+              <div className="wl-filter-right">
+                <button
+                  type="button"
+                  className="ws-btn"
+                  title={workload.period === 'week' ? `配置 ${workload.month} 容量与工作日标准` : undefined}
+                  onClick={() => setCapacityModalOpen(true)}
+                >
+                  <Settings size={14} strokeWidth={1.75} aria-hidden="true" />
+                  {workload.period === 'week' ? `容量设置（${workload.month}）` : '容量设置'}
+                </button>
+              </div>
+            )}
           </div>
-
-          {canOpenCapacityModal && (
-            <div className="wl-filter-right">
-              <button
-                type="button"
-                className="ws-btn"
-                title={workload.period === 'week' ? `配置 ${workload.month} 容量与工作日标准` : undefined}
-                onClick={() => setCapacityModalOpen(true)}
-              >
-                <Settings size={14} strokeWidth={1.75} aria-hidden="true" />
-                {workload.period === 'week' ? `容量设置（${workload.month}）` : '容量设置'}
-              </button>
-            </div>
-          )}
-        </div>
-      </section>
+        </section>
+      </div>
 
       {workload.visibleProjects.length === 0 ? (
         <section className="app-card wl-empty-state">

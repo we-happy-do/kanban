@@ -1,3 +1,4 @@
+import { WorkspaceFrame } from '@/app/workspace-frame';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
@@ -100,7 +101,7 @@ export default async function StatsPage({
   const path = `/projects/${projectId}`;
   if (scope.kind === 'backlog') {
     return (
-      <div className="ws-page app-auth-shell">
+      <WorkspaceFrame actor={actor} projectId={projectId} className="app-auth-shell">
         <main className="app-card report-notice-card">
           <div className="app-card-body report-notice-body">
             <h1 className="report-notice-title">待办池不提供成员统计，请选择一个迭代。</h1>
@@ -114,7 +115,7 @@ export default async function StatsPage({
             </div>
           </div>
         </main>
-      </div>
+      </WorkspaceFrame>
     );
   }
 
@@ -194,7 +195,7 @@ export default async function StatsPage({
   };
 
   return (
-    <div className="ws-page bg-card">
+    <WorkspaceFrame actor={actor} projectId={projectId}>
       <ProjectHeader
         project={project}
         scope={scope}
@@ -243,6 +244,6 @@ export default async function StatsPage({
           archiveAction={changeArchiveInlineAction.bind(null, project.id)}
         />
       </Suspense>
-    </div>
+    </WorkspaceFrame>
   );
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   myTasksQueryParsers,
   parseAsViewConfig,
+  serializeMyTasksQuery,
   statsQueryParsers,
   workloadQueryParsers,
   workspaceQueryParsers,
@@ -94,7 +95,10 @@ describe('query-parsers', () => {
 
     expect(Object.keys(myTasksQueryParsers).sort()).toEqual([
       'category',
+      'createProject',
+      'createScope',
       'drawerProject',
+      'due',
       'item',
       'order',
       'overdue',
@@ -129,6 +133,13 @@ describe('query-parsers', () => {
     expect(myTasksQueryParsers.category.parse('started')).toBe('started');
     expect(myTasksQueryParsers.category.parse('nope')).toBeNull();
     expect(myTasksQueryParsers.order.parse('dueDate')).toBe('dueDate');
+    expect(myTasksQueryParsers.order.parse('project')).toBe('project');
     expect(myTasksQueryParsers.order.parse('nope')).toBeNull();
+    expect(serializeMyTasksQuery({ order: 'project' })).toBe('?order=project');
+    expect(serializeMyTasksQuery({ order: 'dueDate' })).toBe('?order=dueDate');
+    expect(serializeMyTasksQuery({ order: null })).toBe('');
+    expect(myTasksQueryParsers.due.parse('2026-12-31')).toBe('2026-12-31');
+    expect(serializeMyTasksQuery({ due: '2026-12-31' })).toBe('?due=2026-12-31');
+    expect(serializeMyTasksQuery({ due: '' })).toBe('');
   });
 });

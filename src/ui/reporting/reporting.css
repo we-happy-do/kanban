@@ -378,6 +378,7 @@
 .report-chart-card {
   min-width: 0;
   max-width: 100%;
+  container-type: inline-size;
 }
 
 .report-chart-full {
@@ -493,6 +494,8 @@
   color: var(--ws-text);
   font-weight: 500;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .report-legend-val {

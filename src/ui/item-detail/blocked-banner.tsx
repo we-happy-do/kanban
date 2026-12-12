@@ -54,6 +54,7 @@ export function BlockedBanner({ mode, projectId, blockers }: Props) {
             <Link
               href={itemHref(blocker.target.id)}
               scroll={mode !== 'drawer'}
+              data-detail-scroll={mode === 'drawer' ? 'false' : undefined}
               className="inline-flex min-w-0 max-w-full items-center gap-1 rounded px-1 py-0.5 font-medium text-warning underline decoration-warning underline-offset-2 hover:bg-warning-surface"
             >
               <span className="shrink-0 font-mono text-xs">{blocker.target.shortNumber}</span>

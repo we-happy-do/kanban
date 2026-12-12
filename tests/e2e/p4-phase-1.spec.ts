@@ -415,6 +415,25 @@ test.describe.serial('P4 Phase 1: schedule estimates & /stats analytics dashboar
       await expect(detailCard.getByRole('link', { name: /已逾期进行中任务/ })).toBeVisible();
       await expect(detailCard.getByRole('link', { name: /待补填预估任务/ })).toBeVisible();
       await expect(detailCard.getByRole('link', { name: /已完成估时任务/ })).toHaveCount(0);
+
+      // Change period + type, open detail drawer from drilldown, close it, and verify exact URL & filter region
+      await page.getByRole('link', { name: '按月', exact: true }).click();
+      await page.waitForURL(/period=month/);
+      await page.locator('#stats-type').selectOption('all');
+      await page.waitForURL(/type=all/);
+      const drilldownLink = detailCard.locator('.report-detail-link').first();
+      await expect(drilldownLink).toBeVisible();
+      const before = page.url();
+      await drilldownLink.click();
+      await expect(drawer).toBeVisible();
+      await drawer.getByRole('button', { name: '关闭', exact: true }).click();
+      await expect(drawer).toHaveCount(0);
+      await expect(page).toHaveURL(before);
+      await expect(
+        page.getByRole('navigation', { name: '工作区导航' }).getByRole('link', { name: '团队人力' }),
+      ).toBeVisible();
+      await expect(page.getByRole('region', { name: '报表筛选' })).toBeVisible();
+      await expect(page.getByRole('region', { name: '统计筛选控制条' })).toBeVisible();
     } finally {
       await ctx.close();
     }

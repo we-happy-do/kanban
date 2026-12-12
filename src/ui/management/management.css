@@ -80,6 +80,26 @@
   margin: 0 0 18px;
 }
 
+.mgmt-browser-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 84px;
+  align-items: center;
+  gap: 12px 16px;
+  min-width: 0;
+}
+
+.mgmt-browser-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 1.1fr) 120px;
+  align-items: center;
+  gap: 12px 16px;
+  min-width: 0;
+}
+
+.mgmt-admin-form-stacked > button[type='submit'] {
+  align-self: flex-end;
+}
+
 .mgmt-page-title {
   margin: 0;
   font-size: 22px;

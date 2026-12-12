@@ -40,6 +40,8 @@ export const projectCardSummarySchema = z.strictObject({
   ...projectRefSchema.shape,
   isFavorite: z.boolean(),
   openItemCount: z.number().int().min(0),
+  totalItemCount: z.number().int().min(0),
+  completedItemCount: z.number().int().min(0),
   activeIterationName: z.string().min(1).nullable(),
   memberCount: z.number().int().min(0),
   canAdmin: z.boolean(),

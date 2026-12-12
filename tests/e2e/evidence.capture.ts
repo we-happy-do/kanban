@@ -196,7 +196,7 @@ export async function captureVisualEvidence(
         authenticated: true,
         waitForReady: async (page) => {
           await page
-            .locator('section.item-drawer-panel[role="dialog"]')
+            .getByRole('region', { name: '工作项详情' })
             .waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
           await page
             .locator('section.item-drawer-panel .item-detail-grid')
@@ -240,7 +240,9 @@ export async function captureVisualEvidence(
         authenticated: true,
         waitForReady: async (page) => {
           await page.locator('.ws-page').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
-          await page.locator('.mt-title').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+          await page
+            .getByRole('heading', { level: 1, name: '我的工作台' })
+            .waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
         },
       },
       {
@@ -297,7 +299,7 @@ export async function captureVisualEvidence(
         label: '工作区管理',
         authenticated: true,
         waitForReady: async (page) => {
-          await page.locator('.mgmt-stack').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+          await page.locator('.mgmt-browser').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
         },
       },
       {

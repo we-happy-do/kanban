@@ -152,11 +152,12 @@
   display: flex;
   flex-direction: column;
   background: var(--ws-bg);
+  border: 1px solid var(--ws-border);
   flex: 1 0 16.5rem;
   min-width: 0;
   max-width: 22rem;
   min-height: 13rem;
-  padding: 0.6rem;
+  padding: 10px;
   border-radius: var(--ws-radius-md);
 }
 
@@ -171,7 +172,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  margin: 2px 2px 4px;
+  margin: 0 2px 8px;
 }
 
 .board-column-title {
@@ -198,6 +199,9 @@
   min-width: 20px;
   height: 18px;
   padding: 0 6px;
+  border: 1px solid var(--ws-border);
+  border-radius: 999px;
+  background: var(--ws-surface);
   color: var(--ws-text-muted);
   font-size: 12px;
   font-weight: 600;
@@ -268,19 +272,22 @@
 
 /* Cards */
 .board-column-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   flex: 1 1 auto;
 }
 
 .board-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   background: var(--ws-surface);
   color: var(--ws-text);
   border: 1px solid var(--ws-border);
-  border-radius: var(--ws-radius-sm);
+  border-radius: var(--ws-radius-md);
   padding: 10px 12px;
-  margin-block: 8px;
+  margin-block: 0;
   overflow-wrap: anywhere;
 }
 
@@ -319,6 +326,29 @@
   }
 }
 
+.board-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 20px;
+}
+
+.board-card-meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.board-priority-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
 .board-card-top {
   position: relative;
   display: flex;
@@ -337,7 +367,7 @@
   flex-shrink: 0;
   touch-action: none;
   cursor: grab;
-  padding: 4px;
+  padding: 2px;
   border: 1px solid transparent;
   border-radius: 4px;
   background: transparent;
@@ -356,10 +386,10 @@
 }
 
 .board-card-link {
-  flex: 1;
+  display: block;
   min-width: 0;
   color: var(--ws-text);
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   line-height: 1.4;
   text-decoration: none;
@@ -371,13 +401,17 @@
 }
 
 .board-card-number {
-  display: block;
-  padding-right: 24px;
-  margin-bottom: 4px;
   color: var(--ws-text-muted);
   font-size: 12px;
   font-weight: 500;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
+}
+
+.board-card-top .board-card-number {
+  display: block;
+  padding-right: 24px;
+  margin-bottom: 4px;
 }
 
 .board-card-badges {
@@ -397,6 +431,13 @@
 
 .board-chip-type[data-item-type='requirement'] {
   color: var(--ws-violet-fg);
+}
+
+.board-chip-priority {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  line-height: 1.2;
 }
 
 .board-chip-priority[data-priority='normal'] {

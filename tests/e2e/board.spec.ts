@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { desktopViewports } from './evidence-routes';
 import { startTestWeb } from '../support/fixtures';
 import { withTestDatabase } from '../support/setup-db';
 import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
@@ -256,6 +257,10 @@ test('renders_floating_drag_overlay_and_moves_card_between_columns', async ({ pa
     const sourceCard = page.locator('article.board-card').filter({ has: handle });
     const targetColumn = page.getByRole('region', { name: inProgress.name, exact: true });
     await expect(targetColumn).toBeVisible();
+    const columnName = (await targetColumn.locator('.board-column-name').innerText()).trim();
+    const lane = page.getByRole('region', { name: columnName, exact: true }).first();
+    await expect(lane.locator('.board-column-count')).toBeVisible();
+    await expect(page.locator('.board-card-overlay')).toHaveCount(0);
     await handle.scrollIntoViewIfNeeded();
 
     const a = await handle.boundingBox();
@@ -281,15 +286,15 @@ test('renders_floating_drag_overlay_and_moves_card_between_columns', async ({ pa
     await page.mouse.up();
 
     await expect(overlay).toHaveCount(0);
+    await expect(page.locator('.board-card-overlay')).toHaveCount(0);
+    await expect(lane.locator('.board-column-count')).toHaveText('1');
     await expect(targetColumn.getByRole('link', { name: /DRAG-1.*悬浮拖拽卡片/ })).toBeVisible();
     await expect(page.getByRole('status').filter({ hasText: '状态已更新' })).toBeVisible();
 
     await page.reload();
-    await expect(
-      page
-        .getByRole('region', { name: inProgress.name, exact: true })
-        .getByRole('link', { name: /DRAG-1.*悬浮拖拽卡片/ }),
-    ).toBeVisible();
+    const reloadedLane = page.getByRole('region', { name: columnName, exact: true }).first();
+    await expect(reloadedLane.locator('.board-column-count')).toHaveText('1');
+    await expect(reloadedLane.getByRole('link', { name: /DRAG-1.*悬浮拖拽卡片/ })).toBeVisible();
 
     const keyboardHandle = page.getByTestId(`drag-${task.id}`);
     const doneColumn = page.getByRole('region', { name: done.name, exact: true });
@@ -347,6 +352,93 @@ test('board_column_dropdown_menus_switch_directly_and_keep_pointer_cursor', asyn
 
     await expect(firstMenu).toBeHidden();
     await expect(secondMenu).toBeVisible();
+  } finally {
+    try {
+      await web?.close();
+    } finally {
+      await clean();
+    }
+  }
+});
+
+test('看板状态列可定位', async ({ page, context }) => {
+  const clean = await withTestDatabase();
+  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
+  try {
+    const password = 'Board region locator password 2026!';
+    const actor = {
+      kind: 'user' as const,
+      ...(await bootstrapAdmin({ login: 'root', displayName: '看板定位管理员', password })),
+    };
+    const member = await createAccount(actor, { login: 'board_loc_member', displayName: '定位成员' });
+    const project = await createProject(actor, { code: 'LANE', name: '看板列定位', adminUserId: actor.userId });
+    await setProjectMembership(actor, project.id, member.userId, 'member');
+    const iteration = await saveIteration(actor, project.id, {
+      name: '定位迭代',
+      startsOn: '2026-10-01',
+      endsOn: '2026-10-10',
+    });
+    const scope = { kind: 'iteration' as const, iterationId: iteration.id };
+    const [, , done] = await listStatuses(actor, project.id);
+    await createItem(actor, project.id, {
+      title: '三层卡片验证项',
+      scope,
+      priority: 'high',
+      assigneeId: actor.userId,
+    });
+    await createItem(actor, project.id, {
+      title: '第二泳道已完成项',
+      scope,
+      statusId: done.id,
+      assigneeId: member.userId,
+    });
+
+    web = await startTestWeb();
+    await context.addCookies([{ name: SESSION_COOKIE, value: (await login('root', password)).secret, url: web.url }]);
+
+    for (const viewport of desktopViewports) {
+      await page.setViewportSize(viewport);
+      await page.goto(`${web.url}/projects/${project.id}?scope=${iteration.id}&tab=board&lanes=1&qf=open`);
+
+      await expect(page.getByText('「未完成」快捷筛选不作用于看板')).toBeVisible();
+      const names = await page.locator('section.board-column .board-column-name').allInnerTexts();
+      expect(names.length).toBeGreaterThanOrEqual(3);
+      const columnName = names[0]!.trim();
+      const lane = page.getByRole('region', { name: columnName, exact: true }).first();
+      await expect(lane.locator('.board-column-count')).toBeVisible();
+      await expect(page.locator('.board-card-overlay')).toHaveCount(0);
+
+      // Every column section uses aria-labelledby referencing a unique heading ID across swimlanes
+      const headingIds = await page.locator('section.board-column').evaluateAll((sections) =>
+        sections.map((el) => {
+          const ref = el.getAttribute('aria-labelledby');
+          const target = ref ? document.getElementById(ref) : null;
+          return { ref, text: target?.textContent?.trim() ?? null };
+        }),
+      );
+      expect(headingIds.every((item) => Boolean(item.ref) && Boolean(item.text))).toBe(true);
+      expect(new Set(headingIds.map((item) => item.ref)).size).toBe(headingIds.length);
+
+      // Card follows 3-tier layout: meta (ID + priority) -> title -> optional fields/footer, with no cover placeholder
+      const card = page.locator('article.board-card').filter({ hasText: '三层卡片验证项' }).first();
+      const meta = card.locator('.board-card-meta');
+      const titleLink = card.locator('.board-card-link');
+      const statusRow = card.locator('.board-card-status');
+      await expect(meta.locator('.board-card-number')).toHaveText('LANE-1');
+      await expect(meta.locator('.board-chip-priority')).toHaveText('高');
+      await expect(card.locator('img')).toHaveCount(0);
+
+      const [metaBox, titleBox, statusBox] = await Promise.all([
+        meta.boundingBox(),
+        titleLink.boundingBox(),
+        statusRow.boundingBox(),
+      ]);
+      expect(metaBox).not.toBeNull();
+      expect(titleBox).not.toBeNull();
+      expect(statusBox).not.toBeNull();
+      expect(metaBox!.y + metaBox!.height).toBeLessThanOrEqual(titleBox!.y + 2);
+      expect(titleBox!.y + titleBox!.height).toBeLessThanOrEqual(statusBox!.y + 2);
+    }
   } finally {
     try {
       await web?.close();

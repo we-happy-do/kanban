@@ -9,39 +9,18 @@
   max-width: 1080px;
   width: 100%;
   margin: 0 auto;
-  min-height: 56px;
-  padding: 8px 20px;
+  min-height: 46px;
+  padding: 8px 24px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.app-topbar-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
 }
 
 .app-topbar-title {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   line-height: 1.3;
   color: var(--ws-text);
   overflow-wrap: anywhere;
-}
-
-.app-topbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.app-topbar-actions form {
-  margin: 0;
 }
 
 /* Subbar for detail & project settings pages */
@@ -188,6 +167,11 @@
 
 .ws-page:has(.wl-container) .app-topbar-inner {
   max-width: 1320px;
+}
+
+.app-container.mt-container,
+.ws-page:has(.mt-container) .app-topbar-inner {
+  max-width: 1440px;
 }
 
 .report-kpi-grid,
