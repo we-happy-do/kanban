@@ -978,7 +978,11 @@ describe('P8 required-field UI helpers, components & lifecycle wiring', () => {
 
     expect(detailHtml).toContain('noValidate=""');
     expect(capturedMemberComboboxes.some((m) => m.ariaLabel === '负责人' && m.includeUnassigned === false)).toBe(true);
-    expect(capturedDatePickers.filter((d) => d.required).length).toBeGreaterThanOrEqual(2);
+    for (const label of ['计划开始日期', '截止日期']) {
+      expect(detailHtml).toMatch(new RegExp('<input[^>]*aria-label="' + label + '"[^>]*required=""'));
+    }
+    expect(detailHtml).not.toContain('清除开始');
+    expect(detailHtml).not.toContain('清除截止');
 
     // Verify HierarchySection renders cleanly and passes CreateItemDialog wiring
     const hierarchyHtml = renderToStaticMarkup(
