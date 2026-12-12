@@ -11,10 +11,11 @@ import { ItemTemplatesPanel } from '@/ui/settings/item-templates-panel';
 import { DatePicker } from '@/ui/date/date-picker';
 import { ProjectDangerPanel } from '@/ui/settings/project-danger-panel';
 import { ProjectGeneralPanel } from '@/ui/settings/project-general-panel';
+import { PendingSubmitButton } from '@/ui/settings/pending-submit-button';
 import { SettingsNavShell, type SettingsNavItem } from '@/ui/settings/settings-nav-shell';
+import { IterationRowActions, MemberRowActions, StatusRowActions } from '@/ui/settings/settings-row-actions';
 import { WorkflowSettingsPanel } from '@/ui/settings/workflow-settings-panel';
 import { StatusTypeFields } from '@/ui/workspace/status-type-fields';
-import { IterationRolloverButton } from '@/ui/workspace/iteration-rollover-dialog';
 import { typeLabels } from '@/ui/table/config';
 import { getProject, listProjectMembers, requireProject } from '@/server/projects/access';
 import { listIterations, listStatuses } from '@/server/work-items/settings';
@@ -128,16 +129,18 @@ export default async function SettingsPage({
 
   return (
     <div className="ws-page bg-card">
-      <header className="app-subbar sticky top-0 z-40 min-h-14 lg:h-14">
+      <header className="app-subbar sticky top-0 z-40 min-h-14">
         <div className="app-subbar-inner min-h-full max-w-[1160px] py-2">
-          <div className="app-subbar-left">
+          <div className="app-subbar-left min-w-0">
             <Link href={`/projects/${projectId}`} className="app-subbar-back min-h-[36px] px-3 text-sm">
               ← 返回项目
             </Link>
             <span className="app-subbar-sep" aria-hidden="true">
               /
             </span>
-            <h1 className="app-subbar-title text-base">{project.name} · 项目设置</h1>
+            <h1 className="app-subbar-title min-w-0 truncate text-base" title={`${project.name} · 项目设置`}>
+              {project.name} · 项目设置
+            </h1>
             <span className="ws-project-code">{project.code}</span>
             {projectArchived && <span className="app-chip app-chip-warn">已归档</span>}
           </div>
@@ -152,8 +155,8 @@ export default async function SettingsPage({
       <main className="w-full pb-12">
         <SettingsNavShell
           items={navItems}
-          initialSectionId={selectedType ? 'settings-statuses' : 'settings-general'}
-          autoScrollSectionId={selectedType ? 'settings-statuses' : undefined}
+          initialSectionId={selectedType && !error ? 'settings-statuses' : 'settings-general'}
+          autoScrollSectionId={selectedType && !error ? 'settings-statuses' : undefined}
         >
           {error && (
             <p role="alert" className="ws-alert mb-4">
@@ -182,9 +185,9 @@ export default async function SettingsPage({
                   <div className="mgmt-create-strip">
                     <form action={action('iteration')} className="app-inline-form">
                       {iterationFields()}
-                      <button type="submit" className="ws-btn ws-btn-primary h-9">
+                      <PendingSubmitButton className="ws-btn ws-btn-primary h-9" pendingLabel="新建中...">
                         新建迭代
-                      </button>
+                      </PendingSubmitButton>
                     </form>
                   </div>
                   <ul className="mgmt-list">
@@ -202,9 +205,9 @@ export default async function SettingsPage({
                         >
                           <form action={action('iteration', i.id)} className="app-inline-form w-full">
                             {iterationFields(i)}
-                            <button type="submit" className="ws-btn h-9">
+                            <PendingSubmitButton className="ws-btn h-9" pendingLabel="保存中...">
                               保存迭代
-                            </button>
+                            </PendingSubmitButton>
                           </form>
                           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
                             <div className="flex items-center gap-2">
@@ -214,21 +217,16 @@ export default async function SettingsPage({
                                 <span className="text-xs text-[var(--ws-text-muted)]">活跃迭代</span>
                               )}
                             </div>
-                            <div className="mgmt-actions">
-                              {!i.archivedAt && (
-                                <IterationRolloverButton
-                                  projectId={projectId}
-                                  projectCode={project.code}
-                                  iterationId={i.id}
-                                  iterationName={i.name}
-                                />
-                              )}
-                              <form action={action(i.archivedAt ? 'unarchive-iteration' : 'archive-iteration', i.id)}>
-                                <button type="submit" className="ws-btn">
-                                  {i.archivedAt ? '取消归档迭代' : '归档迭代'}
-                                </button>
-                              </form>
-                            </div>
+                            <IterationRowActions
+                              projectId={projectId}
+                              projectCode={project.code}
+                              iterationId={i.id}
+                              iterationName={i.name}
+                              archived={Boolean(i.archivedAt)}
+                              projectArchived={projectArchived}
+                              archiveAction={action('archive-iteration', i.id)}
+                              unarchiveAction={action('unarchive-iteration', i.id)}
+                            />
                           </div>
                         </li>
                       ))
@@ -239,7 +237,7 @@ export default async function SettingsPage({
 
               <section id="settings-statuses" className="app-card scroll-mt-20">
                 <div className="app-card-header">
-                  <h2 className="app-card-title" id="project-statuses">
+                  <h2 className="app-card-title scroll-mt-20" id="project-statuses">
                     状态
                   </h2>
                   <span className="app-card-meta">
@@ -304,9 +302,9 @@ export default async function SettingsPage({
                       </div>
                       <div className="flex flex-wrap items-end justify-between gap-3">
                         <StatusTypeFields types={selectedType ? [selectedType] : undefined} />
-                        <button type="submit" className="ws-btn ws-btn-primary h-9">
+                        <PendingSubmitButton className="ws-btn ws-btn-primary h-9" pendingLabel="添加中...">
                           添加状态
-                        </button>
+                        </PendingSubmitButton>
                       </div>
                     </form>
                   </div>
@@ -337,9 +335,9 @@ export default async function SettingsPage({
                                 ))}
                               </select>
                             </label>
-                            <button type="submit" className="ws-btn h-9">
-                              保存名称
-                            </button>
+                            <PendingSubmitButton className="ws-btn h-9" pendingLabel="保存中...">
+                              保存
+                            </PendingSubmitButton>
                           </div>
                           <StatusTypeFields key={s.applicableTypes.join()} types={s.applicableTypes} />
                         </form>
@@ -366,39 +364,26 @@ export default async function SettingsPage({
                               ))}
                             {!s.enabled && <span className="app-chip app-chip-muted">已停用</span>}
                           </div>
-                          <form className="mgmt-actions">
-                            <button
-                              className="ws-btn"
-                              formAction={action('status-up', s.id)}
-                              disabled={Boolean(selectedType) || s.id === statuses[0]?.id}
-                              title={selectedType ? '切换至全部状态以调整列顺序' : undefined}
-                            >
-                              上移
-                            </button>
-                            <button
-                              className="ws-btn"
-                              formAction={action('status-down', s.id)}
-                              disabled={Boolean(selectedType) || s.id === statuses.at(-1)?.id}
-                              title={selectedType ? '切换至全部状态以调整列顺序' : undefined}
-                            >
-                              下移
-                            </button>
-                            <button
-                              className="ws-btn"
-                              formAction={action(s.enabled ? 'status-disable' : 'status-enable', s.id)}
-                              disabled={Object.values(workflow.typeDefaults).includes(s.id)}
-                            >
-                              {s.enabled ? '停用状态' : '启用状态'}
-                            </button>
-                            {s.category === 'unstarted' &&
+                          <StatusRowActions
+                            statusName={s.name}
+                            enabled={s.enabled}
+                            isFirst={s.id === statuses[0]?.id}
+                            isLast={s.id === statuses.at(-1)?.id}
+                            isTypeFiltered={Boolean(selectedType)}
+                            isTypeDefault={Object.values(workflow.typeDefaults).includes(s.id)}
+                            canSetDefault={
+                              s.category === 'unstarted' &&
                               s.enabled &&
                               !s.isDefault &&
-                              s.applicableTypes.includes('task') && (
-                                <button className="ws-btn" formAction={action('status-default', s.id)}>
-                                  设为默认
-                                </button>
-                              )}
-                          </form>
+                              s.applicableTypes.includes('task')
+                            }
+                            projectArchived={projectArchived}
+                            upAction={action('status-up', s.id)}
+                            downAction={action('status-down', s.id)}
+                            disableAction={action('status-disable', s.id)}
+                            enableAction={action('status-enable', s.id)}
+                            defaultAction={action('status-default', s.id)}
+                          />
                         </div>
                       </li>
                     ))}
@@ -424,9 +409,9 @@ export default async function SettingsPage({
                           placeholder="输入成员登录名"
                         />
                       </label>
-                      <button type="submit" className="ws-btn ws-btn-primary h-9">
+                      <PendingSubmitButton className="ws-btn ws-btn-primary h-9" pendingLabel="添加中...">
                         添加成员
-                      </button>
+                      </PendingSubmitButton>
                     </form>
                   </div>
                   <ul className="mgmt-list">
@@ -450,17 +435,13 @@ export default async function SettingsPage({
                             </span>
                           </div>
                           {m.active && (
-                            <form className="mgmt-actions">
-                              <button
-                                className="ws-btn"
-                                formAction={action(m.role === 'admin' ? 'member-normal' : 'member-admin', m.id)}
-                              >
-                                {m.role === 'admin' ? '改为普通成员' : '设为项目管理员'}
-                              </button>
-                              <button className="ws-btn app-btn-danger" formAction={action('member-remove', m.id)}>
-                                移出项目
-                              </button>
-                            </form>
+                            <MemberRowActions
+                              displayName={m.displayName}
+                              isAdmin={m.role === 'admin'}
+                              projectArchived={projectArchived}
+                              toggleRoleAction={action(m.role === 'admin' ? 'member-normal' : 'member-admin', m.id)}
+                              removeAction={action('member-remove', m.id)}
+                            />
                           )}
                         </li>
                       );
@@ -468,19 +449,23 @@ export default async function SettingsPage({
                   </ul>
                 </div>
               </section>
-              <div id="settings-workflow" className="flex flex-col gap-6 scroll-mt-20">
-                <WorkflowSettingsPanel {...{ projectId, statuses, workflow, templates, audits, workspaceAdmin }} />
-              </div>
-              <CustomFieldsPanel
-                projectId={projectId}
-                fields={customFields}
-                requiredBuiltinFields={project.requiredBuiltinFields}
+            </fieldset>
+
+            <div id="settings-workflow" className="flex flex-col gap-6 scroll-mt-20">
+              <WorkflowSettingsPanel
+                {...{ projectId, statuses, workflow, templates, audits, workspaceAdmin }}
                 readOnly={projectArchived}
               />
-              <div id="settings-templates" className="scroll-mt-20">
-                <ItemTemplatesPanel projectId={projectId} initialTemplates={itemTemplates} disabled={projectArchived} />
-              </div>
-            </fieldset>
+            </div>
+            <CustomFieldsPanel
+              projectId={projectId}
+              fields={customFields}
+              requiredBuiltinFields={project.requiredBuiltinFields}
+              readOnly={projectArchived}
+            />
+            <div id="settings-templates" className="scroll-mt-20">
+              <ItemTemplatesPanel projectId={projectId} initialTemplates={itemTemplates} readOnly={projectArchived} />
+            </div>
 
             <div id="settings-danger" className="scroll-mt-20">
               <ProjectDangerPanel project={project} workspaceAdmin={workspaceAdmin} />

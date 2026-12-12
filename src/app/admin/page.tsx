@@ -7,7 +7,7 @@ import { AdminProjectRow } from '@/ui/management/admin-project-row';
 import { AppTopBar } from '@/ui/shell/app-topbar';
 import { requirePageActor } from '@/actions/session';
 import { signOut } from '@/actions/auth';
-import { AdminForm } from './form';
+import { AdminAccountActions, AdminForm } from './form';
 
 export default async function AdminPage() {
   const actor = await requirePageActor();
@@ -79,6 +79,7 @@ export default async function AdminPage() {
                 <AdminForm
                   operation="create-account"
                   label="发放临时凭据"
+                  pendingLabel="发放中..."
                   className="app-inline-form"
                   variant="primary"
                 >
@@ -112,20 +113,12 @@ export default async function AdminPage() {
                       )}
                     </div>
                     {account.active && (
-                      <div className="mgmt-actions">
-                        <AdminForm operation="reset-account" label="重置临时凭据">
-                          <input type="hidden" name="userId" value={account.id} />
-                        </AdminForm>
-                        <AdminForm operation="disable-account" label="停用账户" variant="danger">
-                          <input type="hidden" name="userId" value={account.id} />
-                        </AdminForm>
-                        <AdminForm
-                          operation={account.workspaceAdmin ? 'revoke-workspace' : 'grant-workspace'}
-                          label={account.workspaceAdmin ? '撤销工作区管理员' : '设为工作区管理员'}
-                        >
-                          <input type="hidden" name="userId" value={account.id} />
-                        </AdminForm>
-                      </div>
+                      <AdminAccountActions
+                        accountId={account.id}
+                        displayName={account.displayName}
+                        login={account.login}
+                        workspaceAdmin={account.workspaceAdmin}
+                      />
                     )}
                   </li>
                 ))}
@@ -174,6 +167,7 @@ export default async function AdminPage() {
                             <AdminForm
                               operation="supplement-project"
                               label="补位项目管理员"
+                              pendingLabel="补位中..."
                               className="app-inline-form mgmt-supplement-form"
                             >
                               <input type="hidden" name="projectId" value={project.id} />

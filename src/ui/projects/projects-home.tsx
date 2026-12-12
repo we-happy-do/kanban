@@ -132,7 +132,7 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
           />
           <input
             type="search"
-            className="app-input w-full pr-8 pl-8"
+            className="app-input w-full pr-8 pl-8 [&::-webkit-search-cancel-button]:hidden"
             aria-label="搜索项目"
             placeholder="搜索名称、代号或简介"
             value={query}

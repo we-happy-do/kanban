@@ -83,7 +83,7 @@ export default async function TokensPage({ params }: { params: Promise<{ project
                 ) : (
                   tokens.map((t) => (
                     <tr key={t.id}>
-                      <th scope="row" className="whitespace-nowrap">
+                      <th scope="row" className="max-w-[16rem] truncate" title={t.name}>
                         {t.name}
                       </th>
                       <td>
@@ -91,7 +91,9 @@ export default async function TokensPage({ params }: { params: Promise<{ project
                           {t.allowComments ? '含评论' : '仅元数据'}
                         </span>
                       </td>
-                      <td className="whitespace-nowrap">{t.issuedBy}</td>
+                      <td className="max-w-[16rem] truncate" title={t.issuedBy}>
+                        {t.issuedBy}
+                      </td>
                       <td className="whitespace-nowrap">
                         <LocalTime value={t.createdAt.toISOString()} />
                       </td>
@@ -105,7 +107,7 @@ export default async function TokensPage({ params }: { params: Promise<{ project
                             <LocalTime value={t.revokedAt.toISOString()} />
                           </span>
                         ) : (
-                          <RevokeToken projectId={projectId} tokenId={t.id} />
+                          <RevokeToken projectId={projectId} tokenId={t.id} tokenName={t.name} />
                         )}
                       </td>
                     </tr>

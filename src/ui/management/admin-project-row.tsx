@@ -9,6 +9,7 @@ import type { Id } from '@/shared/contracts';
 import { DeleteProjectDialog } from '@/ui/projects/delete-project-dialog';
 import { EditProjectDialog } from '@/ui/projects/edit-project-dialog';
 import { resolveProjectColorBgClass } from '@/ui/projects/project-color-picker';
+import { ConfirmDialog } from '@/ui/settings/confirm-action-button';
 import { notifySuccess } from '@/ui/workspace/toast';
 
 export type AdminProjectMember = {
@@ -23,9 +24,13 @@ export type AdminProjectRowProps = {
   supplementSlot: ReactNode;
 };
 
+type ConfirmTarget =
+  { kind: 'archive' } | { kind: 'demote'; admin: AdminProjectMember } | { kind: 'remove'; admin: AdminProjectMember };
+
 export function AdminProjectRow({ project, administrators, supplementSlot }: AdminProjectRowProps) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [confirmTarget, setConfirmTarget] = useState<ConfirmTarget | null>(null);
   const [pending, startTransition] = useTransition();
 
   const readyAdminCount = administrators.filter((a) => a.ready).length;
@@ -88,7 +93,7 @@ export function AdminProjectRow({ project, administrators, supplementSlot }: Adm
             {isArchived && <span className="app-chip app-chip-warn">已归档</span>}
           </div>
           {project.description && (
-            <p className="mt-1 mb-0 line-clamp-2 text-xs leading-relaxed text-[var(--ws-text-secondary)]">
+            <p className="mt-1 mb-0 line-clamp-2 wrap-anywhere text-xs leading-relaxed text-[var(--ws-text-secondary)]">
               {project.description}
             </p>
           )}
@@ -101,16 +106,21 @@ export function AdminProjectRow({ project, administrators, supplementSlot }: Adm
             disabled={isArchived || pending}
             disabledTitle="请先恢复项目后再编辑"
           />
-          <button type="button" className="ws-btn" disabled={pending} onClick={handleToggleArchive}>
+          <button
+            type="button"
+            className="ws-btn"
+            disabled={pending}
+            onClick={() => (isArchived ? handleToggleArchive() : setConfirmTarget({ kind: 'archive' }))}
+          >
             {isArchived ? (
               <>
                 <ArchiveRestore size={14} strokeWidth={1.75} aria-hidden="true" />
-                恢复项目
+                {pending ? '恢复中...' : '恢复项目'}
               </>
             ) : (
               <>
                 <Archive size={14} strokeWidth={1.75} aria-hidden="true" />
-                归档项目
+                {pending ? '归档中...' : '归档项目'}
               </>
             )}
           </button>
@@ -131,9 +141,9 @@ export function AdminProjectRow({ project, administrators, supplementSlot }: Adm
             return (
               <div
                 key={admin.id}
-                className="inline-flex flex-wrap items-center gap-1.5 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-bg)] px-2.5 py-1"
+                className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-bg)] px-2.5 py-1"
               >
-                <span className="font-medium text-[var(--ws-text)]">{admin.displayName}</span>
+                <span className="min-w-0 wrap-anywhere font-medium text-[var(--ws-text)]">{admin.displayName}</span>
                 {!admin.ready && <span className="app-chip app-chip-warn">待设置密码</span>}
                 <button
                   type="button"
@@ -141,7 +151,7 @@ export function AdminProjectRow({ project, administrators, supplementSlot }: Adm
                   aria-label={`将 ${admin.displayName} 改为普通成员`}
                   disabled={pending || protectLastAdmin}
                   title={disabledReason}
-                  onClick={() => handleAdminChange(admin, 'member')}
+                  onClick={() => setConfirmTarget({ kind: 'demote', admin })}
                 >
                   改为普通成员
                 </button>
@@ -151,7 +161,7 @@ export function AdminProjectRow({ project, administrators, supplementSlot }: Adm
                   aria-label={`将 ${admin.displayName} 移出项目`}
                   disabled={pending || protectLastAdmin}
                   title={disabledReason}
-                  onClick={() => handleAdminChange(admin, null)}
+                  onClick={() => setConfirmTarget({ kind: 'remove', admin })}
                 >
                   移出项目
                 </button>
@@ -170,6 +180,49 @@ export function AdminProjectRow({ project, administrators, supplementSlot }: Adm
           {error}
         </p>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmTarget)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setConfirmTarget(null);
+        }}
+        title={
+          confirmTarget?.kind === 'archive'
+            ? '确认归档项目'
+            : confirmTarget?.kind === 'demote'
+              ? '确认调整管理员角色'
+              : '确认移出项目'
+        }
+        description={
+          confirmTarget?.kind === 'archive'
+            ? `归档项目「${project.name}」（${project.code}）后，项目将冻结全部写操作并进入只读状态；随时可恢复。`
+            : confirmTarget?.kind === 'demote'
+              ? `将「${confirmTarget.admin.displayName}」从项目 ${project.code} 管理员调整为普通成员？`
+              : confirmTarget?.kind === 'remove'
+                ? `将「${confirmTarget.admin.displayName}」移出项目 ${project.code}？移出后该成员将无法访问项目数据。`
+                : ''
+        }
+        confirmLabel={
+          confirmTarget?.kind === 'archive' ? '确认归档' : confirmTarget?.kind === 'demote' ? '确认调整' : '确认移出'
+        }
+        pendingLabel={
+          confirmTarget?.kind === 'archive' ? '归档中...' : confirmTarget?.kind === 'demote' ? '调整中...' : '移出中...'
+        }
+        confirmVariant={confirmTarget?.kind === 'remove' ? 'danger' : 'primary'}
+        pending={pending}
+        onConfirm={() => {
+          if (!confirmTarget) return;
+          const target = confirmTarget;
+          setConfirmTarget(null);
+          if (target.kind === 'archive') {
+            handleToggleArchive();
+          } else if (target.kind === 'demote') {
+            handleAdminChange(target.admin, 'member');
+          } else {
+            handleAdminChange(target.admin, null);
+          }
+        }}
+      />
     </li>
   );
 }

@@ -123,7 +123,7 @@ export function DeleteProjectDialog({
               </DialogHeader>
               <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
                 <div className="rounded-[var(--ws-radius-sm)] border border-danger-border bg-danger-surface px-3.5 py-3 text-sm text-destructive">
-                  <p className="m-0 font-medium">
+                  <p className="m-0 font-medium wrap-anywhere">
                     即将永久删除「{project.name}」（代号 <code>{project.code}</code>），此操作不可恢复。
                   </p>
                   <p className="mt-1 mb-0 text-xs leading-relaxed text-destructive">
