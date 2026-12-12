@@ -8,7 +8,7 @@ import { buildAttachmentUrl, type WorkItemAttachment } from '@/shared/attachment
 import { isBlockedStatusTransition, type WorkItemLinkItem } from '@/shared/work-item-links';
 import type { BuiltinRequiredFieldKey, CustomFieldValue, WorkItem, WorkItemEditPatch } from '@/shared/work-item-types';
 import { priorityLabels, typeLabels } from '@/ui/table/config';
-import { DatePicker } from '@/ui/date/date-picker';
+import { SchedulePicker } from '@/ui/date/schedule-picker';
 import { ItemTypeSelect } from '@/ui/workspace/item-type-select';
 import { MemberCombobox } from '@/ui/workspace/member-combobox';
 import { PrioritySelect } from '@/ui/workspace/priority-select';
@@ -207,8 +207,6 @@ export function ItemDetailEditor({
   const assigneeId = `${baseId}-assignee`;
   const typeId = `${baseId}-type`;
   const priorityId = `${baseId}-priority`;
-  const startDateId = `${baseId}-start-date`;
-  const dueDateId = `${baseId}-due-date`;
   const estimateDaysId = `${baseId}-estimate-days`;
   const restoreStatusId = `${baseId}-restore-status`;
   const editFormId = `${baseId}-edit-form`;
@@ -779,38 +777,15 @@ export function ItemDetailEditor({
                       onValueChange={selectType}
                     />
                   </div>
-                  <div className="app-field">
-                    <label className="item-rail-label" htmlFor={startDateId}>
-                      计划开始日期
-                      {isRequiredBuiltin('startDate') && <RequiredMark />}
-                    </label>
-                    <DatePicker
-                      key={`start-${item.id}:${item.startDate ?? ''}`}
-                      id={startDateId}
-                      name="startDate"
-                      form={editFormId}
-                      defaultValue={item.startDate ?? ''}
-                      ariaLabel="计划开始日期"
-                      required={isRequiredBuiltin('startDate')}
-                      disabled={pending}
-                    />
-                  </div>
-                  <div className="app-field">
-                    <label className="item-rail-label" htmlFor={dueDateId}>
-                      截止日期
-                      {isRequiredBuiltin('dueDate') && <RequiredMark />}
-                    </label>
-                    <DatePicker
-                      key={`due-${item.id}:${item.dueDate ?? ''}`}
-                      id={dueDateId}
-                      name="dueDate"
-                      form={editFormId}
-                      defaultValue={item.dueDate ?? ''}
-                      ariaLabel="截止日期"
-                      required={isRequiredBuiltin('dueDate')}
-                      disabled={pending}
-                    />
-                  </div>
+                  <SchedulePicker
+                    key={`schedule-${item.id}:${item.startDate}:${item.dueDate}`}
+                    baseId={baseId}
+                    form={editFormId}
+                    defaultValue={{ startDate: item.startDate ?? '', dueDate: item.dueDate ?? '' }}
+                    requireStartDate={isRequiredBuiltin('startDate')}
+                    requireDueDate={isRequiredBuiltin('dueDate')}
+                    disabled={pending}
+                  />
                   <div className="app-field">
                     <label className="item-rail-label" htmlFor={estimateDaysId}>
                       预估人天{initialDetail.estimateRolledUp ? '（由子任务汇总）' : ''}

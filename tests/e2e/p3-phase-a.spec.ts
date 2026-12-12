@@ -400,6 +400,57 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
           .toBe(true);
       }
 
+      const start = createDialog.getByLabel('计划开始日期', { exact: true });
+      const due = createDialog.getByLabel('截止日期', { exact: true });
+      const calendar = page.getByRole('dialog', { name: '排期日历' });
+      const today = calendar.getByRole('button', { name: '今天', exact: true });
+      await start.click();
+      await expect(calendar).toBeVisible();
+      await today.click();
+      await expect(start).toHaveValue(localTodayIso());
+      await today.click();
+      await expect(calendar).toBeHidden();
+      await expect(due).toHaveValue(localTodayIso());
+      await createDialog.getByRole('button', { name: '清除开始' }).click();
+      await expect(start).toHaveValue('');
+      await expect(due).toHaveValue(localTodayIso());
+      await calendar.getByRole('button', { name: '全部清除' }).click();
+      await expect(calendar).toBeHidden();
+      await expect(due).toHaveValue('');
+      await due.click();
+      await today.click();
+      await expect(calendar).toBeHidden();
+      await expect(start).toHaveValue('');
+      await createDialog.getByRole('button', { name: '清除截止' }).click();
+      await start.click();
+      await today.click();
+      await createDialog.getByLabel('新建标题').click();
+      await expect(calendar).toBeHidden();
+      await expect(start).toHaveValue(localTodayIso());
+      await expect(due).toHaveValue('');
+
+      await start.fill('2026-12-10');
+      await due.click();
+      await expect(calendar.locator('[data-day="2026-12-09"] button')).toBeDisabled();
+      const endDay = calendar.locator('[data-day="2026-12-14"] button');
+      await endDay.hover();
+      await expect(calendar.locator('[data-day="2026-12-12"]')).toHaveAttribute('data-selected', 'true');
+      await expect(due).toHaveValue('');
+      await endDay.click();
+      await expect(calendar).toBeHidden();
+      await expect(due).toHaveValue('2026-12-14');
+      await start.click();
+      await calendar.locator('[data-day="2026-12-11"] button').click();
+      await expect(calendar).toBeHidden();
+      await expect(due).toHaveValue('2026-12-14');
+
+      await due.click();
+      await calendar.getByRole('button', { name: '下一月' }).click();
+      await calendar.locator('[data-day="2027-01-05"] button').click();
+      await expect(calendar).toBeHidden();
+      await expect(start).toHaveValue('2026-12-11');
+      await expect(due).toHaveValue('2027-01-05');
+
       // Trigger validation error banner, close, and reopen to verify stale error resets
       await createDialog.getByLabel('新建标题').fill('日期倒挂校验');
       await createDialog.getByLabel('计划开始日期').fill('2026-12-20');
