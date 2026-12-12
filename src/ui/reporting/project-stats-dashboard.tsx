@@ -1,5 +1,6 @@
 'use client';
 
+import { Download } from 'lucide-react';
 import Link from 'next/link';
 import { useQueryStates } from 'nuqs';
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
@@ -28,9 +29,10 @@ import {
 } from '@/ui/charts/chart-options';
 import { PROJECT_PALETTE } from '@/ui/charts/project-colors';
 import { EChart, type EChartDatumClick } from '@/ui/charts/echart';
-import { formatItemDateRange, formatShortWeekRange, stepIsoDate, stepIsoMonth } from '@/ui/date/date-utils';
+import { formatShortWeekRange, stepIsoDate, stepIsoMonth } from '@/ui/date/date-utils';
 import { serializeStatsQuery, SERVER_QUERY_OPTIONS, statsQueryParsers } from '@/ui/workspace/query-parsers';
 import { isPlainLeftClick, StatsAlertStrip } from './stats-alert-strip';
+import { StatsDetailPanel } from './stats-detail-panel';
 import {
   formatCompletionRate,
   formatDeltaBadge,
@@ -51,7 +53,7 @@ export type StatsQueryState = {
 };
 
 type Props = {
-  project: { id: Id; code: string; name: string };
+  project: { id: Id; code: string; name: string; archived?: boolean };
   analytics: IterationAnalytics;
   statuses: Status[];
   queryState: StatsQueryState;
@@ -90,8 +92,7 @@ export function ProjectStatsDashboard({
   const detailCardRef = useRef<HTMLElement | null>(null);
   const scrollToDetailRef = useRef(false);
 
-  const requestDetailScroll = useCallback((event: MouseEvent<HTMLAnchorElement>, alreadyActive: boolean) => {
-    if (!isPlainLeftClick(event)) return;
+  const triggerDetailScroll = useCallback((alreadyActive: boolean) => {
     if (alreadyActive && detailCardRef.current) {
       detailCardRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
       scrollToDetailRef.current = false;
@@ -99,6 +100,14 @@ export function ProjectStatsDashboard({
     }
     scrollToDetailRef.current = true;
   }, []);
+
+  const requestDetailScroll = useCallback(
+    (event: MouseEvent<HTMLAnchorElement>, alreadyActive: boolean) => {
+      if (!isPlainLeftClick(event)) return;
+      triggerDetailScroll(alreadyActive);
+    },
+    [triggerDetailScroll],
+  );
 
   useEffect(() => {
     if (!scrollToDetailRef.current || !drilldownActive || !details) return;
@@ -210,24 +219,31 @@ export function ProjectStatsDashboard({
       if (!data?.key) return;
       const nextFilter: DrilldownFilter =
         data.key === 'completed' ? 'completed' : data.key === 'overdue' ? 'overdue' : 'open';
+      triggerDetailScroll(drilldownActive && activeFilter === nextFilter && !selectedMember);
       void setStatsQuery(
         { a: null, filter: nextFilter, completed: null, cursor: null },
         { ...SERVER_QUERY_OPTIONS, scroll: false },
       );
     },
-    [setStatsQuery],
+    [activeFilter, drilldownActive, selectedMember, setStatsQuery, triggerDetailScroll],
   );
   const handleMemberBarClick = useCallback(
     (params: EChartDatumClick) => {
       const data = params.data as { assigneeId?: Id | null } | undefined;
       if (!data || !('assigneeId' in data)) return;
       const key = data.assigneeId ?? 'unassigned';
+      const alreadyActive =
+        drilldownActive &&
+        selectedMember !== null &&
+        (selectedMember.assigneeId ?? 'unassigned') === key &&
+        activeFilter === 'all';
+      triggerDetailScroll(alreadyActive);
       void setStatsQuery(
         { a: key, filter: null, completed: null, cursor: null },
         { ...SERVER_QUERY_OPTIONS, scroll: false },
       );
     },
-    [setStatsQuery],
+    [activeFilter, drilldownActive, selectedMember, setStatsQuery, triggerDetailScroll],
   );
 
   const statusFilterHref = (key: StatusBreakdownSlice['key']) => {
@@ -241,6 +257,7 @@ export function ProjectStatsDashboard({
   const defaultAlertFilter: DrilldownFilter = alerts.unestimatedCount > 0 ? 'unestimated' : 'unscheduled';
 
   const progressExportName = `${project.code}-${iteration.name}-${progressTab}`;
+  const hasProgressData = progressTab === 'daily' ? analytics.dailyTrend.length > 0 : analytics.burndown.length > 0;
   const memberChartHeight = Math.max(190, analytics.members.length * 40 + 64);
 
   const detailTitle = selectedMember
@@ -370,7 +387,9 @@ export function ProjectStatsDashboard({
 
         {analytics.autoFallbackToCount && (
           <div className="report-info-banner" role="status">
-            当前迭代尚未填写预估人天，已暂按事项数展示；补填人天后将自动按人天统计。
+            {project.archived
+              ? '当前迭代尚未填写预估人天，已暂按事项数展示。'
+              : '当前迭代尚未填写预估人天，已暂按事项数展示；补填人天后将自动按人天统计。'}
           </div>
         )}
 
@@ -381,6 +400,7 @@ export function ProjectStatsDashboard({
             unestimatedHref={statsHref({ a: null, filter: 'unestimated' })}
             unscheduledHref={statsHref({ a: null, filter: 'unscheduled' })}
             defaultHref={statsHref({ a: null, filter: defaultAlertFilter })}
+            archived={Boolean(project.archived)}
             isFilterActive={(filter) => drilldownActive && activeFilter === filter && !selectedMember}
             onSelectFilter={requestDetailScroll}
           />
@@ -506,6 +526,7 @@ export function ProjectStatsDashboard({
                   type="button"
                   className="report-segment-btn"
                   data-active={progressTab === 'burndown' ? 'true' : undefined}
+                  aria-pressed={progressTab === 'burndown'}
                   onClick={() => setProgressTab('burndown')}
                 >
                   燃尽图
@@ -514,6 +535,7 @@ export function ProjectStatsDashboard({
                   type="button"
                   className="report-segment-btn"
                   data-active={progressTab === 'burnup' ? 'true' : undefined}
+                  aria-pressed={progressTab === 'burnup'}
                   onClick={() => setProgressTab('burnup')}
                 >
                   燃起图
@@ -522,12 +544,19 @@ export function ProjectStatsDashboard({
                   type="button"
                   className="report-segment-btn"
                   data-active={progressTab === 'daily' ? 'true' : undefined}
+                  aria-pressed={progressTab === 'daily'}
                   onClick={() => setProgressTab('daily')}
                 >
                   每日趋势
                 </button>
               </div>
-              <button type="button" className="chart-export-btn" onClick={() => progressExportRef.current?.()}>
+              <button
+                type="button"
+                className="chart-export-btn disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={!hasProgressData}
+                onClick={() => progressExportRef.current?.()}
+              >
+                <Download size={14} strokeWidth={1.75} aria-hidden="true" />
                 导出图片
               </button>
             </div>
@@ -779,129 +808,21 @@ export function ProjectStatsDashboard({
           </div>
         </section>
 
-        <section ref={detailCardRef} className="app-card report-detail-card scroll-mt-24 md:scroll-mt-16">
-          {drilldownActive && details ? (
-            <>
-              <div className="app-card-header report-detail-header">
-                <h2 className="app-card-title">{detailTitle}</h2>
-                <div className="report-detail-header-actions">
-                  {selectedMember ? (
-                    <div className="report-segment">
-                      <Link
-                        href={statsHref({
-                          a: selectedMember.assigneeId ?? 'unassigned',
-                          filter: 'all',
-                        })}
-                        className="report-segment-link"
-                        aria-current={activeFilter === 'all' ? 'page' : undefined}
-                      >
-                        全部
-                      </Link>
-                      <Link
-                        href={statsHref({
-                          a: selectedMember.assigneeId ?? 'unassigned',
-                          filter: 'completed',
-                        })}
-                        className="report-segment-link"
-                        aria-current={activeFilter === 'completed' ? 'page' : undefined}
-                      >
-                        已完成
-                      </Link>
-                      <Link
-                        href={statsHref({
-                          a: selectedMember.assigneeId ?? 'unassigned',
-                          filter: 'open',
-                        })}
-                        className="report-segment-link"
-                        aria-current={activeFilter === 'open' ? 'page' : undefined}
-                      >
-                        未完成
-                      </Link>
-                    </div>
-                  ) : (
-                    <Link href={statsHref({ a: null, filter: null })} className="report-clear-filter">
-                      清除筛选
-                    </Link>
-                  )}
-                </div>
-              </div>
-              <div className="app-card-body">
-                {details.items.length ? (
-                  <ul className="report-detail-list">
-                    {details.items.map((item) => {
-                      const stage = statusById.get(item.statusId);
-                      const dateText = formatItemDateRange(item.startDate, item.dueDate);
-                      return (
-                        <li key={item.id} className="report-detail-item">
-                          <div className="report-detail-item-main">
-                            <Link
-                              href={statsHref({ item: item.id })}
-                              scroll={false}
-                              className="report-detail-link"
-                              onClick={(e) => handleDrawerLinkClick(e, item.id)}
-                            >
-                              {project.code}-{item.number} · {item.title}
-                            </Link>
-                            <div className="report-detail-meta">
-                              {dateText && (
-                                <span className="report-detail-date" data-overdue={item.isOverdue ? 'true' : undefined}>
-                                  {dateText}
-                                </span>
-                              )}
-                              {item.estimateDays !== null && (
-                                <span className="report-detail-estimate">
-                                  {formatDaysValue(item.estimateDays)} 天
-                                  {period !== 'iteration' &&
-                                  !item.suppressedByChildren &&
-                                  item.allocatedDays !== item.estimateDays
-                                    ? `（当期 ${formatDaysValue(item.allocatedDays)} 天）`
-                                    : ''}
-                                </span>
-                              )}
-                              {item.suppressedByChildren && (
-                                <span className="report-detail-suppressed">
-                                  已拆分 {item.childCount} 个子任务，按子任务统计人天（不重复累加）
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          <div className="report-detail-pills">
-                            {stage && (
-                              <span className="ws-status-pill" data-category={stage.category}>
-                                {stage.name}
-                              </span>
-                            )}
-                            {item.isOverdue && <span className="report-overdue-pill">已逾期</span>}
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                ) : (
-                  <p className="report-empty-text">没有匹配的工作项。</p>
-                )}
-              </div>
-              {details.nextCursor && (
-                <div className="app-card-footer report-card-footer-end">
-                  <Link href={statsHref({ cursor: details.nextCursor })} className="report-next-link">
-                    下一页明细
-                  </Link>
-                </div>
-              )}
-            </>
-          ) : (
-            <>
-              <div className="app-card-header">
-                <h2 className="app-card-title">成员明细</h2>
-              </div>
-              <div className="app-card-body">
-                <p className="report-empty-text">
-                  点击左侧表格中的「已完成」「未完成」或「总数」数字，或点击上方图表与提醒条，查看对应工作项明细并就地编辑。
-                </p>
-              </div>
-            </>
-          )}
-        </section>
+        <StatsDetailPanel
+          detailCardRef={detailCardRef}
+          projectCode={project.code}
+          projectArchived={project.archived}
+          period={period}
+          detailTitle={detailTitle}
+          selectedMember={selectedMember}
+          activeFilter={activeFilter}
+          drilldownActive={drilldownActive}
+          cursor={queryState.cursor}
+          details={details}
+          statusById={statusById}
+          statsHref={statsHref}
+          onItemLinkClick={handleDrawerLinkClick}
+        />
       </div>
     </>
   );

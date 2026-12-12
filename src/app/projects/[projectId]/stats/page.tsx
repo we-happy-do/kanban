@@ -15,6 +15,7 @@ import { listIterations, listStatuses } from '@/server/work-items/settings';
 import { resolveScope, urlScope } from '@/server/views/preferences';
 import { ItemDetailDrawer } from '@/ui/item-detail/item-detail-drawer';
 import { ProjectStatsDashboard } from '@/ui/reporting/project-stats-dashboard';
+import { ArchivedProjectBanner } from '@/ui/workspace/archived-project-banner';
 import { ProjectHeader } from '@/ui/workspace/project-header';
 import { requirePageActor } from '@/actions/session';
 import { changeArchiveInlineAction, getItemDetailAction, saveItemInlineAction } from '@/actions/project';
@@ -210,8 +211,9 @@ export default async function StatsPage({
         })}
       />
       <main className="ws-main report-main">
+        {project.archivedAt !== null && <ArchivedProjectBanner projectId={project.id} admin={admin} />}
         <ProjectStatsDashboard
-          project={{ id: project.id, code: project.code, name: project.name }}
+          project={{ id: project.id, code: project.code, name: project.name, archived: project.archivedAt !== null }}
           analytics={analytics}
           statuses={statuses}
           queryState={{

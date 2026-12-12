@@ -11,6 +11,7 @@ import { categoryLabels, eventLabels, typeLabels } from '@/ui/reporting/labels';
 import { ChangesFilterBar } from '@/ui/reporting/changes-filter-bar';
 import { LocalTime } from '@/ui/reporting/local-time';
 import { changeCategoryTone } from '@/ui/reporting/summary';
+import { ArchivedProjectBanner } from '@/ui/workspace/archived-project-banner';
 import { ProjectHeader } from '@/ui/workspace/project-header';
 import { requirePageActor } from '@/actions/session';
 import { setScopeAction } from '@/actions/project-views';
@@ -95,6 +96,7 @@ export default async function ChangesPage({
         switchScope={setScopeAction.bind(null, projectId, { scope: scopeValue, tab: 'changes', type, from, to })}
       />
       <main className="ws-main report-main">
+        {project.archivedAt !== null && <ArchivedProjectBanner projectId={project.id} admin={admin} />}
         <ChangesFilterBar
           projectId={projectId}
           scopeValue={scopeValue}
@@ -215,11 +217,18 @@ export default async function ChangesPage({
                 <p className="report-empty-text">没有匹配的变更。</p>
               </div>
             )}
-            {events.nextCursor && (
-              <div className="app-card-footer report-card-footer-end">
-                <Link href={url({ category, cursor: events.nextCursor })} className="report-next-link">
-                  下一页事件
-                </Link>
+            {(query.cursor || events.nextCursor) && (
+              <div className="app-card-footer report-card-footer-end gap-4">
+                {query.cursor && (
+                  <Link href={url({ category })} className="report-next-link">
+                    返回首页
+                  </Link>
+                )}
+                {events.nextCursor && (
+                  <Link href={url({ category, cursor: events.nextCursor })} className="report-next-link">
+                    下一页事件
+                  </Link>
+                )}
               </div>
             )}
           </section>

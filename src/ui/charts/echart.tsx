@@ -3,6 +3,7 @@
 import { palette } from '../palette';
 import { Download } from 'lucide-react';
 import { memo, useCallback, useEffect, useRef, type MutableRefObject } from 'react';
+import { toast } from 'sonner';
 import { echarts, type ECElementEvent, type ECharts, type EChartsCoreOption } from './echarts-setup';
 
 export type EChartDatumClick = {
@@ -66,7 +67,7 @@ export const EChart = memo(function EChart({
       link.click();
       link.remove();
     } catch {
-      // Ignore export errors in restricted environments
+      toast.error('导出图表图片失败，请稍后重试。');
     }
   }, [exportFilename]);
 

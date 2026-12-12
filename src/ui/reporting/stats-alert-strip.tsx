@@ -22,6 +22,7 @@ type StatsAlertStripProps = {
   unestimatedHref: string;
   unscheduledHref: string;
   defaultHref: string;
+  archived?: boolean;
   isFilterActive: (filter: DrilldownFilter) => boolean;
   onSelectFilter: (event: MouseEvent<HTMLAnchorElement>, alreadyActive: boolean) => void;
 };
@@ -32,6 +33,7 @@ export function StatsAlertStrip({
   unestimatedHref,
   unscheduledHref,
   defaultHref,
+  archived = false,
   isFilterActive,
   onSelectFilter,
 }: StatsAlertStripProps) {
@@ -69,7 +71,7 @@ export function StatsAlertStrip({
         className="report-alert-cta"
         onClick={(event) => onSelectFilter(event, isFilterActive(defaultAlertFilter))}
       >
-        点击补填 →
+        {archived ? '查看明细 →' : '点击补填 →'}
       </Link>
     </div>
   );

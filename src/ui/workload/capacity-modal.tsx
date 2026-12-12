@@ -22,6 +22,7 @@ export type CapacityModalMember = {
 type Props = {
   open: boolean;
   month: string;
+  period?: 'month' | 'week';
   snapshot: MonthCapacitySnapshot & { canEditWorkspace: boolean; editableMemberIds: Id[] };
   activeMembers: readonly CapacityModalMember[];
   saveAction: (input: SaveCapacityConfigInput) => Promise<{ ok: true } | { ok: false; error: string }>;
@@ -46,7 +47,16 @@ function hasAtMostTwoDecimals(n: number): boolean {
   return Math.round(n * 100) / 100 === n;
 }
 
-export function CapacityModal({ open, month, snapshot, activeMembers, saveAction, onClose, onSaved }: Props) {
+export function CapacityModal({
+  open,
+  month,
+  period = 'month',
+  snapshot,
+  activeMembers,
+  saveAction,
+  onClose,
+  onSaved,
+}: Props) {
   const editableSet = useMemo(() => new Set(snapshot.editableMemberIds), [snapshot.editableMemberIds]);
 
   const [defaultMonthly, setDefaultMonthly] = useState(String(snapshot.defaults.defaultMonthlyCapacity));
@@ -169,6 +179,11 @@ export function CapacityModal({ open, month, snapshot, activeMembers, saveAction
       const nextDays = parseDecimal(draft.daysText);
       const nextNote = draft.note.trim();
 
+      if (nextDays === null && nextNote.length > 0) {
+        setError(`填写成员「${member.displayName}」的调整备注前，请先设置其本月可用人天。`);
+        return;
+      }
+
       if (nextDays !== null) {
         if (!Number.isFinite(nextDays) || nextDays < 0 || nextDays > 31 || !hasAtMostTwoDecimals(nextDays)) {
           setError(`成员「${member.displayName}」的可用人天须为 0–31 之间的数字（最多两位小数）。`);
@@ -226,7 +241,9 @@ export function CapacityModal({ open, month, snapshot, activeMembers, saveAction
             <div>
               <DialogTitle className="wl-modal-title text-lg font-bold">容量与工作日设置</DialogTitle>
               <DialogDescription className="wl-modal-subtitle mt-1 text-xs">
-                配置默认工作日基准、法定节假日月份与成员请假微调，立即生效于所有人力统计与超标预警
+                {period === 'week'
+                  ? `当前编辑月份：${month}（周视图下特定月份标准与成员个人上限按该自然月生效），保存后立即生效于所有人力统计与超标预警`
+                  : `当前编辑月份：${month} · 配置默认工作日基准、法定节假日月份与成员请假微调，立即生效于所有人力统计与超标预警`}
               </DialogDescription>
             </div>
             <button
@@ -240,13 +257,15 @@ export function CapacityModal({ open, month, snapshot, activeMembers, saveAction
             </button>
           </DialogHeader>
 
-          <div className="wl-modal-body px-4 sm:px-6" tabIndex={0}>
-            {error && (
+          {error && (
+            <div className="px-4 pt-3 sm:px-6">
               <div className="wl-modal-error" role="alert">
                 {error}
               </div>
-            )}
+            </div>
+          )}
 
+          <div className="wl-modal-body px-4 sm:px-6" tabIndex={0}>
             {!snapshot.canEditWorkspace && (
               <div className="wl-modal-permission-note">
                 仅工作区管理员可修改公司默认标准与特定月份标准；您作为项目管理员可调整所管理项目成员的个人上限。

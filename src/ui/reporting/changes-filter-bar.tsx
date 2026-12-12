@@ -52,6 +52,7 @@ export function ChangesFilterBar({
 
   const propKey = `${from}|${to}|${type}|${category ?? ''}|${iteration?.startsOn ?? ''}|${iteration?.endsOn ?? ''}`;
   const [draft, setDraft] = useState<FilterDraft | null>(null);
+  const [dateError, setDateError] = useState<string | null>(null);
 
   const base = useMemo(() => {
     if (!mounted) {
@@ -86,7 +87,14 @@ export function ChangesFilterBar({
         };
 
   function patchDraft(partial: Partial<Omit<FilterDraft, 'key'>>) {
+    setDateError(null);
     setDraft({ ...current, ...partial, key: propKey });
+  }
+
+  function validateDateRange(startDate: string, endDate: string): string | null {
+    if (!startDate || !endDate) return '请选择完整的开始日期和结束日期。';
+    if (startDate > endDate) return '开始日期不能晚于结束日期。';
+    return null;
   }
 
   const presets: { key: RangePreset; label: string }[] = [
@@ -145,7 +153,12 @@ export function ChangesFilterBar({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!current.startDate || !current.endDate) return;
+    const err = validateDateRange(current.startDate, current.endDate);
+    if (err) {
+      setDateError(err);
+      return;
+    }
+    setDateError(null);
     const range = localDatesToIsoRange(current.startDate, current.endDate, new Date().getTimezoneOffset());
     navigateWithRange(range.from, range.to);
   }
@@ -186,7 +199,12 @@ export function ChangesFilterBar({
           presets={popoverPresets}
           onChange={({ startDate, endDate }) => patchDraft({ startDate, endDate, activePreset: 'custom' })}
           onApply={({ startDate, endDate }) => {
-            if (!startDate || !endDate) return;
+            const err = validateDateRange(startDate, endDate);
+            if (err) {
+              setDateError(err);
+              return;
+            }
+            setDateError(null);
             const range = localDatesToIsoRange(startDate, endDate, new Date().getTimezoneOffset());
             navigateWithRange(range.from, range.to);
           }}
@@ -235,6 +253,11 @@ export function ChangesFilterBar({
           </button>
         </div>
       </form>
+      {dateError && (
+        <p role="alert" className="ws-alert mt-2">
+          {dateError}
+        </p>
+      )}
     </section>
   );
 }
