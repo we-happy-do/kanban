@@ -71,6 +71,7 @@ import {
 import { resolveStatusColor } from '../workspace/status-colors';
 import { StatusSelect } from '../workspace/status-select';
 import { notifySuccess, notifyWarning } from '../workspace/toast';
+import { BoardCardOverlay } from './board-card-overlay';
 import { BoardToolbar } from './board-toolbar';
 import { CardScheduleBadges } from './card-schedule-badges';
 import { ColumnQuickCreate } from './column-quick-create';
@@ -80,6 +81,7 @@ import {
   emptyConfig,
   getCardBadgeInfo,
   getServerBoardFields,
+  hasActiveBoardFilters,
   subscribeBoardFields,
 } from './board-helpers';
 import {
@@ -209,6 +211,14 @@ export function Board({
   const allStatuses = useMemo(
     () => (statuses.length > 0 ? statuses : (shown.lanes[0]?.columns.map((c) => c.status) ?? [])),
     [statuses, shown.lanes],
+  );
+  const enabledStatuses = useMemo(() => allStatuses.filter((s) => s.enabled), [allStatuses]);
+  const defaultStatusIds = useMemo(
+    () =>
+      new Set(
+        workflow ? Object.values(workflow.typeDefaults) : allStatuses.filter((s) => s.isDefault).map((s) => s.id),
+      ),
+    [workflow, allStatuses],
   );
   const statusById = useMemo(() => new Map(allStatuses.map((s) => [s.id, s])), [allStatuses]);
   const activeMemberIds = useMemo(
@@ -340,14 +350,12 @@ export function Board({
       setError('标题不能为空。');
       return;
     }
-    const assigneeId =
-      swimlanes && laneId !== 'all'
-        ? laneId === 'unassigned'
-          ? null
-          : activeMemberIds.has(laneId)
-            ? laneId
-            : undefined
-        : undefined;
+    const isInactiveLane = swimlanes && laneId !== 'all' && laneId !== 'unassigned' && !activeMemberIds.has(laneId);
+    if (isInactiveLane) {
+      setError('已退出成员泳道不支持快速新建。');
+      return;
+    }
+    const assigneeId = swimlanes && laneId !== 'all' ? (laneId === 'unassigned' ? null : laneId) : undefined;
     const quickType = pickQuickCreateType(status, config.filters.types);
     if (hasAnyRequired) {
       setError(null);
@@ -407,6 +415,23 @@ export function Board({
     });
   }
 
+  const totalVisibleItems = shown.lanes.reduce(
+    (sum, lane) => sum + lane.columns.reduce((colSum, col) => colSum + col.items.length, 0),
+    0,
+  );
+  const isFilteredEmpty = totalVisibleItems === 0 && hasActiveBoardFilters(config.filters, search, quickFilters);
+
+  function resetBoardFilters() {
+    if (quickFilters.length > 0 && href) {
+      const url = new URL(href, 'http://localhost');
+      for (const key of ['q', 'qf', 'cursor']) url.searchParams.delete(key);
+      url.searchParams.set('config', JSON.stringify({ ...config, filters: {} }));
+      router.push(`${url.pathname}${url.search}`);
+      return;
+    }
+    void setWorkspaceQuery({ q: null, config: { ...config, filters: {} }, cursor: null }, SERVER_QUERY_OPTIONS);
+  }
+
   return (
     <section ref={boardSectionRef} aria-label="工作项看板">
       <BoardToolbar
@@ -439,6 +464,18 @@ export function Board({
         </p>
       )}
 
+      {isFilteredEmpty && (
+        <div
+          role="status"
+          className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-[var(--ws-surface-subtle)] px-3.5 py-2.5 text-[13px] text-[var(--ws-text-secondary)]"
+        >
+          <span>当前筛选或搜索条件下暂无匹配的工作项。</span>
+          <button type="button" className="ws-btn board-btn-sm" onClick={resetBoardFilters}>
+            重置筛选
+          </button>
+        </div>
+      )}
+
       <DndContext
         key={pageKey ?? ''}
         id={id}
@@ -451,12 +488,14 @@ export function Board({
       >
         {shown.lanes.map((lane, laneIndex) => {
           const options = lane.columns.map((column) => column.status);
+          const isInactiveLane =
+            swimlanes && lane.id !== 'all' && lane.id !== 'unassigned' && !activeMemberIds.has(lane.id);
           return (
             <section key={lane.id} aria-label={lane.label} className="board-lane">
               {swimlanes && <h3>{lane.label}</h3>}
               <div className="board-columns">
                 {lane.columns.map((column) => {
-                  const statusIndex = allStatuses.findIndex((s) => s.id === column.status.id);
+                  const statusIndex = enabledStatuses.findIndex((s) => s.id === column.status.id);
                   return (
                     <Column
                       key={column.status.id}
@@ -467,30 +506,19 @@ export function Board({
                           <ColumnHeaderMenu
                             statusName={column.status.name}
                             canMoveLeft={statusIndex > 0}
-                            canMoveRight={statusIndex >= 0 && statusIndex < allStatuses.length - 1}
+                            canMoveRight={statusIndex >= 0 && statusIndex < enabledStatuses.length - 1}
+                            canDisable={!defaultStatusIds.has(column.status.id)}
                             busy={pending || Boolean(activeDrag)}
                             onEdit={() => openStatusManager(false)}
                             onMoveLeft={() =>
-                              handleColumnManage({
-                                kind: 'reorder',
-                                id: column.status.id,
-                                direction: 'up',
-                              })
+                              handleColumnManage({ kind: 'reorder', id: column.status.id, direction: 'up' })
                             }
                             onMoveRight={() =>
-                              handleColumnManage({
-                                kind: 'reorder',
-                                id: column.status.id,
-                                direction: 'down',
-                              })
+                              handleColumnManage({ kind: 'reorder', id: column.status.id, direction: 'down' })
                             }
                             onDisable={() =>
                               handleColumnManage(
-                                {
-                                  kind: 'toggle',
-                                  id: column.status.id,
-                                  enabled: false,
-                                },
+                                { kind: 'toggle', id: column.status.id, enabled: false },
                                 `已停用状态“${column.status.name}”。`,
                               )
                             }
@@ -502,6 +530,7 @@ export function Board({
                           <ColumnQuickCreate
                             statusName={column.status.name}
                             busy={pending || Boolean(activeDrag)}
+                            disabledReason={isInactiveLane ? '已退出成员泳道不支持快速新建' : undefined}
                             onSubmit={(title, onDone) => handleQuickCreate(column.status, lane.id, title, onDone)}
                           />
                         ) : null
@@ -602,17 +631,19 @@ function Column({
   children: ReactNode;
   footer?: ReactNode;
 }) {
-  const { setNodeRef, isOver } = useDroppable({
+  const { setNodeRef, isOver, active } = useDroppable({
     id: `${laneId}:${column.status.id}`,
     data: { laneId, statusId: column.status.id },
   });
+  const dragSource = (active?.data.current as DragCardData | undefined)?.source;
+  const isValidOver = isOver && (!dragSource || canDrop(dragSource, { laneId, statusId: column.status.id }));
   const statusColor = resolveStatusColor(column.status.color, column.status.category);
   return (
     <section
       aria-label={column.status.name}
       className="board-column"
       data-status-id={column.status.id}
-      data-over={isOver}
+      data-over={isValidOver}
       ref={setNodeRef}
     >
       <div className="board-column-header">
@@ -633,6 +664,7 @@ function ColumnHeaderMenu({
   statusName,
   canMoveLeft,
   canMoveRight,
+  canDisable,
   busy,
   onEdit,
   onMoveLeft,
@@ -642,6 +674,7 @@ function ColumnHeaderMenu({
   statusName: string;
   canMoveLeft: boolean;
   canMoveRight: boolean;
+  canDisable: boolean;
   busy: boolean;
   onEdit: () => void;
   onMoveLeft: () => void;
@@ -680,7 +713,7 @@ function ColumnHeaderMenu({
             右移
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" disabled={busy} onClick={onDisable}>
+          <DropdownMenuItem variant="destructive" disabled={!canDisable || busy} onClick={onDisable}>
             <Ban size={14} strokeWidth={1.75} aria-hidden="true" />
             停用
           </DropdownMenuItem>
@@ -869,84 +902,5 @@ function Card({
         </div>
       )}
     </article>
-  );
-}
-
-function BoardCardOverlay({
-  item,
-  project,
-  statusCategory,
-  todayIso,
-  cardFields,
-  customFields,
-}: {
-  item: BoardCard;
-  project: ProjectRef;
-  statusCategory: Status['category'];
-  todayIso: string;
-  cardFields: CardFieldPrefs;
-  customFields: CustomFieldDef[];
-}) {
-  const short = `${project.code}-${item.number}`;
-  const { overdue, selectChips, numberChips, showBadges } = getCardBadgeInfo(
-    item,
-    statusCategory,
-    todayIso,
-    cardFields,
-    customFields,
-  );
-
-  return (
-    <div className="board-card board-card-overlay" data-testid="board-drag-overlay">
-      <div className="board-card-top">
-        <span className="board-drag board-drag-overlay-handle" aria-hidden="true">
-          <GripVertical size={14} strokeWidth={1.75} aria-hidden="true" />
-        </span>
-        <span className="board-card-link">
-          {cardFields.number && <span className="board-card-number">{short}</span>}
-          {item.title}
-        </span>
-      </div>
-
-      {showBadges && (
-        <div className="board-card-badges">
-          {cardFields.type && (
-            <span className="board-chip board-chip-type" data-item-type={item.type}>
-              {typeLabels[item.type]}
-            </span>
-          )}
-          {cardFields.priority && (
-            <span className="board-chip board-chip-priority" data-priority={item.priority}>
-              {priorityLabels[item.priority]}
-            </span>
-          )}
-          {item.blockedByCount > 0 && <BlockedBadge count={item.blockedByCount} compact />}
-          {cardFields.estimateDays && item.estimateDays !== null && (
-            <span className="board-chip board-chip-estimate">{formatDays(item.estimateDays)}天</span>
-          )}
-          <CardScheduleBadges item={item} cardFields={cardFields} overdue={overdue} withTooltip={false} />
-          {cardFields.childProgress && item.childProgress && (
-            <span className="board-chip board-chip-progress">
-              {item.childProgress.completed}/{item.childProgress.total}
-            </span>
-          )}
-          {selectChips.map((chip) => (
-            <CustomFieldTag key={`${chip.fieldId}:${chip.optionId}`} label={chip.label} color={chip.color} />
-          ))}
-          {numberChips.map((chip) => (
-            <span key={chip.fieldId} className="board-chip board-chip-custom">
-              {chip.fieldName}: {chip.display}
-            </span>
-          ))}
-        </div>
-      )}
-
-      {cardFields.assignee && (
-        <p className="board-card-assignee">
-          {item.assigneeName ?? '未分配'}
-          {item.assigneeActive === false ? '（已退出）' : ''}
-        </p>
-      )}
-    </div>
   );
 }

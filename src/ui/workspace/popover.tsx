@@ -28,7 +28,12 @@ export function WorkspacePopover({
   children,
 }: WorkspacePopoverProps) {
   const [open, setOpen] = useState(false);
+  const openRef = useRef(false);
   const onDismissRef = useRef(onDismiss);
+
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
 
   useEffect(() => {
     onDismissRef.current = onDismiss;
@@ -39,9 +44,14 @@ export function WorkspacePopover({
   }, []);
 
   const handleOpenChange = useCallback((nextOpen: boolean) => {
+    openRef.current = nextOpen;
     setOpen(nextOpen);
     if (!nextOpen) {
-      onDismissRef.current?.();
+      queueMicrotask(() => {
+        if (!openRef.current) {
+          onDismissRef.current?.();
+        }
+      });
     }
   }, []);
 
@@ -61,7 +71,11 @@ export function WorkspacePopover({
             <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
           </span>
         </PopoverTrigger>
-        <PopoverContent align={align === 'right' ? 'end' : 'start'} className={panelClassName}>
+        <PopoverContent
+          align={align === 'right' ? 'end' : 'start'}
+          finalFocus={(closeType) => closeType === 'keyboard'}
+          className={panelClassName}
+        >
           {children(closeExplicit)}
         </PopoverContent>
       </Popover>

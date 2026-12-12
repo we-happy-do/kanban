@@ -1,4 +1,6 @@
-import type { CSSProperties } from 'react';
+'use client';
+
+import { useRef, useTransition, type CSSProperties } from 'react';
 import type { SavedView } from '@/server/views/preferences';
 
 type Props = {
@@ -76,13 +78,20 @@ export function SavedViews({
   remove,
   onDone,
 }: Props) {
+  const [pending, startTransition] = useTransition();
+  const submittingRef = useRef(false);
   const editable = !readOnly && selected && (selected.kind === 'personal' || admin);
-  const wrapAction = (action: (form: FormData) => Promise<void>) => async (form: FormData) => {
-    try {
-      await action(form);
-    } finally {
-      onDone?.();
-    }
+  const wrapAction = (action: (form: FormData) => Promise<void>) => (form: FormData) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    startTransition(async () => {
+      try {
+        await action(form);
+      } finally {
+        submittingRef.current = false;
+        onDone?.();
+      }
+    });
   };
   return (
     <section aria-label="保存视图" style={sectionStyle}>
@@ -130,7 +139,12 @@ export function SavedViews({
             <input type="hidden" name="kind" value="personal" />
           )}
           <div style={rowActionsStyle}>
-            <button type="submit" className="ws-btn ws-btn-primary" style={{ height: '28px', fontSize: '12px' }}>
+            <button
+              type="submit"
+              className="ws-btn ws-btn-primary"
+              disabled={pending}
+              style={{ height: '28px', fontSize: '12px' }}
+            >
               保存新视图
             </button>
           </div>
@@ -143,13 +157,14 @@ export function SavedViews({
             <input name="name" defaultValue={selected.name} required maxLength={100} style={inputStyle} />
           </label>
           <div style={rowActionsStyle}>
-            <button type="submit" className="ws-btn" style={{ height: '28px', fontSize: '12px' }}>
+            <button type="submit" className="ws-btn" disabled={pending} style={{ height: '28px', fontSize: '12px' }}>
               更新当前视图
             </button>
             <button
               type="submit"
               formAction={wrapAction(remove)}
               formNoValidate
+              disabled={pending}
               className="ws-btn"
               style={{
                 height: '28px',

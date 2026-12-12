@@ -11,6 +11,7 @@ function PasswordInput({
   placeholder,
   minLength,
   maxLength,
+  disabled,
 }: {
   id: string;
   name: string;
@@ -18,6 +19,7 @@ function PasswordInput({
   placeholder?: string;
   minLength?: number;
   maxLength: number;
+  disabled?: boolean;
 }) {
   const [visible, setVisible] = useState(false);
 
@@ -32,6 +34,7 @@ function PasswordInput({
         minLength={minLength}
         maxLength={maxLength}
         placeholder={placeholder}
+        disabled={disabled}
         className="app-input app-input-with-action"
       />
       <button
@@ -39,6 +42,7 @@ function PasswordInput({
         className="app-password-toggle"
         aria-label="切换密码可见性"
         aria-pressed={visible}
+        disabled={disabled}
         onClick={() => setVisible((prev) => !prev)}
       >
         {visible ? (
@@ -62,13 +66,27 @@ export function SignInForm() {
         <label htmlFor={loginId} className="app-label">
           登录名
         </label>
-        <input id={loginId} name="login" required autoComplete="username" maxLength={120} className="app-input" />
+        <input
+          id={loginId}
+          name="login"
+          required
+          autoComplete="username"
+          maxLength={120}
+          disabled={pending}
+          className="app-input"
+        />
       </div>
       <div className="app-field">
         <label htmlFor={passwordId} className="app-label">
           密码或临时凭据
         </label>
-        <PasswordInput id={passwordId} name="password" autoComplete="current-password" maxLength={256} />
+        <PasswordInput
+          id={passwordId}
+          name="password"
+          autoComplete="current-password"
+          maxLength={256}
+          disabled={pending}
+        />
       </div>
       {state.error && (
         <p role="alert" className="ws-alert app-auth-alert">
@@ -76,7 +94,7 @@ export function SignInForm() {
         </p>
       )}
       <button type="submit" disabled={pending} className="ws-btn ws-btn-primary app-btn-full">
-        登录
+        {pending ? '登录中...' : '登录'}
       </button>
     </form>
   );
@@ -99,6 +117,7 @@ export function ChangePasswordForm() {
           placeholder="至少 6 个字符"
           minLength={6}
           maxLength={256}
+          disabled={pending}
         />
       </div>
       {state.error && (
@@ -107,7 +126,7 @@ export function ChangePasswordForm() {
         </p>
       )}
       <button type="submit" disabled={pending} className="ws-btn ws-btn-primary app-btn-full">
-        保存密码
+        {pending ? '保存中...' : '保存密码'}
       </button>
     </form>
   );

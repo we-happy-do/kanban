@@ -1,6 +1,7 @@
 import type { Id, StatusColor } from '@/shared/contracts';
 import type { ViewConfig } from '@/server/views/queries';
 import { isCardOverdue, type BoardCard, type CardFieldPrefs } from '@/shared/board-model';
+import type { QuickFilterKey } from '@/shared/quick-filters';
 import { formatCustomFieldDisplay } from '@/shared/view-config';
 import type { CustomFieldDef, Status } from '@/shared/work-item-types';
 
@@ -100,4 +101,14 @@ export function getCardBadgeInfo(
     selectChips.length > 0 ||
     numberChips.length > 0;
   return { overdue, selectChips, numberChips, showBadges };
+}
+
+export function hasActiveBoardFilters(
+  filters: ViewConfig['filters'],
+  search: string,
+  quickFilters: readonly QuickFilterKey[],
+): boolean {
+  if (search.trim().length > 0 || quickFilters.length > 0) return true;
+  if (filters.assignees?.length || filters.types?.length || filters.priorities?.length) return true;
+  return Object.values(filters.customFields ?? {}).some((values) => values.length > 0);
 }

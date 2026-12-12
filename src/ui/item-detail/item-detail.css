@@ -792,8 +792,8 @@
 
 .item-mention-options {
   position: absolute;
-  z-index: 1;
-  inset: calc(100% + 4px) auto auto 0;
+  z-index: 30;
+  inset: auto auto calc(100% + 4px) 0;
   width: min(100%, 260px);
   max-height: 192px;
   overflow-y: auto;

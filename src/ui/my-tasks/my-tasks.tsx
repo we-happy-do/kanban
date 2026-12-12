@@ -1,5 +1,6 @@
 'use client';
 
+import { X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQueryStates } from 'nuqs';
@@ -14,7 +15,7 @@ import { priorityLabels, typeLabels } from '@/ui/table/config';
 import { DRAWER_QUERY_OPTIONS, myTasksQueryParsers, SERVER_QUERY_OPTIONS } from '@/ui/workspace/query-parsers';
 import { BlockedBadge } from '@/ui/workspace/blocked-badge';
 import { StatusSelect } from '@/ui/workspace/status-select';
-import { notifyWarning } from '@/ui/workspace/toast';
+import { notifySuccess, notifyWarning } from '@/ui/workspace/toast';
 import { allowedStatusOptions } from '@/shared/workflow-helpers';
 import { isBlockedStatusTransition } from '@/shared/work-item-links';
 
@@ -85,7 +86,12 @@ export function MyTasksWorkbench({
     ...SERVER_QUERY_OPTIONS,
     startTransition: startQueryTransition,
   });
+  const [prevSearch, setPrevSearch] = useState(filters.search);
   const [searchDraft, setSearchDraft] = useState(filters.search);
+  if (prevSearch !== filters.search) {
+    setPrevSearch(filters.search);
+    setSearchDraft(filters.search);
+  }
   const [pendingIds, setPendingIds] = useState<Record<Id, boolean>>({});
   const [error, setError] = useState<string | null>(null);
 
@@ -145,6 +151,12 @@ export function MyTasksWorkbench({
         const targetStatus = projectStatuses.find((s) => s.id === nextStatusId);
         if (targetStatus && isBlockedStatusTransition(row.statusCategory, targetStatus.category, row.blockedByCount)) {
           notifyWarning(`状态已更新，但仍有 ${row.blockedByCount} 个前置依赖未完成`);
+        } else {
+          notifySuccess(
+            targetStatus
+              ? `${row.projectCode}-${row.number} 状态已更新为「${targetStatus.name}」`
+              : `${row.projectCode}-${row.number} 状态已更新`,
+          );
         }
         router.refresh();
       } catch {
@@ -305,13 +317,15 @@ export function MyTasksWorkbench({
             navigateWith({ projectId: next === '__all__' ? '' : next });
           }}
         >
-          <SelectTrigger aria-label="按项目筛选" className="h-[34px] w-auto min-w-[10.5rem]">
-            {filters.projectId
-              ? (() => {
-                  const found = result.projects.find((p) => p.id === filters.projectId);
-                  return found ? `${found.code} · ${found.name}` : `全部项目（${result.projects.length}）`;
-                })()
-              : `全部项目（${result.projects.length}）`}
+          <SelectTrigger aria-label="按项目筛选" className="h-8 w-auto max-w-[16rem] min-w-[10.5rem] truncate">
+            <span className="truncate">
+              {filters.projectId
+                ? (() => {
+                    const found = result.projects.find((p) => p.id === filters.projectId);
+                    return found ? `${found.code} · ${found.name}` : `全部项目（${result.projects.length}）`;
+                  })()
+                : `全部项目（${result.projects.length}）`}
+            </span>
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="__all__">全部项目（{result.projects.length}）</SelectItem>
@@ -347,17 +361,33 @@ export function MyTasksWorkbench({
         </button>
 
         <form className="mt-search-form" onSubmit={handleSearchSubmit}>
-          <input
-            type="search"
-            name="q"
-            className="mt-search-input"
-            aria-label="搜索标题或编号"
-            placeholder="搜索标题或编号（如 DEV-1）"
-            value={searchDraft}
-            maxLength={240}
-            disabled={isQueryPending}
-            onChange={(event) => setSearchDraft(event.target.value)}
-          />
+          <span className="relative inline-flex min-w-0 flex-1 items-center">
+            <input
+              type="search"
+              name="q"
+              className="mt-search-input pr-7"
+              aria-label="搜索标题或编号"
+              placeholder="搜索标题或编号（如 DEV-1）"
+              value={searchDraft}
+              maxLength={240}
+              disabled={isQueryPending}
+              onChange={(event) => setSearchDraft(event.target.value)}
+            />
+            {searchDraft.length > 0 && (
+              <button
+                type="button"
+                aria-label="清空搜索"
+                disabled={isQueryPending}
+                onClick={() => {
+                  setSearchDraft('');
+                  navigateWith({ search: '' });
+                }}
+                className="absolute right-1.5 inline-flex h-5 w-5 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <X size={13} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            )}
+          </span>
           <button type="submit" className="ws-btn" disabled={isQueryPending}>
             搜索
           </button>

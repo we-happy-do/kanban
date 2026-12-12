@@ -1,7 +1,7 @@
 'use client';
 
 import { AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
-import type { RefObject } from 'react';
+import { useEffect, useMemo, useState, type RefObject } from 'react';
 import { cn } from '@/lib/utils';
 import type { Id } from '@/shared/contracts';
 import {
@@ -16,6 +16,7 @@ import type { Iteration } from '@/shared/work-item-types';
 import { resolveStatusColor } from '@/ui/workspace/status-colors';
 import { TimelineBar } from './timeline-bar';
 import { TimelineConnectors } from './timeline-connectors';
+import { extendViewportGrid } from './timeline-grid-helpers';
 
 type ScheduleDates = { startDate: string | null; dueDate: string | null };
 
@@ -39,6 +40,7 @@ type Props = {
   showConnectors: boolean;
   iteration: Pick<Iteration, 'startsOn' | 'endsOn'> | undefined | null;
   readOnly: boolean;
+  unscheduledCount?: number;
   pendingItemIds: ReadonlySet<Id>;
   highlightedId: Id | null;
   hoveredItemId: Id | null;
@@ -65,6 +67,7 @@ export function TimelineGrid({
   showConnectors,
   iteration,
   readOnly,
+  unscheduledCount = 0,
   pendingItemIds,
   highlightedId,
   hoveredItemId,
@@ -79,14 +82,38 @@ export function TimelineGrid({
   onCommitSchedule,
 }: Props) {
   const { rowOffsets, totalBodyHeight } = buildRowOffsets(rows, rowHeights);
+  const [canvasWidth, setCanvasWidth] = useState(0);
+
+  useEffect(() => {
+    const scrollEl = scrollContainerRef.current;
+    if (!scrollEl || typeof ResizeObserver === 'undefined') return;
+    const leftEl = leftColumnRef.current;
+    const sync = () => {
+      const leftWidth = leftEl ? leftEl.getBoundingClientRect().width : 0;
+      setCanvasWidth(Math.max(0, Math.ceil(scrollEl.clientWidth - leftWidth)));
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(scrollEl);
+    if (leftEl) observer.observe(leftEl);
+    return () => observer.disconnect();
+  }, [scrollContainerRef, leftColumnRef]);
+
+  const grid = useMemo(() => extendViewportGrid(viewport, canvasWidth), [viewport, canvasWidth]);
 
   const iterStartX = iteration ? dateToTimelineX(viewport, iteration.startsOn) : null;
   const iterEndX = iteration ? dateToTimelineX(viewport, iteration.endsOn) + viewport.pxPerDay : null;
-  const showIterStart = iterStartX !== null && iterStartX >= 0 && iterStartX <= viewport.totalWidth;
-  const showIterEnd = iterEndX !== null && iterEndX >= 0 && iterEndX <= viewport.totalWidth;
+  const showIterStart = iterStartX !== null && iterStartX >= 0 && iterStartX <= grid.totalWidth;
+  const showIterEnd = iterEndX !== null && iterEndX >= 0 && iterEndX <= grid.totalWidth;
   const hasMarkers = viewport.todayX !== null || showIterStart || showIterEnd;
   const headerHeightClass = hasMarkers ? 'h-[74px]' : 'h-[52px]';
-  const weekendDays = viewport.days.filter((day) => day.isWeekend);
+  const weekendDays = useMemo(() => grid.days.filter((day) => day.isWeekend), [grid.days]);
+  const emptyMessage =
+    unscheduledCount > 0
+      ? readOnly
+        ? '当前范围或筛选条件下暂无已排期工作项，下方另有未排期工作项。'
+        : '当前范围或筛选条件下暂无已排期工作项，可在下方「未排期工作项」一键排期。'
+      : '当前范围或筛选条件下暂无工作项。';
 
   return (
     <div
@@ -219,17 +246,17 @@ export function TimelineGrid({
           </div>
 
           {/* Right horizontally scrollable timeline canvas */}
-          <div className="relative min-w-0 flex-1 bg-card" style={{ minWidth: viewport.totalWidth }}>
+          <div className="relative min-w-0 flex-1 bg-card" style={{ minWidth: grid.totalWidth }}>
             <div
               className={cn(
                 'sticky top-0 z-20 min-w-full border-b border-border bg-[var(--ws-surface-subtle)]',
                 headerHeightClass,
               )}
-              style={{ width: viewport.totalWidth }}
+              style={{ width: grid.totalWidth }}
             >
               {/* Top header row (Year-Month or Year) */}
               <div className="relative h-[24px] border-b border-border">
-                {viewport.topHeaders.map((span) => (
+                {grid.topHeaders.map((span) => (
                   <div
                     key={span.key}
                     title={span.label}
@@ -243,13 +270,13 @@ export function TimelineGrid({
 
               {/* Sub-header row (Day / Week) */}
               <div className="relative h-[28px]">
-                {viewport.subHeaders.map((span) => (
+                {grid.subHeaders.map((span) => (
                   <div
                     key={span.key}
                     title={span.subLabel ? `${span.label} ${span.subLabel}` : span.label}
                     style={{ left: span.x, width: span.width }}
                     className={cn(
-                      'absolute inset-y-0 flex items-center justify-center gap-0.5 overflow-hidden border-r border-border px-1 text-[11px] whitespace-nowrap text-muted-foreground tabular-nums',
+                      'absolute inset-y-0 flex items-center justify-center gap-0.5 overflow-hidden border-r border-border px-1.5 text-[11px] whitespace-nowrap text-muted-foreground tabular-nums',
                       span.isWeekend && 'bg-muted',
                     )}
                   >
@@ -303,7 +330,7 @@ export function TimelineGrid({
               )}
             </div>
 
-            <div className="relative min-w-full" style={{ width: viewport.totalWidth, height: totalBodyHeight }}>
+            <div className="relative min-w-full" style={{ width: grid.totalWidth, height: totalBodyHeight }}>
               {/* Weekend vertical column shading */}
               {weekendDays.map((day) => (
                 <div
@@ -315,7 +342,7 @@ export function TimelineGrid({
               ))}
 
               {/* Scale column divider grid lines */}
-              {viewport.subHeaders.map((span) => (
+              {grid.subHeaders.map((span) => (
                 <div
                   key={`col-${span.key}`}
                   aria-hidden="true"
@@ -328,7 +355,7 @@ export function TimelineGrid({
               {rows.length === 0 ? (
                 <div className="relative z-[15] flex h-[120px] items-center justify-center px-4 text-[13px] text-muted-foreground">
                   <span className="sticky right-4 left-[166px] rounded-md border border-border bg-card px-3 py-1.5 sm:left-[calc(clamp(310px,25vw,420px)+16px)]">
-                    当前范围或筛选条件下暂无已排期工作项，可在下方「未排期工作项」一键排期。
+                    {emptyMessage}
                   </span>
                 </div>
               ) : (
@@ -336,7 +363,7 @@ export function TimelineGrid({
                   <div
                     key={`grid-row-${row.kind === 'group_header' ? row.key : row.item.id}`}
                     aria-hidden="true"
-                    style={{ top, height, width: viewport.totalWidth }}
+                    style={{ top, height, width: grid.totalWidth }}
                     className={cn(
                       'pointer-events-none absolute left-0 min-w-full border-b',
                       row.kind === 'group_header' ? 'border-border bg-secondary' : 'border-border',

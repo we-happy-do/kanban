@@ -1,7 +1,7 @@
 'use client';
 
 import { ChevronRight } from 'lucide-react';
-import { useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import {
   applyTemplateAction,
   deleteTemplateAction,
@@ -17,6 +17,7 @@ import { itemTypeSchema, type Id, type ItemType } from '@/shared/contracts';
 import type { ProjectAuditEvent, TemplateApplyPreview, WorkflowTemplate } from '@/server/work-items/templates';
 import type { Status } from '@/shared/work-item-types';
 import { LocalTime } from '@/ui/reporting/local-time';
+import { ConfirmDialog } from '@/ui/settings/confirm-action-button';
 import { typeLabels } from '@/ui/table/config';
 import { notifySuccess } from '@/ui/workspace/toast';
 import { allowedStatusOptions, type ProjectWorkflowConfig } from '@/shared/workflow-helpers';
@@ -28,18 +29,36 @@ type Props = {
   templates: WorkflowTemplate[];
   audits: ProjectAuditEvent[];
   workspaceAdmin: boolean;
+  readOnly?: boolean;
 };
 const categoryLabels = { unstarted: '未开始', started: '进行中', completed: '已完成' };
 
-export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates, audits, workspaceAdmin }: Props) {
+export function WorkflowSettingsPanel({
+  projectId,
+  statuses,
+  workflow,
+  templates,
+  audits,
+  workspaceAdmin,
+  readOnly = false,
+}: Props) {
   const [type, setType] = useState<ItemType>('task');
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<TemplateApplyPreview>();
   const [previewError, setPreviewError] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<WorkflowTemplate | null>(null);
   const [pending, start] = useTransition();
+  const errorRef = useRef<HTMLParagraphElement | null>(null);
+  const isDisabled = readOnly || pending;
   const options = allowedStatusOptions(statuses, undefined, type);
   const edges = workflow.transitions.filter((edge) => edge.itemType === type);
   const edgeKeys = new Set(edges.map((edge) => `${edge.fromStatusId}:${edge.toStatusId}`));
+
+  useEffect(() => {
+    if (error) {
+      errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [error]);
 
   function closePreview() {
     if (pending) return;
@@ -52,6 +71,7 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
     onSuccess: (data: T) => void,
     onError: (error: string) => void = (text) => setError(text),
   ) {
+    if (readOnly) return;
     setError(null);
     start(async () => {
       try {
@@ -69,7 +89,7 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
   return (
     <>
       {error && (
-        <p className="ws-alert" role="alert">
+        <p ref={errorRef} className="ws-alert scroll-mt-20" role="alert">
           {error}
         </p>
       )}
@@ -111,7 +131,7 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
                 name="defaultStatus"
                 className="app-select"
                 defaultValue={workflow.typeDefaults[type]}
-                disabled={pending}
+                disabled={isDisabled}
               >
                 {options
                   .filter((status) => status.category === 'unstarted')
@@ -122,8 +142,8 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
                   ))}
               </select>
             </label>
-            <button type="submit" className="ws-btn h-9" disabled={pending}>
-              保存默认状态
+            <button type="submit" className="ws-btn h-9" disabled={isDisabled}>
+              {pending ? '保存中...' : '保存默认状态'}
             </button>
           </form>
           <form
@@ -145,7 +165,7 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
           >
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-surface-subtle)] px-3.5 py-2.5">
               <label className="mgmt-workflow-check font-medium text-[var(--ws-text)]">
-                <input name="restrict" type="checkbox" defaultChecked={workflow.rules[type]} disabled={pending} />
+                <input name="restrict" type="checkbox" defaultChecked={workflow.rules[type]} disabled={isDisabled} />
                 限制状态流转
               </label>
               <span className="text-xs text-[var(--ws-text-secondary)]">开启后仅允许按下方勾选路径流转状态</span>
@@ -154,7 +174,7 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
               {options.map((from) => (
                 <fieldset
                   key={from.id}
-                  disabled={pending}
+                  disabled={isDisabled}
                   className="m-0 min-w-0 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 py-2.5"
                 >
                   <legend className="px-1.5 text-xs font-semibold text-[var(--ws-text)]">
@@ -183,8 +203,8 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
               ))}
             </div>
             <div className="flex justify-end">
-              <button type="submit" className="ws-btn ws-btn-primary h-9" disabled={pending}>
-                保存流转规则
+              <button type="submit" className="ws-btn ws-btn-primary h-9" disabled={isDisabled}>
+                {pending ? '保存中...' : '保存流转规则'}
               </button>
             </div>
           </form>
@@ -201,20 +221,22 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
               <li className="mgmt-row mgmt-template-row" key={template.id}>
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="mgmt-row-title">{template.name}</span>
+                    <span className="mgmt-row-title min-w-0 wrap-anywhere">{template.name}</span>
                     <span className="app-chip">
                       {template.isBuiltin ? '内置模板' : template.projectId ? '项目模板' : '工作区共享模板'}
                     </span>
                   </div>
                   {template.description && (
-                    <p className="mgmt-template-description text-xs leading-relaxed">{template.description}</p>
+                    <p className="mgmt-template-description min-w-0 wrap-anywhere text-xs leading-relaxed">
+                      {template.description}
+                    </p>
                   )}
                 </div>
                 <div className="mgmt-actions">
                   <button
                     type="button"
                     className="ws-btn"
-                    disabled={pending}
+                    disabled={isDisabled}
                     onClick={() => {
                       setPreviewError('');
                       run(() => previewTemplateAction(projectId, template.id), setPreview);
@@ -226,13 +248,8 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
                     <button
                       type="button"
                       className="ws-btn app-btn-danger"
-                      disabled={pending}
-                      onClick={() =>
-                        run(
-                          () => deleteTemplateAction(projectId, template.id),
-                          () => announce('已删除流程模板。'),
-                        )
-                      }
+                      disabled={isDisabled}
+                      onClick={() => setDeleteTarget(template)}
                     >
                       删除模板
                     </button>
@@ -260,9 +277,9 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
                         );
                       }}
                     >
-                      <TemplateFields name={template.name} description={template.description} />
-                      <button type="submit" className="ws-btn h-9" disabled={pending}>
-                        保存模板修改
+                      <TemplateFields name={template.name} description={template.description} disabled={isDisabled} />
+                      <button type="submit" className="ws-btn h-9" disabled={isDisabled}>
+                        {pending ? '保存中...' : '保存模板修改'}
                       </button>
                     </form>
                   </details>
@@ -286,19 +303,19 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
             }}
           >
             <div className="app-inline-form">
-              <TemplateFields />
+              <TemplateFields disabled={isDisabled} />
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div>
                 {workspaceAdmin && (
                   <label className="mgmt-workflow-check">
-                    <input type="checkbox" name="shared" />
+                    <input type="checkbox" name="shared" disabled={isDisabled} />
                     存为工作区共享模板
                   </label>
                 )}
               </div>
-              <button type="submit" className="ws-btn h-9" disabled={pending}>
-                保存当前流程为模板
+              <button type="submit" className="ws-btn h-9" disabled={isDisabled}>
+                {pending ? '保存中...' : '保存当前流程为模板'}
               </button>
             </div>
           </form>
@@ -308,10 +325,10 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
               <ul className="mgmt-list">
                 {audits.map((entry) => (
                   <li className="mgmt-row" key={entry.id}>
-                    <span className="text-[13px]">
+                    <span className="min-w-0 wrap-anywhere text-[13px]">
                       {entry.actorName} 应用了「{String(entry.payload.templateName ?? '流程模板')}」
                     </span>
-                    <span className="text-xs text-[var(--ws-text-muted)] tabular-nums">
+                    <span className="shrink-0 text-xs text-[var(--ws-text-muted)] tabular-nums">
                       <LocalTime value={entry.occurredAt} />
                     </span>
                   </li>
@@ -385,27 +402,62 @@ export function WorkflowSettingsPanel({ projectId, statuses, workflow, templates
                     );
                   }}
                 >
-                  确认应用
+                  {pending ? '应用中...' : '确认应用'}
                 </button>
               </DialogFooter>
             </>
           )}
         </DialogContent>
       </Dialog>
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setDeleteTarget(null);
+        }}
+        title="确认删除流程模板"
+        description={
+          deleteTarget ? `删除流程模板「${deleteTarget.name}」后无法恢复，已应用该模板的项目流转规则不受影响。` : ''
+        }
+        confirmLabel="确认删除"
+        pendingLabel="删除中..."
+        confirmVariant="danger"
+        pending={pending}
+        onConfirm={() => {
+          if (!deleteTarget) return;
+          const targetId = deleteTarget.id;
+          run(
+            () => deleteTemplateAction(projectId, targetId),
+            () => {
+              setDeleteTarget(null);
+              announce('已删除流程模板。');
+            },
+            (text) => {
+              setDeleteTarget(null);
+              setError(text);
+            },
+          );
+        }}
+      />
     </>
   );
 }
 
-function TemplateFields({ name, description }: { name?: string; description?: string }) {
+function TemplateFields({ name, description, disabled }: { name?: string; description?: string; disabled?: boolean }) {
   return (
     <>
       <label className="app-field">
         <span className="app-label">模板名称</span>
-        <input name="name" className="app-input" required maxLength={120} defaultValue={name} />
+        <input name="name" className="app-input" required maxLength={120} defaultValue={name} disabled={disabled} />
       </label>
       <label className="app-field mgmt-field-grow">
         <span className="app-label">模板说明</span>
-        <input name="description" className="app-input" maxLength={2000} defaultValue={description} />
+        <input
+          name="description"
+          className="app-input"
+          maxLength={2000}
+          defaultValue={description}
+          disabled={disabled}
+        />
       </label>
     </>
   );

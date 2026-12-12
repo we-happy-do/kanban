@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState, useTransition, type FormEvent } from 'react';
+import { useEffect, useRef, useState, useTransition, type FormEvent } from 'react';
 import {
   reorderCustomFieldsAction,
   saveCustomFieldAction,
@@ -32,6 +32,13 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const errorRef = useRef<HTMLParagraphElement | null>(null);
+
+  useEffect(() => {
+    if (error) {
+      errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [error]);
 
   // Create form state
   const [newName, setNewName] = useState('');
@@ -104,7 +111,7 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
   }
 
   return (
-    <section className="app-card" id="project-custom-fields">
+    <section className="app-card scroll-mt-20" id="project-custom-fields">
       <div className="app-card-header">
         <h2 className="app-card-title">自定义字段</h2>
         <span className="app-card-meta">
@@ -113,7 +120,7 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
       </div>
       <div className="app-card-body flex flex-col gap-4">
         {error && (
-          <p className="ws-alert m-0" role="alert">
+          <p ref={errorRef} className="ws-alert scroll-mt-20 m-0" role="alert">
             {error}
           </p>
         )}
@@ -192,7 +199,7 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
               disabled={isDisabled || enabledCount >= MAX_ENABLED_FIELDS}
               title={enabledCount >= MAX_ENABLED_FIELDS ? `已达到最多 ${MAX_ENABLED_FIELDS} 个启用字段上限` : undefined}
             >
-              添加字段
+              {pending ? '添加中...' : '添加字段'}
             </button>
           </div>
 

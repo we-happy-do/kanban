@@ -682,13 +682,14 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
 
       // Archive iteration
       await iterItem.getByRole('button', { name: '归档迭代', exact: true }).click();
+      await page.getByRole('dialog').getByRole('button', { name: /确认/ }).click();
       await expect(iterItem).toContainText('已归档');
       await expect(iterItem.getByRole('button', { name: '取消归档迭代', exact: true })).toBeVisible();
 
       // Rename first status
       const firstStatusItem = statusCard.getByRole('listitem').first();
       await firstStatusItem.getByLabel('状态名').fill('待规划');
-      await firstStatusItem.getByRole('button', { name: '保存名称', exact: true }).click();
+      await firstStatusItem.getByRole('button', { name: '保存', exact: true }).click();
       await expect(statusCard.locator('input[value="待规划"]')).toBeVisible();
 
       // Wide 1920x1080 check
@@ -754,6 +755,7 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
         .filter({ has: page.getByRole('rowheader', { name: '周报只读脚本', exact: true }) });
       await expect(tokenRow).toBeVisible();
       await tokenRow.getByRole('button', { name: '撤销令牌', exact: true }).click();
+      await page.getByRole('dialog').getByRole('button', { name: /确认/ }).click();
       await expect(tokenRow).toContainText('已撤销');
     } finally {
       await ctx.close();

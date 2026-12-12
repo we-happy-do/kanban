@@ -98,7 +98,7 @@ export function buildBurndownOption(params: {
   return {
     animation: false,
     textStyle: { fontFamily: CHART_FONT, color: CHART_COLORS.textSecondary },
-    grid: { top: 20, right: 20, bottom: 56, left: 48, containLabel: false },
+    grid: { top: 20, right: 20, bottom: 44, left: 16, containLabel: true },
     tooltip: {
       trigger: 'axis',
       backgroundColor: CHART_COLORS.surface,
@@ -196,7 +196,7 @@ export function buildBurnupOption(params: {
   return {
     animation: false,
     textStyle: { fontFamily: CHART_FONT, color: CHART_COLORS.textSecondary },
-    grid: { top: 20, right: 20, bottom: 56, left: 48, containLabel: false },
+    grid: { top: 20, right: 20, bottom: 44, left: 16, containLabel: true },
     tooltip: {
       trigger: 'axis',
       backgroundColor: CHART_COLORS.surface,
@@ -292,7 +292,7 @@ export function buildDailyTrendOption(params: {
   return {
     animation: false,
     textStyle: { fontFamily: CHART_FONT, color: CHART_COLORS.textSecondary },
-    grid: { top: 20, right: 20, bottom: 56, left: 48, containLabel: false },
+    grid: { top: 20, right: 20, bottom: 44, left: 16, containLabel: true },
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
@@ -517,7 +517,7 @@ export function buildMemberStackedBarOption(params: {
   return {
     animation: false,
     textStyle: { fontFamily: CHART_FONT, color: CHART_COLORS.textSecondary },
-    grid: { top: 44, right: 24, bottom: 26, left: 10, containLabel: true },
+    grid: { top: showBenchmark ? 64 : 44, right: 24, bottom: 26, left: 10, containLabel: true },
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
@@ -724,6 +724,8 @@ export function buildProjectStackedWorkloadOption(params: {
         show: true,
         position: 'right' as const,
         distance: 8,
+        width: 196,
+        overflow: 'truncate' as const,
         formatter: formatWorkloadEndLabel(m),
         color: m.status === 'overloaded' ? palette['danger-fg'] : CHART_COLORS.textSecondary,
         fontWeight: m.status === 'overloaded' ? 600 : 500,
@@ -737,7 +739,7 @@ export function buildProjectStackedWorkloadOption(params: {
     {
       animation: false,
       textStyle: { fontFamily: CHART_FONT, color: CHART_COLORS.textSecondary },
-      grid: { top: 48, right: 175, bottom: 26, left: 10, containLabel: true },
+      grid: { top: showBenchmark ? 56 : 48, right: 212, bottom: 26, left: 10, containLabel: true },
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'shadow' },

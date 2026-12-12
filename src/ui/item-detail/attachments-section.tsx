@@ -146,7 +146,7 @@ export function AttachmentsSection({
   }
 
   function handleDragEnter(event: DragEvent<HTMLElement>) {
-    if (readOnly || uploading || uploadingRef.current || !hasTransferFiles(event.dataTransfer)) return;
+    if (!canUpload || uploading || uploadingRef.current || !hasTransferFiles(event.dataTransfer)) return;
     event.preventDefault();
     setDragging(true);
   }
@@ -154,7 +154,7 @@ export function AttachmentsSection({
   function handleDragOver(event: DragEvent<HTMLElement>) {
     if (readOnly || !hasTransferFiles(event.dataTransfer)) return;
     event.preventDefault();
-    if (uploading || uploadingRef.current) {
+    if (!canUpload || uploading || uploadingRef.current) {
       event.dataTransfer.dropEffect = 'none';
       setDragging(false);
       return;
@@ -175,6 +175,10 @@ export function AttachmentsSection({
     if (files.length === 0) return;
     event.preventDefault();
     setDragging(false);
+    if (!canUpload) {
+      setError(`单工作项最多上传 ${ATTACHMENT_MAX_COUNT_PER_ITEM} 个附件`);
+      return;
+    }
     if (uploading || uploadingRef.current) return;
     void uploadFiles(files);
   }
@@ -222,7 +226,7 @@ export function AttachmentsSection({
             {attachments.length} / {ATTACHMENT_MAX_COUNT_PER_ITEM}
           </span>
         </div>
-        {canUpload && (
+        {canUpload ? (
           <>
             <input
               ref={fileInputRef}
@@ -244,11 +248,17 @@ export function AttachmentsSection({
               上传附件
             </Button>
           </>
+        ) : (
+          !readOnly && (
+            <span className="text-xs text-[var(--ws-text-muted)]">
+              已达附件上限（最多 {ATTACHMENT_MAX_COUNT_PER_ITEM} 个）
+            </span>
+          )
         )}
       </div>
 
       <div className="app-card-body flex min-w-0 flex-col gap-3">
-        {dragging && !readOnly && (
+        {dragging && canUpload && (
           <div className="rounded-[var(--ws-radius-sm)] border-2 border-dashed border-[var(--ws-primary)] bg-[var(--ws-primary-soft)] px-3 py-2 text-center text-xs font-medium text-[var(--ws-primary)]">
             松开上传附件
           </div>

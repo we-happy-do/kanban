@@ -349,6 +349,7 @@ describe('timeline UI components & optimistic schedule rollback (Review Focus #5
         showConnectors: true,
         iteration: undefined,
         readOnly: false,
+        unscheduledCount: 1,
         pendingItemIds: new Set<string>(),
         highlightedId: null,
         hoveredItemId: null,
@@ -380,6 +381,7 @@ describe('timeline UI components & optimistic schedule rollback (Review Focus #5
         showConnectors: true,
         iteration: undefined,
         readOnly: false,
+        unscheduledCount: 1,
         pendingItemIds: new Set<string>(),
         highlightedId: null,
         hoveredItemId: null,
@@ -558,14 +560,15 @@ describe('timeline UI components & optimistic schedule rollback (Review Focus #5
       onCommitSchedule: vi.fn(),
     };
 
-    // 1-day explicit at week scale -> width 18px (< 20px): no resize handles, body remains clickable
+    // 1-day explicit at week scale -> width 18px (>= 16px): narrow resize handles rendered, body remains clickable
     const narrowHtml = renderToStaticMarkup(
       createElement(TimelineBar, { ...commonProps, row: rowFor('m-1d'), readOnly: false }),
     );
     expect(narrowHtml).toContain('width:18px');
     expect(narrowHtml).toContain('role="button"');
-    expect(narrowHtml).not.toContain('aria-label="调整开始日期"');
-    expect(narrowHtml).not.toContain('aria-label="调整截止日期"');
+    expect(narrowHtml).toContain('aria-label="调整开始日期"');
+    expect(narrowHtml).toContain('aria-label="调整截止日期"');
+    expect(narrowHtml).toContain('w-1');
 
     // 4-day explicit at week scale -> width 72px (>= 20px): resize handles rendered
     const wideHtml = renderToStaticMarkup(

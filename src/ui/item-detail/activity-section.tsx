@@ -65,6 +65,7 @@ type Props = {
   readOnly: boolean;
   onAttachmentUploaded?: (attachment: WorkItemAttachment) => void;
   onPreviewImage?: (image: LightboxImage) => void;
+  onCommentCountDelta?: (delta: 1 | -1) => void;
 };
 
 export function ActivitySection({
@@ -79,6 +80,7 @@ export function ActivitySection({
   readOnly,
   onAttachmentUploaded,
   onPreviewImage,
+  onCommentCountDelta,
 }: Props) {
   const headingId = useId();
   const [filter, setFilter] = useState<Filter>('all');
@@ -284,7 +286,10 @@ export function ActivitySection({
                             onClick={() =>
                               run(
                                 () => deleteCommentAction(projectId, itemId, comment.id),
-                                () => setChanges((current) => ({ ...current, [comment.id]: null })),
+                                () => {
+                                  setChanges((current) => ({ ...current, [comment.id]: null }));
+                                  onCommentCountDelta?.(-1);
+                                },
                               )
                             }
                           >
@@ -338,6 +343,7 @@ export function ActivitySection({
                   setChanges((current) => ({ ...current, [saved.id]: saved }));
                   if (filter === 'events') setFilter('all');
                   setComposerVersion((current) => current + 1);
+                  onCommentCountDelta?.(1);
                 },
               )
             }

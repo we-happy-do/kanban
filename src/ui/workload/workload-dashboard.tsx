@@ -4,8 +4,9 @@ import { ArrowLeft, ArrowRight, Calendar, ChevronDown, Download, Settings, X } f
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQueryStates } from 'nuqs';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import type { SaveCapacityConfigInput } from '@/actions/workload';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { ErrorCode, Id, ItemType, TypeFilter } from '@/shared/contracts';
 import type {
   TeamWorkloadResult,
@@ -32,6 +33,8 @@ import {
   workloadQueryParsers,
   type WorkloadAlertFilter,
 } from '@/ui/workspace/query-parsers';
+import { resolveStatusColor } from '@/ui/workspace/status-colors';
+import { notifySuccess } from '@/ui/workspace/toast';
 import { CapacityModal, type CapacityModalMember } from './capacity-modal';
 import { WeeklyHeatmap } from './weekly-heatmap';
 
@@ -143,29 +146,10 @@ export function WorkloadDashboard({
     scroll: false,
   });
   const barExportRef = useRef<(() => void) | null>(null);
-  const popoverRef = useRef<HTMLDivElement | null>(null);
 
   const [projectPopoverOpen, setProjectPopoverOpen] = useState(false);
   const [projectDraft, setProjectDraft] = useState<Id[]>(workload.selectedProjectIds);
   const [capacityModalOpen, setCapacityModalOpen] = useState(false);
-
-  useEffect(() => {
-    if (!projectPopoverOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
-        setProjectPopoverOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setProjectPopoverOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [projectPopoverOpen]);
 
   const navigate = useCallback(
     (patch: WorkloadQueryPatch) => {
@@ -362,6 +346,13 @@ export function WorkloadDashboard({
     return workload.weekColumns.find((w) => w.index === queryState.weekIdx) ?? null;
   }, [queryState.weekIdx, workload.period, workload.weekColumns]);
 
+  const selectedWeekCell = useMemo(() => {
+    if (!selectedMemberRow || queryState.weekIdx === null || workload.period !== 'month') return null;
+    return selectedMemberRow.weeks.find((w) => w.weekIndex === queryState.weekIdx) ?? null;
+  }, [queryState.weekIdx, selectedMemberRow, workload.period]);
+
+  const drilldownLoadMetrics = selectedWeekCell ?? selectedMemberRow;
+
   const selectedProjectRef = useMemo(() => {
     if (!queryState.projectId) return null;
     return workload.visibleProjects.find((p) => p.id === queryState.projectId) ?? null;
@@ -486,66 +477,66 @@ export function WorkloadDashboard({
             </div>
 
             {/* Project multi-select popover */}
-            <div className="wl-popover-anchor" ref={popoverRef}>
-              <button
+            <Popover
+              open={projectPopoverOpen}
+              onOpenChange={(nextOpen) => {
+                if (nextOpen) setProjectDraft(workload.selectedProjectIds);
+                setProjectPopoverOpen(nextOpen);
+              }}
+            >
+              <PopoverTrigger
                 type="button"
                 className="ws-btn wl-popover-trigger"
-                aria-expanded={projectPopoverOpen}
-                aria-haspopup="dialog"
                 disabled={workload.visibleProjects.length === 0}
-                onClick={() => {
-                  if (!projectPopoverOpen) {
-                    setProjectDraft(workload.selectedProjectIds);
-                  }
-                  setProjectPopoverOpen((v) => !v);
-                }}
               >
                 <span>{projectButtonLabel}</span>
                 <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
-              </button>
-              {projectPopoverOpen && (
-                <div className="wl-popover" role="dialog" aria-label="选择项目范围">
-                  <div className="wl-popover-head">
-                    <span className="wl-popover-title">选择可见项目</span>
-                    <button
-                      type="button"
-                      className="wl-link-btn"
-                      onClick={() => setProjectDraft(workload.visibleProjects.map((p) => p.id))}
-                    >
-                      全选
-                    </button>
-                  </div>
-                  <div className="wl-popover-list">
-                    {workload.visibleProjects.map((proj) => {
-                      const checked = projectDraft.includes(proj.id);
-                      return (
-                        <label key={proj.id} className="wl-popover-item">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={(e) => {
-                              setProjectDraft((prev) =>
-                                e.target.checked ? [...prev, proj.id] : prev.filter((id) => id !== proj.id),
-                              );
-                            }}
-                          />
-                          <span className="ws-project-code">{proj.code}</span>
-                          <span className="wl-popover-proj-name">{proj.name}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                  <div className="wl-popover-foot">
-                    <button type="button" className="ws-btn" onClick={() => setProjectPopoverOpen(false)}>
-                      取消
-                    </button>
-                    <button type="button" className="ws-btn ws-btn-primary" onClick={applyProjectFilter}>
-                      应用
-                    </button>
-                  </div>
+              </PopoverTrigger>
+              <PopoverContent
+                align="start"
+                aria-label="选择项目范围"
+                className="flex w-[280px] flex-col gap-2.5 px-3 py-2.5"
+              >
+                <div className="wl-popover-head">
+                  <span className="wl-popover-title">选择可见项目</span>
+                  <button
+                    type="button"
+                    className="wl-link-btn"
+                    onClick={() => setProjectDraft(workload.visibleProjects.map((p) => p.id))}
+                  >
+                    全选
+                  </button>
                 </div>
-              )}
-            </div>
+                <div className="wl-popover-list">
+                  {workload.visibleProjects.map((proj) => {
+                    const checked = projectDraft.includes(proj.id);
+                    return (
+                      <label key={proj.id} className="wl-popover-item">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            setProjectDraft((prev) =>
+                              e.target.checked ? [...prev, proj.id] : prev.filter((id) => id !== proj.id),
+                            );
+                          }}
+                        />
+                        <span className="ws-project-code">{proj.code}</span>
+                        <span className="wl-popover-proj-name">{proj.name}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <div className="wl-popover-foot">
+                  <button type="button" className="ws-btn" onClick={() => setProjectPopoverOpen(false)}>
+                    取消
+                  </button>
+                  <button type="button" className="ws-btn ws-btn-primary" onClick={applyProjectFilter}>
+                    应用
+                  </button>
+                </div>
+              </PopoverContent>
+            </Popover>
 
             {/* Type select */}
             <label className="wl-type-select-wrap">
@@ -598,9 +589,14 @@ export function WorkloadDashboard({
 
           {canOpenCapacityModal && (
             <div className="wl-filter-right">
-              <button type="button" className="ws-btn" onClick={() => setCapacityModalOpen(true)}>
+              <button
+                type="button"
+                className="ws-btn"
+                title={workload.period === 'week' ? `配置 ${workload.month} 容量与工作日标准` : undefined}
+                onClick={() => setCapacityModalOpen(true)}
+              >
                 <Settings size={14} strokeWidth={1.75} aria-hidden="true" />
-                容量设置
+                {workload.period === 'week' ? `容量设置（${workload.month}）` : '容量设置'}
               </button>
             </div>
           )}
@@ -879,30 +875,32 @@ export function WorkloadDashboard({
                   )}
                 </div>
 
-                {selectedMemberRow && !queryState.alert && (
+                {selectedMemberRow && drilldownLoadMetrics && !queryState.alert && (
                   <div className="wl-drilldown-badges">
-                    {selectedMemberRow.capacityDays !== null ? (
+                    {drilldownLoadMetrics.capacityDays !== null ? (
                       <span
                         className={`wl-load-badge${
-                          selectedMemberRow.status === 'overloaded'
+                          drilldownLoadMetrics.status === 'overloaded'
                             ? ' wl-load-badge-overloaded'
-                            : selectedMemberRow.status === 'healthy'
+                            : drilldownLoadMetrics.status === 'healthy'
                               ? ' wl-load-badge-healthy'
                               : ' wl-load-badge-available'
                         }`}
                       >
-                        {formatDaysValue(selectedMemberRow.assignedDays)} /{' '}
-                        {formatDaysValue(selectedMemberRow.capacityDays)} 天 ·{' '}
-                        {selectedMemberRow.loadRate !== null
-                          ? `${Math.round(selectedMemberRow.loadRate * 100)}%`
+                        {selectedWeekCell ? `${selectedWeekCell.label} ` : ''}
+                        {formatDaysValue(drilldownLoadMetrics.assignedDays)} /{' '}
+                        {formatDaysValue(drilldownLoadMetrics.capacityDays)} 天 ·{' '}
+                        {drilldownLoadMetrics.loadRate !== null
+                          ? `${Math.round(drilldownLoadMetrics.loadRate * 100)}%`
                           : '超标'}
-                        {selectedMemberRow.status === 'overloaded' && selectedMemberRow.loadRate !== null
+                        {drilldownLoadMetrics.status === 'overloaded' && drilldownLoadMetrics.loadRate !== null
                           ? ' 超标'
                           : ''}
                       </span>
                     ) : (
                       <span className="wl-load-badge wl-load-badge-neutral">
-                        当期已排 {formatDaysValue(selectedMemberRow.assignedDays)} 天
+                        {selectedWeekCell ? `${selectedWeekCell.label}已排` : '当期已排'}{' '}
+                        {formatDaysValue(drilldownLoadMetrics.assignedDays)} 天
                       </span>
                     )}
                     {selectedMemberRow.hasPersonalOverride && selectedMemberRow.capacityNote && (
@@ -934,7 +932,11 @@ export function WorkloadDashboard({
                               {item.projectCode}-{item.number} · {item.title}
                             </button>
                           </div>
-                          <span className="wl-status-pill" data-category={item.statusCategory}>
+                          <span
+                            className="ws-status-pill wl-status-pill"
+                            data-category={item.statusCategory}
+                            data-status-color={resolveStatusColor(item.statusColor, item.statusCategory)}
+                          >
                             {item.statusName}
                           </span>
                         </div>
@@ -983,12 +985,14 @@ export function WorkloadDashboard({
           key={`${workload.month}|${capacityModalOpen ? 'open' : 'closed'}`}
           open={capacityModalOpen}
           month={workload.month}
+          period={workload.period}
           snapshot={workload.capacitySnapshot}
           activeMembers={activeModalMembers}
           saveAction={saveCapacityAction}
           onClose={() => setCapacityModalOpen(false)}
           onSaved={() => {
             setCapacityModalOpen(false);
+            notifySuccess(`已保存 ${workload.month} 容量与工作日设置`);
             router.refresh();
           }}
         />

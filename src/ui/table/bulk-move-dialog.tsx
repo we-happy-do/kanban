@@ -142,6 +142,7 @@ export function BulkMoveDialog({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     setError(null);
 
     if (mode === 'scope') {
@@ -161,6 +162,10 @@ export function BulkMoveDialog({
     }
 
     if (mode === 'parent') {
+      if (hasParentRows) {
+        setError('所选包含已有子工作项的父工作项，无法迁移到其他父任务名下。');
+        return;
+      }
       if (!selectedParent) {
         setError('请先搜索并选择一个目标父工作项。');
         return;
@@ -285,7 +290,12 @@ export function BulkMoveDialog({
                     disabled={pending}
                     onInputValueChange={(nextQuery, details) => {
                       setSearch(nextQuery);
-                      if (details.reason === 'input-change') {
+                      if (
+                        details.reason === 'input-change' ||
+                        details.reason === 'input-clear' ||
+                        (nextQuery === '' && selectedParent !== null)
+                      ) {
+                        setSelectedParent(null);
                         setPopupOpen(true);
                         void loadCandidates(nextQuery);
                       }
@@ -388,7 +398,17 @@ export function BulkMoveDialog({
             <button type="button" className="ws-btn" disabled={pending} onClick={() => onOpenChange(false)}>
               取消
             </button>
-            <button type="submit" className="ws-btn ws-btn-primary" disabled={pending}>
+            <button
+              type="submit"
+              className="ws-btn ws-btn-primary"
+              disabled={
+                pending ||
+                (mode === 'scope' && scopeOptions.length === 0) ||
+                (mode === 'parent' &&
+                  (hasParentRows ||
+                    (candidatesFetched && !searching && candidates.length === 0 && !selectedParent && !search.trim())))
+              }
+            >
               确认迁移
             </button>
           </DialogFooter>

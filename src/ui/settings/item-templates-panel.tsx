@@ -11,12 +11,14 @@ import { notifySuccess } from '@/ui/workspace/toast';
 type Props = {
   projectId: Id;
   initialTemplates: ProjectItemTemplatesMap;
+  readOnly?: boolean;
   disabled?: boolean;
 };
 
 const MAX_LENGTH = 10000;
 
-export function ItemTemplatesPanel({ projectId, initialTemplates, disabled = false }: Props) {
+export function ItemTemplatesPanel({ projectId, initialTemplates, readOnly = false, disabled = false }: Props) {
+  const isReadOnly = readOnly || disabled;
   const router = useRouter();
   const [activeType, setActiveType] = useState<ItemType>('task');
   const [drafts, setDrafts] = useState<ProjectItemTemplatesMap>(() => ({ ...initialTemplates }));
@@ -29,7 +31,7 @@ export function ItemTemplatesPanel({ projectId, initialTemplates, disabled = fal
   const currentLabel = typeLabels[activeType];
 
   function handleSave() {
-    if (disabled || pending) return;
+    if (isReadOnly || pending) return;
     setError(null);
     startTransition(async () => {
       try {
@@ -99,7 +101,7 @@ export function ItemTemplatesPanel({ projectId, initialTemplates, disabled = fal
             className="app-textarea min-h-[168px] font-mono text-[13px] leading-relaxed disabled:cursor-not-allowed disabled:opacity-60"
             value={currentValue}
             maxLength={MAX_LENGTH}
-            disabled={disabled || pending}
+            disabled={isReadOnly || pending}
             placeholder={`在此编写「${currentLabel}」的默认 Markdown 模板，或点击下方「填入推荐模板」快速开始…`}
             onChange={(event) => {
               const value = event.currentTarget.value;
@@ -113,7 +115,7 @@ export function ItemTemplatesPanel({ projectId, initialTemplates, disabled = fal
             <button
               type="button"
               className="ws-btn h-9"
-              disabled={disabled || pending}
+              disabled={isReadOnly || pending}
               onClick={() => setDrafts((prev) => ({ ...prev, [activeType]: recommendedItemTemplates[activeType] }))}
             >
               填入推荐模板
@@ -121,7 +123,7 @@ export function ItemTemplatesPanel({ projectId, initialTemplates, disabled = fal
             <button
               type="button"
               className="ws-btn h-9"
-              disabled={disabled || pending || currentValue.length === 0}
+              disabled={isReadOnly || pending || currentValue.length === 0}
               onClick={() => setDrafts((prev) => ({ ...prev, [activeType]: '' }))}
             >
               清空
@@ -130,7 +132,7 @@ export function ItemTemplatesPanel({ projectId, initialTemplates, disabled = fal
           <button
             type="button"
             className="ws-btn ws-btn-primary h-9"
-            disabled={disabled || pending || !isDirty}
+            disabled={isReadOnly || pending || !isDirty}
             onClick={handleSave}
           >
             {pending ? '保存中...' : '保存模板'}

@@ -39,6 +39,7 @@ export function PopoverContent({
         align={align}
         alignOffset={alignOffset}
         collisionPadding={collisionPadding}
+        collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'none' }}
         className={cn('z-[60] outline-none', positionerClassName)}
       >
         <PopoverPrimitive.Popup

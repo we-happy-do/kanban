@@ -234,6 +234,7 @@ test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控�
     await expect(betaRow.getByText('待激活成员')).toBeVisible();
     await expect(betaRow.getByText('待设置密码')).toBeVisible();
     await betaRow.getByRole('button', { name: '将 待激活成员 移出项目' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: /确认/ }).click();
     await expect(betaRow.getByRole('button', { name: '将 待激活成员 移出项目' })).toHaveCount(0);
 
     // Supplement ready account (协作成员甲), then demote to member
@@ -241,6 +242,7 @@ test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控�
     await betaRow.getByRole('button', { name: '补位项目管理员' }).click();
     await expect(betaRow.getByRole('button', { name: '将 协作成员甲 改为普通成员' })).toBeEnabled();
     await betaRow.getByRole('button', { name: '将 协作成员甲 改为普通成员' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: /确认/ }).click();
     await expect(betaRow.getByRole('button', { name: '将 协作成员甲 改为普通成员' })).toHaveCount(0);
 
     // Ensure startTransition (pending) has settled so disabled state reflects protectLastAdmin
@@ -262,6 +264,7 @@ test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控�
     await page.goto(`${web!.url}/projects/${alphaId}/settings`);
     await expectNoSeriousA11yViolations(page, '/projects/[id]/settings 1280px');
     await page.getByRole('button', { name: '归档项目' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: /确认/ }).click();
     await expect(page.getByRole('button', { name: '恢复项目' })).toBeVisible();
 
     // /projects hides Alpha in active tab, shows in archived tab

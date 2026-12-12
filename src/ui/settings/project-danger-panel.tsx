@@ -6,6 +6,7 @@ import { useState, useTransition } from 'react';
 import { setProjectArchivedAction } from '@/actions/project-lifecycle';
 import type { ProjectRef } from '@/server/projects/access';
 import { DeleteProjectDialog } from '@/ui/projects/delete-project-dialog';
+import { ConfirmActionButton } from '@/ui/settings/confirm-action-button';
 import { notifySuccess } from '@/ui/workspace/toast';
 
 export type ProjectDangerPanelProps = {
@@ -56,19 +57,29 @@ export function ProjectDangerPanel({ project, workspaceAdmin }: ProjectDangerPan
                 : '归档后，项目将冻结全部写操作，并从「我的工作台」与默认「团队人力」隐藏；项目成员与只读 API 仍可查看、筛选和导出历史数据，随时可恢复。'}
             </p>
           </div>
-          <button type="button" className="ws-btn shrink-0" disabled={pending} onClick={handleToggleArchive}>
-            {isArchived ? (
-              <>
-                <ArchiveRestore size={14} strokeWidth={1.75} aria-hidden="true" />
-                {pending ? '恢复中...' : '恢复项目'}
-              </>
-            ) : (
-              <>
-                <Archive size={14} strokeWidth={1.75} aria-hidden="true" />
-                {pending ? '归档中...' : '归档项目'}
-              </>
-            )}
-          </button>
+          {isArchived ? (
+            <button type="button" className="ws-btn shrink-0" disabled={pending} onClick={handleToggleArchive}>
+              <ArchiveRestore size={14} strokeWidth={1.75} aria-hidden="true" />
+              {pending ? '恢复中...' : '恢复项目'}
+            </button>
+          ) : (
+            <ConfirmActionButton
+              triggerClassName="ws-btn shrink-0"
+              disabled={pending}
+              pending={pending}
+              triggerLabel={
+                <>
+                  <Archive size={14} strokeWidth={1.75} aria-hidden="true" />
+                  {pending ? '归档中...' : '归档项目'}
+                </>
+              }
+              title="确认归档项目"
+              description={`归档项目「${project.name}」（${project.code}）后，项目将冻结全部写操作并从「我的工作台」与默认「团队人力」隐藏；历史数据仍可只读查看，随时可恢复。`}
+              confirmLabel="确认归档"
+              pendingLabel="归档中..."
+              onConfirm={handleToggleArchive}
+            />
+          )}
         </div>
 
         {error && (
