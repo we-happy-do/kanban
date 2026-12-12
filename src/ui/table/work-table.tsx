@@ -182,7 +182,7 @@ export function WorkTable({
         callbacks?.onSuccess?.();
         const text =
           operation.kind === 'edit'
-            ? '已更新，工作项可能已移位或不再匹配。'
+            ? null
             : operation.kind === 'move'
               ? `已迁移 ${res.moved} 项。`
               : operation.kind === 'bulk-reparent'
@@ -201,7 +201,7 @@ export function WorkTable({
         setError(null);
         invalidateItemDetailCache(project.id);
         if (callbacks?.warning) notifyWarning(callbacks.warning);
-        else notifySuccess(text, row ? { actionLabel: '查看详情', href: detail(row.id) } : undefined);
+        else if (text) notifySuccess(text, row ? { actionLabel: '查看详情', href: detail(row.id) } : undefined);
         router.refresh();
       } catch {
         callbacks?.reset?.();

@@ -326,8 +326,10 @@ export function TimelineGrid({
 
               {/* Row stripes / group header bands */}
               {rows.length === 0 ? (
-                <div className="flex h-[120px] items-center justify-center px-4 text-[13px] text-muted-foreground">
-                  当前范围或筛选条件下暂无已排期工作项，可在下方「未排期工作项」一键排期。
+                <div className="relative z-[15] flex h-[120px] items-center justify-center px-4 text-[13px] text-muted-foreground">
+                  <span className="sticky right-4 left-[166px] rounded-md border border-border bg-card px-3 py-1.5 sm:left-[calc(clamp(310px,25vw,420px)+16px)]">
+                    当前范围或筛选条件下暂无已排期工作项，可在下方「未排期工作项」一键排期。
+                  </span>
                 </div>
               ) : (
                 rowOffsets.map(({ row, top, height }) => (

@@ -222,9 +222,12 @@ test.describe.serial('P4 Phase 1: schedule estimates & /stats analytics dashboar
       await expect(page.getByLabel('预估人天 SCH-2', { exact: true })).toHaveValue('1.25');
 
       // 2. Edit estimateDays inline in table
+      const saveEstimateResponse = page.waitForResponse(
+        (res) => res.request().method() === 'POST' && res.status() === 200,
+      );
       await estimateInput.fill('4');
       await estimateInput.press('Enter');
-      await expect(page.getByRole('status').filter({ hasText: '已更新' })).toBeVisible();
+      await saveEstimateResponse;
       await page.reload();
       await expect(page.getByLabel('预估人天 SCH-1', { exact: true })).toHaveValue('4');
 

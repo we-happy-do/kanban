@@ -300,7 +300,6 @@ test.describe.serial('P8 Phase A E2E: required fields, 8-color tags, board/table
 
     // Status change on historical unfilled item succeeds without being blocked
     await pickOption(historicalRow, '状态', '进行中', true);
-    await expect(page.getByRole('status').filter({ hasText: '已更新' }).last()).toBeVisible();
     await expect(historicalRow.getByRole('combobox', { name: '状态', exact: true })).toContainText('进行中');
 
     // Filled item cannot clear required assignee or required single_select in table

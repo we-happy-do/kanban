@@ -193,7 +193,6 @@ test.describe.serial('P8 Phase B E2E: multi_select inline edit, bulk custom tags
     await editDialog.getByRole('button', { name: '保存', exact: true }).click();
 
     await expect(editDialog).toHaveCount(0);
-    await expect(page.getByRole('status').filter({ hasText: '已更新' }).last()).toBeVisible();
     await expect(triggerA).toContainText('高风险');
     await expect(triggerA).toContainText('加速');
 
