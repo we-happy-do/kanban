@@ -25,18 +25,6 @@
   min-width: 0;
 }
 
-.app-topbar-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--ws-radius-sm);
-  background: var(--ws-primary);
-  color: #ffffff;
-  flex-shrink: 0;
-}
-
 .app-topbar-title {
   font-size: 16px;
   font-weight: 600;
@@ -137,7 +125,8 @@
 }
 
 /* Centered Auth & Notice Shell */
-.app-auth-shell {
+.ws-page.app-auth-shell {
+  background: var(--ws-surface);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -146,38 +135,16 @@
 
 .app-auth-card {
   width: 100%;
-  max-width: 420px;
-  background: var(--ws-surface);
-  border: 1px solid var(--ws-border);
-  border-radius: var(--ws-radius-lg);
-  box-shadow: var(--ws-shadow-sm);
-  padding: 32px 32px 28px;
+  max-width: 360px;
 }
 
 .app-auth-header {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
   margin-bottom: 24px;
-}
-
-.app-auth-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  margin-bottom: 14px;
-  border-radius: var(--ws-radius-md);
-  background: var(--ws-primary);
-  color: #ffffff;
-  box-shadow: var(--ws-shadow-sm);
 }
 
 .app-auth-title {
   margin: 0;
-  font-size: 20px;
+  font-size: 24px;
   font-weight: 600;
   line-height: 1.35;
   letter-spacing: -0.01em;
@@ -207,7 +174,6 @@
   font-size: 12px;
   line-height: 1.6;
   color: var(--ws-text-muted);
-  text-align: center;
 }
 
 .app-auth-footer {
@@ -220,12 +186,20 @@
   margin: 0;
 }
 
-/* Cards */
+.ws-page:has(.wl-container) .app-topbar-inner {
+  max-width: 1320px;
+}
+
+.report-kpi-grid,
+.wl-kpi-grid {
+  border-block: 1px solid var(--ws-border);
+  padding-block: 12px;
+}
+
+/* Sections */
 .app-card {
   background: var(--ws-surface);
-  border: 1px solid var(--ws-border);
-  border-radius: var(--ws-radius-md);
-  box-shadow: var(--ws-shadow-sm);
+  min-width: 0;
   overflow: hidden;
 }
 
@@ -235,9 +209,8 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 12px;
-  padding: 14px 18px;
+  padding: 12px 0;
   border-bottom: 1px solid var(--ws-border);
-  background: var(--ws-surface-subtle);
 }
 
 .app-card-title {
@@ -254,7 +227,7 @@
 }
 
 .app-card-body {
-  padding: 18px;
+  padding: 16px 0;
 }
 
 .app-card-footer {
@@ -263,9 +236,8 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px 12px;
-  padding: 12px 18px;
+  padding: 12px 0;
   border-top: 1px solid var(--ws-border);
-  background: var(--ws-surface-subtle);
 }
 
 /* Forms & Controls */
@@ -333,7 +305,7 @@
 .app-input:hover,
 .app-select:hover,
 .app-textarea:hover {
-  border-color: #94a3b8;
+  border-color: var(--ws-slate-dot);
 }
 
 .app-input:focus,
@@ -410,7 +382,7 @@
 
 .ws-btn.app-btn-danger:hover:not(:disabled) {
   background: var(--ws-danger-bg);
-  border-color: #fca5a5;
+  border-color: var(--ws-danger-border);
 }
 
 .ws-btn.app-btn-danger:disabled:hover {
@@ -571,7 +543,8 @@
     padding: 16px 12px 28px;
   }
 
-  .app-auth-shell {
+  .ws-page.app-auth-shell {
+    background: var(--ws-surface);
     padding: 20px 12px;
   }
 

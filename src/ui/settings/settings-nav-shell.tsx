@@ -194,7 +194,7 @@ export function SettingsNavShell({ items, initialSectionId, autoScrollSectionId,
   }
 
   return (
-    <div className="mx-auto grid w-full max-w-[1160px] grid-cols-1 items-start gap-6 px-4 py-5 sm:px-5 sm:py-6 lg:grid-cols-[232px_minmax(0,1fr)] lg:gap-7">
+    <div className="mx-auto grid w-full max-w-[1160px] grid-cols-1 items-start gap-6 px-4 py-5 sm:px-5 sm:py-6 lg:grid-cols-[208px_minmax(0,1fr)] lg:gap-7">
       <div ref={navSlotRef} className="lg:min-h-px">
         <nav
           aria-label="项目设置分组导航"
@@ -210,7 +210,7 @@ export function SettingsNavShell({ items, initialSectionId, autoScrollSectionId,
             const isDanger = item.tone === 'danger';
             const isActive = !item.href && activeId === item.id;
             const showDivider = isDanger && idx > 0;
-            const baseClass = `inline-flex h-10 shrink-0 items-center justify-between gap-2.5 whitespace-nowrap rounded-[var(--ws-radius-sm)] px-3 text-sm transition-colors lg:w-full ${
+            const baseClass = `inline-flex h-9 shrink-0 items-center justify-between gap-2.5 whitespace-nowrap rounded-[var(--ws-radius-sm)] px-3 text-sm transition-colors lg:w-full ${
               isDanger
                 ? isActive
                   ? 'bg-[var(--ws-danger-bg)] font-semibold text-[var(--ws-danger-fg)]'
@@ -244,15 +244,7 @@ export function SettingsNavShell({ items, initialSectionId, autoScrollSectionId,
                       <span>{item.label}</span>
                     </span>
                     {typeof item.badge === 'number' && (
-                      <span
-                        className={
-                          isActive
-                            ? 'rounded-full bg-white/80 px-2 py-0.5 text-xs font-semibold text-[var(--ws-primary)] tabular-nums'
-                            : 'rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground tabular-nums'
-                        }
-                      >
-                        {item.badge}
-                      </span>
+                      <span className="text-xs font-medium tabular-nums">{item.badge}</span>
                     )}
                   </button>
                 )}

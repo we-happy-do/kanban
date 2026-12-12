@@ -86,7 +86,7 @@ export default async function MyTasksPage({ searchParams }: Props) {
   const dueSoonLimit = new Date(now.getTime() + 3 * 86_400_000).toISOString().slice(0, 10);
 
   return (
-    <div className="ws-page">
+    <div className="ws-page bg-card">
       <AppTopBar
         title="团队项目管理"
         actions={

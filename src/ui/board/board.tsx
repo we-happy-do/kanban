@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, ArrowRight, Ban, GripVertical, MoreHorizontal, Pencil, Plus } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Ban, GripVertical, MoreHorizontal, Pencil, Plus, UserRound } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQueryStates } from 'nuqs';
@@ -616,7 +616,7 @@ function Column({
       ref={setNodeRef}
     >
       <div className="board-column-header">
-        <h4 className="board-column-title">
+        <h4 className="board-column-title" data-status-color={statusColor}>
           <span className="ws-status-dot" data-status-color={statusColor} aria-hidden="true" />
           <span className="board-column-name">{column.status.name}</span>
           <span className="board-column-count">{column.items.length}</span>
@@ -761,12 +761,13 @@ function Card({
           href={itemHref}
           scroll={false}
           className="board-card-link"
+          aria-label={cardFields.number ? `${short} · ${item.title}` : undefined}
           onMouseEnter={() => scheduleItemDetailPrefetch(project.id, item.id)}
           onMouseLeave={() => cancelItemDetailPrefetch(project.id, item.id)}
           onPointerDown={() => prefetchItemDetailNow(project.id, item.id)}
           onClick={(event) => onOpenDetail(event, item.id)}
         >
-          {cardFields.number && <span className="board-card-number">{short} · </span>}
+          {cardFields.number && <span className="board-card-number">{short}</span>}
           {item.title}
         </Link>
       </div>
@@ -840,26 +841,31 @@ function Card({
         </div>
       )}
 
-      {cardFields.assignee && (
-        <p className="board-card-assignee">
-          {item.assigneeName ?? '未分配'}
-          {item.assigneeActive === false ? '（已退出）' : ''}
-        </p>
-      )}
-
-      {!readOnly && (
+      {(cardFields.assignee || !readOnly) && (
         <div className="board-card-status">
-          <span className="shrink-0 whitespace-nowrap">流转状态</span>
-          <StatusSelect
-            compact
-            lazy
-            statuses={options}
-            value={source.statusId}
-            ariaLabel={`流转状态 ${short}`}
-            disabled={busy}
-            className="max-w-[9.5rem] min-w-0"
-            onValueChange={(statusId) => move(item, source, { ...source, statusId })}
-          />
+          {cardFields.assignee ? (
+            <p className="board-card-assignee">
+              <UserRound size={14} className="shrink-0" aria-hidden="true" />
+              <span>
+                {item.assigneeName ?? '未分配'}
+                {item.assigneeActive === false ? '（已退出）' : ''}
+              </span>
+            </p>
+          ) : (
+            <span>流转状态</span>
+          )}
+          {!readOnly && (
+            <StatusSelect
+              compact
+              lazy
+              statuses={options}
+              value={source.statusId}
+              ariaLabel={`流转状态 ${short}`}
+              disabled={busy}
+              className="max-w-[9.5rem] min-w-0 border-transparent bg-transparent px-1 shadow-none hover:border-border"
+              onValueChange={(statusId) => move(item, source, { ...source, statusId })}
+            />
+          )}
         </div>
       )}
     </article>
@@ -897,7 +903,7 @@ function BoardCardOverlay({
           <GripVertical size={14} strokeWidth={1.75} aria-hidden="true" />
         </span>
         <span className="board-card-link">
-          {cardFields.number && <span className="board-card-number">{short} · </span>}
+          {cardFields.number && <span className="board-card-number">{short}</span>}
           {item.title}
         </span>
       </div>

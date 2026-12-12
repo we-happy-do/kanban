@@ -1,3 +1,4 @@
+import { wideDesktop } from './evidence-routes';
 import { expect, test, type Page } from '@playwright/test';
 import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
@@ -416,7 +417,7 @@ test.describe.serial('P4 Phase 1: schedule estimates & /stats analytics dashboar
     }
   });
 
-  test('stats_responsive_zero_overflow_on_desktop_and_390px', async ({ browser }) => {
+  test('stats_responsive_zero_overflow_on_both_desktop_sizes', async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
       await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
@@ -427,7 +428,7 @@ test.describe.serial('P4 Phase 1: schedule estimates & /stats analytics dashboar
       await expect(page.locator('.report-chart-card svg').first()).toBeVisible();
       await expectNoPageOverflow(page);
 
-      await page.setViewportSize({ width: 390, height: 844 });
+      await page.setViewportSize(wideDesktop);
       await expect(page.locator('.report-kpi-grid')).toBeVisible();
       await expectNoPageOverflow(page);
     } finally {

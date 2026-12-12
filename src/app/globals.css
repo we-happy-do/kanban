@@ -13,7 +13,24 @@
 @import '../ui/charts/charts.css' layer(legacy);
 @import '../ui/workload/workload.css' layer(legacy);
 
+@plugin '../ui/palette-plugin.ts';
+
+@theme {
+  --color-*: initial;
+  --shadow-*: initial;
+}
+
 @theme inline {
+  --color-overlay: var(--ws-overlay);
+  --color-warning: var(--ws-warn-fg);
+  --color-warning-surface: var(--ws-warn-bg);
+  --color-warning-border: var(--ws-warn-border);
+  --color-danger-surface: var(--ws-danger-bg);
+  --color-danger-border: var(--ws-danger-border);
+  --color-focus-tint: var(--ws-focus-tint);
+  --shadow-xs: var(--ws-shadow-sm);
+  --shadow-sm: var(--ws-shadow-sm);
+  --shadow-md: var(--ws-shadow-md);
   --color-background: var(--ws-bg);
   --color-foreground: var(--ws-text);
   --color-card: var(--ws-surface);
@@ -21,7 +38,7 @@
   --color-popover: var(--ws-surface);
   --color-popover-foreground: var(--ws-text);
   --color-primary: var(--ws-primary);
-  --color-primary-foreground: #ffffff;
+  --color-primary-foreground: var(--ws-surface);
   --color-secondary: var(--ws-surface-subtle);
   --color-secondary-foreground: var(--ws-text);
   --color-muted: var(--ws-surface-hover);
@@ -29,7 +46,7 @@
   --color-accent: var(--ws-primary-soft);
   --color-accent-foreground: var(--ws-primary-hover);
   --color-destructive: var(--ws-danger-fg);
-  --color-destructive-foreground: #ffffff;
+  --color-destructive-foreground: var(--ws-surface);
   --color-border: var(--ws-border);
   --color-input: var(--ws-border-strong);
   --color-ring: var(--ws-primary);
@@ -42,6 +59,16 @@
 }
 
 @layer base {
+  ::selection {
+    background: var(--ws-blue-border);
+    color: var(--ws-text);
+  }
+
+  input,
+  textarea {
+    caret-color: var(--ws-primary);
+  }
+
   button:not(:disabled):not([aria-disabled='true']),
   [role='button']:not([aria-disabled='true']),
   select:not(:disabled):not([aria-disabled='true']) {
@@ -235,6 +262,18 @@
     font-weight: 500;
   }
 
+  [data-density]
+    .work-table
+    tr:not(:hover, :focus-within, :has([aria-haspopup][aria-expanded='true']))
+    :is([data-slot='select-trigger'], [data-slot='combobox-trigger'], .ws-date-trigger, .work-cell-number-input):not(
+      :disabled,
+      [aria-invalid='true']
+    ) {
+    border-color: transparent;
+    background-color: transparent;
+    box-shadow: none;
+  }
+
   [data-density] .work-quick-create-input,
   [data-density] .work-table .ws-date-trigger input,
   [data-density] .work-table .work-cell-number,
@@ -300,10 +339,10 @@
   &::-webkit-scrollbar-thumb {
     border: 3px solid transparent;
     border-radius: 9999px;
-    background: var(--color-slate-300) padding-box;
+    background: var(--ws-border-strong) padding-box;
   }
   &:hover::-webkit-scrollbar-thumb {
-    background-color: var(--color-slate-400);
+    background-color: var(--ws-slate-dot);
   }
   &::-webkit-scrollbar-thumb:hover,
   &::-webkit-scrollbar-thumb:active {
@@ -314,6 +353,6 @@
   }
   @supports not selector(::-webkit-scrollbar) {
     scrollbar-width: thin;
-    scrollbar-color: var(--color-slate-300) transparent;
+    scrollbar-color: var(--ws-border-strong) transparent;
   }
 }

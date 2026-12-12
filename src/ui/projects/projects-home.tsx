@@ -105,11 +105,7 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          className="inline-flex flex-wrap items-center gap-1 rounded-[var(--ws-radius-md)] border border-[var(--ws-border)] bg-card p-1"
-          role="group"
-          aria-label="项目分组筛选"
-        >
+        <div className="inline-flex flex-wrap items-center gap-5" role="group" aria-label="项目分组筛选">
           {tabs.map((item) => {
             const active = tab === item.id;
             return (
@@ -118,20 +114,10 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
                 type="button"
                 aria-pressed={active}
                 onClick={() => setTab(item.id)}
-                className={`inline-flex items-center gap-1.5 rounded-[var(--ws-radius-sm)] px-3 py-1.5 text-xs font-medium transition-colors ${
-                  active
-                    ? 'bg-[var(--ws-primary)] text-white'
-                    : 'text-[var(--ws-text-secondary)] hover:bg-[var(--ws-bg)] hover:text-[var(--ws-text)]'
-                }`}
+                className="inline-flex items-baseline gap-1.5 border-b-2 border-transparent py-2 text-[13px] text-muted-foreground hover:text-foreground aria-pressed:border-primary aria-pressed:font-semibold aria-pressed:text-foreground"
               >
                 <span>{item.label}</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-[11px] leading-none font-semibold ${
-                    active ? 'bg-white text-[var(--ws-primary)]' : 'bg-[var(--ws-bg)] text-[var(--ws-text-secondary)]'
-                  }`}
-                >
-                  {item.count}
-                </span>
+                <span className="text-xs tabular-nums text-muted-foreground">{item.count}</span>
               </button>
             );
           })}
@@ -148,7 +134,7 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
             type="search"
             className="app-input w-full pr-8 pl-8"
             aria-label="搜索项目"
-            placeholder="搜索项目名称、代号或简介..."
+            placeholder="搜索名称、代号或简介"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -178,12 +164,8 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
             return (
               <li
                 key={project.id}
-                className={`project-card relative overflow-hidden before:hidden ${project.archivedAt ? 'bg-[var(--ws-surface-subtle)]' : ''}`}
+                className={`project-card ${project.archivedAt ? 'bg-[var(--ws-surface-subtle)]' : ''}`}
               >
-                <div
-                  className={`absolute inset-x-0 top-0 h-[3px] ${resolveProjectColorBgClass(project.color)}`}
-                  aria-hidden="true"
-                />
                 <button
                   type="button"
                   disabled={busy}
@@ -191,52 +173,50 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
                   aria-label={project.isFavorite ? `取消收藏项目 ${project.name}` : `收藏项目 ${project.name}`}
                   title={project.isFavorite ? '取消收藏' : '收藏并置顶'}
                   onClick={() => handleToggleFavorite(project)}
-                  className={`absolute top-3.5 right-3 z-10 inline-flex h-8 w-8 items-center justify-center rounded-[var(--ws-radius-sm)] border border-transparent transition-colors hover:border-[var(--ws-border)] hover:bg-[var(--ws-bg)] disabled:opacity-50 ${
-                    project.isFavorite ? 'text-amber-500' : 'text-[var(--ws-text-secondary)] hover:text-amber-500'
+                  className={`absolute top-1/2 right-1 -translate-y-1/2 z-10 inline-flex h-8 w-8 items-center justify-center rounded-[var(--ws-radius-sm)] border border-transparent transition-colors hover:border-[var(--ws-border)] hover:bg-[var(--ws-bg)] disabled:opacity-50 ${
+                    project.isFavorite ? 'text-warning' : 'text-[var(--ws-text-secondary)] hover:text-warning'
                   }`}
                 >
                   <Star
                     size={16}
                     strokeWidth={1.75}
-                    className={project.isFavorite ? 'fill-amber-400 text-amber-500' : undefined}
+                    className={project.isFavorite ? 'fill-[var(--ws-amber-dot)] text-warning' : undefined}
                     aria-hidden="true"
                   />
                 </button>
                 <Link href={`/projects/${project.id}`} className="project-card-link">
                   <div className="min-w-0">
-                    <div className="project-card-meta flex-wrap pr-10">
-                      <span className="ws-project-code">{project.code}</span>
+                    <div className="project-card-meta flex-wrap">
+                      <div
+                        className={`size-2.5 shrink-0 rounded-sm ${resolveProjectColorBgClass(project.color)}`}
+                        aria-hidden="true"
+                      />
+                      <h2 className="project-card-title">{project.name}</h2>
+                      <span className="text-xs tracking-wide text-muted-foreground">{project.code}</span>
                       {project.archivedAt && <span className="app-chip app-chip-warn">已归档</span>}
                     </div>
-                    <h2 className="project-card-title pr-8">{project.name}</h2>
+
                     {project.description && (
-                      <p className="mt-1.5 mb-0 line-clamp-2 text-xs leading-relaxed text-[var(--ws-text-secondary)]">
+                      <p className="mt-1 ml-[18px] line-clamp-2 wrap-anywhere text-[13px] leading-relaxed text-[var(--ws-text-secondary)]">
                         {project.description}
                       </p>
                     )}
                   </div>
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ws-border)] pt-2.5 text-xs text-[var(--ws-text-secondary)]">
-                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                      <span>{project.activeIterationName ?? '仅待办池'}</span>
-                      <span>·</span>
-                      <span>{project.openItemCount} 项待办</span>
-                      <span>·</span>
-                      <span>{project.memberCount} 人</span>
-                    </div>
-                    <span className="project-card-cta">进入工作台 →</span>
-                  </div>
+                  <span className="wrap-anywhere">{project.activeIterationName ?? '仅待办池'}</span>
+                  <span className="text-right">{project.openItemCount} 项待办</span>
+                  <span className="text-right">{project.memberCount} 人</span>
                 </Link>
               </li>
             );
           })}
         </ul>
       ) : (
-        <div className="app-card projects-empty flex flex-col items-center gap-3">
+        <div className="projects-empty flex flex-col items-center gap-3">
           <p className="projects-empty-text m-0">
             {query.trim()
               ? `未找到匹配「${query.trim()}」的项目。`
               : tab === 'favorites'
-                ? '暂无收藏的项目，点击项目卡片右上角星标即可置顶收藏。'
+                ? '点击项目右侧的星标，即可收藏并置顶。'
                 : tab === 'archived'
                   ? '暂无已归档项目。'
                   : '暂无活跃项目。'}

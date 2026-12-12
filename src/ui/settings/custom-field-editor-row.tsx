@@ -97,7 +97,7 @@ export function RequiredBuiltinFieldsStrip({ projectId, initialFields, disabled,
           保存必填配置
         </button>
       </div>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2 border-t border-[var(--ws-border)]/70 pt-2.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2 border-t border-border pt-2.5">
         {builtinRequiredFieldKeys.map((key) => (
           <label key={key} className="mgmt-workflow-check">
             <input

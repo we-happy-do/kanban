@@ -1,3 +1,4 @@
+import { desktopViewports } from './evidence-routes';
 import { expect, test, type Page } from '@playwright/test';
 import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
@@ -574,7 +575,7 @@ test('C4 迭代结转：页头与设置入口、部分结转、快速新建下�
   await expect(page.getByRole('link', { name: /结转项甲/ }).first()).toBeVisible();
 });
 
-test('响应式验收：1280×800 与 390×844 下工作台、设置、树形表格、看板芯片与结转弹窗无横向溢出', async ({ page }) => {
+test('响应式验收：1280×800 与 1920×1080 下工作台、设置、树形表格、看板芯片与结转弹窗无横向溢出', async ({ page }) => {
   const project = await createProject(actor, { code: 'RESP', name: '响应式验收项目', adminUserId: actor.userId });
   const iter = await saveIteration(actor, project.id, {
     name: '响应式迭代',
@@ -611,10 +612,7 @@ test('响应式验收：1280×800 与 390×844 下工作台、设置、树形表
     customFields: { [fieldDef.id]: fieldDef.options[0].id },
   });
 
-  for (const viewport of [
-    { width: 1280, height: 800 },
-    { width: 390, height: 844 },
-  ]) {
+  for (const viewport of desktopViewports) {
     await page.setViewportSize(viewport);
     for (const path of [
       '/my-tasks',

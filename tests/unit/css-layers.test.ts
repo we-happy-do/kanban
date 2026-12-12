@@ -1,3 +1,4 @@
+import { accents, palette } from '../../src/ui/palette';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -15,6 +16,36 @@ function listTsFiles(dir: string): string[] {
     }
   }
   return results;
+}
+
+const localTokens = new Set(
+  ['src/ui/workspace/workspace.css', 'src/app/globals.css'].flatMap((file) =>
+    Array.from(fs.readFileSync(path.join(REPO_ROOT, file), 'utf8').matchAll(/--ws-([\w-]+)\s*:/g), (m) => m[1]),
+  ),
+);
+
+function usesUnapprovedColor(line: string) {
+  const literal =
+    /#[\da-f]{3,4}\b|#[\da-f]{6}(?:[\da-f]{2})?\b|\b(?:rgba?|hsla?|hwb|(?:ok)?l(?:ab|ch)|color(?:-mix)?|light-dark|device-cmyk)\(/i;
+  const utility =
+    /\b(?:bg|text|border|ring|outline|shadow|stroke|fill|accent|caret|decoration|divide|from|via|to|placeholder)(?:-[trblxy])?-(?:white|black|[a-z]+-(?:50|[1-9]00|950))\b/;
+  const arbitrary =
+    /\b(?:bg|text|border|ring|outline|shadow|stroke|fill|accent|caret|decoration|divide|from|via|to|placeholder)(?:-[trblxy])?-\[(?!length:var\(--ws-|var\(--ws-[\w-]+\)\]|[\d.]+(?:px|rem|em|%)\])/;
+  const opacity =
+    /\b(?:bg|text|border|ring|outline|stroke|fill|accent|divide|from|via|to)-(?:[\w-]+|\[var\(--ws-[\w-]+\)\])\/(?:\d|\[)/;
+  const named =
+    /(?<![\w-])(?:color|background|backgroundColor|borderColor|stroke|fill|accentColor)\s*[:=]\s*['"](?!(?:transparent|currentColor|none|inherit)['"])[a-z]+['"]/i;
+  return literal.test(line) || utility.test(line) || arbitrary.test(line) || opacity.test(line) || named.test(line);
+}
+
+function invalidPaints(css: string) {
+  const paint =
+    /(?:^|[;{])\s*(?:[\w-]*color|background|border(?:-[\w-]+)?|outline|box-shadow|text-shadow|fill|stroke|--color-[\w-]+)\s*:\s*([^;}]+)/gm;
+  const allowed =
+    /^(?:var\(--ws-[\w-]+\)|transparent|currentColor|inherit|none|solid|dotted|dashed|double|collapse|separate|inset|auto|padding-box|[\d.-]+(?:px|rem|em|%)?)$/i;
+  return Array.from(css.matchAll(paint), (m) => m[1]!.trim()).filter((value) =>
+    value.split(/[\s,]+/).some((part) => !allowed.test(part)),
+  );
 }
 
 function relativeLuminance(hex: string): number {
@@ -106,29 +137,102 @@ describe('CSS cascade layers, token elevation, and WCAG AA contrast', () => {
     expect(fontSans.indexOf("'Microsoft YaHei UI'")).toBeLessThan(fontSans.indexOf("'HarmonyOS Sans SC'"));
   });
 
-  it('exposes_ws_tokens_on_root_with_wcag_aa_muted_contrast', () => {
-    const workspaceCss = fs.readFileSync(path.join(REPO_ROOT, 'src/ui/workspace/workspace.css'), 'utf8');
-
-    const rootMatch = workspaceCss.match(/:root\s*\{([\s\S]*?)\}/);
-    expect(rootMatch, 'Expected :root block in workspace.css').not.toBeNull();
-    const rootBlock = rootMatch?.[1] ?? '';
-
-    expect(rootBlock).toContain('--ws-bg: #f5f6f8;');
-    expect(rootBlock).toContain('--ws-surface-hover: #f1f5f9;');
-    expect(rootBlock).toContain('--ws-text: #0f172a;');
-    expect(rootBlock).toContain('--ws-text-secondary: #374151;');
-    expect(rootBlock).toContain('--ws-text-muted: #4b5563;');
-    expect(workspaceCss).toContain('font-family: var(--font-sans);');
-
-    expect(workspaceCss).not.toMatch(/\.ws-page\s+\[data-status-color=/);
-    expect(workspaceCss).toContain("[data-status-color='blue']");
-
-    const mutedOnHover = contrastRatio('#4b5563', '#f1f5f9');
-    const mutedOnBg = contrastRatio('#4b5563', '#f5f6f8');
-    expect(mutedOnHover).toBeGreaterThanOrEqual(4.5);
-    expect(mutedOnBg).toBeGreaterThanOrEqual(4.5);
+  it('keeps the published palette and the application in sync', () => {
+    const spec = fs.readFileSync(path.join(REPO_ROOT, 'DESIGN.md'), 'utf8');
+    const rows = spec.split('\n').filter((line) => line.startsWith('|') && line.includes('#'));
+    const published = new Set<string>();
+    for (const row of rows) {
+      const [, label, token] = row.split('|').map((cell) => cell.replaceAll('`', '').trim());
+      const colors = row.match(/#[a-f0-9]{6}/g) ?? [];
+      const key = label!.split(' ').at(-1)!;
+      if (key in accents) {
+        const tone = accents[key as keyof typeof accents];
+        expect(colors, key).toEqual([tone.dot, tone.fg, tone.bg, tone.border]);
+      } else {
+        expect(colors, token).toEqual([palette[token!.replace('--ws-', '') as keyof typeof palette]]);
+      }
+      for (const color of colors) published.add(color);
+    }
+    const values = [...Object.values(palette), ...Object.values(accents).flatMap((tone) => Object.values(tone))];
+    expect(new Set(values.filter((value) => value.startsWith('#')))).toEqual(published);
   });
 
+  it('checks the approved text, button and status contrast pairs', () => {
+    const css = fs.readFileSync(path.join(REPO_ROOT, 'src/ui/workspace/workspace.css'), 'utf8');
+    expect(css).toContain('font-family: var(--font-sans);');
+    expect(css).not.toMatch(/\.ws-page\s+\[data-status-color=/);
+    for (const bg of [
+      palette.surface,
+      palette.bg,
+      palette['surface-hover'],
+      palette['surface-subtle'],
+      palette['primary-soft'],
+    ]) {
+      for (const fg of [
+        palette.text,
+        palette['text-secondary'],
+        palette['text-muted'],
+        palette.primary,
+        palette['primary-hover'],
+      ]) {
+        expect(contrastRatio(fg, bg), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    for (const [name, tone] of Object.entries(accents)) {
+      expect(css).toContain(`[data-status-color='${name}']`);
+      expect(contrastRatio(tone.fg, tone.bg), name).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(tone.dot, tone.bg), name).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('rejects literals, palette bypasses and ad hoc tints', () => {
+    for (const value of [
+      '#123',
+      'rgb(1 2 3)',
+      'oklch(50% 0.1 90)',
+      'hover:bg-sky-400',
+      'text-[red]',
+      'ring-primary/20',
+      'fill="gold"',
+      "color: 'blue'",
+    ]) {
+      expect(usesUnapprovedColor(value), value).toBe(true);
+    }
+    expect(invalidPaints('.test { background: coral; border: 1px solid red; }')).toHaveLength(2);
+  });
+
+  it('limits application colors to the shared palette', () => {
+    const globals = fs.readFileSync(path.join(REPO_ROOT, 'src/app/globals.css'), 'utf8');
+    expect(globals).toContain("@plugin '../ui/palette-plugin.ts'");
+    expect(globals).toContain('--color-*: initial;');
+    const tokens = new Set(Object.keys(palette));
+    for (const [name, tone] of Object.entries(accents)) {
+      for (const key of Object.keys(tone)) tokens.add(`${name}-${key}`);
+    }
+    const violations: string[] = [];
+    const sources = fs
+      .readdirSync(path.join(REPO_ROOT, 'src'), { recursive: true, encoding: 'utf8' })
+      .filter((file) => /\.(?:[cm]?[jt]sx?|css|svg|json)$/.test(file));
+    for (const file of sources) {
+      if (file === path.join('ui', 'palette.ts')) continue;
+      const content = fs.readFileSync(path.join(REPO_ROOT, 'src', file), 'utf8');
+      if (file.endsWith('.css')) {
+        for (const paint of invalidPaints(content)) violations.push(`${file} 请引用配色令牌：${paint}`);
+      }
+      for (const [i, line] of content.split('\n').entries()) {
+        if (line.trimStart().startsWith('* ')) continue;
+        const at = `${file}:${i + 1}`;
+        if (usesUnapprovedColor(line)) violations.push(`${at} 请引用配色令牌：${line.trim()}`);
+        for (const [, name] of line.matchAll(/--ws-([\w-]+)\s*:/g)) {
+          if (tokens.has(name!)) violations.push(`${at} 禁止覆盖 --ws-${name}`);
+        }
+        for (const [, name] of line.matchAll(/var\(--ws-([\w-]+)/g)) {
+          if (name && !tokens.has(name) && !localTokens.has(name)) violations.push(`${at} 未定义 --ws-${name}`);
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
   it('copies_postcss_config_in_dockerfile_before_build_and_restores_dialog_centering', () => {
     const dockerfile = fs.readFileSync(path.join(REPO_ROOT, 'Dockerfile'), 'utf8');
     const buildStageMatch = dockerfile.match(/FROM\s+dependencies\s+AS\s+build([\s\S]*?)RUN\s+npm\s+run\s+build/);

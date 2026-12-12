@@ -19,7 +19,7 @@ export function BlockedBadge({ count, compact = false, className }: Props) {
     <span
       title={`有 ${count} 个未完成前置依赖`}
       className={cn(
-        'inline-flex shrink-0 items-center gap-1 rounded border border-amber-300 bg-amber-50 font-medium whitespace-nowrap text-amber-800 tabular-nums',
+        'inline-flex shrink-0 items-center gap-1 rounded border border-warning-border bg-warning-surface font-medium whitespace-nowrap text-warning tabular-nums',
         compact ? 'px-1.5 py-0 text-[11px] leading-[18px]' : 'px-1.5 py-0.5 text-[11px] leading-tight',
         className,
       )}

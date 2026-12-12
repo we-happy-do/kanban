@@ -92,14 +92,14 @@ export function TimelineGrid({
     <div
       role="region"
       aria-label="时间线排期"
-      className="w-full max-w-full overflow-hidden rounded-md border border-border bg-card shadow-[var(--ws-shadow-sm)]"
+      className="w-full max-w-full overflow-hidden border-y border-border bg-card"
     >
       <div ref={scrollContainerRef} className="max-h-[72vh] w-full max-w-full overflow-auto">
         <div className="relative flex w-max min-w-full">
           {/* Sticky left task/group column */}
           <div
             ref={leftColumnRef}
-            className="sticky left-0 z-30 w-[150px] shrink-0 border-r border-border bg-card sm:w-[260px]"
+            className="sticky left-0 z-30 w-[150px] shrink-0 border-r border-border bg-card sm:w-[clamp(310px,25vw,420px)]"
           >
             <div
               className={cn(
@@ -155,9 +155,9 @@ export function TimelineGrid({
                       onMouseEnter={() => onHoverItem(item.id)}
                       onMouseLeave={() => onHoverItem(null)}
                       className={cn(
-                        'flex items-center gap-1 border-b border-border/60 px-2 transition-colors sm:gap-1.5 sm:px-2.5',
+                        'flex items-center gap-1 border-b border-border px-2 transition-colors sm:gap-1.5 sm:px-2.5',
                         row.depth === 1 && 'pl-5 sm:pl-7',
-                        isHovered && 'bg-[var(--ws-primary-soft)]/55',
+                        isHovered && 'bg-accent',
                         isHighlighted && 'bg-[var(--ws-primary-soft)]',
                       )}
                     >
@@ -206,7 +206,7 @@ export function TimelineGrid({
                       {item.blockedByCount > 0 && (
                         <span
                           title={`有 ${item.blockedByCount} 个未完成前置依赖`}
-                          className="hidden shrink-0 items-center text-amber-700 sm:inline-flex"
+                          className="hidden shrink-0 items-center text-warning sm:inline-flex"
                         >
                           <AlertTriangle size={13} strokeWidth={2} aria-hidden="true" />
                         </span>
@@ -228,7 +228,7 @@ export function TimelineGrid({
               style={{ width: viewport.totalWidth }}
             >
               {/* Top header row (Year-Month or Year) */}
-              <div className="relative h-[24px] border-b border-border/80">
+              <div className="relative h-[24px] border-b border-border">
                 {viewport.topHeaders.map((span) => (
                   <div
                     key={span.key}
@@ -249,8 +249,8 @@ export function TimelineGrid({
                     title={span.subLabel ? `${span.label} ${span.subLabel}` : span.label}
                     style={{ left: span.x, width: span.width }}
                     className={cn(
-                      'absolute inset-y-0 flex items-center justify-center gap-0.5 overflow-hidden border-r border-border/80 px-1 text-[11px] whitespace-nowrap text-muted-foreground tabular-nums',
-                      span.isWeekend && 'bg-slate-200/55',
+                      'absolute inset-y-0 flex items-center justify-center gap-0.5 overflow-hidden border-r border-border px-1 text-[11px] whitespace-nowrap text-muted-foreground tabular-nums',
+                      span.isWeekend && 'bg-muted',
                     )}
                   >
                     {span.width >= 32 && (
@@ -265,14 +265,14 @@ export function TimelineGrid({
 
               {/* Dedicated sticky marker lane for iteration boundaries & today pill (never collides with Row 0 bars) */}
               {hasMarkers && (
-                <div className="relative h-[22px] border-t border-border/70 bg-card/90">
+                <div className="relative h-[22px] border-t border-border bg-card">
                   {showIterStart && iterStartX !== null && (
                     <div
                       aria-hidden="true"
                       style={{ left: iterStartX }}
-                      className="pointer-events-none absolute inset-y-0 z-10 flex items-center border-l border-dashed border-indigo-400"
+                      className="pointer-events-none absolute inset-y-0 z-10 flex items-center border-l border-dashed border-[var(--ws-indigo-dot)]"
                     >
-                      <span className="ml-1 inline-block rounded bg-indigo-50 px-1 py-0.5 text-[10px] leading-none font-medium whitespace-nowrap text-indigo-700">
+                      <span className="ml-1 inline-block rounded bg-[var(--ws-indigo-bg)] px-1 py-0.5 text-[10px] leading-none font-medium whitespace-nowrap text-[var(--ws-indigo-fg)]">
                         迭代开始
                       </span>
                     </div>
@@ -281,9 +281,9 @@ export function TimelineGrid({
                     <div
                       aria-hidden="true"
                       style={{ left: iterEndX }}
-                      className="pointer-events-none absolute inset-y-0 z-10 flex items-center border-l border-dashed border-indigo-400"
+                      className="pointer-events-none absolute inset-y-0 z-10 flex items-center border-l border-dashed border-[var(--ws-indigo-dot)]"
                     >
-                      <span className="-ml-1 inline-block -translate-x-full rounded bg-indigo-50 px-1 py-0.5 text-[10px] leading-none font-medium whitespace-nowrap text-indigo-700">
+                      <span className="-ml-1 inline-block -translate-x-full rounded bg-[var(--ws-indigo-bg)] px-1 py-0.5 text-[10px] leading-none font-medium whitespace-nowrap text-[var(--ws-indigo-fg)]">
                         迭代结束
                       </span>
                     </div>
@@ -292,9 +292,9 @@ export function TimelineGrid({
                     <div
                       aria-hidden="true"
                       style={{ left: viewport.todayX }}
-                      className="pointer-events-none absolute inset-y-0 z-20 flex items-center border-l-2 border-[#2563eb]"
+                      className="pointer-events-none absolute inset-y-0 z-20 flex items-center border-l-2 border-primary"
                     >
-                      <span className="ml-1 inline-block rounded bg-[#2563eb] px-1.5 py-0.5 text-[10px] leading-none font-semibold whitespace-nowrap text-white">
+                      <span className="ml-1 inline-block rounded bg-primary px-1.5 py-0.5 text-[10px] leading-none font-semibold whitespace-nowrap text-primary-foreground">
                         今天
                       </span>
                     </div>
@@ -310,7 +310,7 @@ export function TimelineGrid({
                   key={`wknd-${day.date}`}
                   aria-hidden="true"
                   style={{ left: day.x, width: viewport.pxPerDay }}
-                  className="pointer-events-none absolute inset-y-0 bg-slate-100/75"
+                  className="pointer-events-none absolute inset-y-0 bg-muted"
                 />
               ))}
 
@@ -320,7 +320,7 @@ export function TimelineGrid({
                   key={`col-${span.key}`}
                   aria-hidden="true"
                   style={{ left: span.x, width: span.width }}
-                  className="pointer-events-none absolute inset-y-0 border-r border-border/45"
+                  className="pointer-events-none absolute inset-y-0 border-r border-border"
                 />
               ))}
 
@@ -337,10 +337,8 @@ export function TimelineGrid({
                     style={{ top, height, width: viewport.totalWidth }}
                     className={cn(
                       'pointer-events-none absolute left-0 min-w-full border-b',
-                      row.kind === 'group_header'
-                        ? 'border-border bg-[var(--ws-surface-subtle)]/80'
-                        : 'border-border/60',
-                      row.kind === 'item' && hoveredItemId === row.item.id && 'bg-[var(--ws-primary-soft)]/35',
+                      row.kind === 'group_header' ? 'border-border bg-secondary' : 'border-border',
+                      row.kind === 'item' && hoveredItemId === row.item.id && 'bg-[var(--ws-chart-highlight)]',
                     )}
                   />
                 ))
@@ -351,14 +349,14 @@ export function TimelineGrid({
                 <div
                   aria-hidden="true"
                   style={{ left: iterStartX }}
-                  className="pointer-events-none absolute inset-y-0 z-10 border-l border-dashed border-indigo-400"
+                  className="pointer-events-none absolute inset-y-0 z-10 border-l border-dashed border-[var(--ws-indigo-dot)]"
                 />
               )}
               {showIterEnd && iterEndX !== null && (
                 <div
                   aria-hidden="true"
                   style={{ left: iterEndX }}
-                  className="pointer-events-none absolute inset-y-0 z-10 border-l border-dashed border-indigo-400"
+                  className="pointer-events-none absolute inset-y-0 z-10 border-l border-dashed border-[var(--ws-indigo-dot)]"
                 />
               )}
 
@@ -368,12 +366,12 @@ export function TimelineGrid({
                   <div
                     aria-hidden="true"
                     style={{ left: viewport.todayX, width: viewport.pxPerDay }}
-                    className="pointer-events-none absolute inset-y-0 bg-blue-500/[0.06]"
+                    className="pointer-events-none absolute inset-y-0 bg-[var(--ws-chart-highlight)]"
                   />
                   <div
                     aria-hidden="true"
                     style={{ left: viewport.todayX }}
-                    className="pointer-events-none absolute inset-y-0 z-10 w-[2px] bg-[#2563eb]"
+                    className="pointer-events-none absolute inset-y-0 z-10 w-[2px] bg-primary"
                   />
                 </>
               )}

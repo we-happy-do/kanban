@@ -279,24 +279,21 @@ export function MyTasksWorkbench({
     <>
       <div className="mt-header">
         <h1 className="mt-title">我的工作台</h1>
-        <p className="mt-subtitle">跨项目聚合归属我的活跃工作项 · 仅包含未归档事项与活跃迭代</p>
+        <p className="mt-subtitle">待办池和活跃迭代中由我负责的未归档工作项</p>
       </div>
 
       <section className="mt-kpi-grid" aria-label="工作项概览">
         <div className="mt-kpi-card" data-tone="unstarted">
           <span className="mt-kpi-label">待处理</span>
           <span className="mt-kpi-value">{result.summary.pendingCount}</span>
-          <span className="mt-kpi-hint">未开始状态</span>
         </div>
         <div className="mt-kpi-card" data-tone="started">
           <span className="mt-kpi-label">进行中</span>
           <span className="mt-kpi-value">{result.summary.inProgressCount}</span>
-          <span className="mt-kpi-hint">正在推进中</span>
         </div>
         <div className="mt-kpi-card" data-tone={result.summary.dueSoonOrOverdueCount > 0 ? 'alert' : 'unstarted'}>
           <span className="mt-kpi-label">已逾期 / 近 3 天到期</span>
           <span className="mt-kpi-value">{result.summary.dueSoonOrOverdueCount}</span>
-          <span className="mt-kpi-hint">未完成且 3 天内到期</span>
         </div>
       </section>
 

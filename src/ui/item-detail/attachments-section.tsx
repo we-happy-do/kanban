@@ -362,7 +362,7 @@ export function AttachmentsSection({
                             setDeleteError('');
                             setConfirmTarget(att);
                           }}
-                          className="h-7 border-[var(--ws-danger-border)] px-2 text-xs text-[var(--ws-danger-fg)] hover:border-[#fca5a5] hover:bg-[var(--ws-danger-bg)] hover:text-[var(--ws-danger-fg)]"
+                          className="h-7 border-[var(--ws-danger-border)] px-2 text-xs text-[var(--ws-danger-fg)] hover:border-destructive hover:bg-[var(--ws-danger-bg)] hover:text-[var(--ws-danger-fg)]"
                         >
                           <Trash2 className="size-3.5" aria-hidden="true" />
                           删除

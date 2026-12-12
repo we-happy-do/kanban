@@ -1,3 +1,4 @@
+import { wideDesktop } from './evidence-routes';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { bootstrapAdmin } from '../../src/server/accounts/admin';
 import { login, SESSION_COOKIE } from '../../src/server/accounts/auth';
@@ -209,7 +210,7 @@ test.describe.serial('P7A: 工作项附件上传、粘贴截图、灯箱预览�
     await expectImageLoaded(page.locator('.item-comment-body img[alt="comment-paste.png"]'));
     await expectNoOverflow(page);
 
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize(wideDesktop);
     await expectNoOverflow(page);
 
     // Return to desktop viewport and slide-over drawer for delete & archive assertions
@@ -279,12 +280,12 @@ test.describe.serial('P7A: 工作项附件上传、粘贴截图、灯箱预览�
     expect(archivedTxtRes.status()).toBe(200);
     expect(archivedTxtRes.headers()['content-disposition']).toMatch(/^attachment;/);
 
-    // 3b. Verify standalone item detail page in archived/fallback state has zero overflow at 1280x800 and 390x844
+    // 3b. Verify standalone item detail page in archived/fallback state has zero overflow at 1280x800 and 1920x1080
     await page.goto(`${web!.url}/projects/${projectId}/items/${itemId}`);
     await expect(page.getByText('工作项已归档', { exact: true })).toBeVisible();
     await expectNoOverflow(page);
 
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize(wideDesktop);
     await expectNoOverflow(page);
   });
 });

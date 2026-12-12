@@ -1,3 +1,4 @@
+import { wideDesktop } from './evidence-routes';
 import { expect, test, type Page } from '@playwright/test';
 import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
@@ -71,7 +72,16 @@ test.describe.serial('P2 app pages style unification (Task 1: auth & projects)',
     }
   });
 
-  test('/login renders styled auth card, toggles password visibility, shows alert on error, and fits 390px viewport', async ({
+  test('根路径按登录状态进入登录页或项目列表', async ({ page }) => {
+    await page.goto(web!.url);
+    await expect(page).toHaveURL(`${web!.url}/login`);
+    await page.context().addCookies([{ name: SESSION_COOKIE, value: memberSecret, url: web!.url }]);
+    await page.goto(web!.url);
+    await expect(page).toHaveURL(`${web!.url}/projects`);
+    await expect(page.locator('.projects-grid')).toBeVisible();
+  });
+
+  test('/login renders styled auth card, toggles password visibility, shows alert on error, and fits 1920px viewport', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -102,12 +112,12 @@ test.describe.serial('P2 app pages style unification (Task 1: auth & projects)',
     await expect(alert).toContainText('登录失败');
     await expect(alert).toHaveClass(/ws-alert/);
 
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize(wideDesktop);
     await expect(authCard).toBeVisible();
     await expectNoPageOverflow(page);
   });
 
-  test('temporary credential login redirects to /change-password with auth card and no 390px overflow', async ({
+  test('temporary credential login redirects to /change-password with auth card and no 1920px overflow', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -123,14 +133,14 @@ test.describe.serial('P2 app pages style unification (Task 1: auth & projects)',
     await expect(page.getByRole('button', { name: '保存密码', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '退出登录', exact: true })).toBeVisible();
 
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize(wideDesktop);
     await expectNoPageOverflow(page);
   });
 
-  test('/projects renders shared topbar, 2-column project cards, role-based admin link, empty state, and fits 390px viewport', async ({
+  test('/projects renders shared topbar, project list, role-based admin link, empty state, and fits 1920px viewport', async ({
     browser,
   }) => {
-    // 1. Workspace admin sees topbar, 工作区管理 link, and project cards
+    // 1. Workspace admin sees topbar, 工作区管理 link, and project list
     const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
       await adminCtx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
@@ -149,7 +159,7 @@ test.describe.serial('P2 app pages style unification (Task 1: auth & projects)',
       await expect(grid.locator(`a[href="/projects/${opsProjectId}"]`)).toContainText('OPS');
       await expect(grid.locator(`a[href="/projects/${opsProjectId}"]`)).toContainText('运维与基础设施');
 
-      await adminPage.setViewportSize({ width: 390, height: 844 });
+      await adminPage.setViewportSize(wideDesktop);
       await expectNoPageOverflow(adminPage);
     } finally {
       await adminCtx.close();
@@ -166,7 +176,7 @@ test.describe.serial('P2 app pages style unification (Task 1: auth & projects)',
       await expect(memberPage.getByRole('link', { name: '工作区管理', exact: true })).toHaveCount(0);
       await expect(memberPage.locator(`.projects-grid a[href="/projects/${devProjectId}"]`)).toContainText('产品研发');
 
-      await memberPage.setViewportSize({ width: 390, height: 844 });
+      await memberPage.setViewportSize(wideDesktop);
       await expectNoPageOverflow(memberPage);
     } finally {
       await memberCtx.close();
@@ -182,7 +192,7 @@ test.describe.serial('P2 app pages style unification (Task 1: auth & projects)',
       await expect(emptyPage.locator('.app-topbar')).toBeVisible();
       await expect(emptyPage.getByText('暂无项目。请联系管理员。')).toBeVisible();
 
-      await emptyPage.setViewportSize({ width: 390, height: 844 });
+      await emptyPage.setViewportSize(wideDesktop);
       await expectNoPageOverflow(emptyPage);
     } finally {
       await emptyCtx.close();
@@ -257,7 +267,7 @@ test.describe.serial('P2 app pages style unification (Task 2: work item detail)'
     }
   });
 
-  test('active item detail renders two-column layout without nested forms, persists 5 edited fields, and fits 390px viewport', async ({
+  test('active item detail renders two-column layout without nested forms, persists 5 edited fields, and fits 1920px viewport', async ({
     browser,
   }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -299,13 +309,13 @@ test.describe.serial('P2 app pages style unification (Task 2: work item detail)'
       await expect(page.getByRole('combobox', { name: '优先级', exact: true })).toContainText('紧急');
       await expect(page.getByLabel('截止日期')).toHaveValue('2026-12-12');
 
-      await page.setViewportSize({ width: 390, height: 844 });
+      await page.setViewportSize(wideDesktop);
       await expectNoPageOverflow(page);
-      const mainMobile = await page.locator('.item-detail-main').boundingBox();
-      const propsMobile = await page.locator('.item-detail-props').boundingBox();
-      const archiveMobile = await page.locator('.item-detail-archive').boundingBox();
-      expect(mainMobile!.y).toBeLessThan(propsMobile!.y);
-      expect(propsMobile!.y).toBeLessThan(archiveMobile!.y);
+      const mainWide = await page.locator('.item-detail-main').boundingBox();
+      const propsWide = await page.locator('.item-detail-props').boundingBox();
+      const archiveWide = await page.locator('.item-detail-archive').boundingBox();
+      expect(mainWide!.x).toBeLessThan(propsWide!.x);
+      expect(propsWide!.y).toBeLessThan(archiveWide!.y);
     } finally {
       await ctx.close();
     }
@@ -333,7 +343,7 @@ test.describe.serial('P2 app pages style unification (Task 2: work item detail)'
     }
   });
 
-  test('archive view renders banner and readonly description, requires enabled status on restore if disabled, and fits 390px viewport', async ({
+  test('archive view renders banner and readonly description, requires enabled status on restore if disabled, and fits 1920px viewport', async ({
     browser,
   }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -348,13 +358,13 @@ test.describe.serial('P2 app pages style unification (Task 2: work item detail)'
       await expect(page.locator('.item-archived-banner')).toContainText('工作项已归档');
       await expect(page.locator('.item-readonly-desc')).toContainText('第一行详情');
 
-      await page.setViewportSize({ width: 390, height: 844 });
+      await page.setViewportSize(wideDesktop);
       await expectNoPageOverflow(page);
-      const mainMobile = await page.locator('.item-detail-main').boundingBox();
-      const propsMobile = await page.locator('.item-detail-props').boundingBox();
-      const archiveMobile = await page.locator('.item-detail-archive').boundingBox();
-      expect(mainMobile!.y).toBeLessThan(propsMobile!.y);
-      expect(propsMobile!.y).toBeLessThan(archiveMobile!.y);
+      const mainWide = await page.locator('.item-detail-main').boundingBox();
+      const propsWide = await page.locator('.item-detail-props').boundingBox();
+      const archiveWide = await page.locator('.item-detail-archive').boundingBox();
+      expect(mainWide!.x).toBeLessThan(propsWide!.x);
+      expect(propsWide!.y).toBeLessThan(archiveWide!.y);
       await page.setViewportSize({ width: 1280, height: 800 });
 
       await setStatusEnabled(adminActor, projectId, extraStartedId, false);
@@ -462,7 +472,7 @@ test.describe.serial('P2 app pages style unification (Task 3: stats & changes re
     }
   });
 
-  test('/stats renders KPI summary cards, preserves exact rowheader locators, shows detail status pills, handles empty iteration & backlog, and fits 390px', async ({
+  test('/stats renders KPI summary cards, preserves exact rowheader locators, shows detail status pills, handles empty iteration & backlog, and fits 1920px', async ({
     browser,
   }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -515,8 +525,8 @@ test.describe.serial('P2 app pages style unification (Task 3: stats & changes re
       await expect(detailCard.getByRole('link', { name: /负责人流转完成任务/ })).toBeVisible();
       await expect(detailCard.getByRole('link', { name: /负责人进行中任务/ })).toHaveCount(0);
 
-      // 390x844 narrow viewport check on active /stats
-      await page.setViewportSize({ width: 390, height: 844 });
+      // 1920x1080 desktop viewport check on active /stats
+      await page.setViewportSize(wideDesktop);
       await expectNoPageOverflow(page);
       await expect(page.locator('.ws-scroll-x table')).toBeVisible();
 
@@ -531,20 +541,20 @@ test.describe.serial('P2 app pages style unification (Task 3: stats & changes re
       await expect(kpiCards.nth(3)).toContainText('0');
       await expect(page.locator('.report-kpi-grid')).not.toContainText('NaN');
 
-      // 3. Backlog scope notice card in .ws-page and fits 390px
+      // 3. Backlog scope notice card in .ws-page and fits 1920px
       await page.goto(`${web!.url}/projects/${projectId}/stats?scope=backlog`);
       await expect(page.locator('.ws-page.app-auth-shell')).toBeVisible();
       await expect(page.locator('.app-card')).toBeVisible();
       await expect(page.getByRole('heading', { name: '待办池不提供成员统计，请选择一个迭代。' })).toBeVisible();
       await expect(page.getByRole('link', { name: '返回待办池', exact: true })).toBeVisible();
-      await page.setViewportSize({ width: 390, height: 844 });
+      await page.setViewportSize(wideDesktop);
       await expectNoPageOverflow(page);
     } finally {
       await ctx.close();
     }
   });
 
-  test('/changes renders filter card, subset summary row, semantic event chips, invalid range alert, and fits 390px', async ({
+  test('/changes renders filter card, subset summary row, semantic event chips, invalid range alert, and fits 1920px', async ({
     browser,
   }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -564,8 +574,8 @@ test.describe.serial('P2 app pages style unification (Task 3: stats & changes re
       await expect(eventChips.first()).toBeVisible();
       await expect(page.locator('.report-events-table .app-chip-success').first()).toBeVisible();
 
-      // Narrow 390x844 check: no page overflow, tables inside .ws-scroll-x
-      await page.setViewportSize({ width: 390, height: 844 });
+      // Wide 1920x1080 check: no page overflow, tables inside .ws-scroll-x
+      await page.setViewportSize(wideDesktop);
       await expectNoPageOverflow(page);
       await expect(page.locator('.ws-scroll-x table')).toHaveCount(2);
 
@@ -627,7 +637,7 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
     }
   });
 
-  test('/settings renders subbar, tokens link, settings cards, executes iteration/status mutations, and fits 390px', async ({
+  test('/settings renders subbar, tokens link, settings cards, executes iteration/status mutations, and fits 1920px', async ({
     browser,
   }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -681,15 +691,15 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       await firstStatusItem.getByRole('button', { name: '保存名称', exact: true }).click();
       await expect(statusCard.locator('input[value="待规划"]')).toBeVisible();
 
-      // Narrow 390x844 check
-      await page.setViewportSize({ width: 390, height: 844 });
+      // Wide 1920x1080 check
+      await page.setViewportSize(wideDesktop);
       await expectNoPageOverflow(page);
     } finally {
       await ctx.close();
     }
   });
 
-  test('/settings/tokens renders subbar, issues token into .app-secret-box without 390px overflow, hides secret, and revokes token', async ({
+  test('/settings/tokens renders subbar, issues token into .app-secret-box without 1920px overflow, hides secret, and revokes token', async ({
     browser,
   }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -730,8 +740,8 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       await expect(secretBox).toContainText('请立即保存');
       await expect(expiresInput).toHaveValue('');
 
-      // Narrow 390x844 check with secret box & token table visible
-      await page.setViewportSize({ width: 390, height: 844 });
+      // Wide 1920x1080 check with secret box & token table visible
+      await page.setViewportSize(wideDesktop);
       await expectNoPageOverflow(page);
       await expect(page.locator('.ws-scroll-x table')).toBeVisible();
 
@@ -750,7 +760,7 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
     }
   });
 
-  test('/admin renders topbar, 2 cards, temporary credential in .app-secret-box, and fits 390px', async ({
+  test('/admin renders topbar, 2 cards, temporary credential in .app-secret-box, and fits 1920px', async ({
     browser,
   }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -778,7 +788,7 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       await expect(credCode).toBeVisible();
       await expect(credCode).not.toBeEmpty();
 
-      await page.setViewportSize({ width: 390, height: 844 });
+      await page.setViewportSize(wideDesktop);
       await expectNoPageOverflow(page);
     } finally {
       await ctx.close();

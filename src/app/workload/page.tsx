@@ -207,7 +207,7 @@ export default async function WorkloadPage({ searchParams }: { searchParams: Pro
       : [];
 
   return (
-    <div className="ws-page">
+    <div className="ws-page bg-card">
       <AppTopBar
         title="团队项目管理"
         actions={

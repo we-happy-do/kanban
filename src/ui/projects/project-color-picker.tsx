@@ -4,29 +4,18 @@ import type { ProjectColor } from '@/shared/contracts';
 import { statusColorOptions } from '@/ui/workspace/status-colors';
 
 const projectColorBgClasses: Record<ProjectColor, string> = {
-  slate: 'bg-slate-500',
-  blue: 'bg-blue-600',
-  indigo: 'bg-indigo-600',
-  violet: 'bg-violet-600',
-  emerald: 'bg-emerald-600',
-  amber: 'bg-amber-600',
-  orange: 'bg-orange-600',
-  rose: 'bg-rose-600',
-};
-
-export const projectColorTokens: Record<ProjectColor, { label: string; swatchClass: string }> = {
-  slate: { label: '石板灰', swatchClass: projectColorBgClasses.slate },
-  blue: { label: '晴空蓝', swatchClass: projectColorBgClasses.blue },
-  indigo: { label: '靛蓝', swatchClass: projectColorBgClasses.indigo },
-  violet: { label: '紫罗兰', swatchClass: projectColorBgClasses.violet },
-  emerald: { label: '翠绿', swatchClass: projectColorBgClasses.emerald },
-  amber: { label: '琥珀黄', swatchClass: projectColorBgClasses.amber },
-  orange: { label: '暖橙', swatchClass: projectColorBgClasses.orange },
-  rose: { label: '玫红', swatchClass: projectColorBgClasses.rose },
+  slate: 'bg-[var(--ws-slate-dot)]',
+  blue: 'bg-[var(--ws-blue-dot)]',
+  indigo: 'bg-[var(--ws-indigo-dot)]',
+  violet: 'bg-[var(--ws-violet-dot)]',
+  emerald: 'bg-[var(--ws-emerald-dot)]',
+  amber: 'bg-[var(--ws-amber-dot)]',
+  orange: 'bg-[var(--ws-orange-dot)]',
+  rose: 'bg-[var(--ws-rose-dot)]',
 };
 
 export function resolveProjectColorBgClass(color: ProjectColor | null | undefined): string {
-  return color ? projectColorTokens[color].swatchClass : 'bg-[var(--ws-primary)]';
+  return color ? projectColorBgClasses[color] : 'bg-[var(--ws-primary)]';
 }
 
 export type ProjectColorPickerProps = {

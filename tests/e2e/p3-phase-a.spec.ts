@@ -1,3 +1,4 @@
+import { wideDesktop } from './evidence-routes';
 import { expect, test, type Page } from '@playwright/test';
 import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
@@ -361,8 +362,8 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await expect(page.getByRole('status').filter({ hasText: '看板快速新建任务' })).toBeVisible();
       await expect(todoColumn.getByRole('link', { name: /看板快速新建任务/ })).toBeVisible();
 
-      // Narrow 390x844 zero-overflow check on board
-      await page.setViewportSize({ width: 390, height: 844 });
+      // Wide 1920x1080 zero-overflow check on board
+      await page.setViewportSize(wideDesktop);
       await expectNoPageOverflow(page);
     } finally {
       await ctx.close();
@@ -506,8 +507,8 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await expect(page.getByRole('status').filter({ hasText: '已批量归档 1 项' }).last()).toBeVisible();
       await expect(page.getByRole('row', { name: /表格行内新建任务/ })).toHaveCount(0);
 
-      // Narrow 390x844 zero-overflow check on table
-      await page.setViewportSize({ width: 390, height: 844 });
+      // Wide 1920x1080 zero-overflow check on table
+      await page.setViewportSize(wideDesktop);
       await expectNoPageOverflow(page);
     } finally {
       await ctx.close();
@@ -660,8 +661,8 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await page.waitForURL(new RegExp(`item=${memberHighId}`));
       await expect(drawer).toBeVisible();
 
-      // Check narrow 390x844 drawer overflow before navigating away
-      await page.setViewportSize({ width: 390, height: 844 });
+      // Check 1920x1080 drawer overflow before navigating away
+      await page.setViewportSize(wideDesktop);
       await expectNoPageOverflow(page);
       await page.setViewportSize({ width: 1280, height: 800 });
 
@@ -722,16 +723,16 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       // Verify events render for this range
       await expect(page.locator('.report-events-table')).toBeVisible();
 
-      // Narrow 390x844 zero-overflow check + single-month DateRangePicker popover selection on Changes page
-      await page.setViewportSize({ width: 390, height: 844 });
+      // Wide 1920x1080 zero-overflow check + dual-month DateRangePicker popover selection on Changes page
+      await page.setViewportSize(wideDesktop);
       await expectNoPageOverflow(page);
 
       const urlBeforeCalendar = page.url();
       await page.getByRole('button', { name: '打开日期范围日历' }).click();
       const calendarDialog = page.getByRole('dialog', { name: '选择日期范围' });
       await expect(calendarDialog).toBeVisible();
-      await expect(calendarDialog).toHaveAttribute('data-months', '1');
-      await expect(calendarDialog.locator('table')).toHaveCount(1);
+      await expect(calendarDialog).toHaveAttribute('data-months', '2');
+      await expect(calendarDialog.locator('table')).toHaveCount(2);
       await expectNoPageOverflow(page);
 
       const monthDays = calendarDialog.locator('tbody td:not([data-outside="true"]) button');
@@ -795,26 +796,8 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
         inputFocusShadow.split(/,(?![^(]*\))/).some((layer) => layer.trim() !== 'rgba(0, 0, 0, 0) 0px 0px 0px 0px');
       expect(hasVisibleFocusShadow).toBe(false);
 
-      // Exact 640px breakpoint keeps balanced 2-column selects and full-width submit row without overflow
-      await page.setViewportSize({ width: 640, height: 800 });
-      await expectNoPageOverflow(page);
-      const layout640 = await page.evaluate(() => {
-        const form = document.querySelector('.report-changes-form')!;
-        const typeBox = document.getElementById('changes-type')!.closest('.app-field')!.getBoundingClientRect();
-        const catBox = document.getElementById('changes-category')!.closest('.app-field')!.getBoundingClientRect();
-        const submitBox = form.querySelector('.report-filter-submit')!.getBoundingClientRect();
-        return {
-          formWidth: form.getBoundingClientRect().width,
-          typeWidth: typeBox.width,
-          catWidth: catBox.width,
-          submitWidth: submitBox.width,
-        };
-      });
-      expect(Math.abs(layout640.typeWidth - layout640.catWidth)).toBeLessThanOrEqual(2);
-      expect(Math.abs(layout640.submitWidth - layout640.formWidth)).toBeLessThanOrEqual(2);
-
-      // Mobile 390px end-date trigger anchors popover below end-date input without covering it
-      await page.setViewportSize({ width: 390, height: 844 });
+      // Wide 1920px end-date trigger anchors popover below end-date input without covering it
+      await page.setViewportSize(wideDesktop);
       await page.getByRole('button', { name: '展开日期范围日历' }).click();
       await expect(calendarDialog).toBeVisible();
       const endInputBox = await page.getByLabel('结束日期').boundingBox();

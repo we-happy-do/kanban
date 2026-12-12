@@ -39,10 +39,7 @@ export function TimelineUnscheduled({
   const expanded = expandedOverride ?? (scheduledCount === 0 && items.length > 0);
 
   return (
-    <section
-      aria-label="未排期工作项"
-      className="mt-3 overflow-hidden rounded-md border border-border bg-card shadow-[var(--ws-shadow-sm)]"
-    >
+    <section aria-label="未排期工作项" className="mt-3 overflow-hidden border-y border-border bg-card">
       <button
         type="button"
         aria-expanded={expanded}
@@ -67,7 +64,7 @@ export function TimelineUnscheduled({
           {items.length === 0 ? (
             <p className="m-0 px-4 py-3 text-[13px] text-muted-foreground">当前范围所有工作项均已排期。</p>
           ) : (
-            <ul className="m-0 divide-y divide-border/70 p-0">
+            <ul className="m-0 divide-y divide-border p-0">
               {items.map((item) => {
                 const statusColor = resolveStatusColor(item.statusColor, item.statusCategory);
                 const assigneeText = item.assigneeId

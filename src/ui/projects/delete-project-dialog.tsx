@@ -107,7 +107,7 @@ export function DeleteProjectDialog({
           {open && (
             <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>
               <DialogHeader>
-                <DialogTitle className="flex items-center gap-2 text-rose-700">
+                <DialogTitle className="flex items-center gap-2 text-destructive">
                   <AlertTriangle size={16} strokeWidth={2} aria-hidden="true" />
                   永久删除项目
                 </DialogTitle>
@@ -122,11 +122,11 @@ export function DeleteProjectDialog({
                 </button>
               </DialogHeader>
               <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
-                <div className="rounded-[var(--ws-radius-sm)] border border-rose-200 bg-rose-50 px-3.5 py-3 text-sm text-rose-800">
+                <div className="rounded-[var(--ws-radius-sm)] border border-danger-border bg-danger-surface px-3.5 py-3 text-sm text-destructive">
                   <p className="m-0 font-medium">
                     即将永久删除「{project.name}」（代号 <code>{project.code}</code>），此操作不可恢复。
                   </p>
-                  <p className="mt-1 mb-0 text-xs leading-relaxed text-rose-700">
+                  <p className="mt-1 mb-0 text-xs leading-relaxed text-destructive">
                     将同步清空该项目下全部工作项、迭代、评论、自定义字段、变更历史、已保存视图与 AI 只读令牌；项目代号{' '}
                     <code>{project.code}</code> 删除后可重新使用。成员账户与工作区共享模板不受影响。
                   </p>

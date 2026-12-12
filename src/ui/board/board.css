@@ -4,11 +4,8 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 10px;
-  padding: 8px 12px;
+  padding: 0;
   margin-bottom: 12px;
-  border: 1px solid var(--ws-border);
-  border-radius: var(--ws-radius-md);
-  background: var(--ws-surface);
   max-width: 100%;
 }
 
@@ -154,9 +151,10 @@
 .board-column {
   display: flex;
   flex-direction: column;
-  background: var(--ws-surface-hover);
-  border: 1px solid var(--ws-border);
-  flex: 0 0 16.5rem;
+  background: var(--ws-bg);
+  flex: 1 0 16.5rem;
+  min-width: 0;
+  max-width: 22rem;
   min-height: 13rem;
   padding: 0.6rem;
   border-radius: var(--ws-radius-md);
@@ -173,7 +171,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  margin: 0.15rem 0 0.65rem;
+  margin: 2px 2px 4px;
 }
 
 .board-column-title {
@@ -200,11 +198,8 @@
   min-width: 20px;
   height: 18px;
   padding: 0 6px;
-  border-radius: 999px;
-  background: var(--ws-surface);
-  border: 1px solid var(--ws-border);
-  color: var(--ws-text-secondary);
-  font-size: 11px;
+  color: var(--ws-text-muted);
+  font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
@@ -290,9 +285,8 @@
 /* Trailing Admin Ghost Column */
 .board-column-ghost {
   display: flex;
-  align-items: stretch;
-  flex: 0 0 13.5rem;
-  min-height: 13rem;
+  align-self: flex-start;
+  flex: 0 0 7.5rem;
 }
 
 .board-column-ghost-btn {
@@ -300,8 +294,8 @@
   align-items: center;
   justify-content: center;
   width: 100%;
-  padding: 16px;
-  border: 1.5px dashed var(--ws-border-strong);
+  padding: 10px;
+  border: 1px solid transparent;
   border-radius: var(--ws-radius-md);
   background: transparent;
   color: var(--ws-text-secondary);
@@ -328,15 +322,19 @@
 .board-card {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   background: var(--ws-surface);
   color: var(--ws-text);
   border: 1px solid var(--ws-border);
   border-radius: var(--ws-radius-sm);
-  padding: 0.65rem;
-  margin-block: 0.45rem;
+  padding: 10px 12px;
+  margin-block: 8px;
   overflow-wrap: anywhere;
-  box-shadow: var(--ws-shadow-sm);
+}
+
+.board-card:where(:hover) {
+  background: var(--ws-surface-hover);
+  border-color: var(--ws-border-strong);
 }
 
 .board-card[data-dragging='true'],
@@ -370,16 +368,24 @@
 }
 
 .board-card-top {
+  position: relative;
   display: flex;
   align-items: flex-start;
+  flex-direction: row-reverse;
   gap: 6px;
+}
+
+.board-card-top:has(.board-card-number) .board-drag {
+  position: absolute;
+  top: -3px;
+  right: -4px;
 }
 
 .board-drag {
   flex-shrink: 0;
   touch-action: none;
   cursor: grab;
-  padding: 1px 4px;
+  padding: 4px;
   border: 1px solid transparent;
   border-radius: 4px;
   background: transparent;
@@ -398,9 +404,11 @@
 }
 
 .board-card-link {
+  flex: 1;
+  min-width: 0;
   color: var(--ws-text);
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 14px;
+  font-weight: 600;
   line-height: 1.4;
   text-decoration: none;
 }
@@ -411,6 +419,9 @@
 }
 
 .board-card-number {
+  display: block;
+  padding-right: 24px;
+  margin-bottom: 4px;
   color: var(--ws-text-muted);
   font-size: 12px;
   font-weight: 500;
@@ -421,65 +432,38 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 6px 10px;
 }
 
-.board-chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border-radius: 4px;
-  border: 1px solid var(--ws-border);
-  background: var(--ws-surface-subtle);
-  color: var(--ws-text-secondary);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.4;
+.board-chip,
+.board-card-due {
+  color: var(--ws-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
 }
 
 .board-chip-type[data-item-type='requirement'] {
-  background: var(--ws-primary-soft);
-  border-color: var(--ws-status-started-border);
-  color: var(--ws-primary);
+  color: var(--ws-violet-fg);
 }
 
-.board-chip-type[data-item-type='defect'] {
-  background: var(--ws-danger-bg);
-  border-color: var(--ws-danger-border);
-  color: var(--ws-danger-fg);
+.board-chip-priority[data-priority='normal'] {
+  color: var(--ws-slate-fg);
 }
 
-.board-chip-priority[data-priority='urgent'] {
-  background: var(--ws-danger-bg);
-  border-color: var(--ws-danger-border);
+.board-chip-priority[data-priority='low'] {
+  color: var(--ws-text-muted);
+}
+
+.board-chip-type[data-item-type='defect'],
+.board-chip-priority[data-priority='urgent'],
+.board-card-due-overdue {
   color: var(--ws-danger-fg);
   font-weight: 600;
 }
 
 .board-chip-priority[data-priority='high'] {
-  background: var(--ws-warn-bg);
-  border-color: var(--ws-warn-border);
-  color: var(--ws-warn-fg);
-}
-
-.board-card-due {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border-radius: 4px;
-  border: 1px solid var(--ws-border);
-  background: var(--ws-surface-subtle);
-  color: var(--ws-text-secondary);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.4;
-}
-
-.board-card-due-overdue {
-  background: var(--ws-danger-bg);
-  border-color: var(--ws-danger-border);
-  color: var(--ws-danger-fg);
-  font-weight: 600;
+  color: var(--ws-orange-fg);
 }
 
 .board-chip-progress,
@@ -498,29 +482,22 @@
 }
 
 .board-card-assignee {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   margin: 0;
   font-size: 12px;
   color: var(--ws-text-secondary);
 }
 
 .board-card-status {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
   font-size: 12px;
   color: var(--ws-text-secondary);
-}
-
-.board-card-status select {
-  max-width: 9rem;
-  height: 26px;
-  padding: 0 6px;
-  border: 1px solid var(--ws-border);
-  border-radius: var(--ws-radius-sm);
-  background: var(--ws-surface-subtle);
-  color: var(--ws-text);
-  font-size: 12px;
 }
 
 /* Notices & Quick Create */
@@ -554,7 +531,7 @@
   width: 100%;
   height: 30px;
   padding: 0 8px;
-  border: 1px dashed var(--ws-border-strong);
+  border: 1px solid transparent;
   border-radius: var(--ws-radius-sm);
   background: transparent;
   color: var(--ws-text-secondary);

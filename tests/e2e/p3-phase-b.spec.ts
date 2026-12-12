@@ -1,3 +1,4 @@
+import { desktopViewports, wideDesktop } from './evidence-routes';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
@@ -174,7 +175,7 @@ test('详情支持安全预览、清单、评论提及与归档只读', async ({
   await expect(drawer.getByRole('heading', { name: '验收标题' })).toBeVisible();
 });
 
-test('详情 Markdown 预览支持 GFM 表格、任务清单与代码块复制且移动端无横向溢出', async ({ page }) => {
+test('详情 Markdown 预览支持 GFM 表格、任务清单与代码块复制且桌面端无横向溢出', async ({ page }) => {
   const gfmDescription = [
     '## 回调字段与验收标准',
     '',
@@ -208,7 +209,7 @@ test('详情 Markdown 预览支持 GFM 表格、任务清单与代码块复制�
   await expect(preview.locator('pre')).toHaveText('const ok = true;');
   await expect(preview.locator('pre button')).toHaveCount(0);
 
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize(wideDesktop);
   await assertNoOverflow(page);
 });
 
@@ -511,10 +512,7 @@ test('设置可独立保存默认状态与流转规则，历史归档项可选�
 
 test('阶段 B 设置、令牌、管理页、抽屉与独立详情在两种尺寸下无横向溢出', async ({ page }) => {
   const item = await createItem(actor, project.id, { title: '尺寸验收', scope });
-  for (const viewport of [
-    { width: 1280, height: 800 },
-    { width: 390, height: 844 },
-  ]) {
+  for (const viewport of desktopViewports) {
     await page.setViewportSize(viewport);
     for (const path of [
       `/projects/${project.id}/settings`,

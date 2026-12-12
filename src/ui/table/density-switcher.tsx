@@ -36,7 +36,7 @@ export function DensitySwitcher({ value, onChange }: DensitySwitcherProps) {
             className={`inline-flex h-8 items-center gap-1.5 rounded-[6px] px-2 text-xs font-medium transition-colors min-[1760px]:px-2.5 ${
               active
                 ? 'bg-card text-primary shadow-xs ring-1 ring-border'
-                : 'text-[var(--ws-text-secondary)] hover:bg-card/60 hover:text-foreground'
+                : 'text-[var(--ws-text-secondary)] hover:bg-card hover:text-foreground'
             }`}
           >
             <Icon size={13} strokeWidth={1.75} aria-hidden="true" />

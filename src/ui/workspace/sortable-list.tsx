@@ -235,7 +235,7 @@ export function SortableHandle({ className }: SortableHandleProps) {
       ref={setActivatorNodeRef}
       type="button"
       className={cn(
-        'inline-flex h-6 w-6 shrink-0 touch-none items-center justify-center rounded-sm border border-transparent bg-transparent p-0 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-40',
+        'inline-flex h-6 w-6 shrink-0 touch-none items-center justify-center rounded-sm border border-transparent bg-transparent p-0 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-tint disabled:cursor-not-allowed disabled:opacity-40',
         !disabled && 'cursor-grab active:cursor-grabbing',
         className,
       )}

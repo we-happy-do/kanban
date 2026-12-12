@@ -24,9 +24,9 @@ import {
   buildMemberStackedBarOption,
   buildStatusDonutOption,
   formatDaysValue,
-  PROJECT_PALETTE,
   STATUS_SLICE_COLORS,
 } from '@/ui/charts/chart-options';
+import { PROJECT_PALETTE } from '@/ui/charts/project-colors';
 import { EChart, type EChartDatumClick } from '@/ui/charts/echart';
 import { formatItemDateRange, formatShortWeekRange, stepIsoDate, stepIsoMonth } from '@/ui/date/date-utils';
 import { serializeStatsQuery, SERVER_QUERY_OPTIONS, statsQueryParsers } from '@/ui/workspace/query-parsers';
@@ -388,8 +388,8 @@ export function ProjectStatsDashboard({
       </section>
 
       {/* 2. 4-Card KPI Summary Strip */}
-      <section className="report-kpi-grid report-kpi-grid-4" aria-label="统计汇总">
-        <div className="app-card report-kpi-card">
+      <section className="app-card divide-x divide-border report-kpi-grid report-kpi-grid-4" aria-label="统计汇总">
+        <div className="report-kpi-card">
           <div className="report-kpi-top">
             <span className="report-kpi-label">{periodPrefix}计划总量</span>
             <span className="app-chip">
@@ -407,7 +407,7 @@ export function ProjectStatsDashboard({
           </span>
         </div>
 
-        <div className="app-card report-kpi-card">
+        <div className="report-kpi-card">
           <div className="report-kpi-top">
             <span className="report-kpi-label">已完成</span>
             <span className="report-kpi-rate-badge">{formatCompletionRate(primaryCompletionRate)}</span>
@@ -428,7 +428,7 @@ export function ProjectStatsDashboard({
           </span>
         </div>
 
-        <div className="app-card report-kpi-card">
+        <div className="report-kpi-card">
           <div className="report-kpi-top">
             <span className="report-kpi-label">未完成（含已逾期）</span>
             {kpis.overdueCount > 0 && (
@@ -454,7 +454,7 @@ export function ProjectStatsDashboard({
           </span>
         </div>
 
-        <div className="app-card report-kpi-card">
+        <div className="report-kpi-card">
           <div className="report-kpi-top">
             <span className="report-kpi-label">{periodPrefix}实际交付</span>
             {period === 'iteration' ? (

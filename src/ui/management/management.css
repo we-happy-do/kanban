@@ -1,90 +1,59 @@
 /* Projects Home & Management Pages */
 
 .projects-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   margin-bottom: 18px;
 }
 
 .projects-title {
   margin: 0;
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 600;
   line-height: 1.35;
   letter-spacing: -0.01em;
   color: var(--ws-text);
 }
 
-.projects-subtitle {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: var(--ws-text-secondary);
-}
-
 .projects-grid {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  border-top: 1px solid var(--ws-border-strong);
 }
 
 .project-card {
   position: relative;
-  background: var(--ws-surface);
-  border: 1px solid var(--ws-border);
-  border-radius: var(--ws-radius-md);
-  box-shadow: var(--ws-shadow-sm);
-  overflow: hidden;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-
-.project-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: var(--ws-primary);
+  border-bottom: 1px solid var(--ws-border);
 }
 
 .project-card:hover {
-  border-color: var(--ws-border-strong);
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
-}
-
-.project-card:has(.project-card-link:focus-visible) {
-  border-color: var(--ws-primary);
-  box-shadow: var(--ws-focus-ring);
+  background: var(--ws-surface-subtle);
 }
 
 .project-card-link {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 16px;
-  height: 100%;
-  padding: 20px 18px 16px;
-  color: inherit;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 24% 100px 72px;
+  align-items: center;
+  gap: 24px;
+  min-height: 68px;
+  padding: 16px 64px 16px 8px;
+  color: var(--ws-text-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
   text-decoration: none;
-}
-
-.ws-page .project-card-link:focus-visible {
-  box-shadow: none;
 }
 
 .project-card-meta {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 10px;
 }
 
 .project-card-title {
   margin: 0;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
   line-height: 1.4;
   color: var(--ws-text);
@@ -92,15 +61,6 @@
 }
 
 .project-card-link:hover .project-card-title {
-  color: var(--ws-primary);
-}
-
-.project-card-cta {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  font-size: 13px;
-  font-weight: 500;
   color: var(--ws-primary);
 }
 
@@ -115,34 +75,6 @@
   color: var(--ws-text-secondary);
 }
 
-.projects-footnote {
-  margin: 24px 0 0;
-  text-align: center;
-  font-size: 12px;
-  color: var(--ws-text-muted);
-}
-
-.projects-footnote-link {
-  color: var(--ws-primary);
-  text-decoration: none;
-  font-weight: 500;
-}
-
-.projects-footnote-link:hover {
-  text-decoration: underline;
-}
-
-@media (max-width: 640px) {
-  .projects-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-  }
-
-  .project-card-link {
-    padding: 18px 16px 14px;
-  }
-}
-
 /* Settings, Tokens & Workspace Admin */
 .mgmt-section-head {
   margin: 0 0 18px;
@@ -150,17 +82,11 @@
 
 .mgmt-page-title {
   margin: 0;
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 600;
   line-height: 1.35;
   letter-spacing: -0.01em;
   color: var(--ws-text);
-}
-
-.mgmt-page-subtitle {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: var(--ws-text-secondary);
 }
 
 .mgmt-stack {
@@ -170,21 +96,14 @@
 }
 
 .mgmt-create-strip {
-  padding: 14px 16px;
   margin-bottom: 16px;
-  border: 1px solid var(--ws-border);
-  border-radius: var(--ws-radius-md);
-  background: var(--ws-surface-subtle);
 }
 
 .mgmt-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--ws-border);
-  border-radius: var(--ws-radius-md);
-  overflow: hidden;
-  background: var(--ws-surface);
+  border-block: 1px solid var(--ws-border);
 }
 
 .mgmt-list > li + li {
@@ -197,7 +116,7 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px 14px;
-  padding: 12px 14px;
+  padding: 12px 4px;
   background: var(--ws-surface);
   min-width: 0;
 }
@@ -362,13 +281,13 @@
 .mgmt-transition-list fieldset {
   margin: 0;
   min-inline-size: 0;
-  padding: 0.5rem 0.75rem 0.75rem;
-  border: 1px solid var(--ws-border);
-  border-radius: var(--ws-radius-sm);
+  padding: 8px 0;
+  border: 0;
+  border-top: 1px solid var(--ws-border);
 }
 
 .mgmt-transition-list legend {
-  padding-inline: 0.375rem;
+  padding-right: 12px;
   font-weight: 600;
   overflow-wrap: anywhere;
 }

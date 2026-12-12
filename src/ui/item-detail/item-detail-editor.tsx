@@ -538,7 +538,7 @@ export function ItemDetailEditor({
 
               <div className="item-detail-rail max-[900px]:contents">
                 <aside className="item-detail-props max-[900px]:-order-2">
-                  <div className="grid grid-cols-2 gap-x-2.5 gap-y-2.5">
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-4">
                     <div className="app-field">
                       <span className="item-rail-label">状态</span>
                       <div className="item-readonly-value">{stage?.name ?? '未知状态'}</div>
@@ -586,7 +586,7 @@ export function ItemDetailEditor({
                   {visibleCustomFields.length > 0 && (
                     <div className="item-cf-section">
                       <h3 className="item-cf-heading">自定义字段</h3>
-                      <div className="grid grid-cols-2 gap-x-2.5 gap-y-2.5">
+                      <div className="grid grid-cols-2 gap-x-3 gap-y-4">
                         {visibleCustomFields.map((field) => (
                           <div key={field.id} className="app-field">
                             <span className="item-rail-label">
@@ -661,7 +661,7 @@ export function ItemDetailEditor({
                 <input
                   id={titleId}
                   form={editFormId}
-                  className="h-9 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 text-[16px] font-semibold text-foreground transition-colors hover:border-border focus:border-primary focus:bg-card focus:outline-none"
+                  className="-ml-1 h-9 min-w-0 flex-1 rounded-sm border border-transparent bg-transparent px-1 text-[18px] font-semibold text-foreground transition-colors hover:border-border focus:border-primary focus:bg-card focus:outline-none"
                   name="title"
                   defaultValue={item.title}
                   required
@@ -719,7 +719,7 @@ export function ItemDetailEditor({
 
             <div className="item-detail-rail max-[900px]:contents">
               <aside className="item-detail-props max-[900px]:-order-2">
-                <div className="grid grid-cols-2 gap-x-2.5 gap-y-2.5">
+                <div className="grid grid-cols-2 gap-x-3 gap-y-4">
                   <div className="app-field">
                     <label className="item-rail-label" htmlFor={statusId}>
                       状态

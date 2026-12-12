@@ -48,7 +48,7 @@ export function ItemDetailTabBar({
             {tab.badge && (
               <span
                 className={`inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 text-[11px] font-medium tabular-nums ${
-                  selected ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'
+                  selected ? 'bg-accent text-primary' : 'bg-muted text-muted-foreground'
                 }`}
               >
                 {tab.badge}

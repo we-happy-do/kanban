@@ -48,7 +48,7 @@ export function SheetContent({ className, backdropClassName, side = 'right', chi
       <DialogPrimitive.Backdrop
         data-slot="sheet-backdrop"
         className={cn(
-          'fixed inset-0 z-50 bg-slate-900/35 transition-opacity duration-200 ease-out data-[ending-style]:opacity-0 data-[starting-style]:opacity-0',
+          'fixed inset-0 z-50 bg-overlay transition-opacity duration-200 ease-out data-[ending-style]:opacity-0 data-[starting-style]:opacity-0',
           backdropClassName,
         )}
       />

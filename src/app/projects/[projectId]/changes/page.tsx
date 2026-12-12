@@ -84,7 +84,7 @@ export default async function ChangesPage({
   };
 
   return (
-    <div className="ws-page">
+    <div className="ws-page bg-card">
       <ProjectHeader
         project={project}
         scope={scope}

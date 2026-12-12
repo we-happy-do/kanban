@@ -108,9 +108,9 @@ export function DatePicker({
       <div
         ref={shellRef}
         className={cn(
-          'relative inline-flex items-center rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card transition-colors focus-within:border-[var(--ws-primary)] focus-within:ring-2 focus-within:ring-[var(--ws-primary)]/20 has-[>input:disabled]:cursor-not-allowed has-[>input:disabled]:bg-[var(--ws-surface-subtle)] has-[>input:disabled]:opacity-70',
+          'relative inline-flex items-center rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card transition-colors focus-within:border-[var(--ws-primary)] focus-within:ring-2 focus-within:ring-focus-tint has-[>input:disabled]:cursor-not-allowed has-[>input:disabled]:bg-[var(--ws-surface-subtle)] has-[>input:disabled]:opacity-70',
           compact ? 'h-7 w-[8.25rem]' : 'h-9 w-full',
-          open && !disabled && 'border-[var(--ws-primary)] ring-2 ring-[var(--ws-primary)]/20',
+          open && !disabled && 'border-[var(--ws-primary)] ring-2 ring-focus-tint',
           disabled && 'cursor-not-allowed bg-[var(--ws-surface-subtle)] opacity-70',
           className,
         )}
@@ -141,7 +141,7 @@ export function DatePicker({
             }
           }}
           className={cn(
-            'h-full w-full min-w-0 bg-transparent text-foreground outline-none placeholder:text-muted-foreground/70 focus-visible:shadow-none tabular-nums',
+            'h-full w-full min-w-0 bg-transparent text-foreground outline-none placeholder:text-muted-foreground focus-visible:shadow-none tabular-nums',
             compact ? 'pl-2 pr-7 text-xs' : 'pl-2.5 pr-8 text-[13px]',
           )}
         />

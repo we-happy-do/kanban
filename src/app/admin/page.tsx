@@ -38,9 +38,9 @@ export default async function AdminPage() {
   );
 
   return (
-    <div className="ws-page">
+    <div className="ws-page bg-card">
       <AppTopBar
-        title="工作区管理"
+        title="团队项目管理"
         actions={
           <>
             <Link href="/my-tasks" className="ws-btn">
@@ -66,7 +66,6 @@ export default async function AdminPage() {
       <main className="app-container">
         <div className="mgmt-section-head">
           <h1 className="mgmt-page-title">工作区管理</h1>
-          <p className="mgmt-page-subtitle">集中管理工作区团队账户与项目管理员分配</p>
         </div>
 
         <div className="mgmt-stack">

@@ -50,7 +50,7 @@ export function BulkActionBar({
         'flex min-w-0 max-w-full items-center',
         slot
           ? 'w-full flex-wrap justify-between gap-2 xl:flex-nowrap'
-          : 'fixed bottom-5 left-1/2 z-40 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap gap-2 rounded-[var(--ws-radius-md)] border border-[var(--ws-status-started-border)] bg-card px-3 py-2 shadow-lg',
+          : 'fixed bottom-5 left-1/2 z-40 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap gap-2 rounded-[var(--ws-radius-md)] border border-[var(--ws-status-started-border)] bg-card px-3 py-2 shadow-md',
       )}
     >
       <div className={cn('flex min-w-0 items-center', slot ? 'flex-wrap gap-1.5 xl:flex-nowrap' : 'flex-wrap gap-2')}>
@@ -58,7 +58,7 @@ export function BulkActionBar({
           className={cn(
             'ws-bulk-count shrink-0',
             slot &&
-              'inline-flex h-7 items-center rounded-full bg-[var(--ws-primary)] px-2.5 text-xs font-semibold text-white',
+              'inline-flex h-7 items-center rounded-full bg-[var(--ws-primary)] px-2.5 text-xs font-semibold text-primary-foreground',
           )}
         >
           已选 {pickedCount} 项

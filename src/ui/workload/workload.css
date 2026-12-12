@@ -32,7 +32,7 @@
 .wl-page-title {
   margin: 0;
   font-size: 22px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.3;
   letter-spacing: -0.01em;
   color: var(--ws-text);
@@ -46,7 +46,7 @@
 
 /* Filter Card */
 .wl-filter-card {
-  padding: 12px 16px;
+  padding-block: 4px;
   overflow: visible;
 }
 
@@ -236,7 +236,7 @@
 .wl-overloaded-pill.is-active {
   background: var(--ws-danger-fg);
   border-color: var(--ws-danger-fg);
-  color: #ffffff;
+  color: var(--ws-surface);
 }
 
 .wl-pill-dot {
@@ -250,14 +250,13 @@
 .wl-kpi-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  gap: 0;
 }
 
 .wl-kpi-card {
-  padding: 16px 18px;
+  padding: 2px 18px;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   gap: 8px;
   min-width: 0;
   text-align: left;
@@ -272,18 +271,22 @@
     background-color 0.15s ease;
 }
 
+.wl-kpi-card-btn:focus-visible {
+  outline: 2px solid var(--ws-primary);
+  outline-offset: -3px;
+}
+
 .wl-kpi-card-btn:hover {
-  border-color: var(--ws-border-strong);
+  background: var(--ws-surface-subtle);
 }
 
 .wl-kpi-card-danger {
-  border-color: var(--ws-danger-border);
-  background: #fffafa;
+  background: var(--ws-danger-bg);
 }
 
 .wl-kpi-card-active {
-  border-color: var(--ws-danger-fg);
-  box-shadow: 0 0 0 1px var(--ws-danger-fg);
+  outline: 2px solid var(--ws-danger-fg);
+  outline-offset: -2px;
 }
 
 .wl-kpi-top {
@@ -302,17 +305,14 @@
 
 .wl-kpi-threshold {
   font-size: 11px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: var(--ws-surface-subtle);
-  border: 1px solid var(--ws-border);
+
   color: var(--ws-text-muted);
   white-space: nowrap;
 }
 
 .wl-kpi-value {
-  font-size: 26px;
-  font-weight: 700;
+  font-size: 20px;
+  font-weight: 600;
   line-height: 1.2;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
@@ -333,8 +333,8 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--ws-danger-fg);
-  font-weight: 600;
+  color: var(--ws-primary-hover);
+  font-weight: 500;
 }
 
 .wl-delta-positive {
@@ -365,7 +365,7 @@
 }
 
 .wl-progress-available {
-  background: #10b981;
+  background: var(--ws-emerald-dot);
 }
 
 .wl-progress-healthy {
@@ -643,33 +643,33 @@
 }
 
 .wl-heat-available {
-  background: #dcfce7;
-  color: #166534;
-  border-color: #bbf7d0;
+  background: var(--ws-status-completed-bg);
+  color: var(--ws-status-completed-fg);
+  border-color: var(--ws-status-completed-border);
 }
 
 .wl-heat-zero {
-  background: #f8fafc;
+  background: var(--ws-surface-subtle);
   color: var(--ws-text-muted);
   border-color: var(--ws-border);
 }
 
 .wl-heat-healthy {
-  background: #dbeafe;
-  color: #1d4ed8;
-  border-color: #bfdbfe;
+  background: var(--ws-status-started-bg);
+  color: var(--ws-status-started-fg);
+  border-color: var(--ws-status-started-border);
 }
 
 .wl-heat-overloaded {
-  background: #fee2e2;
-  color: #b91c1c;
-  border-color: #fca5a5;
+  background: var(--ws-danger-bg);
+  color: var(--ws-danger-fg);
+  border-color: var(--ws-danger-border);
 }
 
 .wl-heat-neutral {
-  background: #f1f5f9;
-  color: #475569;
-  border-color: #e2e8f0;
+  background: var(--ws-surface-hover);
+  color: var(--ws-slate-fg);
+  border-color: var(--ws-border);
 }
 
 .wl-hm-spike-tag {
@@ -817,8 +817,8 @@
 /* Sticky Right Drilldown Panel */
 .wl-drilldown-panel {
   position: sticky;
-  top: 16px;
-  max-height: calc(100vh - 32px);
+  top: 72px;
+  max-height: calc(100dvh - 88px);
   display: flex;
   flex-direction: column;
 }
@@ -920,7 +920,6 @@
 
 .wl-drilldown-list-wrap {
   overflow-y: auto;
-  padding: 12px;
   flex: 1;
 }
 
@@ -930,12 +929,10 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
 }
 
 .wl-task-card {
-  border: 1px solid var(--ws-border);
-  border-radius: var(--ws-radius-md);
+  border-bottom: 1px solid var(--ws-border);
   background: var(--ws-surface);
   padding: 12px;
   display: flex;
@@ -944,7 +941,7 @@
 }
 
 .wl-task-card:hover {
-  border-color: var(--ws-border-strong);
+  background: var(--ws-surface-subtle);
 }
 
 .wl-task-top {

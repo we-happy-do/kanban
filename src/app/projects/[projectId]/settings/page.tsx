@@ -127,7 +127,7 @@ export default async function SettingsPage({
   };
 
   return (
-    <div className="ws-page">
+    <div className="ws-page bg-card">
       <header className="app-subbar sticky top-0 z-40 min-h-14 lg:h-14">
         <div className="app-subbar-inner min-h-full max-w-[1160px] py-2">
           <div className="app-subbar-left">
@@ -206,7 +206,7 @@ export default async function SettingsPage({
                               保存迭代
                             </button>
                           </form>
-                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ws-border)]/70 pt-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
                             <div className="flex items-center gap-2">
                               {i.archivedAt ? (
                                 <span className="app-chip app-chip-warn">已归档</span>
@@ -343,7 +343,7 @@ export default async function SettingsPage({
                           </div>
                           <StatusTypeFields key={s.applicableTypes.join()} types={s.applicableTypes} />
                         </form>
-                        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--ws-border)]/70 pt-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border pt-2.5">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span
                               className="ws-status-pill"
