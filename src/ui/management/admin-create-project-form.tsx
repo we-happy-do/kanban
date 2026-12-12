@@ -1,8 +1,11 @@
 'use client';
 
-import { useActionState, useState } from 'react';
-import { administerWorkspace } from '@/actions/admin';
+import { createContext, useActionState, useContext, useState } from 'react';
+import { administerWorkspace, type AdminState } from '@/actions/admin';
 import type { Id } from '@/shared/contracts';
+import { notifySuccess } from '@/ui/workspace/toast';
+
+export const AdminCreateCloseContext = createContext<(() => void) | null>(null);
 
 export type AdminCreateAccountOption = {
   id: Id;
@@ -28,17 +31,30 @@ type Props = {
   readyAccounts: AdminCreateAccountOption[];
   templates: AdminCreateTemplateOption[];
   sourceProjects: AdminCreateSourceProjectOption[];
+  onCreated?: () => void;
 };
 
 const checkClass = 'inline-flex cursor-pointer items-center gap-1.5 text-[13px] text-foreground';
 
-export function AdminCreateProjectForm({ readyAccounts, templates, sourceProjects }: Props) {
-  const [state, action, pending] = useActionState(administerWorkspace, {});
+export function AdminCreateProjectForm({ readyAccounts, templates, sourceProjects, onCreated }: Props) {
+  const closeModal = useContext(AdminCreateCloseContext);
   const [initMode, setInitMode] = useState<'template' | 'clone'>('template');
   const defaultTemplateId = templates.find((t) => t.isBuiltin && t.name === '精简三态（默认）')?.id ?? templates[0]?.id;
 
+  const [state, action, pending] = useActionState(async (prevState: AdminState, formData: FormData) => {
+    const next = await administerWorkspace(prevState, formData);
+    if (next.success && !next.error) {
+      if (onCreated || closeModal) {
+        notifySuccess('操作已完成。');
+        onCreated?.();
+        closeModal?.();
+      }
+    }
+    return next;
+  }, {});
+
   return (
-    <form action={action} className="mgmt-admin-form flex flex-col gap-3">
+    <form action={action} className="mgmt-admin-form flex flex-col gap-3.5">
       <input type="hidden" name="operation" value="create-project" />
       <input type="hidden" name="initMode" value={initMode} />
 
@@ -70,16 +86,16 @@ export function AdminCreateProjectForm({ readyAccounts, templates, sourceProject
         </div>
       </div>
 
-      <div className="app-inline-form">
-        <label className="app-field mgmt-field-compact">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <label className="app-field">
           <span className="app-label">代号</span>
           <input className="app-input" name="code" pattern="[A-Z0-9]{1,12}" required disabled={pending} />
         </label>
-        <label className="app-field mgmt-field-grow">
+        <label className="app-field">
           <span className="app-label">项目名称</span>
           <input className="app-input" name="name" maxLength={120} required disabled={pending} />
         </label>
-        <label className="app-field mgmt-field-grow">
+        <label className="app-field">
           <span className="app-label">首位管理员</span>
           <select className="app-select" name="userId" required defaultValue="" disabled={pending}>
             <option value="" disabled>
@@ -94,7 +110,7 @@ export function AdminCreateProjectForm({ readyAccounts, templates, sourceProject
         </label>
 
         {initMode === 'template' ? (
-          <label className="app-field mgmt-field-grow">
+          <label className="app-field">
             <span className="app-label">初始流程模板</span>
             <select className="app-select" name="templateId" defaultValue={defaultTemplateId} disabled={pending}>
               {templates.map((t) => (
@@ -105,7 +121,7 @@ export function AdminCreateProjectForm({ readyAccounts, templates, sourceProject
             </select>
           </label>
         ) : (
-          <label className="app-field mgmt-field-grow">
+          <label className="app-field">
             <span className="app-label">源项目</span>
             <select
               className="app-select"
@@ -122,10 +138,6 @@ export function AdminCreateProjectForm({ readyAccounts, templates, sourceProject
             </select>
           </label>
         )}
-
-        <button type="submit" className="ws-btn ws-btn-primary" disabled={pending}>
-          {pending ? '创建中...' : '创建项目'}
-        </button>
       </div>
 
       {initMode === 'clone' && (
@@ -152,12 +164,18 @@ export function AdminCreateProjectForm({ readyAccounts, templates, sourceProject
         </div>
       )}
 
+      <div className="flex justify-end pt-1">
+        <button type="submit" className="ws-btn ws-btn-primary" disabled={pending}>
+          {pending ? '创建中...' : '创建项目'}
+        </button>
+      </div>
+
       {state.error && (
         <p role="alert" className="ws-alert mgmt-admin-form-feedback">
           {state.error}
         </p>
       )}
-      {state.success && !state.error && (
+      {state.success && !state.error && !onCreated && !closeModal && (
         <p role="status" className="app-status-banner mgmt-admin-form-feedback">
           操作已完成。
         </p>

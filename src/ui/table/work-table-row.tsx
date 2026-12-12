@@ -30,6 +30,7 @@ export type WorkTableRowProps = {
   locked: boolean;
   pending: boolean;
   isSelected: boolean;
+  isDetailOpen?: boolean;
   isEditingTitle: boolean;
   isCollapsed: boolean;
   isContextActive: boolean;
@@ -72,6 +73,7 @@ export const WorkTableRow = memo(function WorkTableRow({
   locked,
   pending,
   isSelected,
+  isDetailOpen = false,
   isEditingTitle,
   isCollapsed,
   isContextActive,
@@ -113,9 +115,11 @@ export const WorkTableRow = memo(function WorkTableRow({
       className={cn(
         row.depth === 1 ? 'work-row-child' : undefined,
         'data-[context-active=true]:[&>td]:bg-[var(--ws-surface-hover)]',
+        'data-[detail-open=true]:[&>td]:bg-accent',
       )}
       data-depth={row.depth}
       data-row-context-target={row.id}
+      data-detail-open={isDetailOpen ? 'true' : undefined}
       data-context-active={isContextActive ? 'true' : undefined}
       onContextMenu={(event) => onContextMenu(event, row)}
     >
@@ -175,6 +179,8 @@ export const WorkTableRow = memo(function WorkTableRow({
           <Link
             href={detailHref(row.id)}
             scroll={false}
+            data-detail-guarded="true"
+            data-detail-scroll="false"
             className="work-row-link"
             onClick={(event) => onOpenDetailLink(event, row.id)}
           >
@@ -184,6 +190,8 @@ export const WorkTableRow = memo(function WorkTableRow({
           <Link
             href={detailHref(row.id)}
             scroll={false}
+            data-detail-guarded="true"
+            data-detail-scroll="false"
             className="work-row-link"
             onClick={(event) => onOpenDetailLink(event, row.id)}
           >

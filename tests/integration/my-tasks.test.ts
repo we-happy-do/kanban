@@ -6,6 +6,7 @@ import { db } from '../../src/server/db';
 import { authenticateToken, issueToken } from '../../src/server/integrations/tokens';
 import { createProject } from '../../src/server/projects/access';
 import { archiveItem, createItem, editItem, getItem } from '../../src/server/work-items/commands';
+import { setProjectArchived } from '../../src/server/projects/lifecycle';
 import { listMyWorkItems, updateMyTaskStatus } from '../../src/server/work-items/my-tasks';
 import { listStatuses, saveIteration, setIterationArchived } from '../../src/server/work-items/settings';
 import { saveWorkflowRules } from '../../src/server/work-items/workflows';
@@ -168,11 +169,14 @@ test('lists_only_active_project_and_unarchived_scope_items_with_independent_kpis
 
   // Default query: category='open', all active projects
   const base = await listMyWorkItems(member);
+  expect(base.today).toBe(today);
   expect(base.projects.map((p) => p.code)).toEqual(['DEV', 'OPS']);
   expect(base.summary).toEqual({
     pendingCount: 2, // DEV-1, OPS-1
     inProgressCount: 1, // DEV-2
     dueSoonOrOverdueCount: 2, // DEV-1 (overdue), DEV-2 (due in 3 days); OPS-1 is due in 5 days, DEV-5 is completed
+    overdueCount: 1, // DEV-1
+    dueByDay: [0, 0, 0, 1, 0, 1, 0], // DEV-2 (+3), OPS-1 (+5)
   });
   const baseIds = base.items.map((item) => item.id);
   expect(baseIds).toEqual([devBacklogOverdue.id, devActiveDue3.id, opsDue5.id]);
@@ -203,7 +207,152 @@ test('lists_only_active_project_and_unarchived_scope_items_with_independent_kpis
     pendingCount: 1, // DEV-1
     inProgressCount: 1, // DEV-2
     dueSoonOrOverdueCount: 2, // DEV-1, DEV-2
+    overdueCount: 1, // DEV-1
+    dueByDay: [0, 0, 0, 1, 0, 0, 0], // DEV-2 (+3)
   });
+});
+
+test('computes_7_day_agenda_counts_alongside_3_day_kpi_and_filters_open_items_by_dueOn', async () => {
+  const agd = await setupProject('AGD', '七日日程验证');
+  const agdArchProj = await setupProject('AGDARCH', '归档日程项目');
+  await addProjectMember(admin, agd.project.id, 'my-tasks-bob');
+  await addProjectMember(admin, agdArchProj.project.id, 'my-tasks-bob');
+
+  const today = await pgDateOffset(0);
+  const dMinus1 = await pgDateOffset(-1);
+  const d3 = await pgDateOffset(3);
+  const d4 = await pgDateOffset(4);
+  const d6 = await pgDateOffset(6);
+  const d7 = await pgDateOffset(7);
+
+  const archivedIter = await saveIteration(admin, agd.project.id, {
+    name: '已归档日程迭代',
+    startsOn: dMinus1,
+    endsOn: d7,
+  });
+
+  // 7 open items at -1, 0, 3, 4, 6, 7, and null
+  const itemMinus1 = await createItem(admin, agd.project.id, {
+    title: '日程逾期项',
+    scope: { kind: 'backlog' },
+    statusId: agd.open.id,
+    assigneeId: peer.userId,
+    dueDate: dMinus1,
+  });
+  const item0 = await createItem(admin, agd.project.id, {
+    title: '日程今天项',
+    scope: { kind: 'backlog' },
+    statusId: agd.doing.id,
+    assigneeId: peer.userId,
+    dueDate: today,
+  });
+  const item3 = await createItem(admin, agd.project.id, {
+    title: '日程第三天项',
+    scope: { kind: 'backlog' },
+    statusId: agd.open.id,
+    assigneeId: peer.userId,
+    dueDate: d3,
+  });
+  const item4 = await createItem(admin, agd.project.id, {
+    title: '日程第四天项',
+    scope: { kind: 'backlog' },
+    statusId: agd.open.id,
+    assigneeId: peer.userId,
+    dueDate: d4,
+  });
+  const item6 = await createItem(admin, agd.project.id, {
+    title: '日程第六天项',
+    scope: { kind: 'backlog' },
+    statusId: agd.open.id,
+    assigneeId: peer.userId,
+    dueDate: d6,
+  });
+  const item7 = await createItem(admin, agd.project.id, {
+    title: '日程第七天项',
+    scope: { kind: 'backlog' },
+    statusId: agd.open.id,
+    assigneeId: peer.userId,
+    dueDate: d7,
+  });
+  const itemNone = await createItem(admin, agd.project.id, {
+    title: '日程无日期项',
+    scope: { kind: 'backlog' },
+    statusId: agd.open.id,
+    assigneeId: peer.userId,
+  });
+
+  // Completed & archived noise
+  await createItem(admin, agd.project.id, {
+    title: '已完成今天干扰项',
+    scope: { kind: 'backlog' },
+    statusId: agd.done.id,
+    assigneeId: peer.userId,
+    dueDate: today,
+  });
+  await createItem(admin, agd.project.id, {
+    title: '已完成逾期干扰项',
+    scope: { kind: 'backlog' },
+    statusId: agd.done.id,
+    assigneeId: peer.userId,
+    dueDate: dMinus1,
+  });
+  const archivedItem = await createItem(admin, agd.project.id, {
+    title: '已归档工作项干扰',
+    scope: { kind: 'backlog' },
+    statusId: agd.open.id,
+    assigneeId: peer.userId,
+    dueDate: today,
+  });
+  await archiveItem(admin, agd.project.id, archivedItem.id, archivedItem.version);
+  await createItem(admin, agd.project.id, {
+    title: '已归档迭代干扰',
+    scope: { kind: 'iteration', iterationId: archivedIter.id },
+    statusId: agd.open.id,
+    assigneeId: peer.userId,
+    dueDate: d4,
+  });
+  await setIterationArchived(admin, agd.project.id, archivedIter.id, true);
+  await createItem(admin, agdArchProj.project.id, {
+    title: '已归档项目干扰',
+    scope: { kind: 'backlog' },
+    statusId: agdArchProj.open.id,
+    assigneeId: peer.userId,
+    dueDate: d3,
+  });
+  await setProjectArchived(admin, agdArchProj.project.id, true);
+
+  const base = await listMyWorkItems(peer);
+  expect(base.today).toBe(today);
+  expect(base.summary).toEqual({
+    pendingCount: 6,
+    inProgressCount: 1,
+    dueSoonOrOverdueCount: 3, // -1, 0, 3
+    overdueCount: 1, // -1
+    dueByDay: [1, 0, 0, 1, 1, 0, 1], // 0, 3, 4, 6 -> sum = 4
+  });
+  expect(base.summary.dueByDay.reduce((sum, n) => sum + n, 0)).toBe(4);
+  expect(new Set(base.items.map((item) => item.id))).toEqual(
+    new Set([itemMinus1.id, item0.id, item3.id, item4.id, item6.id, item7.id, itemNone.id]),
+  );
+
+  // Single-day filter returns only matching open item and does not alter summary
+  const day0 = await listMyWorkItems(peer, { dueOn: today });
+  expect(day0.items.map((item) => item.id)).toEqual([item0.id]);
+  expect(day0.summary).toEqual(base.summary);
+
+  const day7 = await listMyWorkItems(peer, { dueOn: d7 });
+  expect(day7.items.map((item) => item.id)).toEqual([item7.id]);
+  expect(day7.summary).toEqual(base.summary);
+
+  // dueOn restricts to open (non-completed) items even when category='completed'
+  const day0Completed = await listMyWorkItems(peer, { dueOn: today, category: 'completed' });
+  expect(day0Completed.items).toEqual([]);
+  expect(day0Completed.summary).toEqual(base.summary);
+
+  // Invalid dueOn rejects with DomainError('invalid')
+  await expect(listMyWorkItems(peer, { dueOn: '2026-02-30' })).rejects.toMatchObject({ code: 'invalid' });
+  await expect(listMyWorkItems(peer, { dueOn: 'not-a-date' })).rejects.toMatchObject({ code: 'invalid' });
+  await expect(listMyWorkItems(peer, { dueOn: '' })).rejects.toMatchObject({ code: 'invalid' });
 });
 
 test('updateMyTaskStatus_rejects_reassigned_or_archived_iteration_items_and_enforces_workflow_rules', async () => {

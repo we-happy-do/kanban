@@ -1,3 +1,4 @@
+import { WorkspaceFrame } from '@/app/workspace-frame';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { DomainError, itemTypeSchema, statusCategorySchema } from '@/shared/contracts';
@@ -128,8 +129,13 @@ export default async function SettingsPage({
   };
 
   return (
-    <div className="ws-page bg-card">
-      <header className="app-subbar sticky top-0 z-40 min-h-14">
+    <WorkspaceFrame
+      actor={actor}
+      projectId={projectId}
+      canAdmin={workspaceAdmin}
+      className="flex h-dvh flex-col overflow-hidden"
+    >
+      <header className="app-subbar z-40 min-h-14 shrink-0">
         <div className="app-subbar-inner min-h-full max-w-[1160px] py-2">
           <div className="app-subbar-left min-w-0">
             <Link href={`/projects/${projectId}`} className="app-subbar-back min-h-[36px] px-3 text-sm">
@@ -152,7 +158,7 @@ export default async function SettingsPage({
         </div>
       </header>
 
-      <main className="w-full pb-12">
+      <main className="min-h-0 w-full flex-1 overflow-hidden">
         <SettingsNavShell
           items={navItems}
           initialSectionId={selectedType && !error ? 'settings-statuses' : 'settings-general'}
@@ -171,12 +177,12 @@ export default async function SettingsPage({
           )}
 
           <div className="mgmt-stack gap-6">
-            <div id="settings-general" className="scroll-mt-20">
+            <div id="settings-general" className="scroll-mt-6">
               <ProjectGeneralPanel project={project} />
             </div>
 
             <fieldset disabled={projectArchived} className="m-0 flex min-w-0 flex-col gap-6 border-0 p-0">
-              <section id="settings-iterations" className="app-card scroll-mt-20">
+              <section id="settings-iterations" className="app-card scroll-mt-6">
                 <div className="app-card-header">
                   <h2 className="app-card-title">迭代</h2>
                   <span className="app-card-meta">共 {iterations.length} 个迭代</span>
@@ -235,9 +241,9 @@ export default async function SettingsPage({
                 </div>
               </section>
 
-              <section id="settings-statuses" className="app-card scroll-mt-20">
+              <section id="settings-statuses" className="app-card scroll-mt-6">
                 <div className="app-card-header">
-                  <h2 className="app-card-title scroll-mt-20" id="project-statuses">
+                  <h2 className="app-card-title scroll-mt-6" id="project-statuses">
                     状态
                   </h2>
                   <span className="app-card-meta">
@@ -391,7 +397,7 @@ export default async function SettingsPage({
                 </div>
               </section>
 
-              <section id="settings-members" className="app-card scroll-mt-20">
+              <section id="settings-members" className="app-card scroll-mt-6">
                 <div className="app-card-header">
                   <h2 className="app-card-title">成员</h2>
                   <span className="app-card-meta">共 {activeMembersCount} 位有效成员</span>
@@ -451,7 +457,7 @@ export default async function SettingsPage({
               </section>
             </fieldset>
 
-            <div id="settings-workflow" className="flex flex-col gap-6 scroll-mt-20">
+            <div id="settings-workflow" className="flex flex-col gap-6 scroll-mt-6">
               <WorkflowSettingsPanel
                 {...{ projectId, statuses, workflow, templates, audits, workspaceAdmin }}
                 readOnly={projectArchived}
@@ -463,16 +469,16 @@ export default async function SettingsPage({
               requiredBuiltinFields={project.requiredBuiltinFields}
               readOnly={projectArchived}
             />
-            <div id="settings-templates" className="scroll-mt-20">
+            <div id="settings-templates" className="scroll-mt-6">
               <ItemTemplatesPanel projectId={projectId} initialTemplates={itemTemplates} readOnly={projectArchived} />
             </div>
 
-            <div id="settings-danger" className="scroll-mt-20">
+            <div id="settings-danger" className="scroll-mt-6">
               <ProjectDangerPanel project={project} workspaceAdmin={workspaceAdmin} />
             </div>
           </div>
         </SettingsNavShell>
       </main>
-    </div>
+    </WorkspaceFrame>
   );
 }

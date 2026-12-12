@@ -8,6 +8,7 @@ import type { Scope } from '@/shared/contracts';
 import type { ProjectRef } from '@/server/projects/access';
 import type { Iteration } from '@/shared/work-item-types';
 import { formatIterationRange, type WorkspaceTab } from '@/shared/workspace-model';
+import { isPlainLeftClick, useDetailNavigation } from '@/ui/item-detail/detail-navigation';
 import { resolveProjectColorBgClass } from '@/ui/projects/project-color-picker';
 import { IterationRolloverButton } from './iteration-rollover-dialog';
 import { WorkspacePopover } from './popover';
@@ -32,6 +33,7 @@ export function ProjectHeader({
   switchScope,
 }: ProjectHeaderProps) {
   const router = useRouter();
+  const { requestLeave } = useDetailNavigation();
   const [isPending, startTransition] = useTransition();
   const [pendingTab, setPendingTab] = useState<WorkspaceTab | null>(null);
   const active = iterations.filter((item) => !item.archivedAt);
@@ -47,26 +49,33 @@ export function ProjectHeader({
     [router],
   );
 
-  const handleTabClick = useCallback(
-    (event: MouseEvent<HTMLAnchorElement>, tab: WorkspaceTab, href: string) => {
-      if (
-        tab === activeTab ||
-        event.defaultPrevented ||
-        event.button !== 0 ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.shiftKey ||
-        event.altKey
-      ) {
-        return;
-      }
+  const handleGuardedLinkClick = useCallback(
+    (event: MouseEvent<HTMLAnchorElement>, href: string) => {
+      if (!isPlainLeftClick(event)) return;
       event.preventDefault();
-      setPendingTab(tab);
-      startTransition(() => {
-        router.push(href);
+      if (`${window.location.pathname}${window.location.search}` === href) return;
+      requestLeave(() => {
+        startTransition(() => {
+          router.push(href);
+        });
       });
     },
-    [activeTab, router],
+    [requestLeave, router],
+  );
+
+  const handleTabClick = useCallback(
+    (event: MouseEvent<HTMLAnchorElement>, tab: WorkspaceTab, href: string) => {
+      if (!isPlainLeftClick(event)) return;
+      event.preventDefault();
+      if (`${window.location.pathname}${window.location.search}` === href) return;
+      requestLeave(() => {
+        if (tab !== activeTab) setPendingTab(tab);
+        startTransition(() => {
+          router.push(href);
+        });
+      });
+    },
+    [activeTab, requestLeave, router],
   );
 
   const visualTab = isPending && pendingTab ? pendingTab : activeTab;
@@ -83,13 +92,23 @@ export function ProjectHeader({
         <div className="ws-header-top">
           <div className="ws-header-left">
             <nav aria-label="面包屑导航" className="ws-breadcrumb">
-              <Link href="/my-tasks" className="ws-back-link">
+              <Link
+                href="/my-tasks"
+                data-detail-guarded="true"
+                className="ws-back-link"
+                onClick={(event) => handleGuardedLinkClick(event, '/my-tasks')}
+              >
                 我的工作台
               </Link>
               <span className="ws-header-sep" aria-hidden="true">
                 /
               </span>
-              <Link href="/projects" className="ws-back-link">
+              <Link
+                href="/projects"
+                data-detail-guarded="true"
+                className="ws-back-link"
+                onClick={(event) => handleGuardedLinkClick(event, '/projects')}
+              >
                 我的项目
               </Link>
               <span className="ws-header-sep" aria-hidden="true">
@@ -120,7 +139,27 @@ export function ProjectHeader({
                       }
                     : undefined;
                 return (
-                  <form action={switchScope} className="ws-scope-form">
+                  <form
+                    action={switchScope}
+                    className="ws-scope-form"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const submitter = (event.nativeEvent as SubmitEvent).submitter;
+                      const nextScope = submitter instanceof HTMLButtonElement ? submitter.value : '';
+                      if (nextScope === currentScopeValue) {
+                        close();
+                        return;
+                      }
+                      const formData = new FormData(event.currentTarget);
+                      if (nextScope) formData.set('scope', nextScope);
+                      close();
+                      requestLeave(() => {
+                        startTransition(() => {
+                          void switchScope(formData);
+                        });
+                      });
+                    }}
+                  >
                     <button
                       type="submit"
                       name="scope"
@@ -177,10 +216,11 @@ export function ProjectHeader({
             {selected && <span className="ws-header-dates">{formatIterationRange(selected)}</span>}
             {selected?.archivedAt && <span className="ws-badge ws-badge-archived">已归档</span>}
           </div>
-          <div className="flex min-w-0 grow flex-wrap items-center gap-2">
+          <div className="flex min-w-0 grow flex-wrap items-center gap-1.5">
             <nav aria-label="项目视图" className="ws-tabs">
               <Link
                 href={tabHrefs.table}
+                data-detail-guarded="true"
                 className="ws-tab"
                 aria-current={activeTab === 'table' ? 'page' : undefined}
                 data-pending={isPending && visualTab === 'table' && activeTab !== 'table' ? 'true' : undefined}
@@ -193,6 +233,7 @@ export function ProjectHeader({
               </Link>
               <Link
                 href={tabHrefs.board}
+                data-detail-guarded="true"
                 className="ws-tab"
                 aria-current={activeTab === 'board' ? 'page' : undefined}
                 data-pending={isPending && visualTab === 'board' && activeTab !== 'board' ? 'true' : undefined}
@@ -205,6 +246,7 @@ export function ProjectHeader({
               </Link>
               <Link
                 href={tabHrefs.timeline}
+                data-detail-guarded="true"
                 className="ws-tab"
                 aria-current={activeTab === 'timeline' ? 'page' : undefined}
                 data-pending={isPending && visualTab === 'timeline' && activeTab !== 'timeline' ? 'true' : undefined}
@@ -218,6 +260,7 @@ export function ProjectHeader({
               {tabHrefs.stats && (
                 <Link
                   href={tabHrefs.stats}
+                  data-detail-guarded="true"
                   className="ws-tab"
                   aria-current={activeTab === 'stats' ? 'page' : undefined}
                   data-pending={isPending && visualTab === 'stats' && activeTab !== 'stats' ? 'true' : undefined}
@@ -231,6 +274,7 @@ export function ProjectHeader({
               )}
               <Link
                 href={tabHrefs.changes}
+                data-detail-guarded="true"
                 className="ws-tab"
                 aria-current={activeTab === 'changes' ? 'page' : undefined}
                 data-pending={isPending && visualTab === 'changes' && activeTab !== 'changes' ? 'true' : undefined}
@@ -254,7 +298,12 @@ export function ProjectHeader({
                 />
               )}
               {admin && (
-                <Link href={`/projects/${project.id}/settings`} className="ws-settings-link">
+                <Link
+                  href={`/projects/${project.id}/settings`}
+                  data-detail-guarded="true"
+                  className="ws-settings-link"
+                  onClick={(event) => handleGuardedLinkClick(event, `/projects/${project.id}/settings`)}
+                >
                   <Settings size={15} strokeWidth={1.75} aria-hidden="true" />
                   项目设置
                 </Link>

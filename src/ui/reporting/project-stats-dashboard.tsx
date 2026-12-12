@@ -269,143 +269,145 @@ export function ProjectStatsDashboard({
   return (
     <>
       {/* 1. Top Global Control Bar */}
-      <section className="app-card report-filter-bar" aria-label="统计筛选控制条">
-        <div className="report-controls-row">
-          <div className="report-controls-left">
-            <div className="report-segment" role="group" aria-label="统计周期">
-              <Link
-                href={statsHref({ period: 'week', month: null, week: null })}
-                className="report-segment-link"
-                aria-current={period === 'week' ? 'page' : undefined}
-              >
-                本周
-              </Link>
-              <Link
-                href={statsHref({ period: 'month', month: null, week: null })}
-                className="report-segment-link"
-                aria-current={period === 'month' ? 'page' : undefined}
-              >
-                按月
-              </Link>
-              <Link
-                href={statsHref({ period: 'iteration', month: null, week: null })}
-                className="report-segment-link"
-                aria-current={period === 'iteration' ? 'page' : undefined}
-              >
-                整迭代
-              </Link>
-            </div>
-
-            {period === 'month' && (
-              <div className="report-stepper" role="group" aria-label="月份切换">
+      <div role="region" aria-label="报表筛选">
+        <section className="app-card report-filter-bar" aria-label="统计筛选控制条">
+          <div className="report-controls-row">
+            <div className="report-controls-left">
+              <div className="report-segment" role="group" aria-label="统计周期">
                 <Link
-                  href={statsHref({ period: 'month', month: stepIsoMonth(activeMonth, -1) })}
-                  className="report-stepper-link"
-                  aria-label="上月"
+                  href={statsHref({ period: 'week', month: null, week: null })}
+                  className="report-segment-link"
+                  aria-current={period === 'week' ? 'page' : undefined}
                 >
-                  ‹ 上月
+                  本周
                 </Link>
-                <span className="report-stepper-label">{activeMonth}</span>
                 <Link
-                  href={statsHref({ period: 'month', month: stepIsoMonth(activeMonth, 1) })}
-                  className="report-stepper-link"
-                  aria-label="下月"
+                  href={statsHref({ period: 'month', month: null, week: null })}
+                  className="report-segment-link"
+                  aria-current={period === 'month' ? 'page' : undefined}
                 >
-                  下月 ›
+                  按月
+                </Link>
+                <Link
+                  href={statsHref({ period: 'iteration', month: null, week: null })}
+                  className="report-segment-link"
+                  aria-current={period === 'iteration' ? 'page' : undefined}
+                >
+                  整迭代
                 </Link>
               </div>
-            )}
 
-            {period === 'week' && (
-              <div className="report-stepper" role="group" aria-label="周次切换">
-                <Link
-                  href={statsHref({
-                    period: 'week',
-                    week: stepIsoDate(activeWeekStart, -7),
-                  })}
-                  className="report-stepper-link"
-                  aria-label="上周"
+              {period === 'month' && (
+                <div className="report-stepper" role="group" aria-label="月份切换">
+                  <Link
+                    href={statsHref({ period: 'month', month: stepIsoMonth(activeMonth, -1) })}
+                    className="report-stepper-link"
+                    aria-label="上月"
+                  >
+                    ‹ 上月
+                  </Link>
+                  <span className="report-stepper-label">{activeMonth}</span>
+                  <Link
+                    href={statsHref({ period: 'month', month: stepIsoMonth(activeMonth, 1) })}
+                    className="report-stepper-link"
+                    aria-label="下月"
+                  >
+                    下月 ›
+                  </Link>
+                </div>
+              )}
+
+              {period === 'week' && (
+                <div className="report-stepper" role="group" aria-label="周次切换">
+                  <Link
+                    href={statsHref({
+                      period: 'week',
+                      week: stepIsoDate(activeWeekStart, -7),
+                    })}
+                    className="report-stepper-link"
+                    aria-label="上周"
+                  >
+                    ‹ 上周
+                  </Link>
+                  <span className="report-stepper-label">{formatShortWeekRange(range.startDate, range.endDate)}</span>
+                  <Link
+                    href={statsHref({
+                      period: 'week',
+                      week: stepIsoDate(activeWeekStart, 7),
+                    })}
+                    className="report-stepper-link"
+                    aria-label="下周"
+                  >
+                    下周 ›
+                  </Link>
+                </div>
+              )}
+
+              <div className="report-type-select-wrap">
+                <label htmlFor="stats-type" className="report-inline-label">
+                  统计类型
+                </label>
+                <select
+                  id="stats-type"
+                  name="type"
+                  value={queryState.type}
+                  className="app-select report-type-select"
+                  onChange={(event) => {
+                    const nextType = event.target.value as TypeFilter;
+                    void setStatsQuery({ scope: queryState.scope, type: nextType, cursor: null }, SERVER_QUERY_OPTIONS);
+                  }}
                 >
-                  ‹ 上周
+                  {STATS_TYPE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="report-controls-right">
+              <div className="report-segment" role="group" aria-label="统计单位">
+                <Link
+                  href={statsHref({ unit: 'days' })}
+                  className="report-segment-link"
+                  aria-current={unit === 'days' ? 'page' : undefined}
+                >
+                  按人天
                 </Link>
-                <span className="report-stepper-label">{formatShortWeekRange(range.startDate, range.endDate)}</span>
                 <Link
-                  href={statsHref({
-                    period: 'week',
-                    week: stepIsoDate(activeWeekStart, 7),
-                  })}
-                  className="report-stepper-link"
-                  aria-label="下周"
+                  href={statsHref({ unit: 'count' })}
+                  className="report-segment-link"
+                  aria-current={unit === 'count' ? 'page' : undefined}
                 >
-                  下周 ›
+                  按事项数
                 </Link>
               </div>
-            )}
-
-            <div className="report-type-select-wrap">
-              <label htmlFor="stats-type" className="report-inline-label">
-                统计类型
-              </label>
-              <select
-                id="stats-type"
-                name="type"
-                value={queryState.type}
-                className="app-select report-type-select"
-                onChange={(event) => {
-                  const nextType = event.target.value as TypeFilter;
-                  void setStatsQuery({ scope: queryState.scope, type: nextType, cursor: null }, SERVER_QUERY_OPTIONS);
-                }}
-              >
-                {STATS_TYPE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
             </div>
           </div>
 
-          <div className="report-controls-right">
-            <div className="report-segment" role="group" aria-label="统计单位">
-              <Link
-                href={statsHref({ unit: 'days' })}
-                className="report-segment-link"
-                aria-current={unit === 'days' ? 'page' : undefined}
-              >
-                按人天
-              </Link>
-              <Link
-                href={statsHref({ unit: 'count' })}
-                className="report-segment-link"
-                aria-current={unit === 'count' ? 'page' : undefined}
-              >
-                按事项数
-              </Link>
+          {analytics.autoFallbackToCount && (
+            <div className="report-info-banner" role="status">
+              {project.archived
+                ? '当前迭代尚未填写预估人天，已暂按事项数展示。'
+                : '当前迭代尚未填写预估人天，已暂按事项数展示；补填人天后将自动按人天统计。'}
             </div>
-          </div>
-        </div>
+          )}
 
-        {analytics.autoFallbackToCount && (
-          <div className="report-info-banner" role="status">
-            {project.archived
-              ? '当前迭代尚未填写预估人天，已暂按事项数展示。'
-              : '当前迭代尚未填写预估人天，已暂按事项数展示；补填人天后将自动按人天统计。'}
-          </div>
-        )}
-
-        {hasAlerts && (
-          <StatsAlertStrip
-            alerts={alerts}
-            defaultAlertFilter={defaultAlertFilter}
-            unestimatedHref={statsHref({ a: null, filter: 'unestimated' })}
-            unscheduledHref={statsHref({ a: null, filter: 'unscheduled' })}
-            defaultHref={statsHref({ a: null, filter: defaultAlertFilter })}
-            archived={Boolean(project.archived)}
-            isFilterActive={(filter) => drilldownActive && activeFilter === filter && !selectedMember}
-            onSelectFilter={requestDetailScroll}
-          />
-        )}
-      </section>
+          {hasAlerts && (
+            <StatsAlertStrip
+              alerts={alerts}
+              defaultAlertFilter={defaultAlertFilter}
+              unestimatedHref={statsHref({ a: null, filter: 'unestimated' })}
+              unscheduledHref={statsHref({ a: null, filter: 'unscheduled' })}
+              defaultHref={statsHref({ a: null, filter: defaultAlertFilter })}
+              archived={Boolean(project.archived)}
+              isFilterActive={(filter) => drilldownActive && activeFilter === filter && !selectedMember}
+              onSelectFilter={requestDetailScroll}
+            />
+          )}
+        </section>
+      </div>
 
       {/* 2. 4-Card KPI Summary Strip */}
       <section className="app-card divide-x divide-border report-kpi-grid report-kpi-grid-4" aria-label="统计汇总">

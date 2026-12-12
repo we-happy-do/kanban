@@ -1,0 +1,120 @@
+'use client';
+
+import { X } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { Sheet, SheetContent } from '@/components/ui/sheet';
+import { cn } from '@/lib/utils';
+import type { Id } from '@/shared/contracts';
+
+export type ItemDetailPlacement = 'inline' | 'overlay';
+
+export const INLINE_PANEL_SELECTOR = 'section.item-drawer-panel-inline';
+export const OVERLAY_ESCAPE_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+
+const DRAWER_CONTENT_CLASS =
+  'item-drawer-panel w-[min(1020px,92vw)] sm:max-w-none overflow-hidden rounded-l-xl bg-background max-[900px]:w-screen max-[900px]:overflow-y-auto max-[900px]:rounded-none max-[900px]:border-l-0';
+
+export function collectNeighborIds(itemId: Id): Id[] {
+  const triggers = Array.from(document.querySelectorAll<HTMLElement>('[data-detail-trigger]'));
+  const ids = triggers.map((el) => el.dataset.detailTrigger).filter((id): id is Id => Boolean(id));
+  const index = ids.indexOf(itemId);
+  if (index === -1) return [];
+  const neighbors: Id[] = [];
+  if (index + 1 < ids.length) neighbors.push(ids[index + 1]);
+  if (index - 1 >= 0) neighbors.push(ids[index - 1]);
+  return neighbors;
+}
+
+export function queryDetailTrigger(itemId: Id): HTMLElement | null {
+  const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(itemId) : itemId;
+  return document.querySelector<HTMLElement>(`[data-detail-trigger="${escaped}"]`);
+}
+
+export function restoreInlineFocus(closedItemId: Id, triggerEl: HTMLElement | null, neighborIds: readonly Id[]) {
+  if (triggerEl && triggerEl.isConnected && triggerEl !== document.body && !triggerEl.closest(INLINE_PANEL_SELECTOR)) {
+    triggerEl.focus({ preventScroll: true });
+    return;
+  }
+  const sameRowTrigger = queryDetailTrigger(closedItemId);
+  if (sameRowTrigger) {
+    sameRowTrigger.focus({ preventScroll: true });
+    return;
+  }
+  for (const neighborId of neighborIds) {
+    const neighborTrigger = queryDetailTrigger(neighborId);
+    if (neighborTrigger) {
+      neighborTrigger.focus({ preventScroll: true });
+      return;
+    }
+  }
+  const fallback =
+    document.querySelector<HTMLElement>('[data-detail-trigger]') ??
+    document.querySelector<HTMLElement>('[data-detail-fallback-focus]');
+  fallback?.focus({ preventScroll: true });
+}
+
+/** Shared frame for loading, error, and editor states across overlay Sheet and inline region placements. */
+export function DetailPanelSurface({
+  placement,
+  headingId,
+  headerLeft,
+  headerActions,
+  busy = false,
+  className,
+  onClose,
+  children,
+}: {
+  placement: ItemDetailPlacement;
+  headingId: string;
+  headerLeft: ReactNode;
+  headerActions?: ReactNode;
+  busy?: boolean;
+  className?: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const content = (
+    <>
+      <header className="item-drawer-header">
+        <div className="item-drawer-header-left">{headerLeft}</div>
+        <div className="item-drawer-header-right">
+          {headerActions}
+          <button type="button" className="ws-btn item-drawer-close" aria-label="关闭" onClick={onClose}>
+            <X size={15} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        </div>
+      </header>
+      {children}
+    </>
+  );
+  if (placement === 'inline') {
+    return (
+      <section
+        role="region"
+        aria-label="工作项详情"
+        aria-busy={busy || undefined}
+        data-detail-inline-panel="true"
+        className={cn(
+          'item-drawer-panel item-drawer-panel-inline h-full max-w-full rounded-none shadow-none',
+          className,
+        )}
+      >
+        {content}
+      </section>
+    );
+  }
+  return (
+    <Sheet open onOpenChange={(open) => !open && onClose()}>
+      <SheetContent
+        render={<section />}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={headingId}
+        aria-busy={busy || undefined}
+        className={cn(DRAWER_CONTENT_CLASS, className)}
+      >
+        {content}
+      </SheetContent>
+    </Sheet>
+  );
+}

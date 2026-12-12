@@ -362,6 +362,7 @@ export function LinksSection({ mode, projectId, item, links, readOnly = false, o
                         <Link
                           href={itemHref(link.target.id)}
                           scroll={mode !== 'drawer'}
+                          data-detail-scroll={mode === 'drawer' ? 'false' : undefined}
                           className="group flex min-w-[12rem] flex-1 items-center gap-2 text-inherit no-underline"
                         >
                           <span className="shrink-0 font-mono text-xs font-medium text-[var(--ws-text-muted)]">

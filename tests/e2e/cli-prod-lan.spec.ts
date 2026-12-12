@@ -132,7 +132,7 @@ test('CLI standalone prod server over LAN HTTP serves assets, authenticates via 
       await page.getByLabel('登录名').fill(ADMIN_LOGIN);
       await page.getByLabel('密码或临时凭据').fill(RESET_PASSWORD);
       await page.getByRole('button', { name: '登录', exact: true }).click();
-      await page.waitForURL((url) => url.pathname === '/admin' || url.pathname === '/projects', {
+      await page.waitForURL((url) => url.pathname === '/my-tasks', {
         timeout: 15_000,
       });
 
@@ -150,10 +150,13 @@ test('CLI standalone prod server over LAN HTTP serves assets, authenticates via 
       if (new URL(page.url()).pathname !== '/admin') {
         await page.goto(`${baseUrl}/admin`);
       }
-      await page.getByLabel('代号').fill('CLIPROD');
-      await page.getByLabel('项目名称').fill('CLI内网写校验');
-      await page.getByLabel('首位管理员').selectOption({ label: `${ADMIN_NAME}（${ADMIN_LOGIN}）` });
+      await page.getByRole('tab', { name: /^项目/ }).click();
       await page.getByRole('button', { name: '创建项目', exact: true }).click();
+      const createDialog = page.getByRole('dialog', { name: '创建项目' });
+      await createDialog.getByLabel('代号').fill('CLIPROD');
+      await createDialog.getByLabel('项目名称').fill('CLI内网写校验');
+      await createDialog.getByLabel('首位管理员').selectOption({ label: `${ADMIN_NAME}（${ADMIN_LOGIN}）` });
+      await createDialog.getByRole('button', { name: '创建项目', exact: true }).click();
       await page.getByRole('status').filter({ hasText: '操作已完成。' }).waitFor({ state: 'visible', timeout: 15_000 });
 
       const projectsRes = await page.goto(`${baseUrl}/projects`);

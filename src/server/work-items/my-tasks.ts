@@ -14,6 +14,7 @@ import {
 import { db } from '../db';
 import { listVisibleProjects, withProjectWriteTx, type ProjectRef } from '../projects/access';
 import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
+import { isIsoDate } from '@/shared/my-task-dates';
 import { appendEvents } from './events';
 import { blockedByCountSelectSql } from './links';
 import { listStatuses } from './settings';
@@ -35,6 +36,8 @@ export type MyTasksSummary = {
   pendingCount: number;
   inProgressCount: number;
   dueSoonOrOverdueCount: number;
+  overdueCount: number;
+  dueByDay: number[];
 };
 
 export type MyTaskItem = {
@@ -58,6 +61,7 @@ export type MyTaskItem = {
 };
 
 export type MyTasksResult = {
+  today: string;
   projects: ProjectRef[];
   summary: MyTasksSummary;
   items: MyTaskItem[];
@@ -69,6 +73,7 @@ const listMyTasksSchema = z.object({
   projectId: z.string().optional(),
   category: z.enum(['open', 'unstarted', 'started', 'completed']).optional(),
   overdueOnly: z.boolean().optional(),
+  dueOn: z.iso.date().refine(isIsoDate).optional(),
   search: z.string().max(240).optional(),
   order: z.enum(['project', 'dueDate']).optional(),
 });
@@ -115,6 +120,7 @@ export async function listMyWorkItems(
     projectId?: Id;
     category?: MyTasksCategory;
     overdueOnly?: boolean;
+    dueOn?: string;
     search?: string;
     order?: MyTasksOrder;
   },
@@ -137,6 +143,48 @@ export async function listMyWorkItems(
     scopeWhere.push(`w.project_id = $${baseParams.length}`);
   }
 
+  const summaryRes = await db.query<MyTasksSummary & { today: string }>(
+    `with biz as (select current_date as today)
+     select
+       biz.today::text as "today",
+       coalesce(agg."pendingCount", 0)::int as "pendingCount",
+       coalesce(agg."inProgressCount", 0)::int as "inProgressCount",
+       coalesce(agg."dueSoonOrOverdueCount", 0)::int as "dueSoonOrOverdueCount",
+       coalesce(agg."overdueCount", 0)::int as "overdueCount",
+       coalesce(agg."dueByDay", array[0, 0, 0, 0, 0, 0, 0]) as "dueByDay"
+     from biz
+     left join lateral (
+       select
+         count(*) filter (where s.category = 'unstarted')::int as "pendingCount",
+         count(*) filter (where s.category = 'started')::int as "inProgressCount",
+         count(*) filter (where s.category <> 'completed' and w.due_date is not null and w.due_date <= biz.today + 3)::int as "dueSoonOrOverdueCount",
+         count(*) filter (where s.category <> 'completed' and w.due_date is not null and w.due_date < biz.today)::int as "overdueCount",
+         array[
+           count(*) filter (where s.category <> 'completed' and w.due_date = biz.today)::int,
+           count(*) filter (where s.category <> 'completed' and w.due_date = biz.today + 1)::int,
+           count(*) filter (where s.category <> 'completed' and w.due_date = biz.today + 2)::int,
+           count(*) filter (where s.category <> 'completed' and w.due_date = biz.today + 3)::int,
+           count(*) filter (where s.category <> 'completed' and w.due_date = biz.today + 4)::int,
+           count(*) filter (where s.category <> 'completed' and w.due_date = biz.today + 5)::int,
+           count(*) filter (where s.category <> 'completed' and w.due_date = biz.today + 6)::int
+         ] as "dueByDay"
+       ${baseFrom}
+       where ${scopeWhere.join(' and ')}
+     ) agg on true`,
+    baseParams,
+  );
+
+  const summaryRow = summaryRes.rows[0];
+  if (!summaryRow) throw new DomainError('invalid');
+  const today = summaryRow.today;
+  const summary: MyTasksSummary = {
+    pendingCount: summaryRow.pendingCount,
+    inProgressCount: summaryRow.inProgressCount,
+    dueSoonOrOverdueCount: summaryRow.dueSoonOrOverdueCount,
+    overdueCount: summaryRow.overdueCount,
+    dueByDay: summaryRow.dueByDay,
+  };
+
   const listParams = [...baseParams];
   const listWhere = [...scopeWhere];
   const category: MyTasksCategory = input.category ?? 'open';
@@ -148,7 +196,13 @@ export async function listMyWorkItems(
   }
 
   if (input.overdueOnly) {
-    listWhere.push("s.category <> 'completed' and w.due_date is not null and w.due_date < current_date");
+    listParams.push(today);
+    listWhere.push(`s.category <> 'completed' and w.due_date is not null and w.due_date < $${listParams.length}::date`);
+  }
+
+  if (input.dueOn) {
+    listParams.push(input.dueOn);
+    listWhere.push(`s.category <> 'completed' and w.due_date = $${listParams.length}::date`);
   }
 
   const trimmedSearch = input.search?.trim() ?? '';
@@ -163,47 +217,30 @@ export async function listMyWorkItems(
       ? `w.due_date asc nulls last, case w.priority when 'urgent' then 4 when 'high' then 3 when 'normal' then 2 else 1 end desc, p.code asc, w.number asc`
       : `p.code asc, w.due_date asc nulls last, w.number asc`;
 
-  const [summaryRes, itemsRes] = await Promise.all([
-    db.query<MyTasksSummary>(
-      `select
-         count(*) filter (where s.category = 'unstarted')::int as "pendingCount",
-         count(*) filter (where s.category = 'started')::int as "inProgressCount",
-         count(*) filter (where s.category <> 'completed' and w.due_date is not null and w.due_date <= current_date + 3)::int as "dueSoonOrOverdueCount"
-       ${baseFrom}
-       where ${scopeWhere.join(' and ')}`,
-      baseParams,
-    ),
-    db.query<MyTaskRowDb>(
-      `select
-         w.id,
-         w.project_id as "projectId",
-         p.code as "projectCode",
-         p.name as "projectName",
-         w.number,
-         w.title,
-         w.type,
-         w.status_id as "statusId",
-         s.name as "statusName",
-         s.category as "statusCategory",
-         s.color as "statusColor",
-         w.priority,
-         w.due_date::text as "dueDate",
-         w.iteration_id as "iterationId",
-         i.name as "iterationName",
-         w.version,
-         ${blockedByCountSelectSql}
-       ${baseFrom}
-       where ${listWhere.join(' and ')}
-       order by ${orderBy}`,
-      listParams,
-    ),
-  ]);
-
-  const summary: MyTasksSummary = summaryRes.rows[0] ?? {
-    pendingCount: 0,
-    inProgressCount: 0,
-    dueSoonOrOverdueCount: 0,
-  };
+  const itemsRes = await db.query<MyTaskRowDb>(
+    `select
+       w.id,
+       w.project_id as "projectId",
+       p.code as "projectCode",
+       p.name as "projectName",
+       w.number,
+       w.title,
+       w.type,
+       w.status_id as "statusId",
+       s.name as "statusName",
+       s.category as "statusCategory",
+       s.color as "statusColor",
+       w.priority,
+       w.due_date::text as "dueDate",
+       w.iteration_id as "iterationId",
+       i.name as "iterationName",
+       w.version,
+       ${blockedByCountSelectSql}
+     ${baseFrom}
+     where ${listWhere.join(' and ')}
+     order by ${orderBy}`,
+    listParams,
+  );
 
   const items: MyTaskItem[] = itemsRes.rows.map(({ iterationId, ...row }) => ({
     ...row,
@@ -217,6 +254,7 @@ export async function listMyWorkItems(
   ]);
 
   return {
+    today,
     projects,
     summary,
     items,

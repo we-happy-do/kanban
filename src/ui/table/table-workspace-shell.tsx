@@ -94,7 +94,7 @@ export function TableWorkspaceShell({ toolbarProps, tableProps }: TableWorkspace
   const bulkSelectionActive = !toolbarProps.readOnly && !toolbarProps.archived && selected.length > 0;
 
   return (
-    <div className="flex flex-col gap-3 md:min-h-0 md:flex-1" data-density={density}>
+    <div className="flex flex-col gap-2 md:min-h-0 md:flex-1" data-density={density}>
       <TableToolbar
         {...toolbarProps}
         density={density}

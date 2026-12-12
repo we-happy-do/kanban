@@ -4,7 +4,7 @@ import { currentSession } from '@/actions/session';
 
 export default async function LoginPage() {
   const session = await currentSession();
-  if (session) redirect(session.mustChangePassword ? '/change-password' : '/projects');
+  if (session) redirect(session.mustChangePassword ? '/change-password' : '/my-tasks');
   return (
     <div className="ws-page app-auth-shell">
       <main className="app-auth-card">

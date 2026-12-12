@@ -429,7 +429,16 @@ test('table layout stays vertically stable across toolbar and selection interact
     ]) {
       await page.setViewportSize(viewport);
       await page.goto(`${web.url}/projects/${p.id}`);
+      await page.evaluate(() => window.localStorage.removeItem('kanban:table-density'));
+      await page.reload();
       await expect(page.getByRole('link', { name: '稳定校验任务一', exact: true })).toBeVisible();
+
+      const densityRoot = page.locator('[data-density]').first();
+      await expect(densityRoot).toHaveAttribute('data-density', 'compact');
+      const compactRowBox = await page.locator('.work-table tbody tr').first().boundingBox();
+      expect(compactRowBox).not.toBeNull();
+      expect(compactRowBox!.height).toBeGreaterThanOrEqual(38);
+      expect(compactRowBox!.height).toBeLessThanOrEqual(45);
 
       const toolbar = page.locator('.ws-toolbar');
       const bulkBar = page.getByRole('region', { name: '批量操作' });
@@ -507,6 +516,66 @@ test('table layout stays vertically stable across toolbar and selection interact
         await firstRow.getByRole('combobox', { name: '状态' }).click();
         await page.keyboard.press('Escape');
       });
+
+      // 8. Three densities persist across reload; at 1280px density lives inside keyboard-accessible 更多 menu
+      if (viewport.width === 1280 || viewport.width === 1920) {
+        const inMoreMenu = viewport.width < 1440;
+        const setDensity = async (label: '紧凑' | '舒适' | '宽松') => {
+          if (inMoreMenu) {
+            const moreBtn = toolbar.getByRole('button', { name: '更多', exact: true });
+            await moreBtn.focus();
+            await page.keyboard.press('Enter');
+            const switcher = page.locator('[data-slot="popover-content"]').getByRole('group', { name: '显示密度' });
+            await expect(switcher).toBeVisible();
+            await switcher.getByRole('button', { name: label, exact: true }).click();
+            await page.keyboard.press('Escape');
+          } else {
+            await toolbar
+              .getByRole('group', { name: '显示密度' })
+              .getByRole('button', { name: label, exact: true })
+              .click();
+          }
+        };
+
+        for (const [value, label] of [
+          ['comfortable', '舒适'],
+          ['spacious', '宽松'],
+          ['compact', '紧凑'],
+        ] as const) {
+          await setDensity(label);
+          await expect(densityRoot).toHaveAttribute('data-density', value);
+          await page.reload();
+          await expect(densityRoot).toHaveAttribute('data-density', value);
+        }
+
+        // 9. With inline detail open and 1 top-level row selected, BulkActionBar + 新建子任务 stay unclipped
+        //    and Escape dismisses inline detail first without wiping bulk selection.
+        await check1.check();
+        await expect(bulkBar).toBeVisible();
+        await page.getByRole('link', { name: '稳定校验任务一', exact: true }).click();
+        const detailPanel = page.getByRole('region', { name: '工作项详情' });
+        await expect(detailPanel).toBeVisible();
+        const detailBox = (await detailPanel.boundingBox())!;
+        const toolbarBox = (await toolbar.boundingBox())!;
+        const openBulkBox = (await bulkBar.boundingBox())!;
+        expect(openBulkBox.x).toBeGreaterThanOrEqual(toolbarBox.x - 1);
+        expect(openBulkBox.x + openBulkBox.width).toBeLessThanOrEqual(detailBox.x + 1);
+        for (const btnName of ['批量改标签', '批量编辑…', '迁移…', '批量归档', '取消选择']) {
+          const box = (await bulkBar.getByRole('button', { name: btnName }).boundingBox())!;
+          expect(box.x + box.width).toBeLessThanOrEqual(detailBox.x + 1);
+        }
+        const subtaskBox = (await page.getByRole('button', { name: '新建子任务', exact: true }).boundingBox())!;
+        expect(subtaskBox.x + subtaskBox.width).toBeLessThanOrEqual(detailBox.x + 1);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+        await check1.focus();
+        await page.keyboard.press('Escape');
+        await expect(detailPanel).toHaveCount(0);
+        await expect(bulkBar).toBeVisible();
+        await expect(bulkBar).toContainText('已选 1 项');
+        await page.keyboard.press('Escape');
+        await expect(bulkBar).toHaveCount(0);
+      }
     }
   } finally {
     try {

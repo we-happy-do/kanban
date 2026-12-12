@@ -11,11 +11,13 @@ import {
 import { authenticate, changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
 import { issueToken, revokeToken } from '../../src/server/integrations/tokens';
 import { createProject } from '../../src/server/projects/access';
+import { addUtcDays, DEFAULT_APP_TIMEZONE, todayInTimezone } from '../../src/server/reporting/timezone';
 import { createItem, editItem, moveItems } from '../../src/server/work-items/commands';
 import { listStatuses, saveIteration, setIterationArchived } from '../../src/server/work-items/settings';
 import { startTestWeb } from '../support/fixtures';
 import { withTestDatabase } from '../support/setup-db';
 import { pickOption } from '../support/ui-helpers';
+import { desktopViewports } from './evidence-routes';
 
 const password = 'Release browser password 2026!';
 const backlog = { kind: 'backlog' } as const;
@@ -189,3 +191,155 @@ test('release: scheduling, filtering, board, member stats and attributable read-
     }
   }
 });
+
+for (const viewport of desktopViewports) {
+  test(`工作台到项目再返回（${viewport.width}×${viewport.height}）`, async ({ page, context }) => {
+    const clean = await withTestDatabase();
+    let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
+    try {
+      await page.setViewportSize(viewport);
+
+      const root = {
+        kind: 'user' as const,
+        ...(await bootstrapAdmin({ login: 'loop_root', displayName: '工作区管理员', password })),
+      };
+      const lead = await createAccount(root, { login: 'loop_lead', displayName: '跨页验收成员' });
+      const leadSession = await changePassword((await login('loop_lead', lead.credential)).secret, password);
+      const actor = { kind: 'user' as const, userId: lead.userId };
+
+      const project = await createProject(root, {
+        code: 'LOOP',
+        name: '跨页闭环项目',
+        adminUserId: lead.userId,
+      });
+      const today = todayInTimezone(DEFAULT_APP_TIMEZONE);
+      const iteration = await saveIteration(actor, project.id, {
+        name: '闭环验收迭代',
+        startsOn: addUtcDays(today, -3),
+        endsOn: addUtcDays(today, 10),
+      });
+      const scope = { kind: 'iteration' as const, iterationId: iteration.id };
+
+      await createItem(actor, project.id, {
+        title: '闭环验收原任务',
+        type: 'task',
+        scope,
+        assigneeId: lead.userId,
+        priority: 'high',
+        startDate: today,
+        dueDate: addUtcDays(today, 3),
+        estimateDays: 2,
+      });
+      await createItem(actor, project.id, {
+        title: '迭代对照任务',
+        type: 'task',
+        scope,
+        assigneeId: null,
+        priority: 'normal',
+        startDate: today,
+        dueDate: addUtcDays(today, 4),
+        estimateDays: 1,
+      });
+
+      web = await startTestWeb();
+      await context.addCookies([{ name: SESSION_COOKIE, value: leadSession.secret, url: web.url }]);
+
+      // 1. 从个人工作台开始，核对工作区导航与本人负责的已排期任务
+      await page.goto(`${web.url}/my-tasks`);
+      const rail = page.getByRole('navigation', { name: '工作区导航' });
+      await expect(rail).toBeVisible();
+      await expect(page.getByRole('button', { name: '闭环验收原任务', exact: true })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+
+      // 2. 从经常用项目进入项目并切换到对应迭代
+      const frequentProjects = page.getByRole('region', { name: '常用项目' });
+      await expect(frequentProjects).toBeVisible();
+      await frequentProjects.getByRole('link', { name: /跨页闭环项目/ }).click();
+      await expect(page).toHaveURL(`${web.url}/projects/${project.id}`);
+
+      await page.getByRole('button', { name: '切换范围', exact: true }).click();
+      await page
+        .getByRole('dialog')
+        .getByRole('button', { name: /闭环验收迭代/ })
+        .click();
+      await expect(page).toHaveURL(new RegExp(`scope=${iteration.id}`));
+      await expect(page.getByRole('button', { name: '切换范围', exact: true })).toContainText('闭环验收迭代');
+      await expect(page.getByRole('link', { name: '闭环验收原任务', exact: true })).toBeVisible();
+      await expect(page.getByRole('link', { name: '迭代对照任务', exact: true })).toBeVisible();
+
+      // 3. 带搜索词在表格、看板、时间线三视图间切换
+      const searchTerm = '闭环验收';
+      await page.getByRole('searchbox', { name: '搜索标题或编号' }).fill(searchTerm);
+      await page.getByRole('button', { name: '搜索', exact: true }).click();
+      await expect(page).toHaveURL((url) => url.searchParams.get('q') === searchTerm);
+      await expect(page.getByRole('link', { name: '闭环验收原任务', exact: true })).toBeVisible();
+      await expect(page.getByRole('link', { name: '迭代对照任务', exact: true })).toHaveCount(0);
+
+      const viewNav = page.getByRole('navigation', { name: '项目视图' });
+      await viewNav.getByRole('link', { name: '看板', exact: true }).click();
+      await expect(viewNav.getByRole('link', { name: '看板', exact: true })).toHaveAttribute('aria-current', 'page');
+      await expect(page).toHaveURL(
+        (url) =>
+          url.searchParams.get('scope') === iteration.id &&
+          url.searchParams.get('tab') === 'board' &&
+          url.searchParams.get('q') === searchTerm,
+      );
+      await expect(page.getByRole('link', { name: /闭环验收原任务/ })).toBeVisible();
+      await expect(page.getByRole('link', { name: /迭代对照任务/ })).toHaveCount(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+
+      await viewNav.getByRole('link', { name: '时间线', exact: true }).click();
+      await expect(viewNav.getByRole('link', { name: '时间线', exact: true })).toHaveAttribute('aria-current', 'page');
+      await expect(page).toHaveURL(
+        (url) =>
+          url.searchParams.get('scope') === iteration.id &&
+          url.searchParams.get('tab') === 'timeline' &&
+          url.searchParams.get('q') === searchTerm,
+      );
+      await expect(page.getByRole('region', { name: '时间线排期' })).toBeVisible();
+      await expect(page.getByText('闭环验收原任务')).toBeVisible();
+      await expect(page.getByText('迭代对照任务')).toHaveCount(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+
+      // 4. 切回表格打开并排详情，保存新标题「验收后标题」后清除旧搜索
+      await viewNav.getByRole('link', { name: '表格', exact: true }).click();
+      await expect(viewNav.getByRole('link', { name: '表格', exact: true })).toHaveAttribute('aria-current', 'page');
+      await expect(page).toHaveURL(
+        (url) =>
+          url.searchParams.get('scope') === iteration.id &&
+          !url.searchParams.has('tab') &&
+          url.searchParams.get('q') === searchTerm,
+      );
+
+      await page.getByRole('link', { name: '闭环验收原任务', exact: true }).click();
+      const drawer = page.getByRole('region', { name: '工作项详情' });
+      await expect(drawer).toBeVisible();
+      await drawer.getByLabel('标题', { exact: true }).fill('验收后标题');
+      await drawer.getByRole('button', { name: '保存工作项', exact: true }).click();
+      await expect(drawer.getByRole('status')).toContainText('已保存工作项');
+      await drawer.getByRole('button', { name: '关闭', exact: true }).click();
+      await expect(drawer).toHaveCount(0);
+
+      await expect(page.getByRole('link', { name: '验收后标题', exact: true })).toHaveCount(0);
+      await page.getByRole('button', { name: '清空搜索', exact: true }).click();
+      await expect(page).toHaveURL((url) => !url.searchParams.has('q'));
+      await expect(page.getByRole('link', { name: '验收后标题', exact: true })).toBeVisible();
+      await expect(page.getByRole('link', { name: '迭代对照任务', exact: true })).toBeVisible();
+
+      // 5. 从工作区导航返回个人页并刷新验证持久化
+      await rail.getByRole('link', { name: '工作台' }).click();
+      await expect(page).toHaveURL(`${web.url}/my-tasks`);
+      await page.reload();
+
+      await expect(page.getByRole('button', { name: '验收后标题', exact: true })).toBeVisible();
+      await expect(page.getByRole('navigation', { name: '工作区导航' })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    } finally {
+      try {
+        await web?.close();
+      } finally {
+        await clean();
+      }
+    }
+  });
+}

@@ -1,7 +1,9 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useRef, useTransition, type CSSProperties } from 'react';
 import type { SavedView } from '@/server/views/preferences';
+import { useDetailNavigation } from '@/ui/item-detail/detail-navigation';
 
 type Props = {
   path: string;
@@ -78,6 +80,8 @@ export function SavedViews({
   remove,
   onDone,
 }: Props) {
+  const router = useRouter();
+  const { requestLeave } = useDetailNavigation();
   const [pending, startTransition] = useTransition();
   const submittingRef = useRef(false);
   const editable = !readOnly && selected && (selected.kind === 'personal' || admin);
@@ -98,8 +102,20 @@ export function SavedViews({
       <form
         action={path}
         style={firstFormStyle}
-        onSubmit={() => {
-          window.setTimeout(() => onDone?.(), 0);
+        onSubmit={(event) => {
+          event.preventDefault();
+          const params = new URLSearchParams();
+          for (const [key, value] of new FormData(event.currentTarget).entries()) {
+            if (typeof value === 'string' && (key !== 'view' || value.length > 0)) {
+              params.set(key, value);
+            }
+          }
+          const qs = params.toString();
+          const nextHref = qs ? `${path}?${qs}` : path;
+          requestLeave(() => {
+            onDone?.();
+            router.push(nextHref);
+          });
         }}
       >
         <input type="hidden" name="scope" value={scope} />

@@ -1,11 +1,11 @@
 'use client';
 
-import { Archive, ArchiveRestore } from 'lucide-react';
+import { Archive, ArchiveRestore, FolderKanban } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition, type ReactNode } from 'react';
 import { setProjectArchivedAction, updateWorkspaceProjectAdminAction } from '@/actions/project-lifecycle';
 import type { ProjectRef } from '@/server/projects/access';
-import type { Id } from '@/shared/contracts';
+import type { Id, ProjectColor } from '@/shared/contracts';
 import { DeleteProjectDialog } from '@/ui/projects/delete-project-dialog';
 import { EditProjectDialog } from '@/ui/projects/edit-project-dialog';
 import { resolveProjectColorBgClass } from '@/ui/projects/project-color-picker';
@@ -23,6 +23,17 @@ export type AdminProjectRowProps = {
   administrators: AdminProjectMember[];
   supplementSlot: ReactNode;
 };
+
+export function ProjectBadgeIcon({ color }: { color: ProjectColor | null | undefined }) {
+  return (
+    <span
+      className={`inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--ws-radius-sm)] text-primary-foreground ${resolveProjectColorBgClass(color)}`}
+      aria-hidden="true"
+    >
+      <FolderKanban size={14} strokeWidth={1.75} />
+    </span>
+  );
+}
 
 type ConfirmTarget =
   { kind: 'archive' } | { kind: 'demote'; admin: AdminProjectMember } | { kind: 'remove'; admin: AdminProjectMember };
@@ -80,32 +91,99 @@ export function AdminProjectRow({ project, administrators, supplementSlot }: Adm
   }
 
   return (
-    <li className={`mgmt-row flex-col items-stretch gap-3 ${isArchived ? 'mgmt-row-muted' : ''}`}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="w-full sm:min-w-0 sm:flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${resolveProjectColorBgClass(project.color)}`}
-              aria-hidden="true"
-            />
-            <span className="ws-project-code">{project.code}</span>
-            <span className="mgmt-row-title">{project.name}</span>
-            {isArchived && <span className="app-chip app-chip-warn">已归档</span>}
-          </div>
-          {project.description && (
-            <p className="mt-1 mb-0 line-clamp-2 wrap-anywhere text-xs leading-relaxed text-[var(--ws-text-secondary)]">
-              {project.description}
+    <div className="flex flex-col gap-5">
+      <section className="flex flex-col gap-3 rounded-[var(--ws-radius-md)] border border-border bg-secondary p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${resolveProjectColorBgClass(project.color)}`}
+                aria-hidden="true"
+              />
+              <span className="ws-project-code">{project.code}</span>
+              <span className="mgmt-row-title">{project.name}</span>
+              {isArchived ? (
+                <span className="app-chip app-chip-warn">已归档</span>
+              ) : (
+                <span className="app-chip app-chip-success">活跃</span>
+              )}
+            </div>
+            <p className="mt-1.5 mb-0 wrap-anywhere text-xs leading-relaxed text-[var(--ws-text-secondary)]">
+              {project.description || '暂无项目简介。'}
             </p>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
+          </div>
           <EditProjectDialog
             project={project}
             triggerLabel="编辑"
             disabled={isArchived || pending}
             disabledTitle="请先恢复项目后再编辑"
           />
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-3 rounded-[var(--ws-radius-md)] border border-border bg-card p-4">
+        <div className="flex flex-col gap-0.5">
+          <h3 className="m-0 text-sm font-semibold text-foreground">项目管理员</h3>
+          <p className="m-0 text-xs text-[var(--ws-text-secondary)]">
+            活跃项目至少保留一位已设置密码的有效管理员；工作区管理员可通过下方补位调整权限。
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {administrators.length === 0 ? (
+            <span className="text-[var(--ws-text-secondary)]">暂无有效管理员，请先补位</span>
+          ) : (
+            administrators.map((admin) => {
+              const protectLastAdmin = !isArchived && admin.ready && readyAdminCount <= 1;
+              const disabledReason = protectLastAdmin
+                ? '活跃项目至少保留一位已设置密码的有效管理员，请先补位'
+                : undefined;
+              return (
+                <div
+                  key={admin.id}
+                  className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-bg)] px-2.5 py-1.5"
+                >
+                  <span className="min-w-0 wrap-anywhere font-medium text-[var(--ws-text)]">{admin.displayName}</span>
+                  {!admin.ready && <span className="app-chip app-chip-warn">待设置密码</span>}
+                  <button
+                    type="button"
+                    className="rounded border border-[var(--ws-border)] bg-card px-1.5 py-0.5 text-[11px] text-[var(--ws-text-secondary)] transition-colors hover:border-[var(--ws-border-strong)] hover:text-[var(--ws-text)] disabled:cursor-not-allowed disabled:opacity-45"
+                    aria-label={`将 ${admin.displayName} 改为普通成员`}
+                    disabled={pending || protectLastAdmin}
+                    title={disabledReason}
+                    onClick={() => setConfirmTarget({ kind: 'demote', admin })}
+                  >
+                    改为普通成员
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded border border-danger-border bg-card px-1.5 py-0.5 text-[11px] text-destructive transition-colors hover:bg-danger-surface disabled:cursor-not-allowed disabled:opacity-45"
+                    aria-label={`将 ${admin.displayName} 移出项目`}
+                    disabled={pending || protectLastAdmin}
+                    title={disabledReason}
+                    onClick={() => setConfirmTarget({ kind: 'remove', admin })}
+                  >
+                    移出项目
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <div className="border-t border-border pt-3">{supplementSlot}</div>
+      </section>
+
+      <section className="flex flex-col gap-3 rounded-[var(--ws-radius-md)] border border-danger-border bg-danger-surface p-4">
+        <div className="flex flex-col gap-0.5">
+          <h3 className="m-0 text-sm font-semibold text-destructive">危险操作</h3>
+          <p className="m-0 text-xs leading-relaxed text-destructive">
+            {isArchived
+              ? '恢复项目后将重新开放写操作；永久删除会清空全部工作项、迭代、评论与 AI 令牌且不可撤销。'
+              : '归档将冻结项目全部写操作并进入只读状态；永久删除不可恢复，请谨慎确认。'}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             className="ws-btn"
@@ -126,54 +204,7 @@ export function AdminProjectRow({ project, administrators, supplementSlot }: Adm
           </button>
           <DeleteProjectDialog project={project} triggerLabel="删除项目" />
         </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span className="font-medium text-[var(--ws-text-secondary)]">项目管理员：</span>
-        {administrators.length === 0 ? (
-          <span className="text-[var(--ws-text-secondary)]">暂无有效管理员，请先补位</span>
-        ) : (
-          administrators.map((admin) => {
-            const protectLastAdmin = !isArchived && admin.ready && readyAdminCount <= 1;
-            const disabledReason = protectLastAdmin
-              ? '活跃项目至少保留一位已设置密码的有效管理员，请先补位'
-              : undefined;
-            return (
-              <div
-                key={admin.id}
-                className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-bg)] px-2.5 py-1"
-              >
-                <span className="min-w-0 wrap-anywhere font-medium text-[var(--ws-text)]">{admin.displayName}</span>
-                {!admin.ready && <span className="app-chip app-chip-warn">待设置密码</span>}
-                <button
-                  type="button"
-                  className="rounded border border-[var(--ws-border)] bg-card px-1.5 py-0.5 text-[11px] text-[var(--ws-text-secondary)] transition-colors hover:border-[var(--ws-border-strong)] hover:text-[var(--ws-text)] disabled:cursor-not-allowed disabled:opacity-45"
-                  aria-label={`将 ${admin.displayName} 改为普通成员`}
-                  disabled={pending || protectLastAdmin}
-                  title={disabledReason}
-                  onClick={() => setConfirmTarget({ kind: 'demote', admin })}
-                >
-                  改为普通成员
-                </button>
-                <button
-                  type="button"
-                  className="rounded border border-danger-border bg-card px-1.5 py-0.5 text-[11px] text-destructive transition-colors hover:bg-danger-surface disabled:cursor-not-allowed disabled:opacity-45"
-                  aria-label={`将 ${admin.displayName} 移出项目`}
-                  disabled={pending || protectLastAdmin}
-                  title={disabledReason}
-                  onClick={() => setConfirmTarget({ kind: 'remove', admin })}
-                >
-                  移出项目
-                </button>
-              </div>
-            );
-          })
-        )}
-      </div>
-
-      <div className="flex flex-wrap items-end justify-between gap-2 border-t border-[var(--ws-border)] pt-2.5">
-        {supplementSlot}
-      </div>
+      </section>
 
       {error && (
         <p role="alert" className="ws-alert m-0">
@@ -223,6 +254,6 @@ export function AdminProjectRow({ project, administrators, supplementSlot }: Adm
           }
         }}
       />
-    </li>
+    </div>
   );
 }

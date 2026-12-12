@@ -1,3 +1,4 @@
+import { WorkspaceFrame } from '@/app/workspace-frame';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requirePageActor } from '@/actions/session';
@@ -20,17 +21,17 @@ export default async function TokensPage({ params }: { params: Promise<{ project
   const projectArchived = Boolean(project.archivedAt);
 
   return (
-    <div className="ws-page bg-card">
-      <header className="app-subbar sticky top-0 z-40">
-        <div className="app-subbar-inner max-w-[1080px]">
-          <div className="app-subbar-left">
-            <Link href={`/projects/${projectId}/settings`} className="app-subbar-back">
+    <WorkspaceFrame actor={actor} projectId={projectId}>
+      <header className="app-subbar sticky top-0 z-40 min-h-14">
+        <div className="app-subbar-inner min-h-full max-w-[1080px] py-2">
+          <div className="app-subbar-left min-w-0">
+            <Link href={`/projects/${projectId}/settings`} className="app-subbar-back min-h-[36px] px-3 text-sm">
               ← 返回项目设置
             </Link>
             <span className="app-subbar-sep" aria-hidden="true">
               /
             </span>
-            <h1 className="app-subbar-title">{project.code} · AI 只读令牌</h1>
+            <h1 className="app-subbar-title min-w-0 truncate text-base">{project.code} · AI 只读令牌</h1>
             {projectArchived && <span className="app-chip app-chip-warn">已归档</span>}
           </div>
         </div>
@@ -118,6 +119,6 @@ export default async function TokensPage({ params }: { params: Promise<{ project
           </div>
         </section>
       </main>
-    </div>
+    </WorkspaceFrame>
   );
 }

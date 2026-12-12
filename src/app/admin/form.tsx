@@ -168,29 +168,54 @@ export function AdminAccountActions({
   const currentConfirm = confirmOp ? confirmMeta[confirmOp] : null;
 
   return (
-    <>
-      <div className="mgmt-actions">
-        <button type="button" className="ws-btn" disabled={pending} onClick={() => setConfirmOp('reset-account')}>
-          {pending && activeOp === 'reset-account' ? '重置中...' : '重置临时凭据'}
-        </button>
-        <button
-          type="button"
-          className="ws-btn app-btn-danger"
-          disabled={pending}
-          onClick={() => setConfirmOp('disable-account')}
-        >
-          {pending && activeOp === 'disable-account' ? '停用中...' : '停用账户'}
-        </button>
-        {workspaceAdmin ? (
-          <button type="button" className="ws-btn" disabled={pending} onClick={() => setConfirmOp('revoke-workspace')}>
-            {pending && activeOp === 'revoke-workspace' ? '撤销中...' : '撤销工作区管理员'}
+    <div className="flex flex-col gap-4">
+      <section className="flex flex-col gap-3 rounded-[var(--ws-radius-md)] border border-border bg-card p-4">
+        <div className="flex flex-col gap-0.5">
+          <h3 className="m-0 text-sm font-semibold text-foreground">凭据与工作区权限</h3>
+          <p className="m-0 text-xs text-[var(--ws-text-secondary)]">
+            可重置成员密码为 24 小时临时凭据，或授予、撤销工作区管理员权限。
+          </p>
+        </div>
+        <div className="mgmt-actions">
+          <button type="button" className="ws-btn" disabled={pending} onClick={() => setConfirmOp('reset-account')}>
+            {pending && activeOp === 'reset-account' ? '重置中...' : '重置临时凭据'}
           </button>
-        ) : (
-          <button type="button" className="ws-btn" disabled={pending} onClick={() => runOperation('grant-workspace')}>
-            {pending && activeOp === 'grant-workspace' ? '设置中...' : '设为工作区管理员'}
+          {workspaceAdmin ? (
+            <button
+              type="button"
+              className="ws-btn"
+              disabled={pending}
+              onClick={() => setConfirmOp('revoke-workspace')}
+            >
+              {pending && activeOp === 'revoke-workspace' ? '撤销中...' : '撤销工作区管理员'}
+            </button>
+          ) : (
+            <button type="button" className="ws-btn" disabled={pending} onClick={() => runOperation('grant-workspace')}>
+              {pending && activeOp === 'grant-workspace' ? '设置中...' : '设为工作区管理员'}
+            </button>
+          )}
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-3 rounded-[var(--ws-radius-md)] border border-danger-border bg-danger-surface p-4">
+        <div className="flex flex-col gap-0.5">
+          <h3 className="m-0 text-sm font-semibold text-destructive">危险操作</h3>
+          <p className="m-0 text-xs leading-relaxed text-destructive">
+            停用后该成员将立即无法登录系统；历史工作项与评论记录会保留。
+          </p>
+        </div>
+        <div className="mgmt-actions">
+          <button
+            type="button"
+            className="ws-btn app-btn-danger"
+            disabled={pending}
+            onClick={() => setConfirmOp('disable-account')}
+          >
+            {pending && activeOp === 'disable-account' ? '停用中...' : '停用账户'}
           </button>
-        )}
-      </div>
+        </div>
+      </section>
+
       <AdminFeedback state={state} />
       <ConfirmDialog
         open={Boolean(confirmOp)}
@@ -207,6 +232,6 @@ export function AdminAccountActions({
           if (confirmOp) runOperation(confirmOp);
         }}
       />
-    </>
+    </div>
   );
 }

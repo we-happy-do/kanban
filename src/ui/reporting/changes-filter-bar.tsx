@@ -164,100 +164,102 @@ export function ChangesFilterBar({
   }
 
   return (
-    <section className="app-card report-filter-bar">
-      <div className="report-preset-row">
-        <div className="report-segment" role="group" aria-label="快捷时间范围">
-          {presets.map((preset) => {
-            const isActive = current.activePreset === preset.key;
-            return (
-              <button
-                key={preset.key}
-                type="button"
-                className="report-segment-btn"
-                data-active={isActive ? 'true' : undefined}
-                aria-pressed={isActive}
-                onClick={() => handlePresetClick(preset.key)}
-              >
-                {preset.label}
-              </button>
-            );
-          })}
+    <div role="region" aria-label="报表筛选">
+      <section className="app-card report-filter-bar">
+        <div className="report-preset-row">
+          <div className="report-segment" role="group" aria-label="快捷时间范围">
+            {presets.map((preset) => {
+              const isActive = current.activePreset === preset.key;
+              return (
+                <button
+                  key={preset.key}
+                  type="button"
+                  className="report-segment-btn"
+                  data-active={isActive ? 'true' : undefined}
+                  aria-pressed={isActive}
+                  onClick={() => handlePresetClick(preset.key)}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+          <span className="report-tz-badge gap-1.5">
+            <Globe size={14} strokeWidth={1.75} aria-hidden="true" />
+            本地时区 {base.timeZone}
+          </span>
         </div>
-        <span className="report-tz-badge gap-1.5">
-          <Globe size={14} strokeWidth={1.75} aria-hidden="true" />
-          本地时区 {base.timeZone}
-        </span>
-      </div>
 
-      <form onSubmit={handleSubmit} className="report-changes-form">
-        <DateRangePicker
-          startId="changes-start-date"
-          endId="changes-end-date"
-          startInputRef={startDateRef}
-          startDate={current.startDate}
-          endDate={current.endDate}
-          presets={popoverPresets}
-          onChange={({ startDate, endDate }) => patchDraft({ startDate, endDate, activePreset: 'custom' })}
-          onApply={({ startDate, endDate }) => {
-            const err = validateDateRange(startDate, endDate);
-            if (err) {
-              setDateError(err);
-              return;
-            }
-            setDateError(null);
-            const range = localDatesToIsoRange(startDate, endDate, new Date().getTimezoneOffset());
-            navigateWithRange(range.from, range.to);
-          }}
-        />
-        <div className="app-field">
-          <label htmlFor="changes-type" className="app-label">
-            工作项类型
-          </label>
-          <select
-            id="changes-type"
-            name="type"
-            value={current.type}
-            onChange={(event) => patchDraft({ type: event.target.value as TypeFilter })}
-            className="app-select"
-          >
-            {Object.entries(typeLabels).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="app-field">
-          <label htmlFor="changes-category" className="app-label">
-            变更类别
-          </label>
-          <select
-            id="changes-category"
-            name="category"
-            value={current.category}
-            onChange={(event) => patchDraft({ category: event.target.value })}
-            className="app-select"
-          >
-            <option value="">全部原始事件</option>
-            {categories.map((key) => (
-              <option key={key} value={key}>
-                {categoryLabels[key]}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="report-filter-submit">
-          <button type="submit" className="ws-btn ws-btn-primary h-9">
-            <Search size={14} strokeWidth={1.75} aria-hidden="true" />
-            查询变更
-          </button>
-        </div>
-      </form>
-      {dateError && (
-        <p role="alert" className="ws-alert mt-2">
-          {dateError}
-        </p>
-      )}
-    </section>
+        <form onSubmit={handleSubmit} className="report-changes-form">
+          <DateRangePicker
+            startId="changes-start-date"
+            endId="changes-end-date"
+            startInputRef={startDateRef}
+            startDate={current.startDate}
+            endDate={current.endDate}
+            presets={popoverPresets}
+            onChange={({ startDate, endDate }) => patchDraft({ startDate, endDate, activePreset: 'custom' })}
+            onApply={({ startDate, endDate }) => {
+              const err = validateDateRange(startDate, endDate);
+              if (err) {
+                setDateError(err);
+                return;
+              }
+              setDateError(null);
+              const range = localDatesToIsoRange(startDate, endDate, new Date().getTimezoneOffset());
+              navigateWithRange(range.from, range.to);
+            }}
+          />
+          <div className="app-field">
+            <label htmlFor="changes-type" className="app-label">
+              工作项类型
+            </label>
+            <select
+              id="changes-type"
+              name="type"
+              value={current.type}
+              onChange={(event) => patchDraft({ type: event.target.value as TypeFilter })}
+              className="app-select"
+            >
+              {Object.entries(typeLabels).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="app-field">
+            <label htmlFor="changes-category" className="app-label">
+              变更类别
+            </label>
+            <select
+              id="changes-category"
+              name="category"
+              value={current.category}
+              onChange={(event) => patchDraft({ category: event.target.value })}
+              className="app-select"
+            >
+              <option value="">全部原始事件</option>
+              {categories.map((key) => (
+                <option key={key} value={key}>
+                  {categoryLabels[key]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="report-filter-submit">
+            <button type="submit" className="ws-btn ws-btn-primary h-9">
+              <Search size={14} strokeWidth={1.75} aria-hidden="true" />
+              查询变更
+            </button>
+          </div>
+        </form>
+        {dateError && (
+          <p role="alert" className="ws-alert mt-2">
+            {dateError}
+          </p>
+        )}
+      </section>
+    </div>
   );
 }

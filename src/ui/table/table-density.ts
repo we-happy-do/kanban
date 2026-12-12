@@ -1,7 +1,7 @@
 export type TableDensity = 'compact' | 'comfortable' | 'spacious';
 
 export const TABLE_DENSITY_STORAGE_KEY = 'kanban:table-density';
-export const DEFAULT_TABLE_DENSITY: TableDensity = 'comfortable';
+export const DEFAULT_TABLE_DENSITY: TableDensity = 'compact';
 
 export const TABLE_DENSITY_OPTIONS: readonly { value: TableDensity; label: string }[] = [
   { value: 'compact', label: '紧凑' },

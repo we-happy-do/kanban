@@ -119,7 +119,7 @@ export function TimelineGrid({
     <div
       role="region"
       aria-label="时间线排期"
-      className="w-full max-w-full overflow-hidden border-y border-border bg-card"
+      className="w-full max-w-full overflow-hidden rounded-md border border-border bg-card"
     >
       <div ref={scrollContainerRef} className="max-h-[72vh] w-full max-w-full overflow-auto">
         <div className="relative flex w-max min-w-full">
@@ -230,6 +230,15 @@ export function TimelineGrid({
                         </span>
                       )}
 
+                      {item.assigneeName && (
+                        <span
+                          title={item.assigneeActive === false ? `${item.assigneeName}（已退出）` : item.assigneeName}
+                          className="hidden max-w-[4.5rem] shrink-0 truncate text-[11px] text-muted-foreground sm:inline"
+                        >
+                          {item.assigneeName}
+                        </span>
+                      )}
+
                       {item.blockedByCount > 0 && (
                         <span
                           title={`有 ${item.blockedByCount} 个未完成前置依赖`}
@@ -270,24 +279,42 @@ export function TimelineGrid({
 
               {/* Sub-header row (Day / Week) */}
               <div className="relative h-[28px]">
-                {grid.subHeaders.map((span) => (
-                  <div
-                    key={span.key}
-                    title={span.subLabel ? `${span.label} ${span.subLabel}` : span.label}
-                    style={{ left: span.x, width: span.width }}
-                    className={cn(
-                      'absolute inset-y-0 flex items-center justify-center gap-0.5 overflow-hidden border-r border-border px-1.5 text-[11px] whitespace-nowrap text-muted-foreground tabular-nums',
-                      span.isWeekend && 'bg-muted',
-                    )}
-                  >
-                    {span.width >= 32 && (
-                      <>
-                        <span>{span.label}</span>
-                        {span.subLabel && <span className="text-[10px] opacity-75">{span.subLabel}</span>}
-                      </>
-                    )}
-                  </div>
-                ))}
+                {grid.subHeaders.map((span) => {
+                  const isToday =
+                    viewport.scale === 'day' && viewport.todayX !== null && span.key === viewport.todayIso;
+                  const tickTitle = isToday
+                    ? `今天 · ${span.label}${span.subLabel ? ` 周${span.subLabel}` : ''}`
+                    : span.subLabel
+                      ? `${span.label} ${span.subLabel}`
+                      : span.label;
+                  return (
+                    <div
+                      key={span.key}
+                      aria-current={isToday ? 'date' : undefined}
+                      title={tickTitle}
+                      style={{ left: span.x, width: span.width }}
+                      className={cn(
+                        'absolute inset-y-0 flex items-center justify-center gap-0.5 overflow-hidden border-r border-border px-1.5 text-[11px] whitespace-nowrap tabular-nums',
+                        isToday
+                          ? 'bg-[var(--ws-primary-soft)] font-semibold text-[var(--ws-primary)]'
+                          : span.isWeekend
+                            ? 'bg-muted text-muted-foreground'
+                            : 'text-muted-foreground',
+                      )}
+                    >
+                      {span.width >= 32 && (
+                        <>
+                          <span>{span.label}</span>
+                          {span.subLabel && (
+                            <span className={cn('text-[10px]', isToday ? 'opacity-90' : 'opacity-75')}>
+                              {span.subLabel}
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
 
               {/* Dedicated sticky marker lane for iteration boundaries & today pill (never collides with Row 0 bars) */}

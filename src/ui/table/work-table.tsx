@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type 
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/project';
 import { invalidateItemDetailCache } from '@/ui/item-detail/detail-prefetch';
 import { useOpenItemDrawer } from '@/ui/item-detail/item-detail-drawer';
+import { INLINE_PANEL_SELECTOR, OVERLAY_ESCAPE_SELECTOR } from '@/ui/item-detail/item-detail-panel-surface';
 import { cn } from '@/lib/utils';
 import type { Id, ItemType, Scope } from '@/shared/contracts';
 import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
@@ -91,7 +92,11 @@ export function WorkTable({
 }: WorkTableProps) {
   const locked = archived || readOnly;
   const router = useRouter();
-  const { openItem: openDrawerItem, handleLinkClick: handleDrawerLinkClick } = useOpenItemDrawer();
+  const {
+    activeItemId: activeDetailItemId,
+    openItem: openDrawerItem,
+    handleLinkClick: handleDrawerLinkClick,
+  } = useOpenItemDrawer();
   const [internalSelected, setInternalSelected] = useState<Id[]>([]);
   const selected = controlledSelected ?? internalSelected;
   const selectedRef = useRef<Id[]>([]);
@@ -276,7 +281,16 @@ export function WorkTable({
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const hasInlineDetail = Boolean(
+        document.querySelector(
+          `${INLINE_PANEL_SELECTOR}, [data-detail-inline-panel="true"], [role="region"][aria-label="工作项详情"]`,
+        ),
+      );
+      const hasActiveOverlay = Array.from(document.querySelectorAll(OVERLAY_ESCAPE_SELECTOR)).some(
+        (el) => !el.hasAttribute('data-closed'),
+      );
+      if (hasInlineDetail || hasActiveOverlay) return;
       const el = document.activeElement;
       const isTextInput = el instanceof HTMLInputElement && el.type !== 'checkbox' && el.type !== 'radio';
       if (
@@ -284,7 +298,7 @@ export function WorkTable({
         (isTextInput ||
           el.tagName === 'TEXTAREA' ||
           el.tagName === 'SELECT' ||
-          el.closest('[role="dialog"], [role="menu"]'))
+          el.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="region"][aria-label="工作项详情"]'))
       ) {
         return;
       }
@@ -516,6 +530,7 @@ export function WorkTable({
                 locked={locked}
                 pending={pending}
                 isSelected={selectedIds.has(w.id)}
+                isDetailOpen={activeDetailItemId === w.id}
                 isEditingTitle={editingId === w.id}
                 isCollapsed={collapsedParents.has(w.id)}
                 isContextActive={contextMenu.activeRowId === w.id}
@@ -583,6 +598,8 @@ export function WorkTable({
   return (
     <section
       aria-label="工作项表格"
+      tabIndex={-1}
+      data-detail-fallback-focus=""
       className={cn(
         'work-table-section md:min-h-0 md:flex-1',
         result.kind === 'grouped' && 'scrollbar-subtle md:overflow-y-auto',
@@ -709,7 +726,7 @@ export function WorkTable({
         <p role="alert" className="ws-alert">
           {error.text}{' '}
           {error.id && (
-            <Link href={detail(error.id)} scroll={false} className="work-notice-link">
+            <Link href={detail(error.id)} scroll={false} data-detail-scroll="false" className="work-notice-link">
               查看详情
             </Link>
           )}
