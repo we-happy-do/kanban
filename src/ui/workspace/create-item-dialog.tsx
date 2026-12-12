@@ -9,7 +9,7 @@ import type { Id } from '@/shared/contracts';
 import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { BuiltinRequiredFieldKey, CustomFieldDef, Status } from '@/shared/work-item-types';
-import { DatePicker } from '@/ui/date/date-picker';
+import { SchedulePicker } from '@/ui/date/schedule-picker';
 import { typeLabels } from '@/ui/table/config';
 import { CreateItemCustomFields, SelectedParentBanner } from './create-item-custom-fields';
 import { ItemTypeSelect } from './item-type-select';
@@ -387,36 +387,14 @@ export function CreateItemDialog({
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-3">
-                <div className={fieldClass}>
-                  <label htmlFor={`${baseId}-start-date`}>
-                    计划开始日期
-                    {requireStartDate && <RequiredMark />}
-                  </label>
-                  <DatePicker
-                    id={`${baseId}-start-date`}
-                    name="startDate"
-                    value={startDate}
-                    onChange={(nextStart) => updateForm({ startDate: nextStart })}
-                    ariaLabel="计划开始日期"
-                    required={requireStartDate}
-                    disabled={pending}
-                  />
-                </div>
-                <div className={fieldClass}>
-                  <label htmlFor={`${baseId}-due-date`}>
-                    截止日期
-                    {requireDueDate && <RequiredMark />}
-                  </label>
-                  <DatePicker
-                    id={`${baseId}-due-date`}
-                    name="dueDate"
-                    value={dueDate}
-                    onChange={(nextDue) => updateForm({ dueDate: nextDue })}
-                    ariaLabel="截止日期"
-                    required={requireDueDate}
-                    disabled={pending}
-                  />
-                </div>
+                <SchedulePicker
+                  baseId={baseId}
+                  value={{ startDate, dueDate }}
+                  onChange={updateForm}
+                  requireStartDate={requireStartDate}
+                  requireDueDate={requireDueDate}
+                  disabled={pending}
+                />
                 <label className={fieldClass}>
                   <span>
                     预估人天
