@@ -1,6 +1,5 @@
-import Link from 'next/link';
+import { WorkspaceFrame } from '@/app/workspace-frame';
 import { Suspense } from 'react';
-import { canAdministerWorkspace } from '@/server/accounts/admin';
 import { DomainError, idSchema, typeFilterSchema, type Id } from '@/shared/contracts';
 import {
   getTeamWorkload,
@@ -13,7 +12,6 @@ import {
 import { loadItemDetailPayload } from '@/server/work-items/detail';
 import { AppTopBar } from '@/ui/shell/app-topbar';
 import { WorkloadDashboard, type WorkloadAlertFilter } from '@/ui/workload/workload-dashboard';
-import { signOut } from '@/actions/auth';
 import { requirePageActor } from '@/actions/session';
 import {
   changeWorkloadItemArchiveAction,
@@ -124,7 +122,7 @@ export default async function WorkloadPage({ searchParams }: { searchParams: Pro
   const requestedDrawerProject = idSchema.safeParse(params.drawerProject?.trim()).data ?? null;
   const requestedItemId = idSchema.safeParse(params.item?.trim()).data ?? null;
 
-  const [workloadRaw, admin, drawerDetail] = await Promise.all([
+  const [workloadRaw, drawerDetail] = await Promise.all([
     getTeamWorkload(actor, {
       period,
       month: validMonth,
@@ -134,7 +132,6 @@ export default async function WorkloadPage({ searchParams }: { searchParams: Pro
       statusScope,
       onlyOverloaded: false,
     }),
-    canAdministerWorkspace(actor),
     requestedDrawerProject && requestedItemId
       ? loadItemDetailPayload(actor, requestedDrawerProject, requestedItemId).catch((error) => {
           if (
@@ -207,33 +204,8 @@ export default async function WorkloadPage({ searchParams }: { searchParams: Pro
       : [];
 
   return (
-    <div className="ws-page bg-card">
-      <AppTopBar
-        title="团队项目管理"
-        actions={
-          <>
-            <Link href="/my-tasks" className="ws-btn">
-              我的工作台
-            </Link>
-            <Link href="/projects" className="ws-btn">
-              我的项目
-            </Link>
-            <Link href="/workload" className="ws-btn ws-btn-primary" aria-current="page">
-              团队人力
-            </Link>
-            {admin && (
-              <Link href="/admin" className="ws-btn">
-                工作区管理
-              </Link>
-            )}
-            <form action={signOut}>
-              <button type="submit" className="ws-btn">
-                退出登录
-              </button>
-            </form>
-          </>
-        }
-      />
+    <WorkspaceFrame actor={actor}>
+      <AppTopBar title="团队项目管理" />
       <main className="wl-container">
         <Suspense fallback={null}>
           <WorkloadDashboard
@@ -264,6 +236,6 @@ export default async function WorkloadPage({ searchParams }: { searchParams: Pro
           />
         </Suspense>
       </main>
-    </div>
+    </WorkspaceFrame>
   );
 }

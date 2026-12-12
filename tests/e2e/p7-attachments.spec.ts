@@ -121,7 +121,7 @@ test.describe.serial('P7A: 工作项附件上传、粘贴截图、灯箱预览�
     await page.getByRole('link', { name: itemTitle, exact: true }).click();
     await page.waitForURL(new RegExp(`item=${itemId}`));
 
-    const drawer = page.locator('section.item-drawer-panel[role="dialog"]');
+    const drawer = page.getByRole('region', { name: '工作项详情' });
     await expect(drawer).toBeVisible();
     await drawer.getByRole('tab', { name: /^详情描述/ }).click();
 

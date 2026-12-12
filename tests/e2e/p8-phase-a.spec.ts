@@ -314,7 +314,7 @@ test.describe.serial('P8 Phase A E2E: required fields, 8-color tags, board/table
 
     // Full detail form blocks saving historical item until required fields are filled
     await historicalRow.getByRole('link', { name: '历史未填项', exact: true }).click();
-    const drawer = page.getByRole('dialog');
+    const drawer = page.getByRole('region', { name: '工作项详情' });
     await expect(drawer).toBeVisible();
     await drawer.getByRole('button', { name: '保存工作项', exact: true }).click();
     await expect(drawer.getByRole('alert')).toContainText('请填写必填字段：负责人、所属领域');

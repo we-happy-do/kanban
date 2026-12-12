@@ -76,7 +76,17 @@ async function captureSingleRoute(
     await page.waitForFunction(() => document.title.trim().length > 0, { timeout: READY_TIMEOUT_MS });
     await waitForLayoutSettled(page);
 
-    const overflowPx = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth));
+    const overflowPx = await page.evaluate(() => {
+      const pageOverflow = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
+      let inputClipPx = 0;
+      for (const input of document.querySelectorAll<HTMLInputElement>(
+        'table.work-table input[type="text"], table.work-table input[type="number"]',
+      )) {
+        if (!input.value || input.offsetParent === null) continue;
+        inputClipPx = Math.max(inputClipPx, Math.max(0, input.scrollWidth - input.clientWidth - 1));
+      }
+      return Math.max(pageOverflow, inputClipPx);
+    });
 
     const scanA11y = async () => {
       await page.waitForFunction(() => document.title.trim().length > 0, { timeout: READY_TIMEOUT_MS });
@@ -196,7 +206,7 @@ export async function captureVisualEvidence(
         authenticated: true,
         waitForReady: async (page) => {
           await page
-            .locator('section.item-drawer-panel[role="dialog"]')
+            .getByRole('region', { name: '工作项详情' })
             .waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
           await page
             .locator('section.item-drawer-panel .item-detail-grid')
@@ -240,7 +250,9 @@ export async function captureVisualEvidence(
         authenticated: true,
         waitForReady: async (page) => {
           await page.locator('.ws-page').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
-          await page.locator('.mt-title').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+          await page
+            .getByRole('heading', { level: 1, name: '我的工作台' })
+            .waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
         },
       },
       {
@@ -297,7 +309,7 @@ export async function captureVisualEvidence(
         label: '工作区管理',
         authenticated: true,
         waitForReady: async (page) => {
-          await page.locator('.mgmt-stack').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
+          await page.locator('.mgmt-browser').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
         },
       },
       {

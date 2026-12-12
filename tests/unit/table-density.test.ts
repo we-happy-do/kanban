@@ -11,18 +11,18 @@ import {
 } from '@/ui/table/table-density';
 
 describe('table-density helpers', () => {
-  it('defaults to comfortable and parses valid densities', () => {
-    expect(DEFAULT_TABLE_DENSITY).toBe('comfortable');
+  it('defaults to compact and parses valid densities', () => {
+    expect(DEFAULT_TABLE_DENSITY).toBe('compact');
     expect(TABLE_DENSITY_OPTIONS.map((o) => o.value)).toEqual(['compact', 'comfortable', 'spacious']);
     expect(parseTableDensity('compact')).toBe('compact');
     expect(parseTableDensity('comfortable')).toBe('comfortable');
     expect(parseTableDensity('spacious')).toBe('spacious');
-    expect(parseTableDensity('invalid')).toBe('comfortable');
-    expect(parseTableDensity(null)).toBe('comfortable');
-    expect(parseTableDensity(undefined)).toBe('comfortable');
+    expect(parseTableDensity('invalid')).toBe('compact');
+    expect(parseTableDensity(null)).toBe('compact');
+    expect(parseTableDensity(undefined)).toBe('compact');
   });
 
-  it('handles storage reads/writes, throwing storage, and throwing localStorage getter safely', () => {
+  it('prefers stored density over compact default and handles storage errors safely', () => {
     const map = new Map<string, string>();
     const storage = {
       getItem: (k: string) => map.get(k) ?? null,
@@ -30,6 +30,9 @@ describe('table-density helpers', () => {
         map.set(k, v);
       },
     };
+    expect(readStoredTableDensity(storage)).toBe('compact');
+    writeStoredTableDensity('comfortable', storage);
+    expect(map.get(TABLE_DENSITY_STORAGE_KEY)).toBe('comfortable');
     expect(readStoredTableDensity(storage)).toBe('comfortable');
     writeStoredTableDensity('spacious', storage);
     expect(map.get(TABLE_DENSITY_STORAGE_KEY)).toBe('spacious');
@@ -43,9 +46,9 @@ describe('table-density helpers', () => {
         throw new Error('denied');
       },
     };
-    expect(readStoredTableDensity(throwing)).toBe('comfortable');
+    expect(readStoredTableDensity(throwing)).toBe('compact');
     expect(() => writeStoredTableDensity('compact', throwing)).not.toThrow();
-    expect(readStoredTableDensity(null)).toBe('comfortable');
+    expect(readStoredTableDensity(null)).toBe('compact');
 
     const throwingHost = {};
     Object.defineProperty(throwingHost, 'localStorage', {

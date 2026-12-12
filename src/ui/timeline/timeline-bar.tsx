@@ -15,6 +15,18 @@ import { resolveStatusColor } from '@/ui/workspace/status-colors';
 
 type DragMode = 'move' | 'resize-start' | 'resize-end';
 type ScheduleDates = { startDate: string | null; dueDate: string | null };
+const MS_PER_DAY = 86_400_000;
+
+function computeOverdueDays(
+  dueDate: string | null,
+  todayIso: string,
+  statusCategory: TimelineItem['statusCategory'],
+): number {
+  if (statusCategory === 'completed' || !dueDate || dueDate >= todayIso) return 0;
+  const [dy, dm, dd] = dueDate.split('-').map(Number);
+  const [ty, tm, td] = todayIso.split('-').map(Number);
+  return Math.max(0, Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(dy, dm - 1, dd)) / MS_PER_DAY));
+}
 
 type Props = {
   projectCode: string;
@@ -76,6 +88,9 @@ export function TimelineBar({
   const showResizeHandles = canDrag && rect.width >= 16;
   const resizeHandleWidthClass = rect.width < 24 ? 'w-1' : 'w-1.5';
   const statusColor = resolveStatusColor(item.statusColor, item.statusCategory);
+  const overdueDays = isEnvelope ? 0 : computeOverdueDays(item.dueDate, viewport.todayIso, item.statusCategory);
+  const isOverdue = overdueDays > 0;
+  const barColor = isOverdue ? 'rose' : statusColor;
 
   const [dragTooltip, setDragTooltip] = useState<DragTooltip | null>(null);
   const cleanupDragRef = useRef<(() => void) | null>(null);
@@ -180,16 +195,17 @@ export function TimelineBar({
   }
 
   const codeLabel = `${projectCode}-${item.number}`;
+  const overdueSuffix = isOverdue ? ` · 已逾期 ${overdueDays} 天` : '';
   const blockedSuffix = item.blockedByCount > 0 ? ` · 被 ${item.blockedByCount} 个前置项阻塞` : '';
   const rangeText = `${bar.startDate} ~ ${bar.endDate}`;
   const singleDragHint = readOnly ? '' : '，拖动左右手柄可补齐区间';
   const barTitle = isEnvelope
     ? `${codeLabel} ${item.title}（父项未单独排期，按子任务日期自动包络：${rangeText}）`
     : bar.kind === 'single_start'
-      ? `${codeLabel} ${item.title}（仅计划开始 ${bar.startDate}${singleDragHint}${blockedSuffix}）`
+      ? `${codeLabel} ${item.title}（仅计划开始 ${bar.startDate}${singleDragHint}${overdueSuffix}${blockedSuffix}）`
       : bar.kind === 'single_due'
-        ? `${codeLabel} ${item.title}（仅截止日期 ${bar.endDate}${singleDragHint}${blockedSuffix}）`
-        : `${codeLabel} ${item.title}（${rangeText}${blockedSuffix}）`;
+        ? `${codeLabel} ${item.title}（仅截止日期 ${bar.endDate}${singleDragHint}${overdueSuffix}${blockedSuffix}）`
+        : `${codeLabel} ${item.title}（${rangeText}${overdueSuffix}${blockedSuffix}）`;
 
   if (isEnvelope) {
     const top = rowTop + Math.round((rowHeight - 16) / 2);
@@ -233,14 +249,15 @@ export function TimelineBar({
 
   const barHeight = 26;
   const top = rowTop + Math.round((rowHeight - barHeight) / 2);
-  const showMeta = rect.width >= 200 && (item.assigneeName || item.estimateDays !== null);
+  const showMeta = rect.width >= (isOverdue ? 260 : 200) && (item.assigneeName || item.estimateDays !== null);
 
   return (
     <>
       <div
         data-timeline-bar={item.id}
         data-bar-kind={bar.kind}
-        data-status-color={statusColor}
+        data-status-color={barColor}
+        data-overdue={isOverdue ? 'true' : undefined}
         aria-busy={isPending || undefined}
         style={{ left: rect.left, width: rect.width, top, height: barHeight }}
         onMouseEnter={() => onHoverItem(item.id)}
@@ -249,7 +266,7 @@ export function TimelineBar({
           'group/bar absolute z-[15] flex items-center bg-[var(--ws-status-bg)] text-[var(--ws-status-fg)] shadow-xs select-none transition-[box-shadow,opacity]',
           isSingle
             ? 'rounded-full border-[1.5px] border-dashed border-[var(--ws-status-dot)]'
-            : 'rounded-[5px] border border-[var(--ws-status-border)]',
+            : 'rounded-[5px] border border-[var(--ws-status-border)] border-l-[3px] border-l-[var(--ws-status-dot)]',
           isPending && 'opacity-65',
           isHovered && 'ring-1 ring-primary',
           isHighlighted && 'ring-2 ring-[var(--ws-primary)] ring-offset-1',
@@ -283,6 +300,11 @@ export function TimelineBar({
           <span className="flex min-w-0 items-center gap-1 overflow-hidden">
             {item.blockedByCount > 0 && (
               <AlertTriangle size={12} strokeWidth={2} aria-hidden="true" className="shrink-0 text-warning" />
+            )}
+            {isOverdue && rect.width >= 52 && (
+              <span className="shrink-0 text-[10px] font-semibold tabular-nums">
+                {rect.width >= 110 ? `逾期 ${overdueDays} 天` : '逾期'}
+              </span>
             )}
             <span className="truncate">
               {rect.width >= 88

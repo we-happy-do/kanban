@@ -8,6 +8,7 @@ import type { ProjectMember } from '@/server/projects/access';
 import type { Id, ItemType, Priority } from '@/shared/contracts';
 import type { TableRow } from '@/shared/view-config';
 import type { BuiltinRequiredFieldKey, CustomFieldDef, Status } from '@/shared/work-item-types';
+import { columnLabels } from './config';
 import { allowedStatusOptions } from '@/shared/workflow-helpers';
 import { DatePicker } from '@/ui/date/date-picker';
 import { ItemTypeSelect } from '@/ui/workspace/item-type-select';
@@ -16,7 +17,6 @@ import { PrioritySelect } from '@/ui/workspace/priority-select';
 import { StatusSelect } from '@/ui/workspace/status-select';
 
 type FieldChoice = 'type' | 'status' | 'assignee' | 'priority' | 'startDate' | 'dueDate' | 'estimateDays' | `cf:${Id}`;
-
 export type BulkEditFieldChoice = FieldChoice;
 
 type Props = {
@@ -161,7 +161,7 @@ export function BulkEditDialog({
       operation = { kind: 'priority', priority };
     } else if (field === 'startDate') {
       if ((isDateRequired || !clearValue) && !dateValue) {
-        setError(isDateRequired ? '计划开始日期为必填字段，请选择日期。' : '请选择计划开始日期，或勾选清空日期。');
+        setError(isDateRequired ? '开始日期为必填字段，请选择日期。' : '请选择开始日期，或勾选清空日期。');
         return;
       }
       operation = { kind: 'startDate', startDate: !isDateRequired && clearValue ? null : dateValue };
@@ -289,8 +289,8 @@ export function BulkEditDialog({
                   <option value="assignee">负责人</option>
                   <option value="priority">优先级</option>
                   <option value="type">类型</option>
-                  <option value="startDate">计划开始日期</option>
-                  <option value="dueDate">截止日期</option>
+                  <option value="startDate">{columnLabels.startDate}</option>
+                  <option value="dueDate">{columnLabels.dueDate}</option>
                   <option value="estimateDays">预估人天</option>
                 </optgroup>
                 {enabledCustomFields.length > 0 && (
@@ -386,7 +386,7 @@ export function BulkEditDialog({
                   <DatePicker
                     value={dateValue}
                     onChange={setDateValue}
-                    ariaLabel={field === 'startDate' ? '批量计划开始日期' : '批量截止日期'}
+                    ariaLabel={field === 'startDate' ? '批量开始日期' : '批量截止日期'}
                     placeholder="选择日期"
                     required={isDateRequired}
                     disabled={pending}

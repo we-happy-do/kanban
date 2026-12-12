@@ -438,6 +438,11 @@
   min-width: 0;
 }
 
+.wl-chart-card {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .wl-chart-card .wl-chart-body {
   padding: 12px 16px 16px;
 }
@@ -676,12 +681,24 @@
   gap: 16px;
 }
 
+.wl-donut-card {
+  min-width: 0;
+  max-width: 100%;
+  container-type: inline-size;
+}
+
 .wl-donut-body {
   padding: 14px 16px 18px;
   display: grid;
   grid-template-columns: 160px minmax(0, 1fr);
   gap: 12px;
   align-items: center;
+}
+
+@container (max-width: 390px) {
+  .wl-donut-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .wl-donut-chart-wrap {

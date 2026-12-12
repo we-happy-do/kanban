@@ -94,9 +94,12 @@ export const myTasksQueryParsers = {
   category: parseAsStringEnum<MyTasksCategory>(['open', 'unstarted', 'started', 'completed']).withDefault('open'),
   overdue: parseAsFlag.withDefault(false),
   q: parseAsString.withDefault(''),
-  order: parseAsStringEnum<MyTasksOrder>(['project', 'dueDate']).withDefault('project'),
+  order: parseAsStringEnum<MyTasksOrder>(['project', 'dueDate']),
+  due: parseAsString.withDefault(''),
   item: parseAsString,
   drawerProject: parseAsString,
+  createProject: parseAsString,
+  createScope: parseAsString,
 };
 
 export const serializeStatsQuery = createSerializer(statsQueryParsers);

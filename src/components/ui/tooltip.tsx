@@ -12,7 +12,10 @@ export const Tooltip = TooltipPrimitive.Root;
 export const TooltipTrigger = TooltipPrimitive.Trigger;
 
 export type TooltipContentProps = TooltipPrimitive.Popup.Props &
-  Pick<TooltipPrimitive.Positioner.Props, 'side' | 'sideOffset' | 'align' | 'alignOffset' | 'collisionPadding'> & {
+  Pick<
+    TooltipPrimitive.Positioner.Props,
+    'side' | 'sideOffset' | 'align' | 'alignOffset' | 'collisionPadding' | 'positionMethod'
+  > & {
     positionerClassName?: string;
   };
 
@@ -24,6 +27,7 @@ export function TooltipContent({
   align = 'center',
   alignOffset = 0,
   collisionPadding = 8,
+  positionMethod = 'fixed',
   ...props
 }: TooltipContentProps) {
   return (
@@ -34,6 +38,7 @@ export function TooltipContent({
         align={align}
         alignOffset={alignOffset}
         collisionPadding={collisionPadding}
+        positionMethod={positionMethod}
         className={cn('z-[80] outline-none', positionerClassName)}
       >
         <TooltipPrimitive.Popup

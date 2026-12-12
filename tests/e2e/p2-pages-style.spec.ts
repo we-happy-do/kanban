@@ -1,4 +1,4 @@
-import { wideDesktop } from './evidence-routes';
+import { desktopViewports, wideDesktop } from './evidence-routes';
 import { expect, test, type Page } from '@playwright/test';
 import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
@@ -72,13 +72,13 @@ test.describe.serial('P2 app pages style unification (Task 1: auth & projects)',
     }
   });
 
-  test('根路径按登录状态进入登录页或项目列表', async ({ page }) => {
+  test('根路径按登录状态进入登录页或工作台', async ({ page }) => {
     await page.goto(web!.url);
     await expect(page).toHaveURL(`${web!.url}/login`);
     await page.context().addCookies([{ name: SESSION_COOKIE, value: memberSecret, url: web!.url }]);
     await page.goto(web!.url);
-    await expect(page).toHaveURL(`${web!.url}/projects`);
-    await expect(page.locator('.projects-grid')).toBeVisible();
+    await expect(page).toHaveURL(new URL('/my-tasks', page.url()).href);
+    await expect(page.getByRole('heading', { name: '我的工作台' })).toBeVisible();
   });
 
   test('/login renders styled auth card, toggles password visibility, shows alert on error, and fits 1920px viewport', async ({
@@ -87,6 +87,7 @@ test.describe.serial('P2 app pages style unification (Task 1: auth & projects)',
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`${web!.url}/login`);
 
+    await expect(page.getByRole('navigation', { name: '工作区导航' })).toHaveCount(0);
     await expect(page.locator('.ws-page')).toBeVisible();
     const authCard = page.locator('.app-auth-card');
     await expect(authCard).toBeVisible();
@@ -127,6 +128,7 @@ test.describe.serial('P2 app pages style unification (Task 1: auth & projects)',
     await page.getByRole('button', { name: '登录', exact: true }).click();
 
     await expect(page).toHaveURL(`${web!.url}/change-password`);
+    await expect(page.getByRole('navigation', { name: '工作区导航' })).toHaveCount(0);
     await expect(page.locator('.ws-page')).toBeVisible();
     await expect(page.locator('.app-auth-card')).toBeVisible();
     await expect(page.getByLabel('新密码')).toBeVisible();
@@ -150,7 +152,9 @@ test.describe.serial('P2 app pages style unification (Task 1: auth & projects)',
       await expect(adminPage.locator('.ws-page')).toBeVisible();
       await expect(adminPage.locator('.app-topbar')).toBeVisible();
       await expect(adminPage.getByRole('link', { name: '工作区管理', exact: true })).toBeVisible();
+      await adminPage.getByRole('button', { name: '账户菜单' }).click();
       await expect(adminPage.getByRole('button', { name: '退出登录', exact: true })).toBeVisible();
+      await adminPage.keyboard.press('Escape');
 
       const grid = adminPage.locator('.projects-grid');
       await expect(grid).toBeVisible();
@@ -279,6 +283,13 @@ test.describe.serial('P2 app pages style unification (Task 2: work item detail)'
       await expect(page.locator('.ws-page')).toBeVisible();
       await expect(page.locator('.app-subbar')).toBeVisible();
       await expect(page.locator('.item-detail-grid')).toBeVisible();
+      const rail = page.getByRole('navigation', { name: '工作区导航' });
+      await expect(rail).toBeInViewport();
+      const railBox = await rail.boundingBox();
+      const gridBox = await page.locator('.item-detail-grid').boundingBox();
+      expect(railBox).not.toBeNull();
+      expect(gridBox).not.toBeNull();
+      expect(railBox!.x + railBox!.width).toBeLessThanOrEqual(gridBox!.x);
       await expect(page.locator('.ws-status-pill')).toBeVisible();
       await expect(page.getByRole('heading', { level: 1 })).toContainText('DET-1 · 初始工作项标题');
       await expect(page.locator('form form')).toHaveCount(0);
@@ -604,6 +615,7 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
   let clean: (() => Promise<void>) | undefined;
   let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
   let adminSecret = '';
+  let memberSecret = '';
   let projectId = '';
 
   test.beforeAll(async () => {
@@ -615,7 +627,7 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       };
       adminSecret = (await login('p2_mgmt_root', password)).secret;
       const member = await createAccount(root, { login: 'p2_mgmt_member', displayName: '项目成员甲' });
-      await changePassword((await login('p2_mgmt_member', member.credential)).secret, password);
+      memberSecret = (await changePassword((await login('p2_mgmt_member', member.credential)).secret, password)).secret;
 
       const project = await createProject(root, { code: 'CFG', name: '设置与管理项目', adminUserId: root.userId });
       projectId = project.id;
@@ -634,6 +646,73 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       await web?.close();
     } finally {
       await clean?.();
+    }
+  });
+
+  test('设置分区与全局导航互不遮挡', async ({ browser }) => {
+    for (const viewport of desktopViewports) {
+      const ctx = await browser.newContext({ viewport });
+      try {
+        await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+        const page = await ctx.newPage();
+
+        await page.goto(`${web!.url}/projects/${projectId}/settings`);
+        const rail = page.getByRole('navigation', { name: '工作区导航' });
+        const settings = page.getByRole('navigation', { name: '项目设置分组导航' });
+        await expect(settings.getByText('自定义字段')).toBeInViewport();
+        await expect(rail).toBeInViewport();
+        await expect(page.locator('form form')).toHaveCount(0);
+        await expectNoPageOverflow(page);
+
+        const railBox = await rail.boundingBox();
+        const settingsBox = await settings.boundingBox();
+        const contentPane = page.locator('[data-settings-scroll-container="true"]');
+        const contentBox = await contentPane.boundingBox();
+        expect(railBox).not.toBeNull();
+        expect(settingsBox).not.toBeNull();
+        expect(contentBox).not.toBeNull();
+        expect(railBox!.x + railBox!.width).toBeLessThanOrEqual(settingsBox!.x);
+        expect(settingsBox!.x + settingsBox!.width).toBeLessThanOrEqual(contentBox!.x);
+
+        await settings.getByRole('button', { name: '自定义字段' }).click();
+        await expect(page.locator('#project-custom-fields')).toBeInViewport();
+        await expect(settings.getByText('自定义字段')).toBeInViewport();
+        await expect(rail).toBeInViewport();
+        const scrollState = await contentPane.evaluate((el) => ({
+          contentScrollTop: el.scrollTop,
+          windowScrollY: window.scrollY,
+        }));
+        expect(scrollState.contentScrollTop).toBeGreaterThan(0);
+        expect(scrollState.windowScrollY).toBe(0);
+
+        await settings.getByRole('link', { name: '只读 API 令牌' }).click();
+        await expect(page).toHaveURL(`${web!.url}/projects/${projectId}/settings/tokens`);
+        await expect(rail).toBeInViewport();
+        await expect(page.locator('form form')).toHaveCount(0);
+        await expectNoPageOverflow(page);
+
+        await page
+          .locator('.app-subbar')
+          .getByRole('link', { name: /返回项目设置/ })
+          .click();
+        await expect(page).toHaveURL(`${web!.url}/projects/${projectId}/settings`);
+        await expect(settings.getByText('自定义字段')).toBeInViewport();
+        await expect(rail).toBeInViewport();
+      } finally {
+        await ctx.close();
+      }
+    }
+
+    const memberCtx = await browser.newContext({ viewport: desktopViewports[0] });
+    try {
+      await memberCtx.addCookies([{ name: SESSION_COOKIE, value: memberSecret, url: web!.url }]);
+      const memberPage = await memberCtx.newPage();
+      const settingsRes = await memberPage.goto(`${web!.url}/projects/${projectId}/settings`);
+      expect(settingsRes?.status()).toBe(404);
+      const tokensRes = await memberPage.goto(`${web!.url}/projects/${projectId}/settings/tokens`);
+      expect(tokensRes?.status()).toBe(404);
+    } finally {
+      await memberCtx.close();
     }
   });
 
@@ -762,7 +841,7 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
     }
   });
 
-  test('/admin renders topbar, 2 cards, temporary credential in .app-secret-box, and fits 1920px', async ({
+  test('/admin separates accounts and projects tabs, filters rows, isolates credential display, restores focus, and fits 1920px', async ({
     browser,
   }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -775,23 +854,80 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       await expect(page.locator('.app-topbar')).toBeVisible();
       await expect(page.getByRole('heading', { level: 1, name: '工作区管理' })).toBeVisible();
 
-      const cards = page.locator('.app-card');
-      await expect(cards).toHaveCount(2);
-      await expect(cards.nth(0).getByRole('heading', { name: '账户', exact: true })).toBeVisible();
-      await expect(cards.nth(1).getByRole('heading', { name: '项目', exact: true })).toBeVisible();
+      const accountsTab = page.getByRole('tab', { name: /^账户/ });
+      const projectsTab = page.getByRole('tab', { name: /^项目/ });
+      await expect(accountsTab).toHaveAttribute('aria-selected', 'true');
+      await expect(projectsTab).toHaveAttribute('aria-selected', 'false');
 
-      await cards.nth(0).getByLabel('新账户登录名').fill('p2_mgmt_new');
-      await cards.nth(0).getByLabel('展示名', { exact: true }).fill('新加入成员');
-      await cards.nth(0).getByRole('button', { name: '发放临时凭据', exact: true }).click();
+      // Open create-account modal and issue temporary credential in .app-secret-box
+      const createAccountBtn = page.getByRole('button', { name: '新建账户' });
+      await createAccountBtn.click();
+      const createAccountDialog = page.getByRole('dialog', { name: '新建账户' });
+      await expect(createAccountDialog).toBeVisible();
+      await createAccountDialog.getByLabel('新账户登录名').fill('p2_mgmt_new');
+      await createAccountDialog.getByLabel('展示名', { exact: true }).fill('新加入成员');
+      await createAccountDialog.getByRole('button', { name: '发放临时凭据', exact: true }).click();
 
-      const credBox = page.locator('.app-secret-box');
+      const credBox = createAccountDialog.locator('.app-secret-box');
       await expect(credBox).toBeVisible();
       const credCode = credBox.getByTestId('temporary-credential');
       await expect(credCode).toBeVisible();
       await expect(credCode).not.toBeEmpty();
 
+      await createAccountDialog.getByRole('button', { name: '关闭弹窗' }).click();
+      await expect(createAccountDialog).toBeHidden();
+      await expect(createAccountBtn).toBeFocused();
+
+      // Search account by login, open management drawer, reset credential, and confirm closing destroys stale credential
+      const accountSearch = page.getByRole('searchbox', { name: '搜索账户' });
+      await accountSearch.fill('p2_mgmt_new');
+      const newMemberTrigger = page.getByRole('button', { name: '管理 新加入成员' });
+      await expect(newMemberTrigger).toBeVisible();
+      await newMemberTrigger.click();
+
+      const memberDrawer = page.getByRole('dialog', { name: /新加入成员/ });
+      await expect(memberDrawer).toBeVisible();
+      await expect(memberDrawer.getByTestId('temporary-credential')).toHaveCount(0);
+      await memberDrawer.getByRole('button', { name: '重置临时凭据' }).click();
+      await page.getByRole('dialog', { name: '确认重置临时凭据' }).getByRole('button', { name: '确认重置' }).click();
+      await expect(memberDrawer.getByTestId('temporary-credential')).toBeVisible();
+      await memberDrawer.getByRole('button', { name: '关闭抽屉' }).click();
+      await expect(memberDrawer).toBeHidden();
+      await expect(newMemberTrigger).toBeFocused();
+
+      // Switch to another account and reopen original account -> stale credential display is gone
+      await accountSearch.fill('p2_mgmt_member');
+      await page.getByRole('button', { name: '管理 项目成员甲' }).click();
+      const secondDrawer = page.getByRole('dialog', { name: /项目成员甲/ });
+      await expect(secondDrawer).toBeVisible();
+      await expect(secondDrawer.getByTestId('temporary-credential')).toHaveCount(0);
+      await secondDrawer.getByRole('button', { name: '关闭抽屉' }).click();
+
+      await accountSearch.fill('p2_mgmt_new');
+      await newMemberTrigger.click();
+      await expect(memberDrawer.getByTestId('temporary-credential')).toHaveCount(0);
+      await memberDrawer.getByRole('button', { name: '关闭抽屉' }).click();
+
+      // Switch to projects tab and verify search by project name/code/state and project drawer
+      await projectsTab.click();
+      await expect(projectsTab).toHaveAttribute('aria-selected', 'true');
+      const projectSearch = page.getByRole('searchbox', { name: '搜索项目' });
+      await projectSearch.fill('活跃');
+      const cfgTrigger = page.getByRole('button', { name: '管理 设置与管理项目' });
+      await expect(cfgTrigger).toBeVisible();
+      await cfgTrigger.click();
+      const cfgDrawer = page.getByRole('dialog', { name: /设置与管理项目/ });
+      await expect(cfgDrawer).toBeVisible();
+      await cfgDrawer.getByRole('button', { name: '关闭抽屉' }).click();
+      await expect(cfgDrawer).toBeHidden();
+      await expect(cfgTrigger).toBeFocused();
+
       await page.setViewportSize(wideDesktop);
       await expectNoPageOverflow(page);
+      const rail = page.getByRole('navigation', { name: '工作区导航' });
+      await expect(rail.getByRole('link', { name: '工作区管理' })).toHaveAttribute('aria-current', 'page');
+      await rail.getByRole('link', { name: '项目库' }).click();
+      await expect(page).toHaveURL(`${web!.url}/projects`);
     } finally {
       await ctx.close();
     }

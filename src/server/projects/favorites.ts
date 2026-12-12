@@ -5,6 +5,8 @@ import { type ProjectDbRow, type ProjectRef, mapProjectRow, projectColumnsWithAl
 export type ProjectCardSummary = ProjectRef & {
   isFavorite: boolean;
   openItemCount: number;
+  totalItemCount: number;
+  completedItemCount: number;
   activeIterationName: string | null;
   memberCount: number;
   canAdmin: boolean;
@@ -13,6 +15,8 @@ export type ProjectCardSummary = ProjectRef & {
 type ProjectCardRow = ProjectDbRow & {
   isFavorite: boolean;
   openItemCount: number;
+  totalItemCount: number;
+  completedItemCount: number;
   activeIterationName: string | null;
   memberCount: number;
   canAdmin: boolean;
@@ -25,7 +29,9 @@ export async function listProjectCards(actor: Actor): Promise<ProjectCardSummary
     `select
        ${projectColumnsWithAlias('p')},
        (f.project_id is not null) as "isFavorite",
-       coalesce(open_items.cnt, 0)::int as "openItemCount",
+       coalesce(work_item_counts.open_cnt, 0)::int as "openItemCount",
+       coalesce(work_item_counts.total_cnt, 0)::int as "totalItemCount",
+       coalesce(work_item_counts.completed_cnt, 0)::int as "completedItemCount",
        active_iter.name as "activeIterationName",
        coalesce(members.cnt, 0)::int as "memberCount",
        (m.role = 'admin') as "canAdmin"
@@ -34,11 +40,14 @@ export async function listProjectCards(actor: Actor): Promise<ProjectCardSummary
      join accounts a on a.id = m.user_id
      left join project_favorites f on f.project_id = p.id and f.user_id = $1
      left join lateral (
-       select count(*)::int as cnt
+       select
+         count(*)::int as total_cnt,
+         count(*) filter (where s.category = 'completed')::int as completed_cnt,
+         count(*) filter (where s.category <> 'completed')::int as open_cnt
        from work_items w
        join statuses s on s.project_id = w.project_id and s.id = w.status_id
-       where w.project_id = p.id and w.archived_at is null and s.category <> 'completed'
-     ) open_items on true
+       where w.project_id = p.id and w.archived_at is null
+     ) work_item_counts on true
      left join lateral (
        select i.name
        from iterations i
@@ -64,6 +73,8 @@ export async function listProjectCards(actor: Actor): Promise<ProjectCardSummary
     ...mapProjectRow(row),
     isFavorite: row.isFavorite,
     openItemCount: row.openItemCount,
+    totalItemCount: row.totalItemCount,
+    completedItemCount: row.completedItemCount,
     activeIterationName: row.activeIterationName,
     memberCount: row.memberCount,
     canAdmin: row.canAdmin,

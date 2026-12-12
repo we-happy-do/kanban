@@ -1,3 +1,5 @@
+import { BUILTIN_SCHEDULE_LABELS } from '@/shared/work-item-types';
+
 export const columnLabels = {
   number: '编号',
   title: '标题',
@@ -5,8 +7,8 @@ export const columnLabels = {
   assignee: '负责人',
   type: '类型',
   priority: '优先级',
-  startDate: '计划开始',
-  dueDate: '截止日期',
+  startDate: BUILTIN_SCHEDULE_LABELS.startDate,
+  dueDate: BUILTIN_SCHEDULE_LABELS.dueDate,
   estimateDays: '预估人天',
 } as const;
 

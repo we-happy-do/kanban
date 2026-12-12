@@ -35,7 +35,7 @@ export function SelectTrigger({ className, children, ...props }: SelectPrimitive
 export type SelectContentProps = SelectPrimitive.Popup.Props &
   Pick<
     SelectPrimitive.Positioner.Props,
-    'side' | 'sideOffset' | 'align' | 'alignOffset' | 'collisionPadding' | 'alignItemWithTrigger'
+    'side' | 'sideOffset' | 'align' | 'alignOffset' | 'collisionPadding' | 'alignItemWithTrigger' | 'positionMethod'
   > & {
     positionerClassName?: string;
   };
@@ -49,6 +49,7 @@ export function SelectContent({
   alignOffset = 0,
   collisionPadding = 12,
   alignItemWithTrigger = false,
+  positionMethod = 'fixed',
   children,
   ...props
 }: SelectContentProps) {
@@ -61,6 +62,7 @@ export function SelectContent({
         alignOffset={alignOffset}
         collisionPadding={collisionPadding}
         alignItemWithTrigger={alignItemWithTrigger}
+        positionMethod={positionMethod}
         className={cn('z-[70] outline-none', positionerClassName)}
       >
         <SelectPrimitive.Popup

@@ -3,7 +3,6 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { changePassword, login, logout, SESSION_COOKIE, sessionCookieOptions } from '@/server/accounts/auth';
-import { canAdministerWorkspace } from '@/server/accounts/admin';
 import { DomainError } from '@/shared/contracts';
 import { requireSameOrigin, sessionCookie } from './session';
 
@@ -13,8 +12,7 @@ type Session = Awaited<ReturnType<typeof login>>;
 async function applySession(session: Session): Promise<never> {
   (await cookies()).set(SESSION_COOKIE, session.secret, { ...sessionCookieOptions(), expires: session.expires });
   if (session.mustChangePassword) redirect('/change-password');
-  const admin = await canAdministerWorkspace({ kind: 'user', userId: session.userId });
-  redirect(admin ? '/admin' : '/projects');
+  redirect('/my-tasks');
 }
 
 export async function signIn(_state: LoginState, form: FormData): Promise<LoginState> {

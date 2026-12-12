@@ -1,18 +1,18 @@
 'use client';
 
-import { ExternalLink, X } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQueryStates } from 'nuqs';
 import { startTransition, useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react';
 import type { ItemDetailDynamicPayload, ItemDetailSharedContext } from '@/actions/item-detail';
 import type { ItemDetailPayload } from '@/actions/project';
-import { Sheet, SheetContent } from '@/components/ui/sheet';
 import type { ErrorCode, Id } from '@/shared/contracts';
 import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import type { WorkItem } from '@/shared/work-item-types';
 import { typeLabels } from '@/ui/table/config';
 import { DRAWER_QUERY_OPTIONS, drawerQueryParsers } from '@/ui/workspace/query-parsers';
+import { useDetailNavigation } from './detail-navigation';
 import {
   fetchOrReuseItemDetail,
   getCachedItemDetail,
@@ -20,18 +20,35 @@ import {
   registerDetailPrefetchLoader,
 } from './detail-prefetch';
 import { ItemDetailEditor, type ArchiveItemAction, type SaveItemAction } from './item-detail-editor';
+import {
+  collectNeighborIds,
+  DetailPanelSurface,
+  INLINE_PANEL_SELECTOR,
+  OVERLAY_ESCAPE_SELECTOR,
+  queryDetailTrigger,
+  restoreInlineFocus,
+  type ItemDetailPlacement,
+} from './item-detail-panel-surface';
+
+export type { ItemDetailPlacement } from './item-detail-panel-surface';
 
 /**
- * Returns a callback that opens the slide-over ItemDetailDrawer via shallow URL update,
+ * Returns a callback that opens ItemDetailDrawer via shallow URL update,
  * avoiding a full Next.js App Router SSR round-trip.
  */
 export function useOpenItemDrawer() {
-  const [, setDrawerQuery] = useQueryStates(drawerQueryParsers, DRAWER_QUERY_OPTIONS);
+  const [drawerQuery, setDrawerQuery] = useQueryStates(drawerQueryParsers, DRAWER_QUERY_OPTIONS);
+  const { requestLeave } = useDetailNavigation();
+  const activeItemId = drawerQuery.item?.trim() || null;
+  const activeDrawerProject = drawerQuery.drawerProject?.trim() || null;
   const openItem = useCallback(
     (itemId: Id, drawerProject: Id | null = null) => {
-      void setDrawerQuery({ item: itemId, drawerProject }, DRAWER_QUERY_OPTIONS);
+      if (itemId === activeItemId && (drawerProject ?? null) === activeDrawerProject) return;
+      requestLeave(() => {
+        void setDrawerQuery({ item: itemId, drawerProject }, DRAWER_QUERY_OPTIONS);
+      });
     },
-    [setDrawerQuery],
+    [activeDrawerProject, activeItemId, requestLeave, setDrawerQuery],
   );
   const handleLinkClick = useCallback(
     (event: MouseEvent<HTMLAnchorElement>, itemId: Id, drawerProject: Id | null = null) => {
@@ -50,13 +67,15 @@ export function useOpenItemDrawer() {
     },
     [openItem],
   );
-  return { openItem, handleLinkClick };
+  return { activeItemId, openItem, handleLinkClick };
 }
 
 type Props = {
-  projectId: Id;
+  projectId: Id | null;
   initialItemId: Id | null;
   initialDetail: ItemDetailPayload | null;
+  placement?: ItemDetailPlacement;
+  className?: string;
   sharedContext?: ItemDetailSharedContext;
   itemTemplates?: ProjectItemTemplatesMap;
   loadDetailAction: (itemId: Id) => Promise<{ ok: true; data: ItemDetailPayload } | { ok: false; code: ErrorCode }>;
@@ -68,12 +87,15 @@ type Props = {
 };
 
 /**
- * Right-anchored slide-over work item detail drawer synchronized with the `?item=` URL param.
+ * Work item detail drawer synchronized with the `?item=` URL param.
+ * Supports modal slide-over (`overlay`, default) and non-modal side-by-side (`inline`) placement.
  */
 export function ItemDetailDrawer({
   projectId,
   initialItemId,
   initialDetail,
+  placement = 'overlay',
+  className,
   sharedContext,
   itemTemplates,
   loadDetailAction,
@@ -83,8 +105,35 @@ export function ItemDetailDrawer({
 }: Props) {
   const router = useRouter();
   const [drawerQuery, setDrawerQuery] = useQueryStates(drawerQueryParsers, DRAWER_QUERY_OPTIONS);
+  const { requestLeave } = useDetailNavigation();
 
-  const urlItemId = drawerQuery.item?.trim() || null;
+  const activeProjectId = projectId?.trim() || null;
+  const urlItemId = activeProjectId ? drawerQuery.item?.trim() || null : null;
+
+  const prevInlineItemIdRef = useRef<Id | null>(null);
+  const inlineTriggerRef = useRef<HTMLElement | null>(null);
+  const inlineNeighborsRef = useRef<Id[]>([]);
+
+  useEffect(() => {
+    if (placement !== 'inline') return;
+    const prevId = prevInlineItemIdRef.current;
+    if (urlItemId && urlItemId !== prevId) {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active !== document.body && !active.closest(INLINE_PANEL_SELECTOR)) {
+        inlineTriggerRef.current = active;
+      } else {
+        inlineTriggerRef.current = queryDetailTrigger(urlItemId);
+      }
+      inlineNeighborsRef.current = collectNeighborIds(urlItemId);
+    } else if (!urlItemId && prevId) {
+      const trigger = inlineTriggerRef.current;
+      const neighbors = inlineNeighborsRef.current;
+      inlineTriggerRef.current = null;
+      inlineNeighborsRef.current = [];
+      restoreInlineFocus(prevId, trigger, neighbors);
+    }
+    prevInlineItemIdRef.current = urlItemId;
+  }, [placement, urlItemId]);
 
   const resolveDetailLoader = useCallback(
     (id: Id) =>
@@ -96,24 +145,27 @@ export function ItemDetailDrawer({
     [sharedContext, loadDynamicDetailAction, loadDetailAction],
   );
 
-  useEffect(() => registerDetailPrefetchLoader(projectId, resolveDetailLoader), [projectId, resolveDetailLoader]);
+  useEffect(() => {
+    if (!activeProjectId) return;
+    return registerDetailPrefetchLoader(activeProjectId, resolveDetailLoader);
+  }, [activeProjectId, resolveDetailLoader]);
 
   const wrappedSaveAction = useCallback<SaveItemAction>(
     async (id, version, raw) => {
       const res = await saveAction(id, version, raw);
-      if (res.ok) invalidateItemDetailCache(projectId);
+      if (res.ok && activeProjectId) invalidateItemDetailCache(activeProjectId);
       return res;
     },
-    [projectId, saveAction],
+    [activeProjectId, saveAction],
   );
 
   const wrappedArchiveAction = useCallback<ArchiveItemAction>(
     async (id, version, restore, statusId) => {
       const res = await archiveAction(id, version, restore, statusId);
-      if (res.ok) invalidateItemDetailCache(projectId);
+      if (res.ok && activeProjectId) invalidateItemDetailCache(activeProjectId);
       return res;
     },
-    [projectId, archiveAction],
+    [activeProjectId, archiveAction],
   );
 
   // Once the user closes an SSR-hydrated drawer, ignore that SSR initialDetail on subsequent
@@ -123,26 +175,47 @@ export function ItemDetailDrawer({
   const effectiveInitialItemId = isInitialDismissed ? null : initialItemId;
   const effectiveInitialDetail = isInitialDismissed ? null : initialDetail;
 
-  const closeDrawer = useCallback(() => {
+  const performCloseDrawer = useCallback(() => {
     setDismissedInitialDetail(initialDetail);
-    invalidateItemDetailCache(projectId);
+    if (activeProjectId) invalidateItemDetailCache(activeProjectId);
     void setDrawerQuery({ item: null, drawerProject: null }, DRAWER_QUERY_OPTIONS);
     startTransition(() => {
       router.refresh();
     });
-  }, [initialDetail, projectId, router, setDrawerQuery]);
+  }, [initialDetail, activeProjectId, router, setDrawerQuery]);
 
-  if (!urlItemId) {
+  const closeDrawer = useCallback(() => {
+    requestLeave(performCloseDrawer);
+  }, [performCloseDrawer, requestLeave]);
+
+  useEffect(() => {
+    if (placement !== 'inline' || !urlItemId) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const hasActiveOverlay = Array.from(document.querySelectorAll(OVERLAY_ESCAPE_SELECTOR)).some(
+        (el) => !el.hasAttribute('data-closed'),
+      );
+      if (hasActiveOverlay) return;
+      event.preventDefault();
+      closeDrawer();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [placement, urlItemId, closeDrawer]);
+
+  if (!activeProjectId || !urlItemId) {
     return null;
   }
 
   return (
     <ItemDetailDrawerPanel
-      key={`${projectId}:${urlItemId}`}
-      projectId={projectId}
+      key={`${activeProjectId}:${urlItemId}`}
+      projectId={activeProjectId}
       itemId={urlItemId}
       initialItemId={effectiveInitialItemId}
       initialDetail={effectiveInitialDetail}
+      placement={placement}
+      className={className}
       sharedContext={sharedContext}
       itemTemplates={itemTemplates}
       loadDetailAction={loadDetailAction}
@@ -155,14 +228,13 @@ export function ItemDetailDrawer({
   );
 }
 
-type PanelProps = Props & {
+type PanelProps = Omit<Props, 'projectId'> & {
+  projectId: Id;
+  placement: ItemDetailPlacement;
   itemId: Id;
   resolveDetailLoader: (id: Id) => Promise<{ ok: true; data: ItemDetailPayload } | { ok: false; code: ErrorCode }>;
   onClose: () => void;
 };
-
-const DRAWER_CONTENT_CLASS =
-  'item-drawer-panel w-[min(1020px,92vw)] sm:max-w-none overflow-hidden rounded-l-xl bg-background max-[900px]:w-screen max-[900px]:overflow-y-auto max-[900px]:rounded-none max-[900px]:border-l-0';
 
 function resolveDrawerErrorMessage(code?: ErrorCode): string {
   if (code === 'not_found') return '工作项不存在或已被删除。';
@@ -175,6 +247,8 @@ function ItemDetailDrawerPanel({
   itemId,
   initialItemId,
   initialDetail,
+  placement,
+  className,
   itemTemplates,
   resolveDetailLoader,
   saveAction,
@@ -253,96 +327,68 @@ function ItemDetailDrawerPanel({
   if (!detail && !needsClientFetch) {
     if (!loadError) return null;
     return (
-      <Sheet
-        open
-        onOpenChange={(open) => {
-          if (!open) onClose();
-        }}
+      <DetailPanelSurface
+        placement={placement}
+        headingId={headingId}
+        className={className}
+        onClose={onClose}
+        headerLeft={
+          <span id={headingId} className="item-subbar-key">
+            加载失败
+          </span>
+        }
       >
-        <SheetContent
-          render={<section />}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby={headingId}
-          className={DRAWER_CONTENT_CLASS}
-        >
-          <header className="item-drawer-header">
-            <div className="item-drawer-header-left">
-              <span id={headingId} className="item-subbar-key">
-                加载失败
-              </span>
-            </div>
-            <div className="item-drawer-header-right">
-              <button type="button" className="ws-btn item-drawer-close" aria-label="关闭" onClick={onClose}>
-                <X size={15} strokeWidth={1.75} aria-hidden="true" />
+        <div className="item-drawer-body items-center justify-center p-6">
+          <div className="flex max-w-sm flex-col items-center gap-3 text-center">
+            <p role="alert" className="ws-alert m-0 w-full">
+              {loadError ?? resolveDrawerErrorMessage()}
+            </p>
+            <div className="flex items-center gap-2">
+              <button type="button" className="ws-btn ws-btn-primary" onClick={handleRetry}>
+                重试
+              </button>
+              <button type="button" className="ws-btn" onClick={onClose}>
+                关闭
               </button>
             </div>
-          </header>
-          <div className="item-drawer-body items-center justify-center p-6">
-            <div className="flex max-w-sm flex-col items-center gap-3 text-center">
-              <p role="alert" className="ws-alert m-0 w-full">
-                {loadError ?? resolveDrawerErrorMessage()}
-              </p>
-              <div className="flex items-center gap-2">
-                <button type="button" className="ws-btn ws-btn-primary" onClick={handleRetry}>
-                  重试
-                </button>
-                <button type="button" className="ws-btn" onClick={onClose}>
-                  关闭
-                </button>
-              </div>
-            </div>
           </div>
-        </SheetContent>
-      </Sheet>
+        </div>
+      </DetailPanelSurface>
     );
   }
 
   if (!detail) {
     return (
-      <Sheet
-        open
-        onOpenChange={(open) => {
-          if (!open) onClose();
-        }}
+      <DetailPanelSurface
+        placement={placement}
+        headingId={headingId}
+        busy
+        className={className}
+        onClose={onClose}
+        headerLeft={
+          <>
+            <span id={headingId} className="sr-only">
+              正在加载工作项详情
+            </span>
+            <span className="inline-block h-5 w-20 animate-pulse rounded bg-muted" aria-hidden="true" />
+            <span className="inline-block h-5 w-12 animate-pulse rounded bg-muted" aria-hidden="true" />
+          </>
+        }
       >
-        <SheetContent
-          render={<section />}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby={headingId}
-          aria-busy="true"
-          className={DRAWER_CONTENT_CLASS}
-        >
-          <header className="item-drawer-header">
-            <div className="item-drawer-header-left">
-              <span id={headingId} className="sr-only">
-                正在加载工作项详情
-              </span>
-              <span className="inline-block h-5 w-20 animate-pulse rounded bg-muted" aria-hidden="true" />
-              <span className="inline-block h-5 w-12 animate-pulse rounded bg-muted" aria-hidden="true" />
+        <div className="item-drawer-body">
+          <div className="flex flex-col gap-4 p-6" aria-hidden="true">
+            <div className="h-7 w-3/4 animate-pulse rounded bg-muted" />
+            <div className="grid grid-cols-2 gap-3">
+              <div className="h-9 animate-pulse rounded bg-muted" />
+              <div className="h-9 animate-pulse rounded bg-muted" />
+              <div className="h-9 animate-pulse rounded bg-muted" />
+              <div className="h-9 animate-pulse rounded bg-muted" />
             </div>
-            <div className="item-drawer-header-right">
-              <button type="button" className="ws-btn item-drawer-close" aria-label="关闭" onClick={onClose}>
-                <X size={15} strokeWidth={1.75} aria-hidden="true" />
-              </button>
-            </div>
-          </header>
-          <div className="item-drawer-body">
-            <div className="flex flex-col gap-4 p-6" aria-hidden="true">
-              <div className="h-7 w-3/4 animate-pulse rounded bg-muted" />
-              <div className="grid grid-cols-2 gap-3">
-                <div className="h-9 animate-pulse rounded bg-muted" />
-                <div className="h-9 animate-pulse rounded bg-muted" />
-                <div className="h-9 animate-pulse rounded bg-muted" />
-                <div className="h-9 animate-pulse rounded bg-muted" />
-              </div>
-              <div className="h-32 animate-pulse rounded bg-muted" />
-              <div className="h-24 animate-pulse rounded bg-muted" />
-            </div>
+            <div className="h-32 animate-pulse rounded bg-muted" />
+            <div className="h-24 animate-pulse rounded bg-muted" />
           </div>
-        </SheetContent>
-      </Sheet>
+        </div>
+      </DetailPanelSurface>
     );
   }
 
@@ -352,52 +398,40 @@ function ItemDetailDrawerPanel({
       : detail.item;
 
   return (
-    <Sheet
-      open={Boolean(detail)}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
+    <DetailPanelSurface
+      placement={placement}
+      headingId={headingId}
+      className={className}
+      onClose={onClose}
+      headerLeft={
+        <>
+          <span id={headingId} className="item-subbar-key">
+            {detail.project.code}-{displayItem.number}
+          </span>
+          <span className="item-drawer-type-chip" data-item-type={displayItem.type}>
+            {typeLabels[displayItem.type]}
+          </span>
+        </>
+      }
+      headerActions={
+        <Link href={`/projects/${projectId}/items/${displayItem.id}`} className="item-drawer-open-link">
+          独立页打开
+          <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
+        </Link>
+      }
     >
-      <SheetContent
-        render={<section />}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={headingId}
-        className={DRAWER_CONTENT_CLASS}
-      >
-        <header className="item-drawer-header">
-          <div className="item-drawer-header-left">
-            <span id={headingId} className="item-subbar-key">
-              {detail.project.code}-{displayItem.number}
-            </span>
-            <span className="item-drawer-type-chip" data-item-type={displayItem.type}>
-              {typeLabels[displayItem.type]}
-            </span>
-          </div>
-          <div className="item-drawer-header-right">
-            <Link href={`/projects/${projectId}/items/${displayItem.id}`} className="item-drawer-open-link">
-              独立页打开
-              <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
-            </Link>
-            <button type="button" className="ws-btn item-drawer-close" aria-label="关闭" onClick={onClose}>
-              <X size={15} strokeWidth={1.75} aria-hidden="true" />
-            </button>
-          </div>
-        </header>
-
-        <div className="item-drawer-body">
-          <ItemDetailEditor
-            key={detail.item.id}
-            mode="drawer"
-            initialDetail={detail}
-            itemTemplates={itemTemplates}
-            saveAction={saveAction}
-            archiveAction={archiveAction}
-            onItemChange={setHeaderOverride}
-            onDetailMutated={refreshDetail}
-          />
-        </div>
-      </SheetContent>
-    </Sheet>
+      <div className="item-drawer-body">
+        <ItemDetailEditor
+          key={`${projectId}:${detail.item.id}`}
+          mode="drawer"
+          initialDetail={detail}
+          itemTemplates={itemTemplates}
+          saveAction={saveAction}
+          archiveAction={archiveAction}
+          onItemChange={setHeaderOverride}
+          onDetailMutated={refreshDetail}
+        />
+      </div>
+    </DetailPanelSurface>
   );
 }

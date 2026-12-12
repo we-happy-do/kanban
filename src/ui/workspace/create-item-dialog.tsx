@@ -2,7 +2,7 @@
 
 import { Plus, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useId, useRef, useState, useTransition, type FormEvent } from 'react';
+import { useId, useRef, useState, useTransition, type FormEvent, type ReactNode } from 'react';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/project';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { Id } from '@/shared/contracts';
@@ -57,6 +57,8 @@ type Props = {
   onExternalOpenChange?: (open: boolean) => void;
   initialPrefill?: CreateItemPrefill | null;
   hideTrigger?: boolean;
+  topContent?: ReactNode;
+  skipDefaultRefresh?: boolean;
 };
 
 const fieldClass = 'flex min-w-0 flex-col gap-1.5 text-[13px] font-medium text-foreground';
@@ -77,6 +79,8 @@ export function CreateItemDialog({
   onExternalOpenChange,
   initialPrefill,
   hideTrigger = false,
+  topContent,
+  skipDefaultRefresh = false,
 }: Props) {
   const router = useRouter();
   const baseId = useId();
@@ -239,7 +243,9 @@ export function CreateItemDialog({
             actionLabel: '查看详情',
             href: `/projects/${project.id}/items/${item.id}`,
           }),
-        onRefresh: () => router.refresh(),
+        onRefresh: () => {
+          if (!skipDefaultRefresh) router.refresh();
+        },
         onError: (message) => setSubmitError(message),
       }),
     );
@@ -280,6 +286,7 @@ export function CreateItemDialog({
               </button>
             </DialogHeader>
             <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4.5 py-4" tabIndex={0}>
+              {topContent}
               {initialPrefill?.notice && (
                 <p
                   role="note"

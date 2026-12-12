@@ -1300,6 +1300,23 @@ describe('OpenAPI 3.1 契约守卫与三方对齐', () => {
       expect(source, `${item.rel} 的 ${item.exportName} 必须默认设置 modal = false`).toMatch(/modal\s*=\s*false/);
     }
   });
+
+  it('enforces_fixed_position_method_default_on_positioner_primitives', () => {
+    const uiFiles = listFiles('src/components/ui', (rel) => rel.endsWith('.tsx'));
+    const positionerFiles = uiFiles.filter((rel) =>
+      readFileSync(path.join(REPO_ROOT, rel), 'utf8').includes('.Positioner'),
+    );
+    expect(positionerFiles.length).toBeGreaterThanOrEqual(5);
+
+    for (const rel of positionerFiles) {
+      const source = readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+      expect(
+        source,
+        `${rel} 的 Positioner 必须默认设置 positionMethod = 'fixed'（Base UI 默认 absolute 在滚动容器内会撑出页面双滚动条）`,
+      ).toMatch(/positionMethod\s*=\s*'fixed'/);
+      expect(source, `${rel} 必须将 positionMethod 透传给 Positioner`).toMatch(/positionMethod=\{positionMethod\}/);
+    }
+  });
 });
 
 describe('CI 速度与测试隔离棘轮守卫', () => {

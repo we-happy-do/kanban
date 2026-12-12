@@ -239,7 +239,7 @@ test.describe.serial('WCAG 2 A/AA automated accessibility gate across core route
 
     // Open right detail drawer ?item=<id> state
     await page.goto(`${web!.url}/projects/${projectId}?scope=${activeIterId}&item=${parentItemId}`);
-    await expect(page.locator('section.item-drawer-panel[role="dialog"]')).toBeVisible();
+    await expect(page.getByRole('region', { name: '工作项详情' })).toBeVisible();
     await expectNoSeriousA11yViolations(page, '/projects/<id>?item=<id> (detail drawer open)');
 
     // Switch description to preview mode and verify nested list inside GFM task-list-item stacks vertically
