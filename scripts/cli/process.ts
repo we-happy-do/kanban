@@ -43,6 +43,11 @@ const DEFAULT_STOP_TIMEOUT_MS = 5_000;
 const STOP_POLL_INTERVAL_MS = 100;
 const mergeNums = (a: number[], b: number[]) => [...new Set([...a, ...b])].sort((x, y) => x - y);
 
+function readProcTableViaPs(deps: ProcessProbeDeps): Map<number, ProcEntry> {
+  const psRes = deps.spawnSync('ps', ['-ww', '-eo', 'pid=,ppid=,args=']);
+  return !psRes.error && psRes.stdout ? parsePsOutput(psRes.stdout) : new Map<number, ProcEntry>();
+}
+
 function isParentFromOtherWorkspace(
   parentEntry: ProcEntry | undefined,
   realCwd: string,
@@ -68,7 +73,13 @@ function isParentFromOtherWorkspace(
  */
 export function inspectWorkspaceServers(
   cwd: string,
-  options: { port?: number; mode?: ServerModeSelector; deps?: Partial<ProcessProbeDeps> } = {},
+  options: {
+    port?: number;
+    mode?: ServerModeSelector;
+    deps?: Partial<ProcessProbeDeps>;
+    /** 内部仅关心锁与实例时可跳过端口探测（省一次 ss/lsof）；传入 port 时忽略。 */
+    skipPorts?: boolean;
+  } = {},
 ): WorkspaceServerStatus {
   const deps = mergeDeps(options.deps);
   const resolvedCwd = path.resolve(cwd);
@@ -76,12 +87,19 @@ export function inspectWorkspaceServers(
   const lockPath = path.join(realCwd, '.next', 'dev', 'lock');
   const lockExists = deps.existsSync(lockPath);
 
-  const psRes = deps.spawnSync('ps', ['-ww', '-eo', 'pid=,ppid=,args=']);
-  const procMap = !psRes.error && psRes.stdout ? parsePsOutput(psRes.stdout) : new Map<number, ProcEntry>();
+  const procMap = (deps.platform === 'linux' ? deps.readProcTable() : null) ?? readProcTableViaPs(deps);
   const excluded = collectAncestorPids(deps.selfPid, procMap);
-  const lockHolderPids = readLockHolderPids(lockPath, excluded, deps);
+  const lockHolderPids = readLockHolderPids(
+    lockPath,
+    excluded,
+    deps,
+    procMap.size > 0 ? [...procMap.keys()] : undefined,
+  );
   const lockHolderSet = new Set<number>(lockHolderPids);
-  const { byPid: listeningByPid, unownedPorts } = readListeningPorts(deps);
+  const { byPid: listeningByPid, unownedPorts } =
+    options.skipPorts && options.port === undefined
+      ? { byPid: new Map<number, number[]>(), unownedPorts: new Set<number>() }
+      : readListeningPorts(deps);
 
   const argvs = new Map<number, string[] | null>();
   const getArgv = (pid: number): string[] | null => {
@@ -235,7 +253,7 @@ export function inspectWorkspaceServers(
  * 兼容辅助：检测当前工作区是否存在活跃的 .next/dev/lock 占用。
  */
 export function hasActiveNextDevLock(cwd: string, deps?: Partial<ProcessProbeDeps>): boolean {
-  return inspectWorkspaceServers(cwd, { mode: 'dev', deps }).devLock.active;
+  return inspectWorkspaceServers(cwd, { mode: 'dev', deps, skipPorts: true }).devLock.active;
 }
 
 /**
@@ -243,7 +261,7 @@ export function hasActiveNextDevLock(cwd: string, deps?: Partial<ProcessProbeDep
  */
 export function cleanStaleDevLock(cwd: string, deps?: Partial<ProcessProbeDeps>): boolean {
   const merged = mergeDeps(deps);
-  const status = inspectWorkspaceServers(cwd, { mode: 'dev', deps: merged });
+  const status = inspectWorkspaceServers(cwd, { mode: 'dev', deps: merged, skipPorts: true });
   if (
     !status.devLock.exists ||
     !status.devLock.stale ||
