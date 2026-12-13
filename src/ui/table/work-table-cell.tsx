@@ -176,6 +176,9 @@ export function WorkTableCell({
               href={detailHref(row.id)}
               scroll={false}
               className="work-title-link"
+              data-detail-trigger={row.id}
+              data-detail-guarded={onOpenDetailLink ? 'true' : undefined}
+              data-detail-scroll="false"
               onMouseEnter={() => scheduleItemDetailPrefetch(project.id, row.id)}
               onMouseLeave={() => cancelItemDetailPrefetch(project.id, row.id)}
               onPointerDown={() => prefetchItemDetailNow(project.id, row.id)}
@@ -305,6 +308,14 @@ export function WorkTableCell({
           value={current ?? ''}
           required={project.requiredBuiltinFields.includes(column)}
           disabled={pending}
+          schedule={{
+            field: column,
+            startDate: row.startDate ?? '',
+            dueDate: row.dueDate ?? '',
+            requireStartDate: project.requiredBuiltinFields.includes('startDate'),
+            requireDueDate: project.requiredBuiltinFields.includes('dueDate'),
+            onCommitSchedule: (patch) => onCommitEdit(row, patch),
+          }}
           onCommit={(nextValue) =>
             commitInlineDateValue({
               nextValue,

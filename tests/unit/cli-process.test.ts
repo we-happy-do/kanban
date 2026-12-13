@@ -72,6 +72,8 @@ function createMockDeps(config: {
     readProcArgv: (pid: number) => (config.platform === 'darwin' ? null : (procArgvs[pid] ?? null)),
     readProcCmdline: () => '',
     readProcStat: () => '',
+    readProcFdTargets: () => null,
+    readProcTable: () => null,
     kill: config.kill ?? vi.fn(),
     delay: async () => undefined,
     spawnSync: (cmd: string, args: readonly string[]) => {

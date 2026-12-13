@@ -2,23 +2,25 @@
 
 import { Calendar as CalendarIcon, X } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
+import { BUILTIN_SCHEDULE_LABELS } from '@/shared/work-item-types';
 import { RequiredMark } from '@/ui/workspace/required-field-helpers';
-import { formatIsoDate, parseIsoDateStrict, quickDatePresets } from './date-utils';
-
-type Schedule = { startDate: string; dueDate: string };
-type Field = keyof Schedule;
-const fields = ['startDate', 'dueDate'] as const;
-const empty = { startDate: '', dueDate: '' };
+import { formatIsoDate, parseIsoDateStrict } from './date-utils';
+import {
+  EMPTY_SCHEDULE,
+  SCHEDULE_FIELDS,
+  SchedulePopoverBody,
+  type ScheduleDates,
+  type ScheduleField,
+} from './schedule-popover-body';
 
 type Props = {
   baseId: string;
   form?: string;
-  value?: Schedule;
-  defaultValue?: Schedule;
-  onChange?: (value: Schedule) => void;
+  value?: ScheduleDates;
+  defaultValue?: ScheduleDates;
+  onChange?: (value: ScheduleDates) => void;
   requireStartDate: boolean;
   requireDueDate: boolean;
   disabled: boolean;
@@ -28,7 +30,7 @@ export function SchedulePicker({
   baseId,
   form,
   value,
-  defaultValue = empty,
+  defaultValue = EMPTY_SCHEDULE,
   onChange,
   requireStartDate,
   requireDueDate,
@@ -37,21 +39,19 @@ export function SchedulePicker({
   const anchor = useRef<HTMLDivElement>(null);
   const [local, setLocal] = useState(defaultValue);
   const dates = value ?? local;
-  const [draft, setDraft] = useState<{ field: Field; text: string } | null>(null);
-  const [active, setActive] = useState<Field | null>(null);
+  const [draft, setDraft] = useState<{ field: ScheduleField; text: string } | null>(null);
+  const [active, setActive] = useState<ScheduleField | null>(null);
   const [month, setMonth] = useState(() => new Date());
   const [hover, setHover] = useState<Date | null>(null);
   const start = parseIsoDateStrict(dates.startDate);
   const due = parseIsoDateStrict(dates.dueDate);
-  const from = active === 'startDate' && hover && due ? hover : start;
-  const to = active === 'dueDate' && hover && start ? hover : due;
 
-  function update(next: Schedule) {
+  function update(next: ScheduleDates) {
     if (!value) setLocal(next);
     onChange?.(next);
   }
 
-  function open(field: Field) {
+  function open(field: ScheduleField) {
     setActive(field);
     setHover(null);
     setMonth(parseIsoDateStrict(dates[field]) ?? start ?? due ?? new Date());
@@ -63,13 +63,9 @@ export function SchedulePicker({
     setDraft(null);
   }
 
-  function unavailable(day: Date) {
-    return active === 'startDate' ? !!due && day > due : !!start && day < start;
-  }
-
-  function choose(day: Date) {
-    if (!active || unavailable(day)) return;
-    update({ ...dates, [active]: formatIsoDate(day) });
+  function choose(isoDate: string, day: Date) {
+    if (!active) return;
+    update({ ...dates, [active]: isoDate });
     setHover(null);
     setMonth(day);
     setActive(active === 'startDate' && !due ? 'dueDate' : null);
@@ -86,9 +82,9 @@ export function SchedulePicker({
       }}
     >
       <div ref={anchor} className="col-span-2 grid grid-cols-2 gap-2">
-        {fields.map((field) => {
+        {SCHEDULE_FIELDS.map((field) => {
           const first = field === 'startDate';
-          const label = first ? '计划开始日期' : '截止日期';
+          const label = first ? BUILTIN_SCHEDULE_LABELS.startDate : BUILTIN_SCHEDULE_LABELS.dueDate;
           const required = first ? requireStartDate : requireDueDate;
           const id = baseId + (first ? '-start-date' : '-due-date');
           return (
@@ -133,8 +129,13 @@ export function SchedulePicker({
                       finishInput();
                       setActive(null);
                     } else if (event.key === 'Escape') {
-                      setDraft(null);
-                      setActive(null);
+                      if (active || draft) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        event.nativeEvent.stopImmediatePropagation();
+                        setDraft(null);
+                        setActive(null);
+                      }
                     }
                   }}
                 />
@@ -175,57 +176,22 @@ export function SchedulePicker({
           aria-label="排期日历"
           className="w-auto p-2.5"
         >
-          <div className="flex gap-1">
-            {fields.map((field) => (
-              <button
-                type="button"
-                key={field}
-                aria-pressed={active === field}
-                onClick={() => open(field)}
-                className="flex-1 rounded py-1 text-xs hover:bg-muted aria-pressed:bg-[var(--ws-primary-soft)] aria-pressed:text-[var(--ws-primary-hover)]"
-              >
-                {field === 'startDate' ? '开始' : '截止'} {dates[field].slice(5) || '未设置'}
-              </button>
-            ))}
-          </div>
-          <Calendar
-            mode="range"
+          <SchedulePopoverBody
+            dates={dates}
+            active={active}
             month={month}
+            hover={hover}
+            requireStartDate={requireStartDate}
+            requireDueDate={requireDueDate}
+            onActiveChange={open}
             onMonthChange={setMonth}
-            selected={from || to ? { from: from ?? to ?? undefined, to: to ?? from ?? undefined } : undefined}
-            disabled={unavailable}
-            onSelect={(_, day) => choose(day)}
-            onDayMouseEnter={(day) => setHover(unavailable(day) ? null : day)}
-            onDayMouseLeave={() => setHover(null)}
+            onHoverChange={setHover}
+            onSelectDay={choose}
+            onClearAll={() => {
+              update(EMPTY_SCHEDULE);
+              setActive(null);
+            }}
           />
-          <div className="mt-2 flex justify-between border-t border-[var(--ws-border)] pt-2 text-xs">
-            {quickDatePresets().map((preset) => {
-              const day = parseIsoDateStrict(preset.value)!;
-              return (
-                <button
-                  type="button"
-                  key={preset.label}
-                  disabled={unavailable(day)}
-                  onClick={() => choose(day)}
-                  className="rounded px-1.5 py-1 hover:bg-muted disabled:opacity-40"
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
-            {!requireStartDate && !requireDueDate && (
-              <button
-                type="button"
-                className="rounded px-1.5 py-1 text-muted-foreground hover:bg-muted"
-                onClick={() => {
-                  update(empty);
-                  setActive(null);
-                }}
-              >
-                全部清除
-              </button>
-            )}
-          </div>
         </PopoverContent>
       )}
     </Popover>

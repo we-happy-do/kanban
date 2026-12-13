@@ -166,7 +166,7 @@ test.describe.serial('P6 Phase B: 项目配置克隆与按类型工作项描述�
     await expect(dialog).toBeHidden();
 
     await page.getByRole('link', { name: '支付回调超时缺陷' }).click();
-    const drawer = page.getByRole('dialog');
+    const drawer = page.getByRole('region', { name: '工作项详情' });
     await expect(drawer).toBeVisible();
     await expect(drawer).toContainText('手工编写的排查记录');
     await expect(drawer).toContainText('已定位到重试超时');
@@ -179,7 +179,7 @@ test.describe.serial('P6 Phase B: 项目配置克隆与按类型工作项描述�
     await inlineInput.press('Enter');
     await expect(page.getByRole('link', { name: '行内快建验证任务' })).toBeVisible();
     await page.getByRole('link', { name: '行内快建验证任务' }).click();
-    await expect(page.getByRole('dialog')).toContainText('任务目标');
+    await expect(page.getByRole('region', { name: '工作项详情' })).toContainText('任务目标');
   });
 
   test('2. 在 /admin 通过「复制已有项目配置」创建新项目并验证结构复用、零业务数据与桌面无障碍', async ({
@@ -190,20 +190,25 @@ test.describe.serial('P6 Phase B: 项目配置克隆与按类型工作项描述�
     await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
 
     await page.goto(`${web!.url}/admin`);
-    await page.getByRole('radio', { name: '复制已有项目配置' }).click();
-
-    await expect(page.getByLabel('源项目')).toBeVisible();
-    await expect(page.getByLabel('工作流与状态流转规则')).toBeChecked();
-    await expect(page.getByLabel('启用的自定义字段')).toBeChecked();
-    await expect(page.getByLabel('工作项描述模板')).toBeChecked();
-    await expect(page.getByLabel('团队共享视图')).toBeChecked();
-
-    await page.getByLabel('代号').fill('CLN');
-    await page.getByLabel('项目名称').fill('克隆验证新项目');
-    await page.getByLabel('首位管理员').selectOption({ index: 1 });
-    await page.getByLabel('源项目').selectOption(sourceProjectId);
+    await page.getByRole('tab', { name: /^项目/ }).click();
     await page.getByRole('button', { name: '创建项目' }).click();
+    const createDialog = page.getByRole('dialog', { name: '创建项目' });
+    await expect(createDialog).toBeVisible();
+    await createDialog.getByRole('radio', { name: '复制已有项目配置' }).click();
 
+    await expect(createDialog.getByLabel('源项目')).toBeVisible();
+    await expect(createDialog.getByLabel('工作流与状态流转规则')).toBeChecked();
+    await expect(createDialog.getByLabel('启用的自定义字段')).toBeChecked();
+    await expect(createDialog.getByLabel('工作项描述模板')).toBeChecked();
+    await expect(createDialog.getByLabel('团队共享视图')).toBeChecked();
+
+    await createDialog.getByLabel('代号').fill('CLN');
+    await createDialog.getByLabel('项目名称').fill('克隆验证新项目');
+    await createDialog.getByLabel('首位管理员').selectOption({ index: 1 });
+    await createDialog.getByLabel('源项目').selectOption(sourceProjectId);
+    await createDialog.getByRole('button', { name: '创建项目' }).click();
+
+    await expect(createDialog).toBeHidden();
     await expect(page.getByText('克隆验证新项目', { exact: true })).toBeVisible();
     await expectNoOverflow(page);
     await expectNoSeriousA11yViolations(page, 'admin-clone-mode-desktop');
@@ -238,7 +243,9 @@ test.describe.serial('P6 Phase B: 项目配置克隆与按类型工作项描述�
     // Wide viewport (1920x1080) zero horizontal overflow & a11y checks
     await page.setViewportSize(wideDesktop);
     await page.goto(`${web!.url}/admin`);
-    await page.getByRole('radio', { name: '复制已有项目配置' }).click();
+    await page.getByRole('tab', { name: /^项目/ }).click();
+    await page.getByRole('button', { name: '创建项目' }).click();
+    await page.getByRole('dialog', { name: '创建项目' }).getByRole('radio', { name: '复制已有项目配置' }).click();
     await expectNoOverflow(page);
     await expectNoSeriousA11yViolations(page, 'admin-clone-mode-wide');
 

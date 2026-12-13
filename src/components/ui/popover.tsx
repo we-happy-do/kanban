@@ -13,7 +13,7 @@ export const PopoverDescription = PopoverPrimitive.Description;
 export type PopoverContentProps = PopoverPrimitive.Popup.Props &
   Pick<
     PopoverPrimitive.Positioner.Props,
-    'anchor' | 'side' | 'sideOffset' | 'align' | 'alignOffset' | 'collisionPadding'
+    'anchor' | 'side' | 'sideOffset' | 'align' | 'alignOffset' | 'collisionPadding' | 'positionMethod'
   > & {
     positionerClassName?: string;
   };
@@ -27,6 +27,7 @@ export function PopoverContent({
   align = 'start',
   alignOffset = 0,
   collisionPadding = 12,
+  positionMethod = 'fixed',
   role = 'dialog',
   ...props
 }: PopoverContentProps) {
@@ -39,6 +40,7 @@ export function PopoverContent({
         align={align}
         alignOffset={alignOffset}
         collisionPadding={collisionPadding}
+        positionMethod={positionMethod}
         collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'none' }}
         className={cn('z-[60] outline-none', positionerClassName)}
       >

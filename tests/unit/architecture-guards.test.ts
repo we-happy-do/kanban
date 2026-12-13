@@ -35,11 +35,30 @@ interface RatchetBaseline {
   bannedPackages: string[];
   serverActionActorWhitelist: Record<string, string[]>;
   rawTransactionWhitelist: string[];
+  testTimeoutOverrides: Record<string, string[]>;
 }
 
 function loadRatchetBaseline(): RatchetBaseline {
   const baselinePath = path.join(REPO_ROOT, 'tests/arch/ratchet-baseline.json');
   return JSON.parse(readFileSync(baselinePath, 'utf8')) as RatchetBaseline;
+}
+
+// 单用例级超时覆盖与跳过/放慢标记：会绕过全局超时与用例覆盖，必须在 testTimeoutOverrides 中登记
+const TEST_TIMEOUT_OVERRIDE_PATTERNS: readonly RegExp[] = [
+  /^\s*\}\s*,\s*\d[\d_]{2,}\s*\)/g,
+  /\b(?:test|testInfo)\.(?:setTimeout|slow)\s*\([^)]*\)/g,
+  /\b(?:it|test|describe)(?:\.\w+)*\(\s*[^,]+,\s*\{[^}]*\btimeout\s*:\s*[\w.]+/g,
+  /\b(?:it|test|describe)\.(?:skip|fixme|only|todo|skipIf|runIf)\b/g,
+];
+
+function scanTestTimeoutOverrides(content: string): string[] {
+  const hits: string[] = [];
+  for (const line of content.split(/\r?\n/)) {
+    for (const pattern of TEST_TIMEOUT_OVERRIDE_PATTERNS) {
+      for (const match of line.matchAll(pattern)) hits.push(match[0].replace(/\s+/g, ' ').trim());
+    }
+  }
+  return hits.sort();
 }
 
 describe('ESLint 指导性架构禁令', () => {
@@ -259,6 +278,41 @@ describe('仓库架构守卫与存量棘轮', () => {
       }
     }
 
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+
+  it('locks_per_test_timeout_overrides_and_skips_to_baseline', () => {
+    expect(
+      scanTestTimeoutOverrides(
+        [
+          "it('a', async () => {",
+          '}, 60_000);',
+          'test.setTimeout(120_000);',
+          "it('b', { timeout: 9000 }, async () => {});",
+          "test.skip('c', async () => {});",
+          'await new Promise((r) => setTimeout(r, 40));',
+          "await locator.waitFor({ state: 'visible', timeout: 15_000 });",
+        ].join('\n'),
+      ),
+    ).toEqual(["it('b', { timeout: 9000", 'test.setTimeout(120_000)', 'test.skip', '}, 60_000)']);
+
+    const baseline = loadRatchetBaseline().testTimeoutOverrides;
+    const selfPath = 'tests/unit/architecture-guards.test.ts';
+    const files = listFiles('tests', (rel) => /\.(?:ts|tsx)$/.test(rel) && rel !== selfPath);
+    const violations: string[] = [];
+    for (const relPath of files) {
+      const actual = scanTestTimeoutOverrides(readFileSync(path.join(REPO_ROOT, relPath), 'utf8'));
+      const expected = [...(baseline[relPath] ?? [])].sort();
+      if (JSON.stringify(actual) === JSON.stringify(expected)) continue;
+      violations.push(
+        `${relPath}：单用例超时/跳过标记与基线不一致（实际 ${JSON.stringify(actual)}，基线 ${JSON.stringify(expected)}）。` +
+          '新增或调大属于放宽基线：必须先征得用户同意，再登记到 tests/arch/ratchet-baseline.json 的 testTimeoutOverrides 并在 PR 正文列出；优先修复慢的根因。已删除的请同步移除登记以收紧棘轮。',
+      );
+    }
+    for (const relPath of Object.keys(baseline)) {
+      if (!files.includes(relPath))
+        violations.push(`${relPath}：testTimeoutOverrides 引用了不存在的文件，请移除该过期条目。`);
+    }
     expect(violations, violations.join('\n')).toEqual([]);
   });
 
@@ -1298,6 +1352,23 @@ describe('OpenAPI 3.1 契约守卫与三方对齐', () => {
         new RegExp(`export\\s+const\\s+${item.exportName}\\s*=\\s*${item.rawPrimitive.replace('.', '\\.')}`),
       );
       expect(source, `${item.rel} 的 ${item.exportName} 必须默认设置 modal = false`).toMatch(/modal\s*=\s*false/);
+    }
+  });
+
+  it('enforces_fixed_position_method_default_on_positioner_primitives', () => {
+    const uiFiles = listFiles('src/components/ui', (rel) => rel.endsWith('.tsx'));
+    const positionerFiles = uiFiles.filter((rel) =>
+      readFileSync(path.join(REPO_ROOT, rel), 'utf8').includes('.Positioner'),
+    );
+    expect(positionerFiles.length).toBeGreaterThanOrEqual(5);
+
+    for (const rel of positionerFiles) {
+      const source = readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+      expect(
+        source,
+        `${rel} 的 Positioner 必须默认设置 positionMethod = 'fixed'（Base UI 默认 absolute 在滚动容器内会撑出页面双滚动条）`,
+      ).toMatch(/positionMethod\s*=\s*'fixed'/);
+      expect(source, `${rel} 必须将 positionMethod 透传给 Positioner`).toMatch(/positionMethod=\{positionMethod\}/);
     }
   });
 });

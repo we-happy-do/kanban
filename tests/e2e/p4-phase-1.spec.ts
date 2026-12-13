@@ -193,7 +193,7 @@ test.describe.serial('P4 Phase 1: schedule estimates & /stats analytics dashboar
       await expect(dialog).toBeVisible();
 
       await dialog.getByLabel('新建标题').fill('排期与工时验收任务');
-      await dialog.getByLabel('计划开始日期').fill(taskStart);
+      await dialog.getByLabel('开始日期').fill(taskStart);
       await dialog.getByLabel('截止日期').fill(taskDue);
       await dialog.getByLabel('预估人天').fill('2.5');
       await dialog.getByRole('button', { name: '创建', exact: true }).click();
@@ -220,6 +220,81 @@ test.describe.serial('P4 Phase 1: schedule estimates & /stats analytics dashboar
       await expect(dialog).toBeHidden();
       await expect(page.getByRole('link', { name: '细粒度人天验收任务', exact: true })).toBeVisible();
       await expect(page.getByLabel('预估人天 SCH-2', { exact: true })).toHaveValue('1.25');
+
+      // 1c. Table schedule cells share the range calendar with auto-advance, inline clear, and clear-all
+      const row2 = page.locator('table.work-table tbody tr').filter({ hasText: '细粒度人天验收任务' });
+      const row2Start = row2.getByLabel('计划开始 SCH-2', { exact: true });
+      const row2Due = row2.getByLabel('截止日期', { exact: true });
+      await row2Start.click();
+      const schedulePopover = page.getByRole('dialog', { name: '排期日历' });
+      await expect(schedulePopover).toBeVisible();
+      await expect(schedulePopover.getByRole('button', { name: /^开始/ })).toHaveAttribute('aria-pressed', 'true');
+      await schedulePopover.getByRole('button', { name: '今天', exact: true }).click();
+      await expect(schedulePopover).toBeVisible();
+      await expect(schedulePopover.getByRole('button', { name: /^截止/ })).toHaveAttribute('aria-pressed', 'true');
+      const saveScheduleRes = page.waitForResponse((res) => res.request().method() === 'POST' && res.status() === 200);
+      await schedulePopover.getByRole('button', { name: '本月末', exact: true }).click();
+      await saveScheduleRes;
+      await expect(schedulePopover).toBeHidden();
+      await expect(row2Start).not.toHaveValue('');
+      await expect(row2Due).not.toHaveValue('');
+      expect(await row2Start.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      expect(await row2Due.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+
+      // Scrolling the inline detail drawer while 排期日历 is open must not trigger a second document scrollbar
+      await page.getByRole('link', { name: '细粒度人天验收任务', exact: true }).click();
+      const inlineDrawer = page.getByRole('region', { name: '工作项详情' });
+      await expect(inlineDrawer).toBeVisible();
+      await inlineDrawer.getByLabel('开始日期').click();
+      await expect(schedulePopover).toBeVisible();
+      const pageOverflowWhileScrolling = await page.evaluate(() => {
+        const body = document.querySelector<HTMLElement>('.item-drawer-body');
+        if (body) body.scrollTop = body.scrollHeight;
+        return document.documentElement.scrollHeight - window.innerHeight;
+      });
+      expect(pageOverflowWhileScrolling).toBeLessThanOrEqual(0);
+      await page.keyboard.press('Escape');
+      await expect(schedulePopover).toBeHidden();
+      await inlineDrawer.getByRole('button', { name: '关闭', exact: true }).click();
+      await expect(inlineDrawer).toBeHidden();
+
+      const clearStartRes = page.waitForResponse((res) => res.request().method() === 'POST' && res.status() === 200);
+      await row2.getByRole('button', { name: '清除开始', exact: true }).click();
+      await clearStartRes;
+      await expect(row2Start).toHaveValue('');
+      await expect(row2Due).not.toHaveValue('');
+
+      await row2Due.click();
+      await expect(schedulePopover).toBeVisible();
+      const clearAllRes = page.waitForResponse((res) => res.request().method() === 'POST' && res.status() === 200);
+      await schedulePopover.getByRole('button', { name: '全部清除', exact: true }).click();
+      await clearAllRes;
+      await expect(schedulePopover).toBeHidden();
+      await expect(row2Due).toHaveValue('');
+
+      // Picking start date A in calendar then manually typing B + Enter + closing calendar must NOT overwrite B with A
+      await row2Start.click();
+      await expect(schedulePopover).toBeVisible();
+      await schedulePopover.getByRole('button', { name: '今天', exact: true }).click();
+      await expect(schedulePopover).toBeVisible();
+      const manualStartRes = page.waitForResponse((res) => res.request().method() === 'POST' && res.status() === 200);
+      await row2Start.fill(taskStart);
+      await row2Start.press('Enter');
+      await manualStartRes;
+      await page.locator('header').click();
+      await expect(schedulePopover).toBeHidden();
+      await expect(row2Start).toHaveValue(taskStart);
+      await page.reload();
+      await expect(page.getByLabel('计划开始 SCH-2', { exact: true })).toHaveValue(taskStart);
+      const clearRow2StartRes = page.waitForResponse(
+        (res) => res.request().method() === 'POST' && res.status() === 200,
+      );
+      await page
+        .locator('table.work-table tbody tr')
+        .filter({ hasText: '细粒度人天验收任务' })
+        .getByRole('button', { name: '清除开始', exact: true })
+        .click();
+      await clearRow2StartRes;
 
       // 2. Edit estimateDays inline in table
       const saveEstimateResponse = page.waitForResponse(
@@ -415,6 +490,25 @@ test.describe.serial('P4 Phase 1: schedule estimates & /stats analytics dashboar
       await expect(detailCard.getByRole('link', { name: /已逾期进行中任务/ })).toBeVisible();
       await expect(detailCard.getByRole('link', { name: /待补填预估任务/ })).toBeVisible();
       await expect(detailCard.getByRole('link', { name: /已完成估时任务/ })).toHaveCount(0);
+
+      // Change period + type, open detail drawer from drilldown, close it, and verify exact URL & filter region
+      await page.getByRole('link', { name: '按月', exact: true }).click();
+      await page.waitForURL(/period=month/);
+      await page.locator('#stats-type').selectOption('all');
+      await page.waitForURL(/type=all/);
+      const drilldownLink = detailCard.locator('.report-detail-link').first();
+      await expect(drilldownLink).toBeVisible();
+      const before = page.url();
+      await drilldownLink.click();
+      await expect(drawer).toBeVisible();
+      await drawer.getByRole('button', { name: '关闭', exact: true }).click();
+      await expect(drawer).toHaveCount(0);
+      await expect(page).toHaveURL(before);
+      await expect(
+        page.getByRole('navigation', { name: '工作区导航' }).getByRole('link', { name: '团队人力' }),
+      ).toBeVisible();
+      await expect(page.getByRole('region', { name: '报表筛选' })).toBeVisible();
+      await expect(page.getByRole('region', { name: '统计筛选控制条' })).toBeVisible();
     } finally {
       await ctx.close();
     }

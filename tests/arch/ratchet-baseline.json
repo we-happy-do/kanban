@@ -85,5 +85,10 @@
     "getIterationAnalytics": 10,
     "getTeamWorkload": 11,
     "readListItems": 8
+  },
+  "testTimeoutOverrides": {
+    "tests/e2e/cli-prod-lan.spec.ts": ["test.setTimeout(120_000)"],
+    "tests/integration/bootstrap.test.ts": ["}, 90_000)"],
+    "tests/integration/cli.test.ts": ["}, 120_000)", "}, 60_000)", "}, 60_000)"]
   }
 }

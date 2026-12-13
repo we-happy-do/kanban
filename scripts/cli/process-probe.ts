@@ -1,7 +1,9 @@
 import { spawnSync as nodeSpawnSync } from 'node:child_process';
 import {
   existsSync as nodeExistsSync,
+  readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync as nodeRealpathSync,
   rmSync as nodeRmSync,
 } from 'node:fs';
@@ -28,6 +30,10 @@ export type ProcessProbeDeps = {
   readProcArgv: (pid: number) => string[] | null;
   readProcCmdline: (pid: number) => string;
   readProcStat: (pid: number) => string;
+  /** Linux：读取进程已打开文件的真实路径；无法判定（如 /proc 不可用）时返回 null 以回退到 lsof/fuser。 */
+  readProcFdTargets: (pid: number) => string[] | null;
+  /** Linux：直接读 /proc 构建进程表（跳过无 cmdline 的内核线程/僵尸）；不可用时返回 null 以回退到 ps。 */
+  readProcTable: () => Map<number, ProcEntry> | null;
   existsSync: (targetPath: string) => boolean;
   rmSync: (targetPath: string, options?: { force?: boolean }) => void;
   realpathSync: (targetPath: string) => string;
@@ -94,6 +100,44 @@ export function mergeDeps(overrides?: Partial<ProcessProbeDeps>): ProcessProbeDe
     },
     readProcCmdline: (pid) => safeReadFile(`/proc/${pid}/cmdline`).replace(/\0+/g, ' ').trim(),
     readProcStat: (pid) => safeReadFile(`/proc/${pid}/stat`),
+    readProcFdTargets: (pid) => {
+      const dir = `/proc/${pid}/fd`;
+      let fds: string[];
+      try {
+        fds = readdirSync(dir);
+      } catch (error) {
+        // 进程已退出或属于其他用户：lsof/fuser 同样不可见，视为无持有
+        const code = (error as NodeJS.ErrnoException | undefined)?.code;
+        return code === 'ENOENT' || code === 'EACCES' || code === 'EPERM' || code === 'ESRCH' ? [] : null;
+      }
+      const targets: string[] = [];
+      for (const fd of fds) {
+        try {
+          targets.push(readlinkSync(`${dir}/${fd}`));
+        } catch {
+          /* fd 已关闭 */
+        }
+      }
+      return targets;
+    },
+    readProcTable: () => {
+      let entries: string[];
+      try {
+        entries = readdirSync('/proc');
+      } catch {
+        return null;
+      }
+      const map = new Map<number, ProcEntry>();
+      for (const name of entries) {
+        if (!/^\d+$/.test(name)) continue;
+        const args = safeReadFile(`/proc/${name}/cmdline`).replace(/\0+/g, ' ').trim();
+        if (!args) continue;
+        const stat = safeReadFile(`/proc/${name}/stat`);
+        const ppid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]);
+        if (Number.isInteger(ppid) && ppid >= 0) map.set(Number(name), { pid: Number(name), ppid, args });
+      }
+      return map.size > 0 ? map : null;
+    },
     existsSync: nodeExistsSync,
     rmSync: (targetPath, options) => nodeRmSync(targetPath, options),
     realpathSync: nodeRealpathSync,
@@ -385,16 +429,41 @@ export function classifyTopLevel(
   return { mode: parsed.mode, kind: parsed.kind };
 }
 
-export function readLockHolderPids(lockPath: string, excluded: Set<number>, deps: ProcessProbeDeps): number[] {
+/**
+ * 查找持有锁文件的进程。Linux 下优先在进程内遍历 candidatePids 的 /proc/<pid>/fd（毫秒级），
+ * 仅对无法判定的进程回退到 lsof/fuser，避免全机扫描耗时随宿主进程数线性增长。
+ */
+export function readLockHolderPids(
+  lockPath: string,
+  excluded: Set<number>,
+  deps: ProcessProbeDeps,
+  candidatePids?: readonly number[],
+): number[] {
   if (!deps.existsSync(lockPath)) return [];
   const pids = new Set<number>();
+  let scopedPids: number[] | null = null;
+  if (deps.platform === 'linux' && candidatePids) {
+    scopedPids = [];
+    for (const pid of candidatePids) {
+      if (excluded.has(pid)) continue;
+      const targets = deps.readProcFdTargets(pid);
+      if (targets === null) scopedPids.push(pid);
+      else if (targets.includes(lockPath)) pids.add(pid);
+    }
+    if (scopedPids.length === 0) return [...pids].sort((a, b) => a - b);
+  }
+  const scope = scopedPids ? new Set(scopedPids) : null;
   const addTokens = (text: string, stripAlpha: boolean) => {
     for (const tok of text.split(/\s+/)) {
       const num = stripAlpha ? tok.replace(/[a-zA-Z]+$/, '') : tok;
-      if (/^\d+$/.test(num) && Number(num) > 0 && !excluded.has(Number(num))) pids.add(Number(num));
+      const pid = Number(num);
+      if (/^\d+$/.test(num) && pid > 0 && !excluded.has(pid) && (!scope || scope.has(pid))) pids.add(pid);
     }
   };
-  const lsof = deps.spawnSync('lsof', ['-t', lockPath]);
+  const lsof = deps.spawnSync(
+    'lsof',
+    scopedPids ? ['-t', '-a', '-p', scopedPids.join(','), lockPath] : ['-t', lockPath],
+  );
   if (!lsof.error && lsof.status === 0 && lsof.stdout) addTokens(lsof.stdout, false);
   if (pids.size === 0) {
     const fuser = deps.spawnSync('fuser', [lockPath]);
@@ -416,18 +485,7 @@ export function readListeningPorts(deps: ProcessProbeDeps): {
 } {
   const raw = new Map<number, Set<number>>();
   const unownedPorts = new Set<number>();
-  const lsof = deps.spawnSync('lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-Fpn']);
-  if (!lsof.error) {
-    let curPid: number | null = null;
-    for (const line of (lsof.stdout ?? '').split(/\r?\n/)) {
-      if (line.startsWith('p')) curPid = Number(line.slice(1)) || null;
-      else if (line.startsWith('n') && curPid !== null) {
-        const m = /:(\d+)(?:\s|$)/.exec(line.slice(1));
-        if (m) addPort(raw, curPid, Number(m[1]));
-      }
-    }
-  }
-  if (lsof.error || deps.platform === 'linux') {
+  const readSs = (): boolean => {
     const ss = deps.spawnSync('ss', ['-tlnp']);
     if (!ss.error && ss.stdout) {
       for (const line of ss.stdout.split(/\r?\n/)) {
@@ -440,7 +498,29 @@ export function readListeningPorts(deps: ProcessProbeDeps): {
         else if (port >= 1 && port <= 65535) unownedPorts.add(port);
       }
     }
+    return !ss.error && ss.status === 0;
+  };
+  // Linux：ss 成功即足够（lsof 非 root 同样只见本用户 socket），省去一次全机 lsof 扫描
+  if (deps.platform === 'linux' && readSs()) return finalizePorts(raw, unownedPorts);
+  const lsof = deps.spawnSync('lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-Fpn']);
+  if (!lsof.error) {
+    let curPid: number | null = null;
+    for (const line of (lsof.stdout ?? '').split(/\r?\n/)) {
+      if (line.startsWith('p')) curPid = Number(line.slice(1)) || null;
+      else if (line.startsWith('n') && curPid !== null) {
+        const m = /:(\d+)(?:\s|$)/.exec(line.slice(1));
+        if (m) addPort(raw, curPid, Number(m[1]));
+      }
+    }
   }
+  if (lsof.error && deps.platform !== 'linux') readSs();
+  return finalizePorts(raw, unownedPorts);
+}
+
+function finalizePorts(
+  raw: Map<number, Set<number>>,
+  unownedPorts: Set<number>,
+): { byPid: Map<number, number[]>; unownedPorts: Set<number> } {
   return {
     byPid: new Map([...raw].map(([pid, ports]) => [pid, [...ports].sort((a, b) => a - b)])),
     unownedPorts,
@@ -455,7 +535,8 @@ export function resolveProcCwds(pids: number[], deps: ProcessProbeDeps): Map<num
     if (dir) cwds.set(pid, safeRealpath(dir, deps.realpathSync));
     else unresolved.push(pid);
   }
-  if (unresolved.length > 0) {
+  // Linux 下 /proc/<pid>/cwd 不可读意味着进程已退出或属于其他用户，lsof 同样不可见，无需再做一次全机扫描
+  if (unresolved.length > 0 && deps.platform !== 'linux') {
     const res = deps.spawnSync('lsof', ['-a', '-d', 'cwd', '-Fn', '-p', unresolved.join(',')]);
     if (!res.error && res.stdout) {
       let curPid: number | null = null;

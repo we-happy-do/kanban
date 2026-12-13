@@ -38,7 +38,10 @@ export function ComboboxInput({ className, ...props }: ComboboxPrimitive.Input.P
 }
 
 export type ComboboxContentProps = ComboboxPrimitive.Popup.Props &
-  Pick<ComboboxPrimitive.Positioner.Props, 'side' | 'sideOffset' | 'align' | 'alignOffset' | 'collisionPadding'> & {
+  Pick<
+    ComboboxPrimitive.Positioner.Props,
+    'side' | 'sideOffset' | 'align' | 'alignOffset' | 'collisionPadding' | 'positionMethod'
+  > & {
     positionerClassName?: string;
   };
 
@@ -50,6 +53,7 @@ export function ComboboxContent({
   align = 'start',
   alignOffset = 0,
   collisionPadding = 12,
+  positionMethod = 'fixed',
   children,
   ...props
 }: ComboboxContentProps) {
@@ -61,6 +65,7 @@ export function ComboboxContent({
         align={align}
         alignOffset={alignOffset}
         collisionPadding={collisionPadding}
+        positionMethod={positionMethod}
         className={cn('z-[70] outline-none', positionerClassName)}
       >
         <ComboboxPrimitive.Popup

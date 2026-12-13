@@ -1,3 +1,4 @@
+import { desktopViewports } from './evidence-routes';
 import { expect, test } from '@playwright/test';
 import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
@@ -10,17 +11,24 @@ import { withTestDatabase } from '../support/setup-db';
 const password = 'Workspace style password 2026!';
 
 test.describe.serial('P1 workspace layout, desktop scrolling, and permission matrix', () => {
+  const normalPriorityMatch = '迭代核心任务（普通优先级）';
+  const highPriorityNonmatch = '迭代次要任务（高优先级）';
+  const sidePanelExtraA = '并排详情辅选任务甲';
+  const sidePanelExtraB = '并排详情辅选任务乙';
   let clean: (() => Promise<void>) | undefined;
   let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
+  let root: { kind: 'user'; userId: string };
+  let adminActor: typeof root;
   let adminSecret = '';
   let memberSecret = '';
   let projectUrl = '';
+  let projectId = '';
   let activeIterId = '';
 
   test.beforeAll(async () => {
     clean = await withTestDatabase();
     try {
-      const root = {
+      root = {
         kind: 'user' as const,
         ...(await bootstrapAdmin({ login: 'ws_root', displayName: '工作区管理员', password })),
       };
@@ -31,7 +39,7 @@ test.describe.serial('P1 workspace layout, desktop scrolling, and permission mat
       adminSecret = (await signIn('ws_admin', admin.credential)).secret;
       memberSecret = (await signIn('ws_member', member.credential)).secret;
 
-      const adminActor = { kind: 'user' as const, userId: admin.userId };
+      adminActor = { kind: 'user' as const, userId: admin.userId };
       const project = await createProject(root, { code: 'WSP', name: '工作台样式验收', adminUserId: admin.userId });
       await setProjectMembership(adminActor, project.id, member.userId, 'member');
 
@@ -61,6 +69,30 @@ test.describe.serial('P1 workspace layout, desktop scrolling, and permission mat
         dueDate: '2026-11-10',
       });
       await createItem(adminActor, project.id, {
+        title: normalPriorityMatch,
+        scope: { kind: 'iteration', iterationId: activeIter.id },
+        priority: 'normal',
+        dueDate: '2026-11-10',
+      });
+      await createItem(adminActor, project.id, {
+        title: highPriorityNonmatch,
+        scope: { kind: 'iteration', iterationId: activeIter.id },
+        priority: 'high',
+        dueDate: '2026-11-10',
+      });
+      await createItem(adminActor, project.id, {
+        title: sidePanelExtraA,
+        scope: { kind: 'iteration', iterationId: activeIter.id },
+        priority: 'normal',
+        dueDate: '2026-11-11',
+      });
+      await createItem(adminActor, project.id, {
+        title: sidePanelExtraB,
+        scope: { kind: 'iteration', iterationId: activeIter.id },
+        priority: 'low',
+        dueDate: '2026-11-12',
+      });
+      await createItem(adminActor, project.id, {
         title: '历史归档只读项',
         scope: { kind: 'iteration', iterationId: archivedIter.id },
         priority: 'low',
@@ -68,6 +100,7 @@ test.describe.serial('P1 workspace layout, desktop scrolling, and permission mat
       await setIterationArchived(adminActor, project.id, archivedIter.id, true);
 
       web = await startTestWeb();
+      projectId = project.id;
       projectUrl = `${web.url}/projects/${project.id}`;
     } catch (error) {
       await web?.close().catch(() => undefined);
@@ -84,7 +117,7 @@ test.describe.serial('P1 workspace layout, desktop scrolling, and permission mat
     }
   });
 
-  test('desktop 1280x800: full-width table without sidebar and seamless shared header across 4 tabs', async ({
+  test('desktop 1280x800: wide table with workspace rail and seamless shared header across 4 tabs', async ({
     page,
     context,
   }) => {
@@ -96,7 +129,9 @@ test.describe.serial('P1 workspace layout, desktop scrolling, and permission mat
     await expect(header).toBeVisible();
     await expect(header).toContainText('工作台样式验收');
     await expect(header).toContainText('WSP');
-    await expect(page.locator('aside')).toHaveCount(0);
+    await expect(
+      page.getByRole('navigation', { name: '工作区导航' }).getByRole('link', { name: '当前项目' }),
+    ).toHaveAttribute('aria-current', 'page');
 
     const tableScroll = page.locator('.work-table-scroll');
     await expect(tableScroll).toBeVisible();
@@ -115,9 +150,223 @@ test.describe.serial('P1 workspace layout, desktop scrolling, and permission mat
       await expect(
         page.getByRole('navigation', { name: '项目视图' }).getByRole('link', { name: tabName, exact: true }),
       ).toHaveAttribute('aria-current', 'page');
-      await expect(page.locator('aside')).toHaveCount(0);
+      await expect(
+        page.getByRole('navigation', { name: '工作区导航' }).getByRole('link', { name: '当前项目' }),
+      ).toHaveAttribute('aria-current', 'page');
     }
   });
+
+  for (const viewport of desktopViewports) {
+    test(`项目管理员与工作区管理员分离，旧项目失权回退项目库（${viewport.width}×${viewport.height}）`, async ({
+      page,
+      context,
+    }) => {
+      await page.setViewportSize(viewport);
+      const projectPath = `/projects/${projectId}`;
+      const loginName = `ws_temp_${viewport.width}`;
+      const member = await createAccount(root, { login: loginName, displayName: '临时项目成员' });
+      await changePassword((await login(loginName, member.credential)).secret, password);
+      await setProjectMembership(adminActor, projectId, member.userId, 'member');
+      // 换号会撤销当前会话，不能复用其它回归用例的管理员凭据。
+      const session = await login('ws_admin', password);
+      await context.addCookies([{ name: SESSION_COOKIE, value: session.secret, url: web!.url }]);
+      await page.goto(projectUrl);
+      const rail = page.getByRole('navigation', { name: '工作区导航' });
+      await expect(rail).toHaveCSS('width', '76px');
+      const current = rail.getByRole('link', { name: '当前项目' });
+      const admin = rail.getByRole('link', { name: '工作区管理' });
+      await expect(admin).toHaveCount(0);
+      await expect(current).toHaveAttribute('href', projectPath);
+      await rail.getByRole('link', { name: '工作台' }).click();
+      await expect(page).toHaveURL(`${web!.url}/my-tasks`);
+      await expect(current).toHaveAttribute('href', projectPath);
+      await rail.getByRole('button', { name: '账户菜单' }).click();
+      await page.getByRole('button', { name: '退出登录' }).click();
+      await expect(page).toHaveURL(`${web!.url}/login`);
+      await expect(rail).toHaveCount(0);
+      await page.getByLabel('登录名').fill(loginName);
+      await page.getByLabel('密码或临时凭据').fill(password);
+      await page.getByRole('button', { name: '登录', exact: true }).click();
+      await expect(rail).toBeVisible();
+      await rail.getByRole('link', { name: '工作台' }).click();
+      await expect(page).toHaveURL(`${web!.url}/my-tasks`);
+      await expect(current).toHaveAttribute('href', '/projects');
+      await current.click();
+      await expect(page).toHaveURL(`${web!.url}/projects`);
+      await page.goto(projectUrl);
+      await rail.getByRole('link', { name: '工作台' }).click();
+      await expect(page).toHaveURL(`${web!.url}/my-tasks`);
+      await expect(current).toHaveAttribute('href', projectPath);
+      await setProjectMembership(adminActor, projectId, member.userId, null);
+      await page.reload();
+      await expect(rail).toBeVisible();
+      await expect(admin).toHaveCount(0);
+      await expect(current).toHaveAttribute('href', '/projects');
+      await current.click();
+      await expect(page).toHaveURL(`${web!.url}/projects`);
+    });
+
+    test(`禁用会话存储时仅在项目内保留当前入口（${viewport.width}×${viewport.height}）`, async ({ page, context }) => {
+      await page.setViewportSize(viewport);
+      await context.addCookies([{ name: SESSION_COOKIE, value: memberSecret, url: web!.url }]);
+      await page.addInitScript(() => {
+        Object.defineProperty(window, 'sessionStorage', {
+          get() {
+            throw new DOMException('会话存储不可用', 'SecurityError');
+          },
+        });
+      });
+      await page.goto(projectUrl);
+      const rail = page.getByRole('navigation', { name: '工作区导航' });
+      const current = rail.getByRole('link', { name: '当前项目' });
+      await expect(current).toHaveAttribute('href', `/projects/${projectId}`);
+      await rail.getByRole('link', { name: '工作台' }).click();
+      await expect(rail.getByRole('link', { name: '工作台' })).toHaveAttribute('aria-current', 'page');
+      await expect(current).toHaveAttribute('href', '/projects');
+    });
+
+    test(`V1 三视图查询往返（${viewport.width}×${viewport.height}）`, async ({ page, context }) => {
+      await page.setViewportSize(viewport);
+      await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      await page.goto(`${projectUrl}?scope=${activeIterId}`);
+
+      const normalMatch = page.getByText(normalPriorityMatch);
+      const highNonmatch = page.getByText(highPriorityNonmatch);
+      await expect(normalMatch).toBeVisible();
+      await expect(highNonmatch).toBeVisible();
+
+      const search = '迭代核心任务';
+      await page.getByRole('searchbox', { name: '搜索标题或编号' }).fill(search);
+      await page.getByRole('button', { name: '搜索', exact: true }).click();
+      await expect(page).toHaveURL((url) => url.searchParams.get('q') === search);
+
+      const highPriority = page
+        .getByRole('group', { name: '快捷筛选' })
+        .getByRole('link', { name: '高优', exact: true });
+      await highPriority.click();
+      await expect(highPriority).toHaveAttribute('aria-current', 'true');
+
+      const viewNav = page.getByRole('navigation', { name: '项目视图' });
+      const titlePattern = /迭代核心任务：/;
+      const taskTitle = page.getByText(titlePattern);
+      const expectQuery = () => {
+        const url = new URL(page.url());
+        expect(url.searchParams.get('scope')).toBe(activeIterId);
+        expect(url.searchParams.get('q')).toBe(search);
+        expect(url.searchParams.get('qf')).toBe('high');
+      };
+
+      const views = [
+        { view: '看板', task: page.getByRole('link', { name: titlePattern }) },
+        { view: '时间线', task: taskTitle.first() },
+        { view: '表格', task: taskTitle },
+      ];
+      for (const { view, task } of views) {
+        const tab = viewNav.getByRole('link', { name: view, exact: true });
+        await tab.click();
+        await expect(tab).toHaveAttribute('aria-current', 'page');
+        expectQuery();
+        await expect(task).toBeVisible();
+        await expect(normalMatch).toHaveCount(0);
+        await expect(highNonmatch).toHaveCount(0);
+      }
+
+      await page.reload();
+      expectQuery();
+      await expect(taskTitle).toHaveCount(1);
+      await expect(taskTitle).toBeVisible();
+      await expect(normalMatch).toHaveCount(0);
+      await expect(highNonmatch).toHaveCount(0);
+    });
+
+    test(`宽表打开详情后可继续操作（${viewport.width}×${viewport.height}）`, async ({ page, context }) => {
+      await page.setViewportSize(viewport);
+      await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      await page.goto(`${projectUrl}?scope=${activeIterId}`);
+
+      await page.getByRole('button', { name: '更多', exact: true }).click();
+      const moreDialog = page.getByRole('dialog');
+      await expect(moreDialog).toBeVisible();
+      await moreDialog.getByRole('checkbox', { name: '冻结标题列', exact: true }).check();
+      const showColumnButtons = moreDialog.getByRole('button', { name: /^显示/ });
+      while ((await showColumnButtons.count()) > 0) {
+        await showColumnButtons.first().click();
+      }
+      await moreDialog.getByRole('button', { name: '应用', exact: true }).click();
+      await expect(moreDialog).toHaveCount(0);
+
+      const pinnedTitleCell = page.locator('tbody td.work-table-pinned').first();
+      await expect(pinnedTitleCell).toBeVisible();
+
+      const trigger = page.getByRole('link', { name: /迭代核心任务：/ });
+      await expect(trigger).toBeVisible();
+      await trigger.click();
+
+      const panel = page.getByRole('region', { name: '工作项详情' });
+      await expect(panel).toBeVisible();
+      expect((await panel.boundingBox())!.width).toBeCloseTo(page.viewportSize()!.width === 1280 ? 375 : 440, 0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+      await page.locator('tbody tr', { hasText: sidePanelExtraA }).getByRole('checkbox').check();
+      await page.locator('tbody tr', { hasText: sidePanelExtraB }).getByRole('checkbox').check();
+      const bulkBar = page.getByRole('region', { name: '批量操作' });
+      await expect(bulkBar).toContainText('已选 2 项');
+      await expect(panel).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+      // BulkActionBar and its controls must not clip past toolbar or collide with inline detail panel
+      const panelBox = (await panel.boundingBox())!;
+      const toolbarBox = (await page.getByRole('toolbar', { name: '表格工具栏' }).boundingBox())!;
+      const bulkBarBox = (await bulkBar.boundingBox())!;
+      expect(bulkBarBox.x).toBeGreaterThanOrEqual(toolbarBox.x - 1);
+      expect(bulkBarBox.x + bulkBarBox.width).toBeLessThanOrEqual(panelBox.x + 1);
+      for (const btnName of ['批量编辑…', '迁移…', '批量归档', '取消选择']) {
+        const btnBox = (await bulkBar.getByRole('button', { name: btnName, exact: true }).boundingBox())!;
+        expect(btnBox.x + btnBox.width).toBeLessThanOrEqual(panelBox.x + 1);
+      }
+
+      // Single top-level selection shows 新建子任务 alongside BulkActionBar without clipping
+      const extraBCheck = page.locator('tbody tr', { hasText: sidePanelExtraB }).getByRole('checkbox');
+      await extraBCheck.uncheck();
+      await expect(bulkBar).toContainText('已选 1 项');
+      const createSubtaskBox = (await page.getByRole('button', { name: '新建子任务', exact: true }).boundingBox())!;
+      const clearBtnBox = (await bulkBar.getByRole('button', { name: '取消选择', exact: true }).boundingBox())!;
+      expect(createSubtaskBox.x + createSubtaskBox.width).toBeLessThanOrEqual(panelBox.x + 1);
+      expect(clearBtnBox.x + clearBtnBox.width).toBeLessThanOrEqual(panelBox.x + 1);
+
+      // Single Escape while focus is outside detail closes only inline detail, preserving bulk selection; second Escape clears selection
+      await extraBCheck.focus();
+      await page.keyboard.press('Escape');
+      await expect(panel).toHaveCount(0);
+      await expect(bulkBar).toBeVisible();
+      await expect(bulkBar).toContainText('已选 1 项');
+      await page.keyboard.press('Escape');
+      await expect(bulkBar).toHaveCount(0);
+
+      await trigger.click();
+      await expect(panel).toBeVisible();
+
+      const tableScroll = page.locator('.work-table-scroll');
+      const containerLeft = (await tableScroll.boundingBox())!.x;
+      const scrolledLeft = await tableScroll.evaluate((el) => {
+        el.scrollLeft = Math.min(200, el.scrollWidth - el.clientWidth);
+        return el.scrollLeft;
+      });
+      expect(scrolledLeft).toBeGreaterThan(0);
+      const pinnedLeft = (await pinnedTitleCell.boundingBox())!.x;
+      expect(Math.abs(pinnedLeft - containerLeft)).toBeLessThanOrEqual(2);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+      await panel.getByRole('button', { name: '关闭', exact: true }).click();
+      await expect(panel).toHaveCount(0);
+      const afterClose = await tableScroll.evaluate((el) => ({
+        scrollLeft: el.scrollLeft,
+        maxScrollLeft: Math.max(0, el.scrollWidth - el.clientWidth),
+      }));
+      expect(afterClose.scrollLeft).toBe(Math.min(scrolledLeft, afterClose.maxScrollLeft));
+      await expect(trigger).toBeFocused();
+    });
+  }
 
   test('desktop 1280x800: no page horizontal overflow, toolbar, in-viewport popovers, scrollable table with sticky title', async ({
     page,

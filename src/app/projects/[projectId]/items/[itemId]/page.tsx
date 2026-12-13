@@ -1,3 +1,4 @@
+import { WorkspaceFrame } from '@/app/workspace-frame';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { DomainError } from '@/shared/contracts';
@@ -32,10 +33,10 @@ export default async function ItemPage({
     : null;
 
   return (
-    <div className="ws-page flex h-dvh flex-col bg-card">
-      <header className="app-subbar sticky top-0 z-40 shrink-0">
-        <div className="app-subbar-inner min-h-[56px]">
-          <div className="app-subbar-left">
+    <WorkspaceFrame actor={actor} projectId={projectId} className="flex h-dvh flex-col overflow-hidden">
+      <header className="app-subbar z-40 min-h-14 shrink-0">
+        <div className="app-subbar-inner min-h-full py-2">
+          <div className="app-subbar-left min-w-0">
             <Link
               href={`/projects/${projectId}?scope=${scopeValue}`}
               className="app-subbar-back min-h-[36px] px-3 text-sm"
@@ -68,6 +69,6 @@ export default async function ItemPage({
           archiveAction={changeArchiveInlineAction.bind(null, projectId)}
         />
       </main>
-    </div>
+    </WorkspaceFrame>
   );
 }

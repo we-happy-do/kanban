@@ -341,7 +341,7 @@ export function TimelineToolbar({
           <div
             role="group"
             aria-label="分组方式"
-            className="inline-flex h-8 items-center rounded-sm border border-border bg-secondary p-0.5"
+            className="inline-flex h-8 items-center rounded-md border border-border bg-secondary p-0.5"
           >
             {groupOptions.map((option) => {
               const active = activeGroup === option.value;
@@ -372,7 +372,7 @@ export function TimelineToolbar({
           <div
             role="group"
             aria-label="时间刻度"
-            className="inline-flex h-8 items-center rounded-sm border border-border bg-secondary p-0.5"
+            className="inline-flex h-8 items-center rounded-md border border-border bg-secondary p-0.5"
           >
             {scaleOptions.map((option) => {
               const active = activeScale === option.value;

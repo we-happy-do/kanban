@@ -294,7 +294,12 @@ export function HierarchySection({
           <div className="item-hierarchy-parent">
             <div className="item-hierarchy-parent-info">
               <span className="item-hierarchy-parent-label">父工作项</span>
-              <Link href={itemHref(currentParent.id)} scroll={mode !== 'drawer'} className="item-hierarchy-link">
+              <Link
+                href={itemHref(currentParent.id)}
+                scroll={mode !== 'drawer'}
+                data-detail-scroll={mode === 'drawer' ? 'false' : undefined}
+                className="item-hierarchy-link"
+              >
                 {projectCode}-{currentParent.number} · {currentParent.title}
               </Link>
               {currentParent.archived && <span className="ws-badge ws-badge-archived">已归档</span>}
@@ -376,7 +381,12 @@ export function HierarchySection({
               const color = resolveStatusColor(child.statusColor, child.statusCategory);
               return (
                 <li key={child.id} className="item-hierarchy-row" data-archived={Boolean(child.archivedAt)}>
-                  <Link href={itemHref(child.id)} scroll={mode !== 'drawer'} className="item-hierarchy-row-link">
+                  <Link
+                    href={itemHref(child.id)}
+                    scroll={mode !== 'drawer'}
+                    data-detail-scroll={mode === 'drawer' ? 'false' : undefined}
+                    className="item-hierarchy-row-link"
+                  >
                     <span className="item-hierarchy-key">
                       {projectCode}-{child.number}
                     </span>

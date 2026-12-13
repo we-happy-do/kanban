@@ -74,7 +74,7 @@ test('详情支持安全预览、清单、评论提及与归档只读', async ({
   const description =
     '# 验收标题\n- 验收条目\n\n```\n示例代码\n```\n<script>无效标签</script>\n[参考文档](https://example.com/spec)\n[坏链接](javascript:alert(1))';
   await page.goto(`${web!.url}/projects/${project.id}?item=${item.id}`);
-  const drawer = page.getByRole('dialog');
+  const drawer = page.getByRole('region', { name: '工作项详情' });
   await drawer.getByLabel('详情描述', { exact: true }).fill(description);
   await drawer.getByRole('button', { name: '预览', exact: true }).click();
   await expect(drawer.getByRole('heading', { name: '验收标题' })).toBeVisible();
@@ -119,10 +119,12 @@ test('详情支持安全预览、清单、评论提及与归档只读', async ({
   try {
     await reloadPage.goto(`${web!.url}/projects/${project.id}?item=${item.id}`);
     await reloadPage
-      .getByRole('dialog')
+      .getByRole('region', { name: '工作项详情' })
       .getByRole('tab', { name: /^详情描述/ })
       .click();
-    await expect(reloadPage.getByRole('dialog').locator('.item-checklist-row').first()).toContainText('修改后的清单乙');
+    await expect(
+      reloadPage.getByRole('region', { name: '工作项详情' }).locator('.item-checklist-row').first(),
+    ).toContainText('修改后的清单乙');
   } finally {
     await reloadPage.close();
   }
@@ -193,7 +195,7 @@ test('详情 Markdown 预览支持 GFM 表格、任务清单与代码块复制�
   ].join('\n');
   const item = await createItem(actor, project.id, { title: 'GFM 预览验收', description: gfmDescription, scope });
   await page.goto(`${web!.url}/projects/${project.id}?item=${item.id}`);
-  const drawer = page.getByRole('dialog');
+  const drawer = page.getByRole('region', { name: '工作项详情' });
   await drawer.getByRole('button', { name: '预览', exact: true }).click();
 
   const preview = drawer.locator('.item-description-preview');
@@ -363,11 +365,15 @@ test('模板预览保留活跃占用，套用后可迁出并写入审计', async
   await expect(page.getByRole('dialog').getByRole('button', { name: '确认应用' })).toBeDisabled();
 
   await page.goto(`${web!.url}/admin`);
-  await page.getByLabel('代号', { exact: true }).fill('NEWFLOW');
-  await page.getByLabel('项目名称', { exact: true }).fill('标准流程新项目');
-  await page.getByLabel('首位管理员').selectOption(actor.userId);
-  await page.getByLabel('初始流程模板').selectOption(standardTemplate);
+  await page.getByRole('tab', { name: /^项目/ }).click();
   await page.getByRole('button', { name: '创建项目' }).click();
+  const createDialog = page.getByRole('dialog', { name: '创建项目' });
+  await createDialog.getByLabel('代号', { exact: true }).fill('NEWFLOW');
+  await createDialog.getByLabel('项目名称', { exact: true }).fill('标准流程新项目');
+  await createDialog.getByLabel('首位管理员').selectOption(actor.userId);
+  await createDialog.getByLabel('初始流程模板').selectOption(standardTemplate);
+  await createDialog.getByRole('button', { name: '创建项目' }).click();
+  await expect(createDialog).toBeHidden();
   await expect(page.getByText('标准流程新项目', { exact: true })).toBeVisible();
   const {
     rows: [created],
@@ -500,7 +506,7 @@ test('设置可独立保存默认状态与流转规则，历史归档项可选�
 
   await page.goto(`${workspace}?archived=1`);
   await page.getByRole('link', { name: '选择恢复状态' }).click();
-  const drawer = page.getByRole('dialog');
+  const drawer = page.getByRole('region', { name: '工作项详情' });
   const restoreStatus = drawer.getByRole('combobox', { name: '恢复后状态', exact: true });
   await restoreStatus.click();
   await expect(page.getByRole('option', { name: '未开始', exact: true })).toHaveCount(0);
@@ -523,7 +529,7 @@ test('阶段 B 设置、令牌、管理页、抽屉与独立详情在两种尺�
     ]) {
       const response = await page.goto(`${web!.url}${path}`);
       expect(response?.ok()).toBe(true);
-      if (path.includes('?item=')) await expect(page.getByRole('dialog')).toBeVisible();
+      if (path.includes('?item=')) await expect(page.getByRole('region', { name: '工作项详情' })).toBeVisible();
       await assertNoOverflow(page);
     }
   }

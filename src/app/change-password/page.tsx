@@ -6,7 +6,7 @@ import { signOut } from '@/actions/auth';
 export default async function ChangePasswordPage() {
   const session = await currentSession();
   if (!session) redirect('/login');
-  if (!session.mustChangePassword) redirect('/projects');
+  if (!session.mustChangePassword) redirect('/my-tasks');
   return (
     <div className="ws-page app-auth-shell">
       <main className="app-auth-card">

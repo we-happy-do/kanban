@@ -1,4 +1,4 @@
-import { wideDesktop } from './evidence-routes';
+import { desktopViewports, wideDesktop } from './evidence-routes';
 import { expect, test, type Page } from '@playwright/test';
 import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { login, SESSION_COOKIE } from '../../src/server/accounts/auth';
@@ -31,6 +31,7 @@ test.describe.serial('P7B: 工作项关联依赖、阻塞软提醒与时间线�
   let projectId = '';
   const projectCode = 'LNK';
   let iterId = '';
+  let emptyPastIterId = '';
   let todayIso = '';
 
   let statusDoingName = '';
@@ -68,6 +69,12 @@ test.describe.serial('P7B: 工作项关联依赖、阻塞软提醒与时间线�
         endsOn: addIsoDays(todayIso, 20),
       });
       iterId = iteration.id;
+      const emptyPastIteration = await saveIteration(root, project.id, {
+        name: 'P7B 历史空迭代',
+        startsOn: addIsoDays(todayIso, -60),
+        endsOn: addIsoDays(todayIso, -40),
+      });
+      emptyPastIterId = emptyPastIteration.id;
       const iterScope = { kind: 'iteration' as const, iterationId: iterId };
 
       const statuses = await listStatuses(root, project.id);
@@ -170,7 +177,7 @@ test.describe.serial('P7B: 工作项关联依赖、阻塞软提醒与时间线�
     await page.getByRole('link', { name: itemB.title, exact: true }).click();
     await page.waitForURL(new RegExp(`item=${itemB.id}`));
 
-    const drawer = page.locator('section.item-drawer-panel[role="dialog"]');
+    const drawer = page.getByRole('region', { name: '工作项详情' });
     await expect(drawer).toBeVisible();
     await drawer.getByRole('tab', { name: /^子任务与关联/ }).click();
 
@@ -259,19 +266,20 @@ test.describe.serial('P7B: 工作项关联依赖、阻塞软提醒与时间线�
     // Open B in drawer, move status to started -> saves directly with soft warning toast (no blocking dialog)
     await cardB.getByRole('link', { name: new RegExp(itemB.title) }).click();
     await page.waitForURL(new RegExp(`item=${itemB.id}`));
-    await expect(drawer).toBeVisible();
+    const boardDrawer = page.locator('section.item-drawer-panel[role="dialog"]');
+    await expect(boardDrawer).toBeVisible();
 
-    await drawer.getByRole('combobox', { name: '状态', exact: true }).click();
+    await boardDrawer.getByRole('combobox', { name: '状态', exact: true }).click();
     await page.getByRole('option', { name: statusDoingName, exact: true }).click();
-    await drawer.getByRole('button', { name: '保存工作项', exact: true }).click();
+    await boardDrawer.getByRole('button', { name: '保存工作项', exact: true }).click();
 
     await expect(page.getByRole('status').filter({ hasText: '状态已更新，但仍有 1 个前置依赖未完成' })).toBeVisible();
-    await expect(drawer.getByRole('status').filter({ hasText: /已保存工作项/ })).toBeVisible();
-    await expect(drawer.getByRole('combobox', { name: '状态', exact: true })).toContainText(statusDoingName);
-    await expect(banner).toBeVisible();
+    await expect(boardDrawer.getByRole('status').filter({ hasText: /已保存工作项/ })).toBeVisible();
+    await expect(boardDrawer.getByRole('combobox', { name: '状态', exact: true })).toContainText(statusDoingName);
+    await expect(boardDrawer.getByRole('status', { name: '前置依赖阻塞预警' })).toBeVisible();
 
-    await drawer.getByRole('button', { name: '关闭', exact: true }).click();
-    await expect(drawer).toHaveCount(0);
+    await boardDrawer.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(boardDrawer).toHaveCount(0);
   });
 
   test('2. 时间线排期、父项包络、一键排期、依赖冲突连线、拖拽平移/拉伸、分组与刻度切换', async ({ context, page }) => {
@@ -436,5 +444,63 @@ test.describe.serial('P7B: 工作项关联依赖、阻塞软提醒与时间线�
     await expect(drawer).toBeVisible();
     await expect(drawer).toContainText(`${projectCode}-${itemB.number}`);
     await expectNoOverflow(page);
+  });
+
+  test('4. 定位今天后任务列仍可见、日周刻度切换与无今日空迭代新建', async ({ context, page }) => {
+    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+
+    for (const viewport of desktopViewports) {
+      await page.setViewportSize(viewport);
+      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&tab=timeline&scale=day`);
+
+      const grid = page.getByRole('region', { name: '时间线排期' });
+      await expect(grid).toBeVisible();
+
+      // 日刻度内定位今天，确认唯一今日刻度语义且冻结任务列可见
+      const todayButton = page.getByRole('button', { name: '今天', exact: true });
+      await expect(todayButton).toBeEnabled();
+      await todayButton.click();
+      await expect(grid.locator('[aria-current="date"]')).toHaveCount(1);
+      await expect(grid.getByText('编号 / 标题')).toBeInViewport();
+
+      // 横向滚动时间线后，冻结任务列仍保持在视口内
+      await grid.evaluate((el) => {
+        const scroller = el.querySelector<HTMLElement>('.overflow-auto');
+        if (scroller) scroller.scrollLeft = Math.max(400, scroller.scrollWidth);
+      });
+      await expect(grid.getByText('编号 / 标题')).toBeInViewport();
+
+      // 切周刻度后不再标记日刻度 aria-current="date"，切回日刻度后恢复
+      const scaleBar = page.getByRole('group', { name: '时间刻度' });
+      await scaleBar.getByRole('button', { name: '周', exact: true }).click();
+      await expect(scaleBar.getByRole('button', { name: '周', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await expect(grid.locator('[aria-current="date"]')).toHaveCount(0);
+
+      await scaleBar.getByRole('button', { name: '日', exact: true }).click();
+      await page.waitForURL(/scale=day/);
+      await expect(scaleBar.getByRole('button', { name: '日', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await expect(grid.locator('[aria-current="date"]')).toHaveCount(1);
+      await expect(grid.getByText('编号 / 标题')).toBeInViewport();
+      await expectNoOverflow(page);
+
+      // 不包含今天的空迭代：无今日刻度语义、定位按钮禁用，但保留新建入口
+      await page.goto(`${web!.url}/projects/${projectId}?scope=${emptyPastIterId}&tab=timeline&scale=day`);
+      await expect(grid).toBeVisible();
+      await expect(grid.locator('[aria-current="date"]')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: '今天', exact: true })).toBeDisabled();
+      await expect(page.getByRole('button', { name: '新建工作项' })).toBeVisible();
+      await expectNoOverflow(page);
+    }
+
+    // 在空迭代中实际通过工具栏新建入口创建工作项
+    await page.setViewportSize(desktopViewports[0]);
+    await page.goto(`${web!.url}/projects/${projectId}?scope=${emptyPastIterId}&tab=timeline&scale=day`);
+    await page.getByRole('button', { name: '新建工作项' }).click();
+    const createDialog = page.getByRole('dialog', { name: '新建工作项' });
+    await expect(createDialog).toBeVisible();
+    await createDialog.getByLabel('新建标题', { exact: true }).fill('空迭代新建任务');
+    await createDialog.getByRole('button', { name: '创建', exact: true }).click();
+    await expect(createDialog).toHaveCount(0);
+    await expect(page.getByRole('region', { name: '未排期工作项' })).toContainText('空迭代新建任务');
   });
 });

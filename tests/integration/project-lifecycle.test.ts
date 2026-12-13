@@ -24,7 +24,7 @@ import { saveCapacityConfig } from '../../src/server/reporting/capacity';
 import { getTeamWorkload } from '../../src/server/reporting/workload';
 import { defaultView } from '../../src/server/views/queries';
 import { rememberScope, saveView } from '../../src/server/views/preferences';
-import { createItem, editItem } from '../../src/server/work-items/commands';
+import { archiveItem, createItem, editItem } from '../../src/server/work-items/commands';
 import { addChecklistItem, createComment } from '../../src/server/work-items/comments';
 import { saveCustomField } from '../../src/server/work-items/custom-fields';
 import { listMyWorkItems } from '../../src/server/work-items/my-tasks';
@@ -356,6 +356,42 @@ describe('P6 Phase A — project lifecycle services', () => {
     await setProjectFavorite(user.actor, pB.id, false);
     expect((await listProjectCards(user.actor)).map((c) => c.code)).toEqual(['AAA', 'BBB', 'CCC']);
     expect(pA.id).toBeTruthy();
+  });
+
+  test('进度覆盖全部迭代且排除归档项', async () => {
+    const wsAdmin = await seedWorkspaceAdmin();
+    const { userId, actor } = await seedReadyUser(wsAdmin, 'progress_user', '进度成员');
+    const project = await createProject(wsAdmin, {
+      code: 'PRG',
+      name: '进度统计项目',
+      adminUserId: userId,
+    });
+    const iter = await saveIteration(actor, project.id, {
+      name: '迭代一',
+      startsOn: '2026-12-01',
+      endsOn: '2026-12-15',
+    });
+    const statuses = await listStatuses(actor, project.id);
+    const completedStatus = statuses.find((s) => s.category === 'completed')!;
+
+    await createItem(actor, project.id, {
+      title: '待办池未完成项',
+      scope: { kind: 'backlog' },
+    });
+    const iterItem = await createItem(actor, project.id, {
+      title: '迭代已完成项',
+      scope: { kind: 'iteration', iterationId: iter.id },
+    });
+    await editItem(actor, project.id, iterItem.id, iterItem.version, { statusId: completedStatus.id });
+
+    const archivedItem = await createItem(actor, project.id, {
+      title: '已归档工作项',
+      scope: { kind: 'iteration', iterationId: iter.id },
+    });
+    await archiveItem(actor, project.id, archivedItem.id, archivedItem.version);
+
+    const card = (await listProjectCards(actor)).find((p) => p.id === project.id);
+    expect(card).toMatchObject({ totalItemCount: 2, completedItemCount: 1, openItemCount: 1 });
   });
 
   test('A5: workspace admin can demote/remove supplemented project admins while preserving last active ready admin and work-item isolation', async () => {

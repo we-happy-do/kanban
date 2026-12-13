@@ -8,6 +8,7 @@ import type { ProjectMember } from '@/server/projects/access';
 import type { WorkItemComment } from '@/server/work-items/comments';
 import { extractClipboardImages, insertTextAtSelection, uploadItemAttachment } from './attachment-upload';
 import { mentionPattern } from './comment-body';
+import { detailCommentSource, useDetailEditState } from './detail-navigation';
 
 export type CommentInput = { body: string; mentionedUserIds: Id[] };
 type MentionRange = { id: Id; start: number; end: number };
@@ -95,12 +96,40 @@ export function CommentForm({
   const listRef = useRef<HTMLUListElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const uploadQueueRef = useRef(Promise.resolve());
-  const [{ body, mentions }, setDraft] = useState(() => initialDraft(members, initial));
+  const [submitted, setSubmitted] = useState(false);
+  const [prevPending, setPrevPending] = useState(pending);
+  const [submitFailed, setSubmitFailed] = useState(false);
+  const [baseline] = useState(() => initialDraft(members, initial));
+  const [{ body, mentions }, setDraft] = useState<CommentDraft>(baseline);
   const [trigger, setTrigger] = useState<{ start: number; end: number; query: string } | null>(null);
   const [activeOption, setActiveOption] = useState(-1);
   const [activeUploads, setActiveUploads] = useState(0);
   const [uploadError, setUploadError] = useState('');
   const uploadingImage = activeUploads > 0;
+  if (prevPending !== pending) {
+    setPrevPending(pending);
+    if (pending) setSubmitFailed(false);
+    else if (submitted) {
+      setSubmitted(false);
+      setSubmitFailed(true);
+    }
+  }
+  const isDraftDirty =
+    uploadingImage ||
+    body !== baseline.body ||
+    mentions.length !== baseline.mentions.length ||
+    mentions.some(
+      (mention, index) =>
+        mention.id !== baseline.mentions[index]?.id ||
+        mention.start !== baseline.mentions[index]?.start ||
+        mention.end !== baseline.mentions[index]?.end,
+    );
+  const isSaving = pending && submitted;
+  useDetailEditState(
+    detailCommentSource(projectId, itemId, initial?.id),
+    isSaving ? 'saving' : isDraftDirty ? 'dirty' : 'clean',
+    submitFailed,
+  );
   const activeMembers = members.filter((member) => member.active);
   const candidates = trigger
     ? activeMembers.filter((member) => member.displayName.toLocaleLowerCase().includes(trigger.query)).slice(0, 8)
@@ -217,6 +246,7 @@ export function CommentForm({
       onSubmit={(event) => {
         event.preventDefault();
         if (pending || uploadingImage) return;
+        setSubmitted(true);
         const ordered = mentions.toSorted((a, b) => a.start - b.start);
         onSubmit({ body, mentionedUserIds: [...new Set(ordered.map(({ id }) => id))] });
       }}

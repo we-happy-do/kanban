@@ -1,3 +1,4 @@
+import { desktopViewports } from './evidence-routes';
 import { expect, test } from '@playwright/test';
 import { startTestWeb } from '../support/fixtures';
 import { withTestDatabase } from '../support/setup-db';
@@ -30,7 +31,11 @@ test('member count drills into the same items; backlog has changes but no member
     const scope = { kind: 'iteration' as const, iterationId: i.id };
     const done = (await listStatuses(actor, p.id))[2];
     await createItem(actor, p.id, { title: '成员已完成任务', scope, assigneeId: actor.userId, statusId: done.id });
-    await createItem(actor, p.id, { title: '成员未完成任务', scope, assigneeId: actor.userId });
+    await createItem(actor, p.id, {
+      title: '成员未完成任务_超长变更事件标题用于验收桌面双视口下局部表格横向滚动且页面不溢出',
+      scope,
+      assigneeId: actor.userId,
+    });
     await createItem(actor, p.id, { title: '待办池新建', scope: { kind: 'backlog' } });
     web = await startTestWeb();
     const adminCookie = { name: SESSION_COOKIE, value: (await login('root', password)).secret, url: web.url };
@@ -65,11 +70,47 @@ test('member count drills into the same items; backlog has changes but no member
     await expect(page.getByRole('link', { name: /成员已完成任务/ })).toBeVisible();
     await expect(page.getByRole('link', { name: /成员未完成任务/ })).toHaveCount(0);
 
-    // Switch to changes tab
+    // Switch to changes tab and verify filter region, timezone, presets, invalid range, long event & empty state
     await viewNav.getByRole('link', { name: '变更记录' }).click();
     await expect(header).toBeVisible();
     await expect(header).toContainText('2026-10-01 ~ 2026-10-10');
     await expect(viewNav.getByRole('link', { name: '变更记录' })).toHaveAttribute('aria-current', 'page');
+    await expect(
+      page.getByRole('navigation', { name: '工作区导航' }).getByRole('link', { name: '团队人力' }),
+    ).toBeVisible();
+    const changesFilterRegion = page.getByRole('region', { name: '报表筛选' });
+    await expect(changesFilterRegion).toBeVisible();
+    await expect(changesFilterRegion).toContainText('本地时区');
+    await expect(changesFilterRegion.getByRole('button', { name: '今天', exact: true })).toBeVisible();
+    await expect(changesFilterRegion.getByRole('button', { name: '近 7 天', exact: true })).toBeVisible();
+    await expect(changesFilterRegion.getByRole('button', { name: '本周', exact: true })).toBeVisible();
+    await expect(changesFilterRegion.getByRole('button', { name: '当前迭代', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: /超长变更事件标题/ })).toBeVisible();
+    for (const vp of desktopViewports) {
+      await page.setViewportSize(vp);
+      const overflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth);
+    }
+    await page.setViewportSize(desktopViewports[0]);
+
+    // Invalid date range feedback
+    await page.locator('#changes-start-date').fill('2026-10-10');
+    await page.locator('#changes-end-date').fill('2026-10-01');
+    await changesFilterRegion.getByRole('button', { name: '查询变更', exact: true }).click();
+    await expect(changesFilterRegion.getByRole('alert')).toContainText('开始日期不能晚于结束日期');
+
+    // Empty state for out-of-range query
+    await page.locator('#changes-start-date').fill('2020-01-01');
+    await page.locator('#changes-end-date').fill('2020-01-02');
+    await changesFilterRegion.getByRole('button', { name: '查询变更', exact: true }).click();
+    await expect(page.getByText('没有匹配的变更。')).toBeVisible();
+
+    // Restore via preset
+    await changesFilterRegion.getByRole('button', { name: '近 7 天', exact: true }).click();
+    await expect(page.getByRole('link', { name: /超长变更事件标题/ })).toBeVisible();
 
     // 2. Scope popover: historic iterations collapsed in <details>, keyboard browsing does not navigate, expanding & Enter switches and shows 已归档
     await header.getByRole('button', { name: '切换范围' }).click();

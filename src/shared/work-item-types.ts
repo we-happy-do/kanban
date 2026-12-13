@@ -14,6 +14,11 @@ import {
 export const builtinRequiredFieldKeys = ['assignee', 'startDate', 'dueDate', 'estimateDays', 'description'] as const;
 export type BuiltinRequiredFieldKey = (typeof builtinRequiredFieldKeys)[number];
 export const builtinRequiredFieldSchema = z.enum(builtinRequiredFieldKeys);
+export const BUILTIN_SCHEDULE_LABELS = {
+  startDate: '开始日期',
+  dueDate: '截止日期',
+} as const;
+
 export const builtinRequiredFieldLabels: Record<BuiltinRequiredFieldKey, string> = {
   assignee: '负责人',
   startDate: '计划开始',
