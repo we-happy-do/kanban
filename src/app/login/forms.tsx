@@ -1,8 +1,9 @@
 'use client';
 
 import { Eye, EyeOff } from 'lucide-react';
-import { useActionState, useId, useState } from 'react';
+import { useActionState, useId, useRef, useState } from 'react';
 import { changePasswordAction, signIn } from '@/actions/auth';
+import { useLocale } from '@/ui/i18n/locale-context';
 
 function PasswordInput({
   id,
@@ -12,6 +13,7 @@ function PasswordInput({
   minLength,
   maxLength,
   disabled,
+  inputRef,
 }: {
   id: string;
   name: string;
@@ -20,12 +22,15 @@ function PasswordInput({
   minLength?: number;
   maxLength: number;
   disabled?: boolean;
+  inputRef?: React.RefObject<HTMLInputElement | null>;
 }) {
+  const { t } = useLocale();
   const [visible, setVisible] = useState(false);
 
   return (
     <div className="app-input-wrap">
       <input
+        ref={inputRef}
         id={id}
         type={visible ? 'text' : 'password'}
         name={name}
@@ -40,7 +45,7 @@ function PasswordInput({
       <button
         type="button"
         className="app-password-toggle"
-        aria-label="切换密码可见性"
+        aria-label={t('auth.togglePassword')}
         aria-pressed={visible}
         disabled={disabled}
         onClick={() => setVisible((prev) => !prev)}
@@ -55,18 +60,27 @@ function PasswordInput({
   );
 }
 
-export function SignInForm() {
+export function SignInForm({ demoLogin, demoPassword }: { demoLogin?: string; demoPassword?: string }) {
+  const { t } = useLocale();
   const [state, action, pending] = useActionState(signIn, {});
   const loginId = useId();
   const passwordId = useId();
+  const loginRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+
+  function fillDemoCredentials() {
+    if (loginRef.current && demoLogin) loginRef.current.value = demoLogin;
+    if (passwordRef.current && demoPassword) passwordRef.current.value = demoPassword;
+  }
 
   return (
     <form action={action} className="app-auth-form">
       <div className="app-field">
         <label htmlFor={loginId} className="app-label">
-          登录名
+          {t('auth.loginLabel')}
         </label>
         <input
+          ref={loginRef}
           id={loginId}
           name="login"
           required
@@ -78,9 +92,10 @@ export function SignInForm() {
       </div>
       <div className="app-field">
         <label htmlFor={passwordId} className="app-label">
-          密码或临时凭据
+          {t('auth.passwordLabel')}
         </label>
         <PasswordInput
+          inputRef={passwordRef}
           id={passwordId}
           name="password"
           autoComplete="current-password"
@@ -94,13 +109,19 @@ export function SignInForm() {
         </p>
       )}
       <button type="submit" disabled={pending} className="ws-btn ws-btn-primary app-btn-full">
-        {pending ? '登录中...' : '登录'}
+        {pending ? t('auth.signingIn') : t('auth.signIn')}
       </button>
+      {demoLogin && demoPassword && (
+        <button type="button" disabled={pending} onClick={fillDemoCredentials} className="ws-btn app-btn-full mt-2">
+          {t('auth.demoQuickFill')}
+        </button>
+      )}
     </form>
   );
 }
 
 export function ChangePasswordForm() {
+  const { t } = useLocale();
   const [state, action, pending] = useActionState(changePasswordAction, {});
   const passwordId = useId();
 
@@ -108,13 +129,13 @@ export function ChangePasswordForm() {
     <form action={action} className="app-auth-form">
       <div className="app-field">
         <label htmlFor={passwordId} className="app-label">
-          新密码
+          {t('auth.newPassword')}
         </label>
         <PasswordInput
           id={passwordId}
           name="password"
           autoComplete="new-password"
-          placeholder="至少 6 个字符"
+          placeholder={t('auth.newPasswordPlaceholder')}
           minLength={6}
           maxLength={256}
           disabled={pending}
@@ -126,7 +147,7 @@ export function ChangePasswordForm() {
         </p>
       )}
       <button type="submit" disabled={pending} className="ws-btn ws-btn-primary app-btn-full">
-        {pending ? '保存中...' : '保存密码'}
+        {pending ? t('auth.saving') : t('auth.savePassword')}
       </button>
     </form>
   );

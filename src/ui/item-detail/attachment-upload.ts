@@ -1,17 +1,23 @@
 import { ATTACHMENT_MAX_BYTES, type WorkItemAttachment } from '@/shared/attachments';
 import type { Id } from '@/shared/contracts';
+import { zhT, type DetailT } from './detail-i18n';
 
 export type AttachmentUploadResult = { ok: true; attachment: WorkItemAttachment } | { ok: false; error: string };
 
 /**
  * Validates file size client-side and uploads a single attachment via the multipart Route Handler.
  */
-export async function uploadItemAttachment(projectId: Id, itemId: Id, file: File): Promise<AttachmentUploadResult> {
+export async function uploadItemAttachment(
+  projectId: Id,
+  itemId: Id,
+  file: File,
+  t: DetailT = zhT,
+): Promise<AttachmentUploadResult> {
   if (file.size === 0) {
-    return { ok: false, error: '附件内容不能为空' };
+    return { ok: false, error: t('dtl.upload.empty') };
   }
   if (file.size > ATTACHMENT_MAX_BYTES) {
-    return { ok: false, error: '附件大小不能超过 10 MB' };
+    return { ok: false, error: t('dtl.upload.tooLarge') };
   }
 
   const formData = new FormData();
@@ -24,7 +30,7 @@ export async function uploadItemAttachment(projectId: Id, itemId: Id, file: File
       body: formData,
     });
   } catch {
-    return { ok: false, error: '上传附件失败，请检查网络连接后重试。' };
+    return { ok: false, error: t('dtl.upload.networkFailed') };
   }
 
   let payload: unknown = null;
@@ -53,9 +59,9 @@ export async function uploadItemAttachment(projectId: Id, itemId: Id, file: File
     return { ok: false, error: serverError };
   }
   if (response.status === 413) {
-    return { ok: false, error: '附件大小不能超过 10 MB' };
+    return { ok: false, error: t('dtl.upload.tooLarge') };
   }
-  return { ok: false, error: '上传附件失败，请重试。' };
+  return { ok: false, error: t('dtl.upload.failed') };
 }
 
 /**

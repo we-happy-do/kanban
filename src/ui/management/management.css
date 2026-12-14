@@ -90,7 +90,7 @@
 
 .mgmt-browser-summary {
   display: grid;
-  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 1.1fr) 120px;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 1.1fr) 9.5rem;
   align-items: center;
   gap: 12px 16px;
   min-width: 0;

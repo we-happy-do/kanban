@@ -1,5 +1,6 @@
 'use client';
 
+import { statusLabel } from '@/shared/i18n/status';
 import { useRouter } from 'next/navigation';
 import { useQueryStates } from 'nuqs';
 import { useCallback, useMemo, useState, useTransition, type FormEvent, type MouseEvent } from 'react';
@@ -8,6 +9,7 @@ import type { ProjectCardSummary } from '@/server/projects/favorites';
 import type { ItemDetailPayload } from '@/server/work-items/detail';
 import type { MyTaskItem, MyTasksCategory, MyTasksOrder, MyTasksResult } from '@/server/work-items/my-tasks';
 import type { WorkItem, WorkItemEditPatch } from '@/shared/work-item-types';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { isPlainLeftClick, useDetailNavigation } from '@/ui/item-detail/detail-navigation';
 import { ItemDetailDrawer } from '@/ui/item-detail/item-detail-drawer';
 import { DRAWER_QUERY_OPTIONS, myTasksQueryParsers, SERVER_QUERY_OPTIONS } from '@/ui/workspace/query-parsers';
@@ -71,6 +73,7 @@ export function MyTasksWorkbench({
   archiveDetailAction,
 }: Props) {
   const router = useRouter();
+  const { t } = useLocale();
   const { requestLeave } = useDetailNavigation();
   const [isQueryPending, startQueryTransition] = useTransition();
   const [myTasksQuery, setMyTasksQuery] = useQueryStates(myTasksQueryParsers, SERVER_QUERY_OPTIONS);
@@ -242,17 +245,20 @@ export function MyTasksWorkbench({
         const projectStatuses = result.statusesByProject[row.projectId] ?? [];
         const targetStatus = projectStatuses.find((s) => s.id === nextStatusId);
         if (targetStatus && isBlockedStatusTransition(row.statusCategory, targetStatus.category, row.blockedByCount)) {
-          notifyWarning(`状态已更新，但仍有 ${row.blockedByCount} 个前置依赖未完成`);
+          notifyWarning(t('mt.act.blockedWarn', { count: row.blockedByCount }));
         } else {
           notifySuccess(
             targetStatus
-              ? `${row.projectCode}-${row.number} 状态已更新为「${targetStatus.name}」`
-              : `${row.projectCode}-${row.number} 状态已更新`,
+              ? t('mt.act.statusUpdatedTo', {
+                  ref: `${row.projectCode}-${row.number}`,
+                  name: statusLabel(targetStatus.name, t),
+                })
+              : t('mt.act.statusUpdated', { ref: `${row.projectCode}-${row.number}` }),
           );
         }
         router.refresh();
       } catch {
-        setError('更新状态失败，请刷新后重试。');
+        setError(t('mt.act.updateFailed'));
       } finally {
         setPendingIds((prev) => {
           const next = { ...prev };
@@ -261,7 +267,7 @@ export function MyTasksWorkbench({
         });
       }
     },
-    [result.statusesByProject, router, updateStatusAction],
+    [result.statusesByProject, router, t, updateStatusAction],
   );
 
   const boundLoadDetail = useCallback(
@@ -274,18 +280,18 @@ export function MyTasksWorkbench({
 
   const boundSaveDetail = useCallback(
     (itemId: Id, version: number, raw: WorkItemEditPatch) => {
-      if (!activeDrawerProject) return Promise.resolve({ ok: false as const, error: '项目不可见。' });
+      if (!activeDrawerProject) return Promise.resolve({ ok: false as const, error: t('mt.act.projectInvisible') });
       return saveDetailAction(activeDrawerProject, itemId, version, raw);
     },
-    [activeDrawerProject, saveDetailAction],
+    [activeDrawerProject, saveDetailAction, t],
   );
 
   const boundArchiveDetail = useCallback(
     (itemId: Id, version: number, restore: boolean, statusId?: Id) => {
-      if (!activeDrawerProject) return Promise.resolve({ ok: false as const, error: '项目不可见。' });
+      if (!activeDrawerProject) return Promise.resolve({ ok: false as const, error: t('mt.act.projectInvisible') });
       return archiveDetailAction(activeDrawerProject, itemId, version, restore, statusId);
     },
-    [activeDrawerProject, archiveDetailAction],
+    [activeDrawerProject, archiveDetailAction, t],
   );
 
   const hasActiveFilters =
@@ -338,7 +344,12 @@ export function MyTasksWorkbench({
           {error && (
             <div role="alert" className="mt-alert">
               <span>{error}</span>
-              <button type="button" className="mt-alert-dismiss" aria-label="关闭提示" onClick={() => setError(null)}>
+              <button
+                type="button"
+                className="mt-alert-dismiss"
+                aria-label={t('mt.act.dismiss')}
+                onClick={() => setError(null)}
+              >
                 ×
               </button>
             </div>

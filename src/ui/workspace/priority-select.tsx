@@ -5,8 +5,9 @@ import { ChevronDown } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+import { useLocale } from '@/ui/i18n/locale-context';
 import type { Priority } from '@/shared/contracts';
-import { priorityLabels } from '@/ui/table/config';
+import { getPriorityLabelsT } from '@/ui/table/config';
 
 const priorityOrder: readonly Priority[] = ['low', 'normal', 'high', 'urgent'];
 
@@ -38,6 +39,7 @@ export function PrioritySelect({
   lazy = false,
   className,
 }: PrioritySelectProps) {
+  const { t } = useLocale();
   const [activated, setActivated] = useState(false);
   const lazyTriggerRef = useRef<HTMLButtonElement>(null);
   const triggerClassName = cn(compact ? 'h-7 w-auto min-w-[4.5rem] px-2 text-xs' : 'h-9 w-full text-[13px]', className);
@@ -48,10 +50,10 @@ export function PrioritySelect({
         data-priority={value}
         aria-hidden="true"
       />
-      <span className="truncate">{priorityLabels[value]}</span>
+      <span className="truncate">{getPriorityLabelsT(t)[value]}</span>
     </span>
   ) : (
-    <span className="truncate text-muted-foreground">{placeholder ?? '请选择优先级'}</span>
+    <span className="truncate text-muted-foreground">{placeholder ?? t('shl.wk.selectPriority')}</span>
   );
 
   if (lazy && !activated) {
@@ -125,7 +127,7 @@ export function PrioritySelect({
                   data-priority={p}
                   aria-hidden="true"
                 />
-                <span className="truncate">{priorityLabels[p]}</span>
+                <span className="truncate">{getPriorityLabelsT(t)[p]}</span>
               </span>
             </SelectItem>
           ))}

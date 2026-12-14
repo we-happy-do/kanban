@@ -24,6 +24,8 @@ import type {
   WorkItem,
 } from '@/shared/work-item-types';
 import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
+import { statusLabel } from '@/shared/i18n/status';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { CreateItemDialog, type CreateItemPrefill } from '@/ui/workspace/create-item-dialog';
 import { resolveHierarchyChildCreation } from '@/ui/workspace/required-field-helpers';
 import { resolveStatusColor } from '@/ui/workspace/status-colors';
@@ -83,6 +85,7 @@ export function HierarchySection({
   onHierarchyChange,
   readOnly: externalReadOnly = false,
 }: Props) {
+  const { t } = useLocale();
   const headingId = useId();
   const router = useRouter();
   const pathname = usePathname();
@@ -123,7 +126,9 @@ export function HierarchySection({
 
   const iterationById = new Map(iterations.map((iter) => [iter.id, iter]));
   const scopeLabel = (scope: Scope) =>
-    scope.kind === 'backlog' ? '待办池' : (iterationById.get(scope.iterationId)?.name ?? '迭代');
+    scope.kind === 'backlog'
+      ? t('dtl.scope.backlog')
+      : (iterationById.get(scope.iterationId)?.name ?? t('dtl.scope.iteration'));
 
   const currentIterationArchived =
     item.scope.kind === 'iteration' && Boolean(iterationById.get(item.scope.iterationId)?.archivedAt);
@@ -154,7 +159,7 @@ export function HierarchySection({
       setCandidates(res.items);
     } catch {
       if (seq !== searchSeqRef.current) return;
-      setError('加载父工作项候选列表失败，请重试。');
+      setError(t('dtl.hier.loadCandidatesFailed'));
     } finally {
       if (seq === searchSeqRef.current) {
         setSearching(false);
@@ -201,7 +206,7 @@ export function HierarchySection({
         onHierarchyChange?.();
         router.refresh();
       } catch {
-        setError('关联父工作项失败，请重试。');
+        setError(t('dtl.hier.linkParentFailed'));
       }
     });
   }
@@ -220,7 +225,7 @@ export function HierarchySection({
         onHierarchyChange?.();
         router.refresh();
       } catch {
-        setError('解除父工作项关联失败，请重试。');
+        setError(t('dtl.hier.unlinkParentFailed'));
       }
     });
   }
@@ -253,7 +258,7 @@ export function HierarchySection({
         onHierarchyChange?.();
         router.refresh();
       } catch {
-        setError('创建子任务失败，请重试。');
+        setError(t('dtl.hier.createChildFailed'));
       }
     });
   }
@@ -263,22 +268,22 @@ export function HierarchySection({
       <div className="app-card-header">
         <div className="item-hierarchy-header">
           <h2 id={headingId} className="app-card-title">
-            子工作项
+            {t('dtl.hier.heading')}
           </h2>
           {progress && (
-            <span className="app-chip item-hierarchy-progress" aria-label="子工作项完成进度">
+            <span className="app-chip item-hierarchy-progress" aria-label={t('dtl.hier.progressAria')}>
               {progress.completed}/{progress.total}
             </span>
           )}
           {activeEstimateSum !== null && (
-            <span className="app-chip" aria-label="子任务预估人天合计">
-              子任务合计 {activeEstimateSum} 人天
+            <span className="app-chip" aria-label={t('dtl.hier.estimateAria')}>
+              {t('dtl.hier.estimateSum', { days: activeEstimateSum })}
             </span>
           )}
         </div>
         {!item.parentId && children.length === 0 && !readOnly && !pickerOpen && (
           <button type="button" className="ws-btn" disabled={pending} onClick={handleOpenPicker}>
-            关联父工作项
+            {t('dtl.hier.linkParent')}
           </button>
         )}
       </div>
@@ -293,7 +298,7 @@ export function HierarchySection({
         {currentParent && (
           <div className="item-hierarchy-parent">
             <div className="item-hierarchy-parent-info">
-              <span className="item-hierarchy-parent-label">父工作项</span>
+              <span className="item-hierarchy-parent-label">{t('dtl.hier.parentLabel')}</span>
               <Link
                 href={itemHref(currentParent.id)}
                 scroll={mode !== 'drawer'}
@@ -302,11 +307,11 @@ export function HierarchySection({
               >
                 {projectCode}-{currentParent.number} · {currentParent.title}
               </Link>
-              {currentParent.archived && <span className="ws-badge ws-badge-archived">已归档</span>}
+              {currentParent.archived && <span className="ws-badge ws-badge-archived">{t('dtl.archived')}</span>}
             </div>
             {!readOnly && (
               <button type="button" className="ws-btn" disabled={pending} onClick={handleUnlinkParent}>
-                解除关联
+                {t('dtl.hier.unlink')}
               </button>
             )}
           </div>
@@ -336,24 +341,24 @@ export function HierarchySection({
             >
               <form className="item-collaboration-controls" onSubmit={handleSearchSubmit}>
                 <ComboboxInput
-                  aria-label="搜索父工作项"
-                  placeholder={`搜索父工作项标题或编号（如 ${projectCode}-1）`}
+                  aria-label={t('dtl.hier.searchAria')}
+                  placeholder={t('dtl.hier.searchPlaceholder')}
                   className="h-[34px] flex-1"
                   disabled={pending}
                 />
                 <button type="submit" className="ws-btn" disabled={pending || searching}>
                   <Search size={14} strokeWidth={1.75} aria-hidden="true" />
-                  搜索
+                  {t('dtl.search')}
                 </button>
                 <button type="button" className="ws-btn" disabled={pending} onClick={closePicker}>
-                  取消
+                  {t('dtl.cancel')}
                 </button>
               </form>
               <ComboboxContent className="min-w-[min(24rem,calc(100vw-2rem))]">
                 {searching ? (
-                  <p className="px-2.5 py-3 text-center text-xs text-muted-foreground">正在搜索候选父工作项...</p>
+                  <p className="px-2.5 py-3 text-center text-xs text-muted-foreground">{t('dtl.hier.searching')}</p>
                 ) : candidates.length === 0 ? (
-                  <p className="px-2.5 py-3 text-center text-xs text-muted-foreground">暂无可关联的未归档根工作项</p>
+                  <p className="px-2.5 py-3 text-center text-xs text-muted-foreground">{t('dtl.hier.noCandidates')}</p>
                 ) : (
                   <ComboboxList>
                     {candidates.map((candidate) => (
@@ -364,7 +369,9 @@ export function HierarchySection({
                           </span>
                           <span className="truncate font-medium">{candidate.title}</span>
                           <span className="app-chip shrink-0">{scopeLabel(candidate.scope)}</span>
-                          <span className="shrink-0 text-xs text-muted-foreground">{candidate.statusName}</span>
+                          <span className="shrink-0 text-xs text-muted-foreground">
+                            {statusLabel(candidate.statusName, t)}
+                          </span>
                         </span>
                       </ComboboxItem>
                     ))}
@@ -394,35 +401,37 @@ export function HierarchySection({
                   </Link>
                   <div className="item-hierarchy-row-meta">
                     <span className="app-chip">{scopeLabel(child.scope)}</span>
-                    {child.estimateDays !== null && <span className="app-chip">{child.estimateDays} 天</span>}
+                    {child.estimateDays !== null && (
+                      <span className="app-chip">{t('dtl.hier.days', { days: child.estimateDays })}</span>
+                    )}
                     <span className="ws-status-pill" data-category={child.statusCategory} data-status-color={color}>
                       <span className="ws-status-dot" data-status-color={color} aria-hidden="true" />
-                      {child.statusName}
+                      {statusLabel(child.statusName, t)}
                     </span>
                     {child.assigneeName && <span className="item-hierarchy-assignee">{child.assigneeName}</span>}
-                    {child.archivedAt && <span className="ws-badge ws-badge-archived">已归档</span>}
+                    {child.archivedAt && <span className="ws-badge ws-badge-archived">{t('dtl.archived')}</span>}
                   </div>
                 </li>
               );
             })}
           </ul>
         ) : (
-          !item.parentId && <p className="item-collaboration-empty">暂无子工作项</p>
+          !item.parentId && <p className="item-collaboration-empty">{t('dtl.hier.empty')}</p>
         )}
 
         {readOnly ? (
           <p className="item-collaboration-empty">
-            {project.archivedAt ? '所属项目已归档，当前不可添加子任务。' : '已归档工作项不可添加子任务。'}
+            {project.archivedAt ? t('dtl.hier.projectArchived') : t('dtl.hier.itemArchived')}
           </p>
         ) : item.parentId ? (
-          <p className="item-collaboration-empty">当前工作项已是子工作项，仅支持两层层级，不可再添加子任务。</p>
+          <p className="item-collaboration-empty">{t('dtl.hier.twoLevels')}</p>
         ) : (
           <div className="item-hierarchy-add">
             <form className="item-collaboration-controls" onSubmit={handleCreateChild}>
               <input
                 className="app-input"
-                aria-label="新子任务标题"
-                placeholder="输入子任务标题"
+                aria-label={t('dtl.hier.newChildAria')}
+                placeholder={t('dtl.hier.newChildPlaceholder')}
                 required
                 maxLength={240}
                 value={childTitle}
@@ -432,16 +441,14 @@ export function HierarchySection({
               <button
                 type="submit"
                 className="ws-btn"
-                aria-label="+ 添加子任务"
+                aria-label={t('dtl.hier.addChildAria')}
                 disabled={pending || !childTitle.trim()}
               >
                 <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
-                添加子任务
+                {t('dtl.hier.addChild')}
               </button>
             </form>
-            {currentIterationArchived && (
-              <p className="item-collaboration-empty">当前迭代已归档，新子任务将创建在待办池。</p>
-            )}
+            {currentIterationArchived && <p className="item-collaboration-empty">{t('dtl.hier.iterationArchived')}</p>}
             <CreateItemDialog
               hideTrigger
               project={project}

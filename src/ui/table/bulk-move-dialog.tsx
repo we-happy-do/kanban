@@ -9,6 +9,8 @@ import type { ParentCandidate } from '@/server/work-items/hierarchy';
 import type { Id, Scope } from '@/shared/contracts';
 import type { TableRow } from '@/shared/view-config';
 import type { Iteration } from '@/shared/work-item-types';
+import { statusLabel } from '@/shared/i18n/status';
+import { useLocale } from '@/ui/i18n/locale-context';
 
 export type BulkMoveMode = 'scope' | 'parent' | 'unlink';
 
@@ -41,6 +43,7 @@ export function BulkMoveDialog({
   onMoveScope,
   onReparent,
 }: Props) {
+  const { t } = useLocale();
   const [prevOpen, setPrevOpen] = useState(open);
   const [mode, setMode] = useState<BulkMoveMode>(initialMode);
   const [error, setError] = useState<string | null>(null);
@@ -76,14 +79,14 @@ export function BulkMoveDialog({
 
   const scopeOptions = useMemo(() => {
     const list: Array<{ id: string; name: string }> = [];
-    if (currentScope.kind !== 'backlog') list.push({ id: 'backlog', name: '待办池' });
+    if (currentScope.kind !== 'backlog') list.push({ id: 'backlog', name: t('tbl.bulk.backlog') });
     for (const iter of iterations) {
       if (iter.archivedAt) continue;
       if (currentScope.kind === 'iteration' && currentScope.iterationId === iter.id) continue;
       list.push({ id: iter.id, name: iter.name });
     }
     return list;
-  }, [currentScope, iterations]);
+  }, [currentScope, iterations, t]);
 
   const hasParentRows = useMemo(() => pickedRows.some((row) => row.childProgress !== null), [pickedRows]);
 
@@ -93,7 +96,9 @@ export function BulkMoveDialog({
   }, [iterationById, selectedParent]);
 
   const scopeLabel = (scope: Scope) =>
-    scope.kind === 'backlog' ? '待办池' : (iterationById.get(scope.iterationId)?.name ?? '迭代');
+    scope.kind === 'backlog'
+      ? t('tbl.bulk.backlog')
+      : (iterationById.get(scope.iterationId)?.name ?? t('tbl.bulk.iteration'));
 
   const loadCandidates = useCallback(
     async (query: string) => {
@@ -112,12 +117,12 @@ export function BulkMoveDialog({
         setCandidates(res.items.filter((item) => !pickedIdSet.has(item.id)));
       } catch {
         if (seq !== searchSeqRef.current) return;
-        setError('加载候选父工作项失败，请重试。');
+        setError(t('tbl.bulk.errLoadParents'));
       } finally {
         if (seq === searchSeqRef.current) setSearching(false);
       }
     },
-    [pickedIdSet, projectId],
+    [pickedIdSet, projectId, t],
   );
 
   useEffect(() => {
@@ -147,14 +152,14 @@ export function BulkMoveDialog({
 
     if (mode === 'scope') {
       if (!targetScopeId) {
-        setError('请选择目标迭代或待办池。');
+        setError(t('tbl.bulk.errPickScope'));
         return;
       }
       const target: Scope =
         targetScopeId === 'backlog' ? { kind: 'backlog' } : { kind: 'iteration', iterationId: targetScopeId };
       const res = await onMoveScope(target);
       if (!res.ok) {
-        setError(res.error ?? '迁移失败，请重试。');
+        setError(res.error ?? t('tbl.bulk.errMove'));
         return;
       }
       onOpenChange(false);
@@ -163,17 +168,17 @@ export function BulkMoveDialog({
 
     if (mode === 'parent') {
       if (hasParentRows) {
-        setError('所选包含已有子工作项的父工作项，无法迁移到其他父任务名下。');
+        setError(t('tbl.bulk.errHasChildren'));
         return;
       }
       if (!selectedParent) {
-        setError('请先搜索并选择一个目标父工作项。');
+        setError(t('tbl.bulk.errPickParent'));
         return;
       }
       const effectiveSync = !targetParentIterationArchived && syncScopeWithParent;
       const res = await onReparent(selectedParent.id, effectiveSync);
       if (!res.ok) {
-        setError(res.error ?? '迁移到父工作项失败，请重试。');
+        setError(res.error ?? t('tbl.bulk.errReparent'));
         return;
       }
       onOpenChange(false);
@@ -182,7 +187,7 @@ export function BulkMoveDialog({
 
     const res = await onReparent(null, false);
     if (!res.ok) {
-      setError(res.error ?? '解除父工作项关联失败，请重试。');
+      setError(res.error ?? t('tbl.bulk.errUnlink'));
       return;
     }
     onOpenChange(false);
@@ -195,13 +200,13 @@ export function BulkMoveDialog({
           <DialogHeader>
             <DialogTitle>
               {pickedRows.length === 1
-                ? `迁移 ${projectCode}-${pickedRows[0].number}`
-                : `批量迁移（已选 ${pickedRows.length} 项）`}
+                ? t('tbl.bulk.moveTitleOne', { key: `${projectCode}-${pickedRows[0].number}` })
+                : t('tbl.bulk.moveTitleMany', { n: pickedRows.length })}
             </DialogTitle>
             <button
               type="button"
               className="ws-btn h-7 px-2"
-              aria-label="关闭"
+              aria-label={t('tbl.bulk.close')}
               disabled={pending}
               onClick={() => onOpenChange(false)}
             >
@@ -215,7 +220,7 @@ export function BulkMoveDialog({
               </p>
             )}
 
-            <div className="flex flex-wrap gap-2" role="tablist" aria-label="迁移方式">
+            <div className="flex flex-wrap gap-2" role="tablist" aria-label={t('tbl.bulk.moveMethod')}>
               <button
                 type="button"
                 role="tab"
@@ -224,7 +229,7 @@ export function BulkMoveDialog({
                 disabled={pending}
                 onClick={() => handleModeSwitch('scope')}
               >
-                迁移到迭代 / 待办池
+                {t('tbl.bulk.tabScope')}
               </button>
               <button
                 type="button"
@@ -234,7 +239,7 @@ export function BulkMoveDialog({
                 disabled={pending}
                 onClick={() => handleModeSwitch('parent')}
               >
-                迁移到父任务
+                {t('tbl.bulk.tabParent')}
               </button>
               <button
                 type="button"
@@ -244,24 +249,24 @@ export function BulkMoveDialog({
                 disabled={pending}
                 onClick={() => handleModeSwitch('unlink')}
               >
-                解除父任务关联
+                {t('tbl.bulk.tabUnlink')}
               </button>
             </div>
 
             {mode === 'scope' && (
               <label className="flex flex-col gap-1.5 text-[13px] font-medium text-foreground">
-                目标范围
+                {t('tbl.bulk.targetScope')}
                 {scopeOptions.length === 0 ? (
-                  <p className="m-0 text-xs font-normal text-muted-foreground">暂无其他可迁移的未归档迭代或待办池。</p>
+                  <p className="m-0 text-xs font-normal text-muted-foreground">{t('tbl.bulk.noScopes')}</p>
                 ) : (
                   <select
-                    aria-label="迁移目标范围"
+                    aria-label={t('tbl.bulk.ariaTargetScope')}
                     className="h-9 w-full rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card px-2.5 text-sm text-foreground"
                     value={targetScopeId}
                     disabled={pending}
                     onChange={(event) => setTargetScopeId(event.currentTarget.value)}
                   >
-                    <option value="">选择目标范围</option>
+                    <option value="">{t('tbl.bulk.pickTargetScope')}</option>
                     {scopeOptions.map((opt) => (
                       <option key={opt.id} value={opt.id}>
                         {opt.name}
@@ -276,11 +281,11 @@ export function BulkMoveDialog({
               <div className="flex flex-col gap-3">
                 {hasParentRows && (
                   <p className="m-0 rounded-[var(--ws-radius-sm)] border border-[var(--ws-warn-border)] bg-[var(--ws-warn-bg)] px-3 py-2 text-xs text-[var(--ws-warn-fg)]">
-                    所选包含已有子工作项的父工作项，仅支持两层层级，无法迁移到其他父任务名下。
+                    {t('tbl.bulk.twoLevelWarn')}
                   </p>
                 )}
                 <div className="flex flex-col gap-1.5">
-                  <span className="text-[13px] font-medium text-foreground">目标父工作项（同项目内，支持跨迭代）</span>
+                  <span className="text-[13px] font-medium text-foreground">{t('tbl.bulk.targetParent')}</span>
                   <Combobox
                     open={popupOpen}
                     onOpenChange={setPopupOpen}
@@ -312,8 +317,8 @@ export function BulkMoveDialog({
                   >
                     <div className="flex items-center gap-2">
                       <ComboboxInput
-                        aria-label="搜索目标父工作项"
-                        placeholder={`搜索父工作项标题或编号（如 ${projectCode}-1）`}
+                        aria-label={t('tbl.bulk.ariaSearchParent')}
+                        placeholder={t('tbl.bulk.searchParentPlaceholder', { example: `${projectCode}-1` })}
                         className="h-9 flex-1"
                         disabled={pending}
                         onFocus={() => {
@@ -331,15 +336,17 @@ export function BulkMoveDialog({
                         }}
                       >
                         <Search size={14} strokeWidth={1.75} aria-hidden="true" />
-                        搜索
+                        {t('tbl.bulk.search')}
                       </button>
                     </div>
                     <ComboboxContent className="min-w-[min(26rem,calc(100vw-3rem))]">
                       {searching ? (
-                        <p className="px-2.5 py-3 text-center text-xs text-muted-foreground">正在搜索候选父工作项...</p>
+                        <p className="px-2.5 py-3 text-center text-xs text-muted-foreground">
+                          {t('tbl.bulk.searching')}
+                        </p>
                       ) : candidates.length === 0 ? (
                         <p className="px-2.5 py-3 text-center text-xs text-muted-foreground">
-                          暂无可关联的未归档根工作项
+                          {t('tbl.bulk.noCandidates')}
                         </p>
                       ) : (
                         <ComboboxList>
@@ -351,7 +358,9 @@ export function BulkMoveDialog({
                                 </span>
                                 <span className="truncate font-medium">{candidate.title}</span>
                                 <span className="app-chip shrink-0">{scopeLabel(candidate.scope)}</span>
-                                <span className="shrink-0 text-xs text-muted-foreground">{candidate.statusName}</span>
+                                <span className="shrink-0 text-xs text-muted-foreground">
+                                  {statusLabel(candidate.statusName, t)}
+                                </span>
                               </span>
                             </ComboboxItem>
                           ))}
@@ -363,11 +372,14 @@ export function BulkMoveDialog({
 
                 {selectedParent && (
                   <div className="rounded-[var(--ws-radius-sm)] border border-border bg-secondary px-3 py-2 text-xs text-foreground">
-                    已选目标父项：
+                    {t('tbl.bulk.selectedParent')}
                     <strong className="font-mono">
                       {projectCode}-{selectedParent.number}
                     </strong>{' '}
-                    · {selectedParent.title}（所在范围：{scopeLabel(selectedParent.scope)}）
+                    {t('tbl.bulk.parentScope', {
+                      title: selectedParent.title,
+                      scope: scopeLabel(selectedParent.scope),
+                    })}
                   </div>
                 )}
 
@@ -378,25 +390,21 @@ export function BulkMoveDialog({
                     disabled={pending || targetParentIterationArchived}
                     onChange={(event) => setSyncScopeWithParent(event.currentTarget.checked)}
                   />
-                  同时迁移到目标父任务所在范围（迭代 / 待办池）
+                  {t('tbl.bulk.syncScope')}
                 </label>
                 {targetParentIterationArchived && (
-                  <p className="m-0 text-xs text-muted-foreground">
-                    目标父任务所在迭代已归档，仅变更父子关系，不迁移迭代。
-                  </p>
+                  <p className="m-0 text-xs text-muted-foreground">{t('tbl.bulk.parentArchived')}</p>
                 )}
               </div>
             )}
 
             {mode === 'unlink' && (
-              <p className="m-0 text-sm text-muted-foreground">
-                将所选 {pickedRows.length} 个工作项的父工作项关联清空，转为独立根工作项（保留各自所在迭代与字段）。
-              </p>
+              <p className="m-0 text-sm text-muted-foreground">{t('tbl.bulk.unlinkDesc', { n: pickedRows.length })}</p>
             )}
           </div>
           <DialogFooter>
             <button type="button" className="ws-btn" disabled={pending} onClick={() => onOpenChange(false)}>
-              取消
+              {t('tbl.bulk.cancel')}
             </button>
             <button
               type="submit"
@@ -409,7 +417,7 @@ export function BulkMoveDialog({
                     (candidatesFetched && !searching && candidates.length === 0 && !selectedParent && !search.trim())))
               }
             >
-              确认迁移
+              {t('tbl.bulk.confirmMove')}
             </button>
           </DialogFooter>
         </form>

@@ -1,13 +1,18 @@
 'use client';
 
-import { format } from 'date-fns';
+import { format, type Locale } from 'date-fns';
 import { zhCN } from 'date-fns/locale/zh-CN';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { DayPicker, type DayPickerProps } from 'react-day-picker';
 
 import { cn } from '@/lib/utils';
 
-export type CalendarProps = DayPickerProps;
+export type CalendarProps = DayPickerProps & {
+  /** date-fns 格式串，用于月份标题。 */
+  captionFormat?: string;
+  previousLabel?: string;
+  nextLabel?: string;
+};
 
 export function Calendar({
   className,
@@ -15,6 +20,9 @@ export function Calendar({
   showOutsideDays,
   numberOfMonths,
   locale = zhCN,
+  captionFormat = 'yyyy年M月',
+  previousLabel = '上一月',
+  nextLabel = '下一月',
   weekStartsOn = 1,
   ...props
 }: CalendarProps) {
@@ -26,12 +34,12 @@ export function Calendar({
       numberOfMonths={numberOfMonths}
       showOutsideDays={resolvedShowOutsideDays}
       formatters={{
-        formatCaption: (month) => format(month, 'yyyy年M月', { locale: zhCN }),
+        formatCaption: (month) => format(month, captionFormat, { locale: locale as Locale }),
         ...props.formatters,
       }}
       labels={{
-        labelPrevious: () => '上一月',
-        labelNext: () => '下一月',
+        labelPrevious: () => previousLabel,
+        labelNext: () => nextLabel,
         ...props.labels,
       }}
       className={cn('p-1 text-foreground select-none', className)}

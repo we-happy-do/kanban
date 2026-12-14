@@ -1,9 +1,9 @@
+import { builtinFieldLabelKeys } from '../settings/settings-labels';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/project';
 import type { Id, ItemType, Priority } from '@/shared/contracts';
 import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import type { ProjectRef } from '@/server/projects/access';
 import {
-  builtinRequiredFieldLabels,
   getMissingBuiltinRequiredFields,
   isCustomFieldValueEmpty,
   type BuiltinRequiredFieldKey,
@@ -13,6 +13,12 @@ import {
   type Status,
 } from '@/shared/work-item-types';
 import { allowedStatusOptions, pickQuickCreateType } from '@/shared/workflow-helpers';
+import { translate, type MessageKey } from '@/shared/i18n';
+
+type Tr = (key: MessageKey, params?: Record<string, string | number>) => string;
+
+/** Default translator keeps zh-CN output for callers that do not pass a locale-aware `t`. */
+const zhT: Tr = (key, params) => translate('zh-CN', key, params);
 
 /** Visual red asterisk excluded from accessible label computation. */
 export function RequiredMark() {
@@ -35,9 +41,10 @@ export function hasRequiredFields(
 export function parseEstimateDaysValue(
   raw: string,
   badInput = false,
+  t: Tr = zhT,
 ): { ok: true; value: number | null } | { ok: false; error: string } {
   if (badInput) {
-    return { ok: false, error: '预估人天请输入有效数字。' };
+    return { ok: false, error: t('shl.wk.estimateInvalid') };
   }
   const trimmed = raw.trim();
   if (trimmed === '') {
@@ -45,7 +52,7 @@ export function parseEstimateDaysValue(
   }
   const parsed = Number(trimmed);
   if (!Number.isFinite(parsed) || parsed < 0 || parsed > 999 || Math.round(parsed * 100) / 100 !== parsed) {
-    return { ok: false, error: '预估人天须在 0–999 之间且最多两位小数。' };
+    return { ok: false, error: t('shl.wk.estimateRange') };
   }
   return { ok: true, value: parsed };
 }
@@ -120,13 +127,14 @@ export function extractCustomFieldPatchForCreate(
   customFields: readonly CustomFieldDef[],
   drafts: Record<Id, string | Id[]>,
   badNumberFieldNames: ReadonlySet<string> = new Set(),
+  t: Tr = zhT,
 ): { ok: true; patch: CustomFieldPatch } | { ok: false; error: string } {
   const patch: CustomFieldPatch = {};
 
   for (const field of customFields) {
     if (!field.enabled) continue;
     if (field.fieldType === 'number' && badNumberFieldNames.has(field.id)) {
-      return { ok: false, error: `字段「${field.name}」请输入有效数字。` };
+      return { ok: false, error: t('shl.wk.fieldNumberInvalid', { name: field.name }) };
     }
     const raw = drafts[field.id];
     if (field.fieldType === 'single_select') {
@@ -140,7 +148,7 @@ export function extractCustomFieldPatchForCreate(
       if (str !== '') {
         const num = Number(str);
         if (!Number.isFinite(num)) {
-          return { ok: false, error: `字段「${field.name}」请输入有效数字。` };
+          return { ok: false, error: t('shl.wk.fieldNumberInvalid', { name: field.name }) };
         }
         patch[field.id] = Object.is(num, -0) ? 0 : num;
       }
@@ -152,11 +160,13 @@ export function extractCustomFieldPatchForCreate(
 
 /** Validates all required built-in and enabled custom fields, returning missing field labels. */
 export function findMissingRequiredFieldLabels({
+  t = zhT,
   requiredBuiltinFields,
   builtinValues,
   customFields,
   resolveCustomFieldValue,
 }: {
+  t?: Tr;
   requiredBuiltinFields: readonly BuiltinRequiredFieldKey[];
   builtinValues: {
     assigneeId: Id | null;
@@ -168,8 +178,8 @@ export function findMissingRequiredFieldLabels({
   customFields: readonly CustomFieldDef[];
   resolveCustomFieldValue: (field: CustomFieldDef) => CustomFieldValue | null | undefined;
 }): string[] {
-  const missingBuiltin = getMissingBuiltinRequiredFields(requiredBuiltinFields, builtinValues).map(
-    (key) => builtinRequiredFieldLabels[key],
+  const missingBuiltin = getMissingBuiltinRequiredFields(requiredBuiltinFields, builtinValues).map((key) =>
+    t(builtinFieldLabelKeys[key]),
   );
   const missingCustom: string[] = [];
   for (const field of customFields) {
@@ -231,7 +241,8 @@ export function buildInitialCreateDialogState(
   };
 }
 
-export const QUICK_CREATE_REQUIRED_NOTICE = '当前项目有必填字段，请补全后创建';
+/** zh-CN notice stored in prefill; the dialog maps it to the active locale. */
+export const QUICK_CREATE_REQUIRED_NOTICE = zhT('shl.wk.quickCreateRequiredNotice');
 
 /** Builds prefill data when inline quick-create falls back to CreateItemDialog. */
 export function buildQuickCreateFallbackPrefill({
@@ -265,6 +276,7 @@ export function commitInlineDateValue({
   fieldLabel,
   onBlocked,
   onCommit,
+  t = zhT,
 }: {
   nextValue: string;
   previousValue: string | null;
@@ -272,11 +284,12 @@ export function commitInlineDateValue({
   fieldLabel: string;
   onBlocked: (message: string) => void;
   onCommit: (normalized: string | null) => void;
+  t?: Tr;
 }): void {
   const normalized = nextValue || null;
   if (normalized === previousValue) return;
   if (normalized === null && isRequired) {
-    onBlocked(`必填字段「${fieldLabel}」不能为空。`);
+    onBlocked(t('shl.wk.requiredEmpty', { name: fieldLabel }));
     return;
   }
   onCommit(normalized);
@@ -291,6 +304,7 @@ export function commitInlineEstimateValue({
   resetInput,
   onError,
   onCommit,
+  t = zhT,
 }: {
   rawValue: string;
   badInput: boolean;
@@ -299,10 +313,11 @@ export function commitInlineEstimateValue({
   resetInput: () => void;
   onError: (message: string) => void;
   onCommit: (nextValue: number | null) => void;
+  t?: Tr;
 }): void {
   if (badInput) {
     resetInput();
-    onError('预估人天格式无效，请输入 0–999 的数字（最多两位小数）。');
+    onError(t('shl.wk.estimateFormatInvalid'));
     return;
   }
   const trimmed = rawValue.trim();
@@ -310,7 +325,7 @@ export function commitInlineEstimateValue({
     if (previousValue === null) return;
     if (isRequired) {
       resetInput();
-      onError('必填字段「预估人天」不能为空。');
+      onError(t('shl.wk.requiredEstimateEmpty'));
       return;
     }
     onCommit(null);
@@ -319,7 +334,7 @@ export function commitInlineEstimateValue({
   const parsed = Number(trimmed);
   if (!Number.isFinite(parsed) || parsed < 0 || parsed > 999 || Math.round(parsed * 100) / 100 !== parsed) {
     resetInput();
-    onError('预估人天须在 0–999 之间且最多两位小数。');
+    onError(t('shl.wk.estimateRange'));
     return;
   }
   const normalized = Object.is(parsed, -0) ? 0 : parsed;
@@ -337,6 +352,7 @@ export function commitInlineCustomNumberValue({
   resetInput,
   onError,
   onCommit,
+  t = zhT,
 }: {
   rawValue: string;
   badInput: boolean;
@@ -346,10 +362,11 @@ export function commitInlineCustomNumberValue({
   resetInput: () => void;
   onError: (message: string) => void;
   onCommit: (nextValue: number | null) => void;
+  t?: Tr;
 }): void {
   if (badInput) {
     resetInput();
-    onError(`字段「${fieldName}」请输入有效数字。`);
+    onError(t('shl.wk.fieldNumberInvalid', { name: fieldName }));
     return;
   }
   const trimmed = rawValue.trim();
@@ -357,7 +374,7 @@ export function commitInlineCustomNumberValue({
     if (previousValue === undefined) return;
     if (isRequired) {
       resetInput();
-      onError(`必填字段「${fieldName}」不能为空。`);
+      onError(t('shl.wk.requiredEmpty', { name: fieldName }));
       return;
     }
     onCommit(null);
@@ -366,7 +383,7 @@ export function commitInlineCustomNumberValue({
   const parsed = Number(trimmed);
   if (!Number.isFinite(parsed)) {
     resetInput();
-    onError(`字段「${fieldName}」请输入有效数字。`);
+    onError(t('shl.wk.fieldNumberInvalid', { name: fieldName }));
     return;
   }
   const normalized = Object.is(parsed, -0) ? 0 : parsed;
@@ -436,6 +453,7 @@ export async function performCreateItemSubmit({
   onSuccessNotify,
   onRefresh,
   onError,
+  t = zhT,
 }: {
   createAction: (raw: CreateItemInlineInput) => Promise<CreateItemInlineResult>;
   input: CreateItemInlineInput;
@@ -444,6 +462,7 @@ export async function performCreateItemSubmit({
   onSuccessNotify: (item: { id: Id; number: number; title: string }) => void;
   onRefresh: () => void;
   onError: (message: string) => void;
+  t?: Tr;
 }): Promise<void> {
   try {
     const res = await createAction(input);
@@ -456,6 +475,6 @@ export async function performCreateItemSubmit({
     onSuccessNotify(res.item);
     onRefresh();
   } catch {
-    onError('创建失败，请刷新后重试。');
+    onError(t('shl.wk.createFailed'));
   }
 }

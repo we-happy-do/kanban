@@ -1,7 +1,30 @@
+'use client';
 import { ConfirmActionButton } from '@/ui/settings/confirm-action-button';
 import { PendingSubmitButton } from '@/ui/settings/pending-submit-button';
+import { statusLabel } from '@/shared/i18n/status';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { IterationRolloverButton } from '@/ui/workspace/iteration-rollover-dialog';
 
+import { useState } from 'react';
+export function StatusNameInput({ name }: { name: string }) {
+  const { t } = useLocale();
+  const label = statusLabel(name, t);
+  const [draft, setDraft] = useState<string | null>(null);
+  const preserveOriginal = label !== name && (draft === null || draft === label);
+  return (
+    <>
+      <input
+        className="app-input"
+        name={preserveOriginal ? undefined : 'name'}
+        value={draft ?? label}
+        onChange={(event) => setDraft(event.currentTarget.value)}
+        required
+        maxLength={120}
+      />
+      {preserveOriginal && <input type="hidden" name="name" value={name} />}
+    </>
+  );
+}
 type ServerFormAction = (formData: FormData) => Promise<void>;
 
 export function IterationRowActions({
@@ -23,6 +46,7 @@ export function IterationRowActions({
   archiveAction: ServerFormAction;
   unarchiveAction: ServerFormAction;
 }) {
+  const { t } = useLocale();
   return (
     <div className="mgmt-actions">
       {!archived && (
@@ -35,18 +59,18 @@ export function IterationRowActions({
       )}
       {archived ? (
         <form action={unarchiveAction}>
-          <PendingSubmitButton className="ws-btn" pendingLabel="恢复中...">
-            取消归档迭代
+          <PendingSubmitButton className="ws-btn" pendingLabel={t('set.row.restoring')}>
+            {t('set.row.unarchiveIter')}
           </PendingSubmitButton>
         </form>
       ) : (
         <ConfirmActionButton
-          triggerLabel="归档迭代"
+          triggerLabel={t('set.row.archiveIter')}
           disabled={projectArchived}
-          title="确认归档迭代"
-          description={`归档迭代「${iterationName}」后，成员将无法在该迭代中新建或编辑工作项；随时可取消归档。`}
-          confirmLabel="确认归档"
-          pendingLabel="归档中..."
+          title={t('set.row.archiveIterTitle')}
+          description={t('set.row.archiveIterDesc', { name: iterationName })}
+          confirmLabel={t('set.common.confirmArchive')}
+          pendingLabel={t('set.common.archiving')}
           action={archiveAction}
         />
       )}
@@ -83,50 +107,51 @@ export function StatusRowActions({
   enableAction: ServerFormAction;
   defaultAction: ServerFormAction;
 }) {
+  const { t } = useLocale();
   return (
     <div className="mgmt-actions">
       <form action={upAction}>
         <PendingSubmitButton
           className="ws-btn"
-          pendingLabel="上移中..."
+          pendingLabel={t('set.row.movingUp')}
           disabled={isTypeFiltered || isFirst}
-          title={isTypeFiltered ? '切换至全部状态以调整列顺序' : undefined}
+          title={isTypeFiltered ? t('set.row.reorderTip') : undefined}
         >
-          上移
+          {t('set.row.moveUp')}
         </PendingSubmitButton>
       </form>
       <form action={downAction}>
         <PendingSubmitButton
           className="ws-btn"
-          pendingLabel="下移中..."
+          pendingLabel={t('set.row.movingDown')}
           disabled={isTypeFiltered || isLast}
-          title={isTypeFiltered ? '切换至全部状态以调整列顺序' : undefined}
+          title={isTypeFiltered ? t('set.row.reorderTip') : undefined}
         >
-          下移
+          {t('set.row.moveDown')}
         </PendingSubmitButton>
       </form>
       {enabled ? (
         <ConfirmActionButton
-          triggerLabel="停用状态"
+          triggerLabel={t('set.row.disableStatus')}
           disabled={projectArchived || isTypeDefault}
-          title="确认停用状态"
-          description={`停用状态「${statusName}」后，工作项将无法再流转至该状态；如存在活跃工作项占用该状态，操作会被拦截。`}
-          confirmLabel="确认停用"
-          pendingLabel="停用中..."
+          title={t('set.row.disableTitle')}
+          description={t('set.row.disableDesc', { name: statusLabel(statusName, t) })}
+          confirmLabel={t('set.row.confirmDisable')}
+          pendingLabel={t('set.row.disabling')}
           confirmVariant="danger"
           action={disableAction}
         />
       ) : (
         <form action={enableAction}>
-          <PendingSubmitButton className="ws-btn" pendingLabel="启用中..." disabled={isTypeDefault}>
-            启用状态
+          <PendingSubmitButton className="ws-btn" pendingLabel={t('set.row.enabling')} disabled={isTypeDefault}>
+            {t('set.row.enableStatus')}
           </PendingSubmitButton>
         </form>
       )}
       {canSetDefault && (
         <form action={defaultAction}>
-          <PendingSubmitButton className="ws-btn" pendingLabel="设置中...">
-            设为默认
+          <PendingSubmitButton className="ws-btn" pendingLabel={t('set.row.setting')}>
+            {t('set.row.setDefault')}
           </PendingSubmitButton>
         </form>
       )}
@@ -147,21 +172,22 @@ export function MemberRowActions({
   toggleRoleAction: ServerFormAction;
   removeAction: ServerFormAction;
 }) {
+  const { t } = useLocale();
   return (
     <div className="mgmt-actions">
       <form action={toggleRoleAction}>
-        <PendingSubmitButton className="ws-btn" pendingLabel="更新中...">
-          {isAdmin ? '改为普通成员' : '设为项目管理员'}
+        <PendingSubmitButton className="ws-btn" pendingLabel={t('set.row.updating')}>
+          {isAdmin ? t('set.row.toMember') : t('set.row.toAdmin')}
         </PendingSubmitButton>
       </form>
       <ConfirmActionButton
-        triggerLabel="移出项目"
+        triggerLabel={t('set.row.remove')}
         triggerClassName="ws-btn app-btn-danger"
         disabled={projectArchived}
-        title="确认移出项目"
-        description={`将「${displayName}」移出该项目后，该成员将无法访问项目数据与工作项。`}
-        confirmLabel="确认移出"
-        pendingLabel="移出中..."
+        title={t('set.row.removeTitle')}
+        description={t('set.row.removeDesc', { name: displayName })}
+        confirmLabel={t('set.row.confirmRemove')}
+        pendingLabel={t('set.row.removing')}
         confirmVariant="danger"
         action={removeAction}
       />

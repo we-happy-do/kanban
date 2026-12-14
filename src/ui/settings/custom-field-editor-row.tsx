@@ -8,22 +8,12 @@ import {
   type CustomFieldActionResult,
 } from '@/actions/project-custom-fields';
 import type { Id, StatusColor } from '@/shared/contracts';
-import {
-  builtinRequiredFieldKeys,
-  builtinRequiredFieldLabels,
-  type BuiltinRequiredFieldKey,
-  type CustomFieldDef,
-  type CustomFieldType,
-} from '@/shared/work-item-types';
+import { builtinRequiredFieldKeys, type BuiltinRequiredFieldKey, type CustomFieldDef } from '@/shared/work-item-types';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { SortableHandle, SortableRow } from '@/ui/workspace/sortable-list';
 import { statusColorOptions } from '@/ui/workspace/status-colors';
 import { notifySuccess } from '@/ui/workspace/toast';
-
-export const fieldTypeLabels: Record<CustomFieldType, string> = {
-  single_select: '单选',
-  multi_select: '多选',
-  number: '数值',
-};
+import { builtinFieldLabelKeys, colorLabelKeys, fieldTypeLabelKeys } from './settings-labels';
 
 export type OptionDraft = {
   key: string;
@@ -57,6 +47,7 @@ type BuiltinStripProps = {
  * Uses a non-form container so the create custom-field form remains the first `<form>` in the card.
  */
 export function RequiredBuiltinFieldsStrip({ projectId, initialFields, disabled, onRun }: BuiltinStripProps) {
+  const { t } = useLocale();
   const [selected, setSelected] = useState<BuiltinRequiredFieldKey[]>(() =>
     builtinRequiredFieldKeys.filter((key) => initialFields.includes(key)),
   );
@@ -74,7 +65,7 @@ export function RequiredBuiltinFieldsStrip({ projectId, initialFields, disabled,
     if (disabled) return;
     onRun(
       () => saveRequiredBuiltinFieldsAction(projectId, selected),
-      () => notifySuccess('已保存内置字段必填配置。'),
+      () => notifySuccess(t('set.cf.builtinSaved')),
     );
   }
 
@@ -87,14 +78,12 @@ export function RequiredBuiltinFieldsStrip({ projectId, initialFields, disabled,
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-baseline gap-2">
           <span id="builtin-required-fields-label" className="text-[13px] font-semibold text-[var(--ws-text)]">
-            内置字段必填
+            {t('set.cf.builtinTitle')}
           </span>
-          <span className="text-xs text-[var(--ws-text-secondary)]">
-            标题与状态默认必填，勾选后新建或编辑工作项时将校验以下内置字段
-          </span>
+          <span className="text-xs text-[var(--ws-text-secondary)]">{t('set.cf.builtinHint')}</span>
         </div>
         <button type="button" className="ws-btn" disabled={disabled} onClick={handleSave}>
-          保存必填配置
+          {t('set.cf.builtinSave')}
         </button>
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2 border-t border-border pt-2.5">
@@ -106,7 +95,7 @@ export function RequiredBuiltinFieldsStrip({ projectId, initialFields, disabled,
               onChange={(event) => toggleField(key, event.currentTarget.checked)}
               disabled={disabled}
             />
-            {builtinRequiredFieldLabels[key]}
+            {t(builtinFieldLabelKeys[key])}
           </label>
         ))}
       </div>
@@ -125,6 +114,7 @@ type EditorRowProps = {
 
 /** Sortable custom field row with inline editor and required-field toggle. */
 export function CustomFieldEditorRow({ projectId, field, canEnable, disabled, onRun, onError }: EditorRowProps) {
+  const { t } = useLocale();
   const [name, setName] = useState(field.name);
   const [showInTable, setShowInTable] = useState(field.showInTable);
   const [showInBoard, setShowInBoard] = useState(field.showInBoard);
@@ -144,7 +134,7 @@ export function CustomFieldEditorRow({ projectId, field, canEnable, disabled, on
     if (disabled) return;
     const trimmedName = name.trim();
     if (!trimmedName) {
-      onError('字段名称不能为空。');
+      onError(t('set.cf.nameRequired'));
       return;
     }
     const payloadOptions =
@@ -170,30 +160,30 @@ export function CustomFieldEditorRow({ projectId, field, canEnable, disabled, on
           enabled: field.enabled,
           required: field.enabled ? required : false,
         }),
-      () => notifySuccess(`已保存自定义字段「${trimmedName}」。`),
+      () => notifySuccess(t('set.cf.saved', { name: trimmedName })),
     );
   }
 
   return (
     <SortableRow
       id={field.id}
-      handleLabel={`拖动排序 ${field.name}`}
+      handleLabel={t('set.cf.dragSort', { name: field.name })}
       customHandle
       className={field.enabled ? 'mgmt-row mgmt-template-row' : 'mgmt-row mgmt-row-muted mgmt-template-row'}
     >
       <div className="mgmt-row-main">
         <SortableHandle />
         <span className="mgmt-row-title">{field.name}</span>
-        <span className="app-chip">{fieldTypeLabels[field.fieldType]}</span>
-        {field.enabled && field.required && <span className="app-chip app-chip-warn">* 必填</span>}
-        {field.showInTable && <span className="app-chip app-chip-primary">表格显示</span>}
-        {field.showInBoard && <span className="app-chip app-chip-primary">看板显示</span>}
-        {!field.enabled && <span className="app-chip app-chip-muted">已停用</span>}
+        <span className="app-chip">{t(fieldTypeLabelKeys[field.fieldType])}</span>
+        {field.enabled && field.required && <span className="app-chip app-chip-warn">{t('set.cf.chipRequired')}</span>}
+        {field.showInTable && <span className="app-chip app-chip-primary">{t('set.cf.showTable')}</span>}
+        {field.showInBoard && <span className="app-chip app-chip-primary">{t('set.cf.showBoard')}</span>}
+        {!field.enabled && <span className="app-chip app-chip-muted">{t('set.cf.disabledChip')}</span>}
         {field.fieldType !== 'number' && (
           <span className="mgmt-row-sub">
-            {field.options.filter((o) => o.enabled).length} 个启用选项
+            {t('set.cf.enabledOptions', { n: field.options.filter((o) => o.enabled).length })}
             {field.options.some((o) => !o.enabled)
-              ? `（含 ${field.options.filter((o) => !o.enabled).length} 个已停用）`
+              ? t('set.cf.withDisabled', { n: field.options.filter((o) => !o.enabled).length })
               : ''}
           </span>
         )}
@@ -212,11 +202,16 @@ export function CustomFieldEditorRow({ projectId, field, canEnable, disabled, on
                   name: field.name,
                   enabled: !field.enabled,
                 }),
-              () => notifySuccess(field.enabled ? `已停用字段「${field.name}」。` : `已启用字段「${field.name}」。`),
+              () =>
+                notifySuccess(
+                  field.enabled
+                    ? t('set.cf.fieldDisabledToast', { name: field.name })
+                    : t('set.cf.fieldEnabledToast', { name: field.name }),
+                ),
             )
           }
         >
-          {field.enabled ? '停用字段' : '启用字段'}
+          {field.enabled ? t('set.cf.disableField') : t('set.cf.enableField')}
         </button>
       </div>
 
@@ -228,7 +223,7 @@ export function CustomFieldEditorRow({ projectId, field, canEnable, disabled, on
             aria-hidden="true"
             className="shrink-0 transition-transform group-open:rotate-90"
           />
-          编辑字段
+          {t('set.cf.editField')}
         </summary>
         <form
           onSubmit={handleSave}
@@ -236,7 +231,7 @@ export function CustomFieldEditorRow({ projectId, field, canEnable, disabled, on
         >
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_180px]">
             <label className="app-field">
-              <span className="app-label">字段名称</span>
+              <span className="app-label">{t('set.cf.fieldName')}</span>
               <input
                 className="app-input"
                 value={name}
@@ -247,9 +242,9 @@ export function CustomFieldEditorRow({ projectId, field, canEnable, disabled, on
               />
             </label>
             <div className="app-field">
-              <span className="app-label">字段类型</span>
+              <span className="app-label">{t('set.cf.fieldType')}</span>
               <div className="flex h-9 items-center rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-bg)] px-3 text-[13px] text-[var(--ws-text-secondary)]">
-                {fieldTypeLabels[field.fieldType]}（不可修改）
+                {t('set.cf.typeLocked', { type: t(fieldTypeLabelKeys[field.fieldType]) })}
               </div>
             </div>
           </div>
@@ -262,7 +257,7 @@ export function CustomFieldEditorRow({ projectId, field, canEnable, disabled, on
                   onChange={(event) => setShowInTable(event.currentTarget.checked)}
                   disabled={disabled}
                 />
-                表格显示
+                {t('set.cf.showTable')}
               </label>
               <label className="mgmt-workflow-check">
                 <input
@@ -271,7 +266,7 @@ export function CustomFieldEditorRow({ projectId, field, canEnable, disabled, on
                   onChange={(event) => setShowInBoard(event.currentTarget.checked)}
                   disabled={disabled}
                 />
-                看板显示
+                {t('set.cf.showBoard')}
               </label>
               <label className="mgmt-workflow-check">
                 <input
@@ -279,27 +274,27 @@ export function CustomFieldEditorRow({ projectId, field, canEnable, disabled, on
                   checked={field.enabled ? required : false}
                   onChange={(event) => setRequired(event.currentTarget.checked)}
                   disabled={disabled || !field.enabled}
-                  title={!field.enabled ? '停用字段无法设为必填' : undefined}
+                  title={!field.enabled ? t('set.cf.requiredDisabledTip') : undefined}
                 />
-                必填
+                {t('set.cf.required')}
               </label>
             </div>
             <button type="submit" className="ws-btn ws-btn-primary h-9" disabled={disabled}>
-              保存字段
+              {t('set.cf.saveField')}
             </button>
           </div>
 
           {field.fieldType !== 'number' && (
             <div className="mgmt-cf-options">
               <div className="mgmt-cf-options-head">
-                <span className="app-label">字段选项（已被工作项引用的移除选项将自动停用保留）</span>
+                <span className="app-label">{t('set.cf.optionsHintEdit')}</span>
                 <button
                   type="button"
                   className="ws-btn"
                   disabled={disabled}
                   onClick={() => setOptions((prev) => [...prev, emptyOptionDraft()])}
                 >
-                  添加选项
+                  {t('set.cf.addOption')}
                 </button>
               </div>
               <div className="mgmt-cf-option-list">
@@ -307,7 +302,7 @@ export function CustomFieldEditorRow({ projectId, field, canEnable, disabled, on
                   <div key={opt.key} className="mgmt-cf-option-row">
                     <input
                       className="app-input min-w-[160px] flex-1"
-                      aria-label={`${field.name} 选项 ${index + 1} 名称`}
+                      aria-label={t('set.cf.optionNameAria', { field: field.name, n: index + 1 })}
                       value={opt.label}
                       maxLength={60}
                       disabled={disabled}
@@ -318,7 +313,7 @@ export function CustomFieldEditorRow({ projectId, field, canEnable, disabled, on
                     />
                     <select
                       className="app-select w-full sm:w-[140px] sm:flex-none"
-                      aria-label={`${field.name} 选项 ${index + 1} 颜色`}
+                      aria-label={t('set.cf.optionColorAria', { field: field.name, n: index + 1 })}
                       value={opt.color}
                       disabled={disabled}
                       onChange={(event) => {
@@ -326,10 +321,10 @@ export function CustomFieldEditorRow({ projectId, field, canEnable, disabled, on
                         setOptions((prev) => prev.map((row) => (row.key === opt.key ? { ...row, color: value } : row)));
                       }}
                     >
-                      <option value="">默认颜色</option>
+                      <option value="">{t('set.cf.defaultColor')}</option>
                       {statusColorOptions.map((c) => (
                         <option key={c.value} value={c.value}>
-                          {c.label}
+                          {t(colorLabelKeys[c.value])}
                         </option>
                       ))}
                     </select>
@@ -345,7 +340,7 @@ export function CustomFieldEditorRow({ projectId, field, canEnable, disabled, on
                           );
                         }}
                       />
-                      启用
+                      {t('set.cf.optEnable')}
                     </label>
                     <button
                       type="button"
@@ -353,7 +348,7 @@ export function CustomFieldEditorRow({ projectId, field, canEnable, disabled, on
                       disabled={disabled}
                       onClick={() => setOptions((prev) => prev.filter((row) => row.key !== opt.key))}
                     >
-                      移除
+                      {t('set.cf.remove')}
                     </button>
                   </div>
                 ))}

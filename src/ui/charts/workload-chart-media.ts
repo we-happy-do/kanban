@@ -1,4 +1,5 @@
 import type { WorkloadMemberRow } from '@/server/reporting/workload';
+import type { ChartTranslate } from './chart-translate';
 import type { EChartsCoreOption } from './echarts-setup';
 
 function formatDaysCompact(value: number | null | undefined): string {
@@ -7,37 +8,38 @@ function formatDaysCompact(value: number | null | undefined): string {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
-export function formatWorkloadEndLabel(row: WorkloadMemberRow): string {
+export function formatWorkloadEndLabel(row: WorkloadMemberRow, t: ChartTranslate): string {
   const assigned = formatDaysCompact(row.assignedDays);
   if (row.capacityDays === null) {
-    return `${assigned} 天`;
+    return t('ins.ch.endDays', { v: assigned });
   }
   const cap = formatDaysCompact(row.capacityDays);
   if (row.status === 'overloaded') {
     if (row.loadRate === null) {
-      return `${assigned} / ${cap} 天 (超标)`;
+      return t('ins.ch.endOverloaded', { a: assigned, c: cap });
     }
-    return `${assigned} / ${cap} 天 (${Math.round(row.loadRate * 100)}% · 超标)`;
+    return t('ins.ch.endOverloadedRate', { a: assigned, c: cap, pct: Math.round(row.loadRate * 100) });
   }
   const pct = row.loadRate === null ? 0 : Math.round(row.loadRate * 100);
-  return `${assigned} / ${cap} 天 (${pct}%)`;
+  return t('ins.ch.endRate', { a: assigned, c: cap, pct });
 }
 
-function formatMobileEndLabel(row: WorkloadMemberRow): string {
+function formatMobileEndLabel(row: WorkloadMemberRow, t: ChartTranslate): string {
   const assigned = formatDaysCompact(row.assignedDays);
   if (row.capacityDays === null) {
-    return `${assigned}天`;
+    return t('ins.ch.endCompactDays', { a: assigned });
   }
   if (row.loadRate === null) {
-    return `${assigned}天 超标`;
+    return t('ins.ch.endCompactOverloaded', { a: assigned });
   }
-  return `${assigned}天 ${Math.round(row.loadRate * 100)}%`;
+  return t('ins.ch.endCompactRate', { a: assigned, pct: Math.round(row.loadRate * 100) });
 }
 
 export function wrapWorkloadStackedResponsive(
   baseOption: EChartsCoreOption,
   members: readonly WorkloadMemberRow[],
   companyStandardDays: number,
+  t: ChartTranslate,
 ): EChartsCoreOption {
   const showBenchmark = Number.isFinite(companyStandardDays) && companyStandardDays > 0;
   return {
@@ -68,7 +70,7 @@ export function wrapWorkloadStackedResponsive(
                   show: true,
                   position: 'right' as const,
                   distance: 6,
-                  formatter: formatMobileEndLabel(m),
+                  formatter: formatMobileEndLabel(m, t),
                   fontSize: 10,
                 },
               })),
@@ -77,7 +79,7 @@ export function wrapWorkloadStackedResponsive(
                     markLine: {
                       label: {
                         position: 'start' as const,
-                        formatter: `${formatDaysCompact(companyStandardDays)}天标准`,
+                        formatter: t('ins.ch.standardCompact', { v: formatDaysCompact(companyStandardDays) }),
                         fontSize: 10,
                         padding: [1, 4],
                       },

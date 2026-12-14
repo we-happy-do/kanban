@@ -10,6 +10,8 @@ import type { Id, ItemType } from '@/shared/contracts';
 import { parseCustomFieldKey } from '@/shared/view-config';
 import type { CustomFieldDef, Status } from '@/shared/work-item-types';
 import { allowedStatusOptions, type ProjectWorkflowConfig } from '@/shared/workflow-helpers';
+import { statusLabel } from '@/shared/i18n/status';
+import { useLocale } from '../i18n/locale-context';
 import { DatePicker } from '@/ui/date/date-picker';
 import {
   cancelItemDetailPrefetch,
@@ -23,7 +25,7 @@ import { commitInlineDateValue, commitInlineEstimateValue } from '../workspace/r
 import { resolveStatusColor } from '../workspace/status-colors';
 import { StatusSelect } from '../workspace/status-select';
 import { AssigneeCell, assigneeLabel } from './assignee-cell';
-import { priorityLabels, typeLabels } from './config';
+import { getPriorityLabelsT, getTypeLabelsT } from './config';
 import { CustomFieldCell } from './custom-field-cell';
 import { ParentRefIcon, ParentToggleIcon, SubtaskBranchIcon } from './hierarchy-icons';
 
@@ -85,6 +87,9 @@ export function WorkTableCell({
   onTypeChange,
   onError,
 }: WorkTableCellProps): ReactNode {
+  const { t } = useLocale();
+  const typeLabels = getTypeLabelsT(t);
+  const priorityLabels = getPriorityLabelsT(t);
   const short = `${project.code}-${row.number}`;
   const customFieldId = parseCustomFieldKey(column);
   if (customFieldId) {
@@ -92,6 +97,7 @@ export function WorkTableCell({
     if (!def) return null;
     return (
       <CustomFieldCell
+        t={t}
         def={def}
         row={row}
         short={short}
@@ -122,7 +128,7 @@ export function WorkTableCell({
           >
             <input
               className="work-title-input"
-              aria-label={`标题输入 ${short}`}
+              aria-label={t('tbl.row.titleInputAria', { key: short })}
               name="title"
               defaultValue={row.title}
               maxLength={240}
@@ -137,10 +143,10 @@ export function WorkTableCell({
               }}
             />
             <button type="submit" className="ws-btn ws-btn-primary ws-btn-xs" disabled={pending}>
-              保存
+              {t('tbl.row.save')}
             </button>
             <button type="button" className="ws-btn ws-btn-xs" disabled={pending} onClick={onCancelEditTitle}>
-              取消
+              {t('tbl.row.cancel')}
             </button>
           </form>
         );
@@ -157,7 +163,11 @@ export function WorkTableCell({
                 type="button"
                 className="work-tree-toggle"
                 aria-expanded={!isCollapsed}
-                aria-label={isCollapsed ? `展开 ${short} 的子工作项` : `折叠 ${short} 的子工作项`}
+                aria-label={
+                  isCollapsed
+                    ? t('tbl.row.expandChildren', { key: short })
+                    : t('tbl.row.collapseChildren', { key: short })
+                }
                 onClick={() => onToggleParent(row.id)}
               >
                 <ParentToggleIcon expanded={!isCollapsed} />
@@ -166,7 +176,10 @@ export function WorkTableCell({
             {row.depth === 0 && row.parentNumber !== null && (
               <span
                 className="work-parent-chip"
-                title={`父工作项 ${project.code}-${row.parentNumber}${row.parentArchived ? '（已归档）' : ''}`}
+                title={
+                  t('tbl.row.parentTitle', { key: `${project.code}-${row.parentNumber}` }) +
+                  (row.parentArchived ? t('tbl.row.archivedSuffix') : '')
+                }
               >
                 <ParentRefIcon />
                 {project.code}-{row.parentNumber}
@@ -190,8 +203,14 @@ export function WorkTableCell({
             {row.childProgress && (
               <span
                 className="work-child-progress"
-                aria-label={`子工作项进度 ${row.childProgress.completed}/${row.childProgress.total}`}
-                title={`子工作项已完成 ${row.childProgress.completed}/${row.childProgress.total}`}
+                aria-label={t('tbl.row.childProgressAria', {
+                  done: row.childProgress.completed,
+                  total: row.childProgress.total,
+                })}
+                title={t('tbl.row.childProgressTitle', {
+                  done: row.childProgress.completed,
+                  total: row.childProgress.total,
+                })}
               >
                 {row.childProgress.completed}/{row.childProgress.total}
               </span>
@@ -202,8 +221,8 @@ export function WorkTableCell({
               <button
                 type="button"
                 className="work-title-edit-btn"
-                aria-label={`编辑标题 ${short}`}
-                title={`编辑标题 ${short}`}
+                aria-label={t('tbl.row.editTitleAria', { key: short })}
+                title={t('tbl.row.editTitleAria', { key: short })}
                 disabled={pending}
                 onClick={() => onStartEditTitle(row.id)}
               >
@@ -213,8 +232,8 @@ export function WorkTableCell({
             <button
               type="button"
               className="work-title-edit-btn aria-expanded:border-[var(--ws-border)] aria-expanded:bg-[var(--ws-surface-subtle)] aria-expanded:text-foreground aria-expanded:opacity-100"
-              aria-label={`行操作 ${short}`}
-              title={`行操作 ${short}`}
+              aria-label={t('tbl.row.rowActionsAria', { key: short })}
+              title={t('tbl.row.rowActionsAria', { key: short })}
               aria-haspopup="menu"
               aria-expanded={isMenuButtonOpen}
               data-row-menu-trigger={row.id}
@@ -236,7 +255,7 @@ export function WorkTableCell({
             data-status-category={row.statusCategory}
             data-status-color={resolveStatusColor(row.statusColor, row.statusCategory)}
           >
-            {row.statusName + (enabled ? '' : '（已停用）')}
+            {statusLabel(row.statusName, t) + (enabled ? '' : t('tbl.row.disabledSuffix'))}
           </span>
         );
       }
@@ -250,7 +269,7 @@ export function WorkTableCell({
           lazy
           statuses={rowStatuses}
           value={row.statusId}
-          ariaLabel="状态"
+          ariaLabel={t('tbl.row.status')}
           disabled={pending}
           onValueChange={(nextStatusId) => onStatusChange(row, nextStatusId)}
         />
@@ -258,7 +277,7 @@ export function WorkTableCell({
     }
     case 'assignee':
       return locked ? (
-        assigneeLabel(row)
+        assigneeLabel(row, t)
       ) : (
         <AssigneeCell
           assignee={row}
@@ -276,7 +295,7 @@ export function WorkTableCell({
           compact
           lazy
           value={row.type}
-          ariaLabel="类型"
+          ariaLabel={t('tbl.row.type')}
           disabled={pending}
           onValueChange={(nextType) => onTypeChange(row, nextType)}
         />
@@ -289,7 +308,7 @@ export function WorkTableCell({
           compact
           lazy
           value={row.priority}
-          ariaLabel="优先级"
+          ariaLabel={t('tbl.row.priority')}
           disabled={pending}
           onValueChange={(nextPriority) => {
             if (nextPriority !== row.priority) onCommitEdit(row, { priority: nextPriority });
@@ -304,7 +323,7 @@ export function WorkTableCell({
         <DatePicker
           compact
           className="ws-date-trigger"
-          ariaLabel={column === 'startDate' ? `计划开始 ${short}` : '截止日期'}
+          ariaLabel={column === 'startDate' ? t('tbl.row.startDateAria', { key: short }) : t('tbl.row.dueDate')}
           value={current ?? ''}
           required={project.requiredBuiltinFields.includes(column)}
           disabled={pending}
@@ -318,10 +337,11 @@ export function WorkTableCell({
           }}
           onCommit={(nextValue) =>
             commitInlineDateValue({
+              t,
               nextValue,
               previousValue: current,
               isRequired: project.requiredBuiltinFields.includes(column),
-              fieldLabel: column === 'startDate' ? '计划开始' : '截止日期',
+              fieldLabel: column === 'startDate' ? t('tbl.row.startDate') : t('tbl.row.dueDate'),
               onBlocked: (text) => onError(text, row.id),
               onCommit: (normalized) => onCommitEdit(row, { [column]: normalized }),
             })
@@ -334,12 +354,14 @@ export function WorkTableCell({
         return (
           <span
             className="work-cell-estimate-text inline-flex items-center gap-1"
-            title={row.estimateRolledUp ? '由子任务预估人天自动汇总，不可直接编辑' : undefined}
+            title={row.estimateRolledUp ? t('tbl.row.rolledUpHint') : undefined}
             data-rolled-up={row.estimateRolledUp ? 'true' : undefined}
           >
             {row.estimateDays === null ? '—' : row.estimateDays}
             {row.estimateRolledUp && (
-              <span className="rounded bg-muted px-1 py-0.5 text-[11px] font-normal text-muted-foreground">汇总</span>
+              <span className="rounded bg-muted px-1 py-0.5 text-[11px] font-normal text-muted-foreground">
+                {t('tbl.row.rolledUp')}
+              </span>
             )}
           </span>
         );
@@ -347,6 +369,7 @@ export function WorkTableCell({
       const currentText = row.estimateDays === null ? '' : String(row.estimateDays);
       const commitEstimate = (element: HTMLInputElement) =>
         commitInlineEstimateValue({
+          t,
           rawValue: element.value,
           badInput: element.validity.badInput,
           previousValue: row.estimateDays,
@@ -374,7 +397,7 @@ export function WorkTableCell({
           max="999"
           step="0.5"
           className="work-cell-number-input work-cell-estimate-input"
-          aria-label={`预估人天 ${short}`}
+          aria-label={t('tbl.row.estimateAria', { key: short })}
           defaultValue={currentText}
           disabled={pending}
           onKeyDown={(event) => {

@@ -6,6 +6,8 @@ import type { DateRange } from 'react-day-picker';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
+import { useLocale } from '@/ui/i18n/locale-context';
+import { useCalendarI18n } from './use-calendar-i18n';
 import { formatIsoDate, parseIsoDateStrict } from './date-utils';
 
 export type DateRangePreset = {
@@ -64,6 +66,8 @@ export function DateRangePicker({
   startInputRef,
   className,
 }: DateRangePickerProps) {
+  const { t } = useLocale();
+  const calendarI18n = useCalendarI18n();
   const isDesktop = useMediaQuery('(min-width: 640px)');
   const [open, setOpen] = useState(false);
   const [activeAnchor, setActiveAnchor] = useState<'start' | 'end'>('start');
@@ -229,7 +233,7 @@ export function DateRangePicker({
       >
         <div className="app-field min-w-0">
           <label htmlFor={startId} className="app-label">
-            开始日期
+            {t('date.startDate')}
           </label>
           <div ref={startShellRef} className={inputShellClass}>
             <input type="hidden" name="startDate" value={startDate} />
@@ -264,7 +268,7 @@ export function DateRangePicker({
             <PopoverTrigger
               type="button"
               disabled={disabled}
-              aria-label="打开日期范围日历"
+              aria-label={t('date.openRangeCalendar')}
               onClick={() => setActiveAnchor('start')}
               className={triggerBtnClass}
             >
@@ -282,7 +286,7 @@ export function DateRangePicker({
 
         <div className="app-field min-w-0">
           <label htmlFor={endId} className="app-label">
-            结束日期
+            {t('date.endDate')}
           </label>
           <div ref={endShellRef} className={inputShellClass}>
             <input type="hidden" name="endDate" value={endDate} />
@@ -316,7 +320,7 @@ export function DateRangePicker({
             <button
               type="button"
               disabled={disabled}
-              aria-label="展开日期范围日历"
+              aria-label={t('date.expandRangeCalendar')}
               onPointerDown={() => {
                 endTriggerWasOpenRef.current = open;
               }}
@@ -340,10 +344,11 @@ export function DateRangePicker({
         anchor={isDesktop ? containerRef : activeAnchor === 'end' ? endShellRef : startShellRef}
         align="start"
         className="w-auto max-w-[calc(100vw-24px)] p-3"
-        aria-label="选择日期范围"
+        aria-label={t('date.pickRange')}
         data-months={isDesktop ? '2' : '1'}
       >
         <Calendar
+          {...calendarI18n}
           mode="range"
           numberOfMonths={isDesktop ? 2 : 1}
           showOutsideDays={!isDesktop}
@@ -377,7 +382,7 @@ export function DateRangePicker({
               onClick={handleClear}
               className="cursor-pointer rounded-[var(--ws-radius-sm)] px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
-              清除
+              {t('date.clear')}
             </button>
           </div>
           <button
@@ -386,7 +391,7 @@ export function DateRangePicker({
             onClick={handleApplyRange}
             className="cursor-pointer rounded-[var(--ws-radius-sm)] bg-[var(--ws-primary)] px-3 py-1 text-xs font-medium text-primary-foreground transition-colors hover:bg-[var(--ws-primary-hover)] disabled:pointer-events-none disabled:opacity-50"
           >
-            应用
+            {t('date.apply')}
           </button>
         </div>
       </PopoverContent>

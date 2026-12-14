@@ -1,6 +1,9 @@
+'use client';
+
 import { Archive } from 'lucide-react';
 import Link from 'next/link';
 import type { Id } from '@/shared/contracts';
+import { useLocale } from '@/ui/i18n/locale-context';
 
 export type ArchivedProjectBannerProps = {
   projectId: Id;
@@ -8,6 +11,7 @@ export type ArchivedProjectBannerProps = {
 };
 
 export function ArchivedProjectBanner({ projectId, admin }: ArchivedProjectBannerProps) {
+  const { t } = useLocale();
   return (
     <div
       role="status"
@@ -15,14 +19,14 @@ export function ArchivedProjectBanner({ projectId, admin }: ArchivedProjectBanne
     >
       <div className="flex items-center gap-2">
         <Archive size={14} strokeWidth={1.75} aria-hidden="true" className="shrink-0 text-warning" />
-        <span>该项目已归档，当前仅支持查看、筛选与导出，无法新增或编辑内容。</span>
+        <span>{t('shl.wk.archivedNotice')}</span>
       </div>
       {admin && (
         <Link
           href={`/projects/${projectId}/settings`}
           className="font-medium text-warning underline underline-offset-2 hover:text-warning"
         >
-          前往项目设置恢复
+          {t('shl.wk.archivedRestore')}
         </Link>
       )}
     </div>

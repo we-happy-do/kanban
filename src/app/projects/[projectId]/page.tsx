@@ -1,4 +1,6 @@
 import { WorkspaceFrame } from '@/app/workspace-frame';
+import { getRequestLocale } from '@/app/locale';
+import { translate } from '@/shared/i18n';
 import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
 import { DomainError } from '@/shared/contracts';
@@ -52,6 +54,7 @@ type Query = {
 type Props = { params: Promise<{ projectId: string }>; searchParams: Promise<Query> };
 export default async function ProjectPage({ params, searchParams }: Props) {
   const actor = await requirePageActor();
+  const locale = await getRequestLocale();
   const { projectId } = await params;
   const {
     scope: raw,
@@ -281,12 +284,12 @@ export default async function ProjectPage({ params, searchParams }: Props) {
           {projectArchived && <ArchivedProjectBanner projectId={projectId} admin={admin} />}
           {unavailable && (
             <p role="alert" className="ws-alert">
-              所选视图已删除或不可见，已恢复默认视图。
+              {translate(locale, 'shl.pj.viewUnavailable')}
             </p>
           )}
           {(error || (rawConfig && !custom)) && (
             <p role="alert" className="ws-alert">
-              无法使用所选配置或保存操作，请检查输入。
+              {translate(locale, 'shl.pj.configInvalid')}
             </p>
           )}
           {'lanes' in result ? (

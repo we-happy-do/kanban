@@ -1,5 +1,6 @@
 'use client';
 
+import { statusLabel } from '@/shared/i18n/status';
 import Link from 'next/link';
 import type { MouseEvent, RefObject } from 'react';
 import type { Id, Page } from '@/shared/contracts';
@@ -12,6 +13,7 @@ import type {
 import type { Status } from '@/shared/work-item-types';
 import { formatDaysValue } from '@/ui/charts/chart-options';
 import { formatItemDateRange } from '@/ui/date/date-utils';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { resolveStatusColor } from '@/ui/workspace/status-colors';
 
 type StatsDetailPanelProps = {
@@ -50,6 +52,7 @@ export function StatsDetailPanel({
   statsHref,
   onItemLinkClick,
 }: StatsDetailPanelProps) {
+  const { t } = useLocale();
   return (
     <section ref={detailCardRef} className="app-card report-detail-card scroll-mt-24 md:scroll-mt-16">
       {drilldownActive && details ? (
@@ -67,7 +70,7 @@ export function StatsDetailPanel({
                     className="report-segment-link"
                     aria-current={activeFilter === 'all' ? 'page' : undefined}
                   >
-                    全部
+                    {t('ins.rep.detail.all')}
                   </Link>
                   <Link
                     href={statsHref({
@@ -77,7 +80,7 @@ export function StatsDetailPanel({
                     className="report-segment-link"
                     aria-current={activeFilter === 'completed' ? 'page' : undefined}
                   >
-                    已完成
+                    {t('ins.rep.detail.completed')}
                   </Link>
                   <Link
                     href={statsHref({
@@ -87,12 +90,12 @@ export function StatsDetailPanel({
                     className="report-segment-link"
                     aria-current={activeFilter === 'open' ? 'page' : undefined}
                   >
-                    未完成
+                    {t('ins.rep.detail.open')}
                   </Link>
                 </div>
               ) : (
                 <Link href={statsHref({ a: null, filter: null })} className="report-clear-filter">
-                  清除筛选
+                  {t('ins.rep.detail.clear')}
                 </Link>
               )}
             </div>
@@ -102,7 +105,7 @@ export function StatsDetailPanel({
               <ul className="report-detail-list">
                 {details.items.map((item) => {
                   const stage = statusById.get(item.statusId);
-                  const dateText = formatItemDateRange(item.startDate, item.dueDate);
+                  const dateText = formatItemDateRange(item.startDate, item.dueDate, t);
                   return (
                     <li key={item.id} className="report-detail-item">
                       <div className="report-detail-item-main">
@@ -122,17 +125,17 @@ export function StatsDetailPanel({
                           )}
                           {item.estimateDays !== null && (
                             <span className="report-detail-estimate">
-                              {formatDaysValue(item.estimateDays)} 天
+                              {t('ins.rep.detail.days', { value: formatDaysValue(item.estimateDays) })}
                               {period !== 'iteration' &&
                               !item.suppressedByChildren &&
                               item.allocatedDays !== item.estimateDays
-                                ? `（当期 ${formatDaysValue(item.allocatedDays)} 天）`
+                                ? t('ins.rep.detail.allocated', { value: formatDaysValue(item.allocatedDays) })
                                 : ''}
                             </span>
                           )}
                           {item.suppressedByChildren && (
                             <span className="report-detail-suppressed">
-                              已拆分 {item.childCount} 个子任务，按子任务统计人天（不重复累加）
+                              {t('ins.rep.detail.suppressed', { count: item.childCount })}
                             </span>
                           )}
                         </div>
@@ -144,29 +147,29 @@ export function StatsDetailPanel({
                             data-category={stage.category}
                             data-status-color={resolveStatusColor(stage.color, stage.category)}
                           >
-                            {stage.name}
+                            {statusLabel(stage.name, t)}
                           </span>
                         )}
-                        {item.isOverdue && <span className="report-overdue-pill">已逾期</span>}
+                        {item.isOverdue && <span className="report-overdue-pill">{t('ins.rep.detail.overdue')}</span>}
                       </div>
                     </li>
                   );
                 })}
               </ul>
             ) : (
-              <p className="report-empty-text">没有匹配的工作项。</p>
+              <p className="report-empty-text">{t('ins.rep.detail.empty')}</p>
             )}
           </div>
           {(cursor || details.nextCursor) && (
             <div className="app-card-footer report-card-footer-end gap-4">
               {cursor && (
                 <Link href={statsHref({ cursor: null })} className="report-next-link">
-                  返回首页
+                  {t('ins.rep.detail.firstPage')}
                 </Link>
               )}
               {details.nextCursor && (
                 <Link href={statsHref({ cursor: details.nextCursor })} className="report-next-link">
-                  下一页明细
+                  {t('ins.rep.detail.nextPage')}
                 </Link>
               )}
             </div>
@@ -175,13 +178,11 @@ export function StatsDetailPanel({
       ) : (
         <>
           <div className="app-card-header">
-            <h2 className="app-card-title">成员明细</h2>
+            <h2 className="app-card-title">{t('ins.rep.detail.memberTitle')}</h2>
           </div>
           <div className="app-card-body">
             <p className="report-empty-text">
-              {projectArchived
-                ? '点击左侧表格中的「已完成」「未完成」或「总数」数字，或点击上方图表与提醒条，查看对应工作项明细。'
-                : '点击左侧表格中的「已完成」「未完成」或「总数」数字，或点击上方图表与提醒条，查看对应工作项明细并就地编辑。'}
+              {projectArchived ? t('ins.rep.detail.hintArchived') : t('ins.rep.detail.hintEditable')}
             </p>
           </div>
         </>

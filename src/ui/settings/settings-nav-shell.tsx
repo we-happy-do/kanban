@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useLocale } from '@/ui/i18n/locale-context';
 
 export type SettingsNavIcon =
   'general' | 'iterations' | 'statuses' | 'fields' | 'templates' | 'members' | 'tokens' | 'audit' | 'danger';
@@ -46,6 +47,7 @@ const iconMap: Record<SettingsNavIcon, typeof SlidersHorizontal> = {
 };
 
 export function SettingsNavShell({ items, initialSectionId, autoScrollSectionId, children }: SettingsNavShellProps) {
+  const { t } = useLocale();
   const anchorIdsKey = items
     .filter((item) => !item.href)
     .map((item) => item.id)
@@ -168,10 +170,12 @@ export function SettingsNavShell({ items, initialSectionId, autoScrollSectionId,
   return (
     <div className="mx-auto grid h-full w-full max-w-[1160px] grid-cols-[224px_minmax(0,1fr)] gap-7 px-5">
       <nav
-        aria-label="项目设置分组导航"
+        aria-label={t('set.nav.ariaLabel')}
         className="flex h-full flex-col items-stretch gap-1 overflow-y-auto border-r border-border py-6 pr-4"
       >
-        <p className="mb-1.5 px-3 text-xs font-semibold tracking-wide text-[var(--ws-text-muted)]">项目设置分区</p>
+        <p className="mb-1.5 px-3 text-xs font-semibold tracking-wide text-[var(--ws-text-muted)]">
+          {t('set.nav.heading')}
+        </p>
         {items.map((item, idx) => {
           const Icon = iconMap[item.icon];
           const isDanger = item.tone === 'danger';

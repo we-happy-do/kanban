@@ -6,6 +6,8 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
+import { useLocale } from '@/ui/i18n/locale-context';
+import { useCalendarI18n } from './use-calendar-i18n';
 import { formatLocalIsoDateTime, formatTimezoneOffset, parseDateTimeDraft } from './date-utils';
 
 export type DateTimePickerProps = {
@@ -42,6 +44,8 @@ export function DateTimePicker({
   disabled = false,
   className,
 }: DateTimePickerProps) {
+  const { t } = useLocale();
+  const calendarI18n = useCalendarI18n();
   const shellRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const mounted = useSyncExternalStore(subscribe, isClient, isServer);
@@ -94,12 +98,12 @@ export function DateTimePicker({
     const h = Number(activeHour);
     const m = Number(activeMinute);
     return [
-      { label: '7 天后', value: formatLocalIsoDateTime(addDays(now, 7), h, m) },
-      { label: '30 天后', value: formatLocalIsoDateTime(addDays(now, 30), h, m) },
-      { label: '90 天后', value: formatLocalIsoDateTime(addDays(now, 90), h, m) },
-      { label: '1 年后', value: formatLocalIsoDateTime(addYears(now, 1), h, m) },
+      { label: t('date.after7d'), value: formatLocalIsoDateTime(addDays(now, 7), h, m) },
+      { label: t('date.after30d'), value: formatLocalIsoDateTime(addDays(now, 30), h, m) },
+      { label: t('date.after90d'), value: formatLocalIsoDateTime(addDays(now, 90), h, m) },
+      { label: t('date.after1y'), value: formatLocalIsoDateTime(addYears(now, 1), h, m) },
     ];
-  }, [mounted, activeHour, activeMinute]);
+  }, [mounted, activeHour, activeMinute, t]);
 
   function applyValue(next: string) {
     if (!isControlled) setInternalValue(next);
@@ -171,7 +175,7 @@ export function DateTimePicker({
         <PopoverTrigger
           type="button"
           disabled={disabled}
-          aria-label="打开日期时间日历"
+          aria-label={t('date.openDateTimeCalendar')}
           className="absolute right-0.5 inline-flex size-7 cursor-pointer items-center justify-center rounded-[var(--ws-radius-sm)] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-primary)] focus-visible:shadow-none disabled:pointer-events-none disabled:opacity-40"
         >
           <CalendarIcon size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -182,9 +186,10 @@ export function DateTimePicker({
         anchor={shellRef}
         align="start"
         className="w-auto max-w-[calc(100vw-24px)] p-2.5"
-        aria-label={ariaLabel ? `${ariaLabel}选择器` : '日期时间选择'}
+        aria-label={ariaLabel ? t('date.pickerOf', { label: ariaLabel }) : t('date.pickDateTime')}
       >
         <Calendar
+          {...calendarI18n}
           mode="single"
           required
           selected={parsed.date ?? undefined}
@@ -201,11 +206,11 @@ export function DateTimePicker({
         <div className="mt-2 flex items-center justify-between gap-2 border-t border-[var(--ws-border)] pt-2">
           <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
             <Clock size={12} strokeWidth={1.75} aria-hidden="true" />
-            时刻
+            {t('date.time')}
           </span>
           <div className="inline-flex items-center gap-1">
             <select
-              aria-label="小时"
+              aria-label={t('date.hour')}
               value={activeHour}
               onChange={(event) => handleTimeChange(event.currentTarget.value, activeMinute)}
               className={timeSelectClass}
@@ -220,7 +225,7 @@ export function DateTimePicker({
               :
             </span>
             <select
-              aria-label="分钟"
+              aria-label={t('date.minute')}
               value={activeMinute}
               onChange={(event) => handleTimeChange(activeHour, event.currentTarget.value)}
               className={timeSelectClass}
@@ -268,7 +273,7 @@ export function DateTimePicker({
               }}
               className="cursor-pointer rounded-[var(--ws-radius-sm)] px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
-              清除
+              {t('date.clear')}
             </button>
           )}
         </div>

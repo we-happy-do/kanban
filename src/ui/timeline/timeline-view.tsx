@@ -9,6 +9,7 @@ import { updateTimelineScheduleAction } from '@/actions/timeline';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { TimelineQueryResult } from '@/server/views/timeline';
 import type { Id } from '@/shared/contracts';
+import { translate, type MessageKey } from '@/shared/i18n';
 import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import type { QuickFilterKey } from '@/shared/quick-filters';
 import {
@@ -27,6 +28,7 @@ import {
 import type { ViewConfig } from '@/shared/view-config';
 import type { CustomFieldDef, Iteration, Status } from '@/shared/work-item-types';
 import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { DRAWER_QUERY_OPTIONS, drawerQueryParsers, workspaceQueryParsers } from '@/ui/workspace/query-parsers';
 import { notifySuccess } from '@/ui/workspace/toast';
 import { TimelineGrid } from './timeline-grid';
@@ -102,11 +104,14 @@ type CommitScheduleParams = {
   onSuccessHighlight: (itemId: Id) => void;
   onRefresh: () => void;
   onDone: () => void;
+  /** Translator for toasts; defaults to zh-CN. */
+  t?: (key: MessageKey, params?: Record<string, string | number>) => string;
 };
 
 /** Executes optimistic schedule commit with revert and error toast on failure. */
 export async function runTimelineScheduleCommit(p: CommitScheduleParams): Promise<boolean> {
   const { item, nextDates, seq } = p;
+  const t = p.t ?? ((key: MessageKey, params?: Record<string, string | number>) => translate('zh-CN', key, params));
   p.setOverrides((prev) => startScheduleOverride(prev, p.serverItems, item, nextDates, seq));
   try {
     const res = await updateTimelineScheduleAction(p.projectId, item.id, item.version, nextDates);
@@ -128,13 +133,13 @@ export async function runTimelineScheduleCommit(p: CommitScheduleParams): Promis
       },
     }));
     if (p.highlightOnSuccess) p.onSuccessHighlight(item.id);
-    notifySuccess('已更新排期');
+    notifySuccess(t('ins.tl.scheduleUpdated'));
     p.onRefresh();
     return true;
   } catch {
     if (!p.isLatestSeq()) return false;
     p.setOverrides((prev) => revertScheduleOverride(prev, item.id, seq));
-    toast.error('排期保存失败，已恢复原排期，请刷新后重试。');
+    toast.error(t('ins.tl.scheduleSaveFailed'));
     return false;
   } finally {
     if (p.isLatestSeq()) p.onDone();
@@ -202,6 +207,7 @@ export function TimelineView({
   itemTemplates,
 }: Props) {
   const router = useRouter();
+  const { t } = useLocale();
   const [workspaceQuery] = useQueryStates(workspaceQueryParsers);
   const [, setDrawerQuery] = useQueryStates(drawerQueryParsers, DRAWER_QUERY_OPTIONS);
   const activeScale = workspaceQuery.scale ?? scale;
@@ -375,6 +381,7 @@ export function TimelineView({
         isLatestSeq: () => latestSeqByItemRef.current.get(item.id) === seq,
         onSuccessHighlight: flashHighlight,
         onRefresh: () => router.refresh(),
+        t,
         onDone: () => {
           setPendingIds((prev) => {
             if (!prev.has(item.id)) return prev;
@@ -385,7 +392,7 @@ export function TimelineView({
         },
       });
     },
-    [flashHighlight, project.id, result.items, router],
+    [flashHighlight, project.id, result.items, router, t],
   );
 
   const handleQuickSchedule = useCallback(
@@ -411,7 +418,7 @@ export function TimelineView({
   );
 
   return (
-    <section aria-label="时间线视图" className="min-w-0 max-w-full">
+    <section aria-label={t('ins.tl.viewAria')} className="min-w-0 max-w-full">
       <TimelineToolbar
         project={project}
         href={href}
@@ -438,8 +445,7 @@ export function TimelineView({
           role="status"
           className="mb-3 rounded-md border border-[var(--ws-warn-border)] bg-[var(--ws-warn-bg)] px-3 py-2 text-[13px] font-medium text-[var(--ws-warn-fg)]"
         >
-          当前范围超过 {TIMELINE_MAX_ITEMS} 项（共 {result.totalCount} 项），仅展示前 {TIMELINE_MAX_ITEMS}{' '}
-          项，请通过筛选缩小范围。
+          {t('ins.tl.truncated', { max: TIMELINE_MAX_ITEMS, total: result.totalCount })}
         </p>
       )}
 

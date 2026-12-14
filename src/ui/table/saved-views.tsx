@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useRef, useTransition, type CSSProperties } from 'react';
 import type { SavedView } from '@/server/views/preferences';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { useDetailNavigation } from '@/ui/item-detail/detail-navigation';
 
 type Props = {
@@ -81,6 +82,7 @@ export function SavedViews({
   onDone,
 }: Props) {
   const router = useRouter();
+  const { t } = useLocale();
   const { requestLeave } = useDetailNavigation();
   const [pending, startTransition] = useTransition();
   const submittingRef = useRef(false);
@@ -98,7 +100,7 @@ export function SavedViews({
     });
   };
   return (
-    <section aria-label="保存视图" style={sectionStyle}>
+    <section aria-label={t('tbl.tb.sv.region')} style={sectionStyle}>
       <form
         action={path}
         style={firstFormStyle}
@@ -121,34 +123,34 @@ export function SavedViews({
         <input type="hidden" name="scope" value={scope} />
         {q && <input type="hidden" name="q" value={q} />}
         <label style={labelStyle}>
-          已保存视图
+          {t('tbl.tb.sv.saved')}
           <select name="view" defaultValue={selected?.id ?? ''} key={selected?.id ?? 'default'} style={inputStyle}>
-            <option value="">默认视图</option>
+            <option value="">{t('tbl.tb.sv.default')}</option>
             {views.map((v) => (
               <option key={v.id} value={v.id}>
-                {v.kind === 'team' ? '团队' : '个人'} · {v.name}
+                {v.kind === 'team' ? t('tbl.tb.sv.team') : t('tbl.tb.sv.personal')} · {v.name}
               </option>
             ))}
           </select>
         </label>
         <div style={rowActionsStyle}>
           <button type="submit" className="ws-btn" style={{ height: '28px', fontSize: '12px' }}>
-            打开视图
+            {t('tbl.tb.sv.open')}
           </button>
         </div>
       </form>
       {!readOnly && (
         <form action={wrapAction(create)} style={formStyle}>
           <label style={labelStyle}>
-            视图名称
+            {t('tbl.tb.sv.name')}
             <input name="name" required maxLength={100} style={inputStyle} />
           </label>
           {admin ? (
             <label style={labelStyle}>
-              视图可见性
+              {t('tbl.tb.sv.visibility')}
               <select name="kind" defaultValue="personal" style={inputStyle}>
-                <option value="personal">个人视图</option>
-                <option value="team">团队视图</option>
+                <option value="personal">{t('tbl.tb.sv.personalView')}</option>
+                <option value="team">{t('tbl.tb.sv.teamView')}</option>
               </select>
             </label>
           ) : (
@@ -161,7 +163,7 @@ export function SavedViews({
               disabled={pending}
               style={{ height: '28px', fontSize: '12px' }}
             >
-              保存新视图
+              {t('tbl.tb.sv.save')}
             </button>
           </div>
         </form>
@@ -169,12 +171,12 @@ export function SavedViews({
       {editable && (
         <form action={wrapAction(update)} key={selected.id} style={formStyle}>
           <label style={labelStyle}>
-            当前视图名称
+            {t('tbl.tb.sv.currentName')}
             <input name="name" defaultValue={selected.name} required maxLength={100} style={inputStyle} />
           </label>
           <div style={rowActionsStyle}>
             <button type="submit" className="ws-btn" disabled={pending} style={{ height: '28px', fontSize: '12px' }}>
-              更新当前视图
+              {t('tbl.tb.sv.update')}
             </button>
             <button
               type="submit"
@@ -190,7 +192,7 @@ export function SavedViews({
                 background: 'var(--ws-danger-bg)',
               }}
             >
-              删除当前视图
+              {t('tbl.tb.sv.delete')}
             </button>
           </div>
         </form>

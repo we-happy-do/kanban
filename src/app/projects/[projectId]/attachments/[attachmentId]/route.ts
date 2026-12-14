@@ -4,6 +4,8 @@ import { getAttachmentBlob } from '@/server/work-items/attachments';
 import { isInlineImageMime } from '@/shared/attachments';
 import { DomainError, type ErrorCode } from '@/shared/contracts';
 import { sessionCookie } from '@/actions/session';
+import { translate, type MessageKey } from '@/shared/i18n';
+import { getRequestLocale } from '@/app/locale';
 
 const STATUS_BY_CODE: Record<ErrorCode, number> = {
   invalid: 400,
@@ -13,12 +15,12 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
   conflict: 409,
 };
 
-const FALLBACK_ERRORS: Record<ErrorCode, string> = {
-  invalid: '请求参数无效。',
-  unauthenticated: '请先登录。',
-  forbidden: '无权访问此附件。',
-  not_found: '附件不存在或不可见。',
-  conflict: '请求冲突。',
+const FALLBACK_ERROR_KEYS: Record<ErrorCode, MessageKey> = {
+  invalid: 'shl.pj.attInvalid',
+  unauthenticated: 'shl.pj.attUnauth',
+  forbidden: 'shl.pj.attForbidden',
+  not_found: 'shl.pj.attNotFound',
+  conflict: 'shl.pj.attConflict',
 };
 
 function matchesIfNoneMatch(headerValue: string | null, expectedEtag: string): boolean {
@@ -64,7 +66,10 @@ export async function GET(
     });
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
-    const message = error.message && error.message !== error.code ? error.message : FALLBACK_ERRORS[error.code];
+    const message =
+      error.message && error.message !== error.code
+        ? error.message
+        : translate(await getRequestLocale(), FALLBACK_ERROR_KEYS[error.code]);
     return Response.json(
       { ok: false, error: message },
       {

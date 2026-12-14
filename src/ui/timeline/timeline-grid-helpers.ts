@@ -1,7 +1,39 @@
+import type { MessageKey } from '@/shared/i18n';
 import type { TimelineDayColumn, TimelineHeaderSpan, TimelineViewport } from '@/shared/timeline-model';
 
 const MS_PER_DAY = 86_400_000;
-const WEEKDAY_ZH = ['日', '一', '二', '三', '四', '五', '六'] as const;
+const WEEKDAY_KEYS_SHORT = [
+  'ins.tl.wdShort0',
+  'ins.tl.wdShort1',
+  'ins.tl.wdShort2',
+  'ins.tl.wdShort3',
+  'ins.tl.wdShort4',
+  'ins.tl.wdShort5',
+  'ins.tl.wdShort6',
+] as const satisfies readonly MessageKey[];
+const WEEKDAY_KEYS_LONG = [
+  'ins.tl.wdLong0',
+  'ins.tl.wdLong1',
+  'ins.tl.wdLong2',
+  'ins.tl.wdLong3',
+  'ins.tl.wdLong4',
+  'ins.tl.wdLong5',
+  'ins.tl.wdLong6',
+] as const satisfies readonly MessageKey[];
+
+/** Message key for a weekday index (0 = Sunday); `short` is the column tick, `long` the tooltip form. */
+export function weekdayKey(weekday: number, form: 'short' | 'long') {
+  return (form === 'short' ? WEEKDAY_KEYS_SHORT : WEEKDAY_KEYS_LONG)[weekday];
+}
+
+/** Localized year-month heading for top header spans. */
+export function formatMonthHeader(
+  span: TimelineHeaderSpan,
+  t: (key: MessageKey, params?: Record<string, string | number>) => string,
+): string {
+  if (span.year === undefined || span.month === undefined) return span.label;
+  return t('ins.tl.monthHeader', { year: span.year, month: span.month });
+}
 
 function isoWeekNumber(mondayMs: number): number {
   const thu = new Date(mondayMs + 3 * MS_PER_DAY);
@@ -52,7 +84,9 @@ export function extendViewportGrid(viewport: TimelineViewport, minWidth: number)
     else {
       topHeaders.push({
         key: topKey,
-        label: `${dt.getUTCFullYear()}年${dt.getUTCMonth() + 1}月`,
+        label: `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`,
+        year: dt.getUTCFullYear(),
+        month: dt.getUTCMonth() + 1,
         x: day.x,
         width: pxPerDay,
       });
@@ -62,7 +96,7 @@ export function extendViewportGrid(viewport: TimelineViewport, minWidth: number)
       subHeaders.push({
         key: iso,
         label: String(day.dayOfMonth),
-        subLabel: WEEKDAY_ZH[weekday],
+        weekday,
         x: day.x,
         width: pxPerDay,
         isWeekend: day.isWeekend,

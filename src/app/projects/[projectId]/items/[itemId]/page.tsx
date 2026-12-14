@@ -5,6 +5,8 @@ import { DomainError } from '@/shared/contracts';
 import { loadItemDetailPayload } from '@/server/work-items/detail';
 import { ItemDetailEditor } from '@/ui/item-detail/item-detail-editor';
 import { requirePageActor } from '@/actions/session';
+import { getRequestLocale } from '@/app/locale';
+import { translate } from '@/shared/i18n';
 import { changeArchiveInlineAction, saveItemInlineAction } from '@/actions/project';
 
 export default async function ItemPage({
@@ -15,6 +17,7 @@ export default async function ItemPage({
   searchParams: Promise<{ error?: string }>;
 }) {
   const actor = await requirePageActor();
+  const locale = await getRequestLocale();
   const { projectId, itemId } = await params;
   const { error } = await searchParams;
   const initialDetail = await loadItemDetailPayload(actor, projectId, itemId).catch((problem) => {
@@ -25,11 +28,14 @@ export default async function ItemPage({
   const { item, project, iterations } = initialDetail;
   const scopeValue = item.scope.kind === 'iteration' ? item.scope.iterationId : 'backlog';
   const currentIteration = scopeValue === 'backlog' ? undefined : iterations.find((i) => i.id === scopeValue);
-  const scopeLabel = scopeValue === 'backlog' ? '待办池' : (currentIteration?.name ?? '迭代');
+  const scopeLabel =
+    scopeValue === 'backlog'
+      ? translate(locale, 'dtl.scope.backlog')
+      : (currentIteration?.name ?? translate(locale, 'dtl.scope.iteration'));
   const initialError = error
     ? error === 'conflict'
-      ? '工作项已更改，请检查当前版本后重试。'
-      : '无法保存，请检查字段或选择有效状态与负责人。'
+      ? translate(locale, 'dtl.page.conflict')
+      : translate(locale, 'dtl.page.saveFailed')
     : null;
 
   return (
@@ -41,14 +47,16 @@ export default async function ItemPage({
               href={`/projects/${projectId}?scope=${scopeValue}`}
               className="app-subbar-back min-h-[36px] px-3 text-sm"
             >
-              ← 返回{scopeLabel}
+              {translate(locale, 'dtl.page.backTo', { scope: scopeLabel })}
             </Link>
             <span className="app-subbar-sep" aria-hidden="true">
               /
             </span>
             <span className="ws-project-code">{project.code}</span>
             <span className="item-subbar-project">{project.name}</span>
-            {project.archivedAt && <span className="ws-badge ws-badge-archived">已归档</span>}
+            {project.archivedAt && (
+              <span className="ws-badge ws-badge-archived">{translate(locale, 'dtl.archived')}</span>
+            )}
             <span className="app-subbar-sep" aria-hidden="true">
               /
             </span>

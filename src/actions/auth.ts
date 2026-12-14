@@ -4,7 +4,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { changePassword, login, logout, SESSION_COOKIE, sessionCookieOptions } from '@/server/accounts/auth';
 import { DomainError } from '@/shared/contracts';
-import { requireSameOrigin, sessionCookie } from './session';
+import { localizeFailure, requireSameOrigin, sessionCookie } from './session';
 
 export type LoginState = { error?: string };
 
@@ -22,7 +22,7 @@ export async function signIn(_state: LoginState, form: FormData): Promise<LoginS
     session = await login(String(form.get('login') ?? ''), String(form.get('password') ?? ''));
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
-    return { error: '登录失败，请检查凭据或稍后再试。' };
+    return localizeFailure({ error: '登录失败，请检查凭据或稍后再试。' });
   }
   return applySession(session);
 }
@@ -35,7 +35,7 @@ export async function changePasswordAction(_state: LoginState, form: FormData): 
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
     if (error.code === 'unauthenticated') redirect('/login');
-    return { error: '无法更改密码，请确认当前凭据有效且新密码至少有 6 个字符。' };
+    return localizeFailure({ error: '无法更改密码，请确认当前凭据有效且新密码至少有 6 个字符。' });
   }
   return applySession(session);
 }

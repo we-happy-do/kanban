@@ -5,8 +5,9 @@ import { ChevronDown } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+import { useLocale } from '@/ui/i18n/locale-context';
 import type { ItemType } from '@/shared/contracts';
-import { typeLabels } from '@/ui/table/config';
+import { getTypeLabelsT } from '@/ui/table/config';
 
 const itemTypeOrder: readonly ItemType[] = ['task', 'requirement', 'defect'];
 
@@ -38,6 +39,7 @@ export function ItemTypeSelect({
   lazy = false,
   className,
 }: ItemTypeSelectProps) {
+  const { t } = useLocale();
   const [activated, setActivated] = useState(false);
   const lazyTriggerRef = useRef<HTMLButtonElement>(null);
   const triggerClassName = cn(compact ? 'h-7 w-auto min-w-[4.5rem] px-2 text-xs' : 'h-9 w-full text-[13px]', className);
@@ -48,10 +50,10 @@ export function ItemTypeSelect({
         data-item-type={value}
         aria-hidden="true"
       />
-      <span className="truncate">{typeLabels[value]}</span>
+      <span className="truncate">{getTypeLabelsT(t)[value]}</span>
     </span>
   ) : (
-    <span className="truncate text-muted-foreground">{placeholder ?? '请选择类型'}</span>
+    <span className="truncate text-muted-foreground">{placeholder ?? t('shl.wk.selectType')}</span>
   );
 
   if (lazy && !activated) {
@@ -117,15 +119,15 @@ export function ItemTypeSelect({
           {triggerInner}
         </SelectTrigger>
         <SelectContent>
-          {itemTypeOrder.map((t) => (
-            <SelectItem key={t} value={t}>
+          {itemTypeOrder.map((itemType) => (
+            <SelectItem key={itemType} value={itemType}>
               <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
                 <span
-                  className={cn('size-2 shrink-0 rounded-[2px]', itemTypeDotClass[t])}
-                  data-item-type={t}
+                  className={cn('size-2 shrink-0 rounded-[2px]', itemTypeDotClass[itemType])}
+                  data-item-type={itemType}
                   aria-hidden="true"
                 />
-                <span className="truncate">{typeLabels[t]}</span>
+                <span className="truncate">{getTypeLabelsT(t)[itemType]}</span>
               </span>
             </SelectItem>
           ))}

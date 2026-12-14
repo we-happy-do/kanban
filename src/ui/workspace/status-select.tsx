@@ -5,7 +5,10 @@ import { useMemo, useRef, useState } from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import type { Id, StatusCategory, StatusColor } from '@/shared/contracts';
+import { translate, type MessageKey } from '@/shared/i18n';
 import type { Status } from '@/shared/work-item-types';
+import { statusLabel } from '@/shared/i18n/status';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { resolveStatusColor } from './status-colors';
 
 const EMPTY_VALUE = '__empty__';
@@ -23,6 +26,7 @@ export function buildStatusSelectOptions(
   statuses: readonly Status[],
   value: Id | '',
   allowEmpty?: { label: string },
+  t: (key: MessageKey) => string = (key) => translate('zh-CN', key),
 ): StatusSelectOption[] {
   const options: StatusSelectOption[] = [];
   if (allowEmpty) {
@@ -38,7 +42,7 @@ export function buildStatusSelectOptions(
     if (status.enabled) {
       options.push({
         value: status.id,
-        label: status.name,
+        label: statusLabel(status.name, t),
         category: status.category,
         color: resolveStatusColor(status.color, status.category),
         disabled: false,
@@ -47,7 +51,7 @@ export function buildStatusSelectOptions(
     } else if (value && status.id === value) {
       options.push({
         value: status.id,
-        label: `${status.name}（已停用）`,
+        label: `${statusLabel(status.name, t)}${t('shl.wk.disabledSuffix')}`,
         category: status.category,
         color: resolveStatusColor(status.color, status.category),
         disabled: true,
@@ -93,13 +97,14 @@ export function StatusSelect({
   allowEmpty,
   className,
 }: StatusSelectProps) {
+  const { t } = useLocale();
   const [activated, setActivated] = useState(false);
   const lazyTriggerRef = useRef<HTMLButtonElement>(null);
   const useLazyButton = lazy && !activated;
 
   const options = useMemo(
-    () => (useLazyButton ? [] : buildStatusSelectOptions(statuses, value, allowEmpty)),
-    [useLazyButton, statuses, value, allowEmpty],
+    () => (useLazyButton ? [] : buildStatusSelectOptions(statuses, value, allowEmpty, t)),
+    [useLazyButton, statuses, value, allowEmpty, t],
   );
   const selected = useMemo(() => {
     if (!useLazyButton) return options.find((o) => o.value === value);
@@ -110,13 +115,15 @@ export function StatusSelect({
     if (!status) return undefined;
     return {
       value: status.id,
-      label: status.enabled ? status.name : `${status.name}（已停用）`,
+      label: status.enabled
+        ? statusLabel(status.name, t)
+        : `${statusLabel(status.name, t)}${t('shl.wk.disabledSuffix')}`,
       category: status.category,
       color: resolveStatusColor(status.color, status.category),
       disabled: !status.enabled,
       isDisabledCurrent: !status.enabled,
     };
-  }, [useLazyButton, options, statuses, value, allowEmpty]);
+  }, [useLazyButton, options, statuses, value, allowEmpty, t]);
 
   const triggerClassName = cn(
     compact ? 'h-7 w-auto min-w-[5.5rem] px-2 text-xs' : 'h-9 w-full text-[13px]',
@@ -132,7 +139,7 @@ export function StatusSelect({
       <span className="truncate">{selected.label}</span>
     </span>
   ) : (
-    <span className="truncate text-muted-foreground">{placeholder ?? '请选择状态'}</span>
+    <span className="truncate text-muted-foreground">{placeholder ?? t('shl.wk.selectStatus')}</span>
   );
 
   if (useLazyButton) {

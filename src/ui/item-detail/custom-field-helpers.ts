@@ -1,22 +1,27 @@
 import type { Id } from '@/shared/contracts';
+import { zhT, type DetailT } from './detail-i18n';
 import type { CustomFieldDef, CustomFieldPatch, CustomFieldValue } from '@/shared/work-item-types';
 
-export function formatCustomFieldReadonly(field: CustomFieldDef, value: CustomFieldValue | undefined): string {
-  if (value === undefined) return '未设置';
+export function formatCustomFieldReadonly(
+  field: CustomFieldDef,
+  value: CustomFieldValue | undefined,
+  t: DetailT = zhT,
+): string {
+  if (value === undefined) return t('dtl.cf.unset');
   if (field.fieldType === 'number') return String(value);
   if (field.fieldType === 'single_select') {
     const opt = field.options.find((o) => o.id === value);
-    return opt ? `${opt.label}${opt.enabled ? '' : '（已停用）'}` : String(value);
+    return opt ? `${opt.label}${opt.enabled ? '' : t('dtl.cf.disabledSuffix')}` : String(value);
   }
   if (Array.isArray(value) && value.length > 0) {
     return value
       .map((optId) => {
         const opt = field.options.find((o) => o.id === optId);
-        return opt ? `${opt.label}${opt.enabled ? '' : '（已停用）'}` : optId;
+        return opt ? `${opt.label}${opt.enabled ? '' : t('dtl.cf.disabledSuffix')}` : optId;
       })
-      .join('、');
+      .join(t('dtl.cf.listSeparator'));
   }
-  return '未设置';
+  return t('dtl.cf.unset');
 }
 
 export function sameCustomFieldValue(a: CustomFieldValue | null, b: CustomFieldValue | null): boolean {
@@ -32,6 +37,7 @@ export function buildCustomFieldPatch(
   customFields: CustomFieldDef[],
   customDrafts: Record<Id, string | Id[]>,
   savedCustomValues: Record<Id, CustomFieldValue>,
+  t: DetailT = zhT,
 ): { ok: true; patch: CustomFieldPatch } | { ok: false; error: string } {
   const patch: CustomFieldPatch = {};
   for (const field of customFields) {
@@ -53,7 +59,7 @@ export function buildCustomFieldPatch(
       } else {
         const num = Number(str);
         if (!Number.isFinite(num)) {
-          return { ok: false, error: `字段「${field.name}」请输入有效数字。` };
+          return { ok: false, error: t('dtl.cf.invalidNumber', { name: field.name }) };
         }
         parsedValue = num;
       }

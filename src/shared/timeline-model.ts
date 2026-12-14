@@ -3,7 +3,6 @@ import type { ItemProgress, Iteration, WorkItem } from './work-item-types';
 
 const MS_PER_DAY = 86_400_000;
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
-const WEEKDAY_ZH = ['日', '一', '二', '三', '四', '五', '六'] as const;
 
 /** Maximum active work items loaded per timeline view query. */
 export const TIMELINE_MAX_ITEMS = 500;
@@ -37,7 +36,11 @@ export type TimelineDayColumn = { date: string; dayOfMonth: number; weekday: num
 export type TimelineHeaderSpan = {
   key: string;
   label: string;
-  subLabel?: string;
+  /** Month spans only: calendar year/month so the UI can localize the heading. */
+  year?: number;
+  month?: number;
+  /** Day-scale sub headers only: weekday index (0 = Sunday) for UI localization. */
+  weekday?: number;
   x: number;
   width: number;
   isWeekend?: boolean;
@@ -48,7 +51,9 @@ export type TimelineGroupHeaderRow = {
   kind: 'group_header';
   key: string;
   assigneeId: Id | null;
+  /** Stable zh-CN sort/fallback label; the UI renders the localized label from assigneeName/assigneeActive. */
   label: string;
+  assigneeName: string | null;
   assigneeActive: boolean | null;
   itemCount: number;
   estimateDaysSum: number;
@@ -191,14 +196,14 @@ export function resolveTimelineRange(
 
   const topHeaders = groupDaySpans(days, pxPerDay, (day) => {
     const [yyyy, mm] = day.date.split('-');
-    return { key: `${yyyy}-${mm}`, label: `${Number(yyyy)}年${Number(mm)}月` };
+    return { key: `${yyyy}-${mm}`, label: `${yyyy}-${mm}`, year: Number(yyyy), month: Number(mm) };
   });
   const subHeaders = groupDaySpans(days, pxPerDay, (day, idx) => {
     if (scale === 'day')
       return {
         key: day.date,
         label: String(day.dayOfMonth),
-        subLabel: WEEKDAY_ZH[day.weekday],
+        weekday: day.weekday,
         isWeekend: day.isWeekend,
       };
     const weekIdx = Math.floor(idx / 7);
@@ -330,7 +335,15 @@ export function buildTimelineRows(
         ? `${sample.assigneeName ?? '未知成员'}${sample.assigneeActive === false ? '（已退出）' : ''}`
         : '未分配';
       const rank = sample.assigneeId === null ? 2 : sample.assigneeActive === false ? 1 : 0;
-      return { key, assigneeId: sample.assigneeId, label, assigneeActive: sample.assigneeActive, rank, entries };
+      return {
+        key,
+        assigneeId: sample.assigneeId,
+        assigneeName: sample.assigneeName ?? null,
+        label,
+        assigneeActive: sample.assigneeActive,
+        rank,
+        entries,
+      };
     })
     .sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label, 'zh-CN') || a.key.localeCompare(b.key));
 
@@ -345,6 +358,7 @@ export function buildTimelineRows(
       key: group.key,
       assigneeId: group.assigneeId,
       label: group.label,
+      assigneeName: group.assigneeName,
       assigneeActive: group.assigneeActive,
       itemCount: group.entries.length,
       estimateDaysSum: Math.round(rawEstimateSum * 100) / 100,

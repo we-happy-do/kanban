@@ -5,6 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/u
 import type { Id } from '@/shared/contracts';
 import type { CustomFieldDef, CustomFieldValue } from '@/shared/work-item-types';
 import { RequiredMark } from '@/ui/workspace/required-field-helpers';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { formatCustomFieldReadonly } from './custom-field-helpers';
 
 type Props = {
@@ -20,18 +21,22 @@ type Props = {
  * Editable custom fields sub-section rendered inside the work item properties panel.
  */
 export function CustomFieldsSection({ baseId, fields, savedValues, drafts, disabled, onDraftsChange }: Props) {
+  const { t } = useLocale();
   if (fields.length === 0) return null;
 
   return (
     <div className="item-cf-section">
-      <h3 className="item-cf-heading">自定义字段</h3>
+      <h3 className="item-cf-heading">{t('dtl.cf.heading')}</h3>
       {fields.map((field) => {
         const controlId = `${baseId}-cf-${field.id}`;
         if (!field.enabled) {
           return (
             <div key={field.id} className="app-field">
-              <span className="app-label">{field.name}（已停用）</span>
-              <div className="item-readonly-value">{formatCustomFieldReadonly(field, savedValues[field.id])}</div>
+              <span className="app-label">
+                {field.name}
+                {t('dtl.cf.disabledSuffix')}
+              </span>
+              <div className="item-readonly-value">{formatCustomFieldReadonly(field, savedValues[field.id], t)}</div>
             </div>
           );
         }
@@ -62,14 +67,16 @@ export function CustomFieldsSection({ baseId, fields, savedValues, drafts, disab
                   aria-required={field.required || undefined}
                   className="h-9 w-full text-[13px]"
                 >
-                  {selectedOpt ? `${selectedOpt.label}${selectedOpt.enabled ? '' : '（已停用）'}` : '未设置'}
+                  {selectedOpt
+                    ? `${selectedOpt.label}${selectedOpt.enabled ? '' : t('dtl.cf.disabledSuffix')}`
+                    : t('dtl.cf.unset')}
                 </SelectTrigger>
                 <SelectContent>
-                  {(!field.required || !currentVal) && <SelectItem value="__empty__">未设置</SelectItem>}
+                  {(!field.required || !currentVal) && <SelectItem value="__empty__">{t('dtl.cf.unset')}</SelectItem>}
                   {visibleOptions.map((opt) => (
                     <SelectItem key={opt.id} value={opt.id} disabled={!opt.enabled}>
                       {opt.label}
-                      {opt.enabled ? '' : '（已停用）'}
+                      {opt.enabled ? '' : t('dtl.cf.disabledSuffix')}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -89,7 +96,7 @@ export function CustomFieldsSection({ baseId, fields, savedValues, drafts, disab
               </span>
               {field.required && (
                 <span className="sr-only" id={`${controlId}-required`}>
-                  必填，至少选择一项
+                  {t('dtl.cf.requiredMulti')}
                 </span>
               )}
               <div
@@ -99,7 +106,7 @@ export function CustomFieldsSection({ baseId, fields, savedValues, drafts, disab
                 aria-describedby={field.required ? `${controlId}-required` : undefined}
               >
                 {selectableOptions.length === 0 ? (
-                  <span className="item-readonly-meta">暂无可用选项</span>
+                  <span className="item-readonly-meta">{t('dtl.cf.noOptions')}</span>
                 ) : (
                   selectableOptions.map((opt) => {
                     const checked = currentArr.includes(opt.id);
@@ -122,7 +129,7 @@ export function CustomFieldsSection({ baseId, fields, savedValues, drafts, disab
                         />
                         <span>
                           {opt.label}
-                          {opt.enabled ? '' : '（已停用）'}
+                          {opt.enabled ? '' : t('dtl.cf.disabledSuffix')}
                         </span>
                       </label>
                     );

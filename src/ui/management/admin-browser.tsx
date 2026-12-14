@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import type { Id } from '@/shared/contracts';
 import { AdminCreateCloseContext } from './admin-create-project-form';
+import { useLocale } from '@/ui/i18n/locale-context';
 
 export type AdminSection = 'accounts' | 'projects';
 
@@ -48,6 +49,7 @@ function escapeSelectorValue(value: string): string {
 }
 
 export function AdminBrowser({ initialSection = 'accounts', sections }: AdminBrowserProps) {
+  const { t } = useLocale();
   const [section, setSection] = useState<AdminSection>(initialSection);
   const [queryBySection, setQueryBySection] = useState<Record<AdminSection, string>>({
     accounts: '',
@@ -144,8 +146,8 @@ export function AdminBrowser({ initialSection = 'accounts', sections }: AdminBro
     <div className="mgmt-browser flex flex-col gap-4">
       <div className="mgmt-section-head mb-0 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="mgmt-page-title">工作区管理</h1>
-          <p className="mt-1 mb-0 text-[13px] text-[var(--ws-text-secondary)]">管理团队账户、工作区权限和项目。</p>
+          <h1 className="mgmt-page-title">{t('adm.browser.title')}</h1>
+          <p className="mt-1 mb-0 text-[13px] text-[var(--ws-text-secondary)]">{t('adm.browser.subtitle')}</p>
         </div>
         {current.createSlot && current.createLabel && (
           <button type="button" className="ws-btn ws-btn-primary" onClick={() => setCreateOpen(true)}>
@@ -156,7 +158,7 @@ export function AdminBrowser({ initialSection = 'accounts', sections }: AdminBro
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="tablist" aria-label="工作区管理分区" className="report-segment">
+        <div role="tablist" aria-label={t('adm.browser.tablistAria')} className="report-segment">
           {(['accounts', 'projects'] as const).map((key) => {
             const cfg = sections[key];
             const selected = section === key;
@@ -201,7 +203,7 @@ export function AdminBrowser({ initialSection = 'accounts', sections }: AdminBro
             {query && (
               <button
                 type="button"
-                aria-label="清除搜索关键词"
+                aria-label={t('adm.browser.clearSearchAria')}
                 onClick={() => updateQuery('')}
                 className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 text-[var(--ws-text-secondary)] hover:bg-[var(--ws-bg)] hover:text-[var(--ws-text)]"
               >
@@ -216,7 +218,7 @@ export function AdminBrowser({ initialSection = 'accounts', sections }: AdminBro
             value={stateFilter}
             onChange={(e) => updateStateFilter(e.target.value)}
           >
-            <option value="all">全部状态</option>
+            <option value="all">{t('adm.browser.allStates')}</option>
             {current.stateOptions.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
@@ -238,7 +240,7 @@ export function AdminBrowser({ initialSection = 'accounts', sections }: AdminBro
               <span key={header}>{header}</span>
             ))}
           </div>
-          <span className="text-right">操作</span>
+          <span className="text-right">{t('adm.browser.colActions')}</span>
         </div>
 
         {filteredRows.length === 0 ? (
@@ -248,7 +250,7 @@ export function AdminBrowser({ initialSection = 'accounts', sections }: AdminBro
             </p>
             {isFiltered && (
               <button type="button" className="ws-btn" onClick={resetFilters}>
-                清除筛选
+                {t('adm.browser.clearFilters')}
               </button>
             )}
           </div>
@@ -264,11 +266,11 @@ export function AdminBrowser({ initialSection = 'accounts', sections }: AdminBro
                   <button
                     type="button"
                     data-admin-trigger={row.id}
-                    aria-label={`管理 ${row.label}`}
+                    aria-label={t('adm.browser.manageAria', { label: row.label })}
                     onClick={() => setSelectedId(row.id)}
                     className="inline-flex items-center gap-1 rounded-[var(--ws-radius-sm)] px-2 py-1 text-[13px] font-medium text-primary transition-colors hover:bg-accent"
                   >
-                    <span>管理</span>
+                    <span>{t('adm.browser.manage')}</span>
                     <ChevronRight size={14} strokeWidth={1.75} aria-hidden="true" />
                   </button>
                 </div>
@@ -281,8 +283,12 @@ export function AdminBrowser({ initialSection = 'accounts', sections }: AdminBro
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ws-text-muted)]">
         <span className="tabular-nums">
           {isFiltered
-            ? `显示 ${filteredRows.length} / ${current.rows.length} ${current.footerSummaryUnit}`
-            : `共 ${current.rows.length} ${current.footerSummaryUnit}`}
+            ? t('adm.browser.footerFiltered', {
+                shown: filteredRows.length,
+                total: current.rows.length,
+                unit: current.footerSummaryUnit,
+              })
+            : t('adm.browser.footerTotal', { total: current.rows.length, unit: current.footerSummaryUnit })}
         </span>
         <span className="inline-flex items-center gap-1.5">
           <ShieldCheck size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -304,7 +310,12 @@ export function AdminBrowser({ initialSection = 'accounts', sections }: AdminBro
                   <SheetTitle className="truncate">{selectedRow.label}</SheetTitle>
                   <SheetDescription className="mt-0.5">{current.drawerSubtitle}</SheetDescription>
                 </div>
-                <button type="button" className="ws-btn px-2" aria-label="关闭抽屉" onClick={() => setSelectedId(null)}>
+                <button
+                  type="button"
+                  className="ws-btn px-2"
+                  aria-label={t('adm.browser.closeDrawerAria')}
+                  onClick={() => setSelectedId(null)}
+                >
                   <X size={15} strokeWidth={1.75} aria-hidden="true" />
                 </button>
               </SheetHeader>
@@ -333,7 +344,7 @@ export function AdminBrowser({ initialSection = 'accounts', sections }: AdminBro
                   <button
                     type="button"
                     className="ws-btn px-2"
-                    aria-label="关闭弹窗"
+                    aria-label={t('adm.browser.closeDialogAria')}
                     onClick={() => setCreateOpen(false)}
                   >
                     <X size={15} strokeWidth={1.75} aria-hidden="true" />

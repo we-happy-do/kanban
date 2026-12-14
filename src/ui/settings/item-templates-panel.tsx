@@ -5,7 +5,9 @@ import { useState, useTransition } from 'react';
 import { saveProjectItemTemplateAction } from '@/actions/project-lifecycle';
 import { itemTypeSchema, type Id, type ItemType } from '@/shared/contracts';
 import { recommendedItemTemplates, type ProjectItemTemplatesMap } from '@/shared/item-templates';
-import { typeLabels } from '@/ui/table/config';
+import { domainLabel } from '@/shared/i18n/domain';
+import { useLocale } from '@/ui/i18n/locale-context';
+import { getTypeLabels } from '@/ui/table/config';
 import { notifySuccess } from '@/ui/workspace/toast';
 
 type Props = {
@@ -18,6 +20,8 @@ type Props = {
 const MAX_LENGTH = 10000;
 
 export function ItemTemplatesPanel({ projectId, initialTemplates, readOnly = false, disabled = false }: Props) {
+  const { t, locale } = useLocale();
+  const typeLabels = getTypeLabels(locale);
   const isReadOnly = readOnly || disabled;
   const router = useRouter();
   const [activeType, setActiveType] = useState<ItemType>('task');
@@ -43,11 +47,13 @@ export function ItemTemplatesPanel({ projectId, initialTemplates, readOnly = fal
         setSaved(res.templates);
         setDrafts((prev) => ({ ...prev, [activeType]: res.templates[activeType] }));
         notifySuccess(
-          res.templates[activeType] ? `已保存「${currentLabel}」默认描述模板` : `已清空「${currentLabel}」默认描述模板`,
+          res.templates[activeType]
+            ? t('set.tpl.saved', { label: currentLabel })
+            : t('set.tpl.cleared', { label: currentLabel }),
         );
         router.refresh();
       } catch {
-        setError('保存失败，请稍后重试。');
+        setError(t('set.tpl.saveFailed'));
       }
     });
   }
@@ -56,9 +62,9 @@ export function ItemTemplatesPanel({ projectId, initialTemplates, readOnly = fal
     <section className="app-card" aria-labelledby="project-item-templates">
       <div className="app-card-header">
         <h2 className="app-card-title" id="project-item-templates">
-          工作项描述模板
+          {t('set.tpl.title')}
         </h2>
-        <span className="app-card-meta">按类型预设 Markdown 描述正文，新建工作项时自动预填</span>
+        <span className="app-card-meta">{t('set.tpl.meta')}</span>
       </div>
       <div className="app-card-body flex flex-col gap-3">
         {error && (
@@ -66,7 +72,7 @@ export function ItemTemplatesPanel({ projectId, initialTemplates, readOnly = fal
             {error}
           </p>
         )}
-        <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="按类型配置描述模板">
+        <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label={t('set.tpl.tabsLabel')}>
           {itemTypeSchema.options.map((type) => {
             const active = type === activeType;
             const hasSaved = saved[type].length > 0;
@@ -82,7 +88,7 @@ export function ItemTemplatesPanel({ projectId, initialTemplates, readOnly = fal
                 {typeLabels[type]}
                 {hasSaved && (
                   <span className={active ? 'ml-1 text-[11px]' : 'ml-1 text-[11px] text-[var(--ws-text-secondary)]'}>
-                    · 已配置
+                    {t('set.tpl.configured')}
                   </span>
                 )}
               </button>
@@ -92,7 +98,7 @@ export function ItemTemplatesPanel({ projectId, initialTemplates, readOnly = fal
 
         <label className="app-field">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="app-label">{currentLabel}默认描述模板（Markdown）</span>
+            <span className="app-label">{t('set.tpl.fieldLabel', { label: currentLabel })}</span>
             <span className="text-xs text-[var(--ws-text-secondary)]">
               {currentValue.length} / {MAX_LENGTH}
             </span>
@@ -102,7 +108,7 @@ export function ItemTemplatesPanel({ projectId, initialTemplates, readOnly = fal
             value={currentValue}
             maxLength={MAX_LENGTH}
             disabled={isReadOnly || pending}
-            placeholder={`在此编写「${currentLabel}」的默认 Markdown 模板，或点击下方「填入推荐模板」快速开始…`}
+            placeholder={t('set.tpl.placeholder', { label: currentLabel })}
             onChange={(event) => {
               const value = event.currentTarget.value;
               setDrafts((prev) => ({ ...prev, [activeType]: value }));
@@ -116,9 +122,14 @@ export function ItemTemplatesPanel({ projectId, initialTemplates, readOnly = fal
               type="button"
               className="ws-btn h-9"
               disabled={isReadOnly || pending}
-              onClick={() => setDrafts((prev) => ({ ...prev, [activeType]: recommendedItemTemplates[activeType] }))}
+              onClick={() =>
+                setDrafts((prev) => ({
+                  ...prev,
+                  [activeType]: domainLabel(recommendedItemTemplates[activeType], locale),
+                }))
+              }
             >
-              填入推荐模板
+              {t('set.tpl.useRecommended')}
             </button>
             <button
               type="button"
@@ -126,7 +137,7 @@ export function ItemTemplatesPanel({ projectId, initialTemplates, readOnly = fal
               disabled={isReadOnly || pending || currentValue.length === 0}
               onClick={() => setDrafts((prev) => ({ ...prev, [activeType]: '' }))}
             >
-              清空
+              {t('set.tpl.clear')}
             </button>
           </div>
           <button
@@ -135,7 +146,7 @@ export function ItemTemplatesPanel({ projectId, initialTemplates, readOnly = fal
             disabled={isReadOnly || pending || !isDirty}
             onClick={handleSave}
           >
-            {pending ? '保存中...' : '保存模板'}
+            {pending ? t('set.common.saving') : t('set.tpl.save')}
           </button>
         </div>
       </div>

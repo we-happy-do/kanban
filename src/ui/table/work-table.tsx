@@ -8,6 +8,8 @@ import { invalidateItemDetailCache } from '@/ui/item-detail/detail-prefetch';
 import { useOpenItemDrawer } from '@/ui/item-detail/item-detail-drawer';
 import { INLINE_PANEL_SELECTOR, OVERLAY_ESCAPE_SELECTOR } from '@/ui/item-detail/item-detail-panel-surface';
 import { cn } from '@/lib/utils';
+import { domainLabel } from '@/shared/i18n/domain';
+import { useLocale } from '../i18n/locale-context';
 import type { Id, ItemType, Scope } from '@/shared/contracts';
 import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
@@ -27,7 +29,7 @@ import { pickQuickCreateType, pickRemappedStatus, type ProjectWorkflowConfig } f
 import { notifySuccess, notifyWarning } from '../workspace/toast';
 import type { TableMutation } from '@/actions/table';
 import { columnWidthClass } from './hierarchy-icons';
-import { columnLabels } from './config';
+import { getColumnLabels } from './config';
 import { QuickCreateRow } from './quick-create-row';
 import { reconcileSelectionAfterSingleAction } from './row-context-menu-model';
 import { useRowContextMenu } from './row-context-menu';
@@ -90,6 +92,7 @@ export function WorkTable({
   selectedParent = null,
   bulkSlot = null,
 }: WorkTableProps) {
+  const { t, locale } = useLocale();
   const locked = archived || readOnly;
   const router = useRouter();
   const {
@@ -189,28 +192,29 @@ export function WorkTable({
           operation.kind === 'edit'
             ? null
             : operation.kind === 'move'
-              ? `已迁移 ${res.moved} 项。`
+              ? t('tbl.row.movedCount', { count: res.moved ?? 0 })
               : operation.kind === 'bulk-reparent'
                 ? res.updated === 0
-                  ? '所选工作项无实际变更。'
-                  : `已迁移 ${res.updated ?? 0} 项。`
+                  ? t('tbl.row.noEffectiveChange')
+                  : t('tbl.row.movedCount', { count: res.updated ?? 0 })
                 : operation.kind === 'bulk-update'
                   ? operation.operation.kind === 'archive'
-                    ? `已批量归档 ${res.updated ?? 0} 项。`
+                    ? t('tbl.row.bulkArchived', { count: res.updated ?? 0 })
                     : res.updated === 0
-                      ? '所选工作项无实际变更。'
-                      : `已批量更新 ${res.updated ?? 0} 项。`
+                      ? t('tbl.row.noEffectiveChange')
+                      : t('tbl.row.bulkUpdated', { count: res.updated ?? 0 })
                   : operation.kind === 'archive'
-                    ? '已归档。'
-                    : '已恢复。';
+                    ? t('tbl.row.archivedDone')
+                    : t('tbl.row.restoredDone');
         setError(null);
         invalidateItemDetailCache(project.id);
         if (callbacks?.warning) notifyWarning(callbacks.warning);
-        else if (text) notifySuccess(text, row ? { actionLabel: '查看详情', href: detail(row.id) } : undefined);
+        else if (text)
+          notifySuccess(text, row ? { actionLabel: t('tbl.row.viewDetail'), href: detail(row.id) } : undefined);
         router.refresh();
       } catch {
         callbacks?.reset?.();
-        const fallback = '保存失败，请刷新后重试。';
+        const fallback = t('tbl.row.saveFailedRefresh');
         if (callbacks?.onError) callbacks.onError(fallback);
         else setError({ text: fallback, id: row?.id });
       }
@@ -283,9 +287,7 @@ export function WorkTable({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       const hasInlineDetail = Boolean(
-        document.querySelector(
-          `${INLINE_PANEL_SELECTOR}, [data-detail-inline-panel="true"], [role="region"][aria-label="工作项详情"]`,
-        ),
+        document.querySelector(`${INLINE_PANEL_SELECTOR}, [data-detail-inline-panel="true"]`),
       );
       const hasActiveOverlay = Array.from(document.querySelectorAll(OVERLAY_ESCAPE_SELECTOR)).some(
         (el) => !el.hasAttribute('data-closed'),
@@ -298,7 +300,7 @@ export function WorkTable({
         (isTextInput ||
           el.tagName === 'TEXTAREA' ||
           el.tagName === 'SELECT' ||
-          el.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="region"][aria-label="工作项详情"]'))
+          el.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [data-detail-inline-panel="true"]'))
       ) {
         return;
       }
@@ -316,7 +318,7 @@ export function WorkTable({
   const getColumnLabel = (c: ColumnKey): string => {
     const fieldId = parseCustomFieldKey(c);
     if (fieldId) return customFieldById.get(fieldId)?.name ?? c;
-    return columnLabels[c as BuiltinColumnKey];
+    return getColumnLabels(t)[c as BuiltinColumnKey];
   };
 
   const quickCreateParentLabel = selectedParent ? `${project.code}-${selectedParent.number}` : undefined;
@@ -325,7 +327,7 @@ export function WorkTable({
     if (!createItem) return;
     const trimmed = title.trim();
     if (!trimmed) {
-      setError({ text: '标题不能为空。' });
+      setError({ text: t('tbl.row.titleRequired') });
       return;
     }
     if (hasAnyRequired) {
@@ -354,13 +356,13 @@ export function WorkTable({
         }
         clear();
         setError(null);
-        notifySuccess(`已创建 ${project.code}-${res.item.number}：${res.item.title}`, {
-          actionLabel: '查看详情',
+        notifySuccess(t('tbl.row.createdToast', { key: `${project.code}-${res.item.number}`, title: res.item.title }), {
+          actionLabel: t('tbl.row.viewDetail'),
           href: detail(res.item.id),
         });
         router.refresh();
       } catch {
-        setError({ text: '创建失败，请刷新后重试。' });
+        setError({ text: t('tbl.row.createFailedRefresh') });
       }
     });
   }
@@ -375,13 +377,13 @@ export function WorkTable({
       const targetStatus = statuses.find((s) => s.id === nextStatusId);
       const warning =
         targetStatus && isBlockedStatusTransition(row.statusCategory, targetStatus.category, row.blockedByCount)
-          ? `状态已更新，但仍有 ${row.blockedByCount} 个前置依赖未完成`
+          ? t('tbl.row.statusUpdatedBlocked', { count: row.blockedByCount })
           : undefined;
       runRef.current({ kind: 'edit', id: row.id, version: row.version, patch: { statusId: nextStatusId } }, row, {
         warning,
       });
     },
-    [statuses],
+    [statuses, t],
   );
 
   const handleTypeChange = useCallback(
@@ -495,7 +497,7 @@ export function WorkTable({
                 <th scope="col" className="work-col-check">
                   <TriCheckbox
                     state={getSelectionTriState(selectedIds, sectionIds)}
-                    ariaLabel="全选当前列表工作项"
+                    ariaLabel={t('tbl.row.selectAllList')}
                     disabled={pending || sectionIds.length === 0}
                     onToggle={() => select(toggleGroupSelection(selected, sectionIds))}
                   />
@@ -507,7 +509,7 @@ export function WorkTable({
                 </th>
               ))}
               <th scope="col" className="work-col-action">
-                操作
+                {t('tbl.row.actions')}
               </th>
             </tr>
           </thead>
@@ -562,6 +564,12 @@ export function WorkTable({
   function groups(all: RowGroup<TableRow>[], level: number): ReactNode {
     const isTopStatusGroup = level === 1 && config.groupBy[0] === 'status';
     return all.map((g) => {
+      const groupName =
+        ['type', 'priority', 'status'].includes(config.groupBy[level - 1]) ||
+        ['__empty__', 'unassigned'].includes(g.key)
+          ? domainLabel(g.label, locale)
+          : g.label;
+
       const groupVisibleIds = flatten([g])
         .filter((w) => !(w.depth === 1 && w.parentId && collapsedParents.has(w.parentId)))
         .map((w) => w.id);
@@ -572,19 +580,19 @@ export function WorkTable({
               <span className="mr-1.5 inline-flex align-middle">
                 <TriCheckbox
                   state={getSelectionTriState(selectedIds, groupVisibleIds)}
-                  ariaLabel={`全选分组 ${g.label}`}
+                  ariaLabel={t('tbl.row.selectGroup', { label: groupName })}
                   disabled={pending || groupVisibleIds.length === 0}
                   onToggle={() => select(toggleGroupSelection(selected, groupVisibleIds))}
                 />
               </span>
             )}
-            {g.label}（{g.count}）
+            {t('tbl.row.groupHeading', { label: groupName, count: g.count })}
             <GroupSummaryBadge summary={g.summary} />
           </summary>
           {g.children.length ? groups(g.children, level + 1) : rows(g.rows)}
           {allowQuickCreate && isTopStatusGroup && enabledStatuses.has(g.key) && (
             <QuickCreateRow
-              groupLabel={g.label}
+              groupLabel={groupName}
               parentLabel={quickCreateParentLabel}
               disabled={pending}
               onSubmit={(title, clear) => submitQuickCreate(title, enabledStatuses.get(g.key), clear)}
@@ -597,7 +605,7 @@ export function WorkTable({
 
   return (
     <section
-      aria-label="工作项表格"
+      aria-label={t('tbl.row.tableAria')}
       tabIndex={-1}
       data-detail-fallback-focus=""
       className={cn(
@@ -727,7 +735,7 @@ export function WorkTable({
           {error.text}{' '}
           {error.id && (
             <Link href={detail(error.id)} scroll={false} data-detail-scroll="false" className="work-notice-link">
-              查看详情
+              {t('tbl.row.viewDetail')}
             </Link>
           )}
         </p>
@@ -735,13 +743,15 @@ export function WorkTable({
 
       {result.kind === 'group_limit' ? (
         <p role="alert" className="ws-alert">
-          超过 1,000 项，请收窄筛选或{' '}
-          <Link href={link(href, { config: JSON.stringify({ ...config, groupBy: [] }), cursor: null })}>切回平铺</Link>
-          。
+          {t('tbl.row.groupLimitBefore')}{' '}
+          <Link href={link(href, { config: JSON.stringify({ ...config, groupBy: [] }), cursor: null })}>
+            {t('tbl.row.groupLimitLink')}
+          </Link>
+          {t('tbl.row.groupLimitAfter')}
         </p>
       ) : visible.length === 0 ? (
         <>
-          <p className="work-table-empty">没有匹配的工作项。</p>
+          <p className="work-table-empty">{t('tbl.row.emptyMatch')}</p>
           {allowQuickCreate && (
             <QuickCreateRow
               parentLabel={quickCreateParentLabel}
@@ -765,7 +775,7 @@ export function WorkTable({
       {result.kind === 'flat' && result.nextCursor && (
         <p className="work-table-pager">
           <Link href={link(href, { cursor: result.nextCursor })} className="ws-btn">
-            下一页
+            {t('tbl.row.nextPage')}
           </Link>
         </p>
       )}

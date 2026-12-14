@@ -2,6 +2,7 @@
 
 import type { Id } from '@/shared/contracts';
 import type { TimelineConnector } from '@/shared/timeline-model';
+import { useLocale } from '@/ui/i18n/locale-context';
 
 type Props = {
   projectCode: string;
@@ -25,6 +26,7 @@ export function TimelineConnectors({
   hoveredEdgeId,
   onHoverEdge,
 }: Props) {
+  const { t } = useLocale();
   if (connectors.length === 0 || width <= 0 || height <= 0) {
     return null;
   }
@@ -37,14 +39,19 @@ export function TimelineConnectors({
         width={width}
         height={height}
         role="group"
-        aria-label="前置依赖连线"
+        aria-label={t('ins.tl.connectorsAria')}
       >
         {connectors.map((connector) => {
           const sourceLabel = `${projectCode}-${connector.sourceNumber}`;
           const targetLabel = `${projectCode}-${connector.targetNumber}`;
           const titleText = connector.conflict
-            ? `${sourceLabel} 阻塞 ${targetLabel}（排期倒挂：前置截止 ${connector.sourceEndDate.slice(5)}，后置计划 ${connector.targetStartDate.slice(5)} 开始）`
-            : `${sourceLabel} 阻塞 ${targetLabel}`;
+            ? t('ins.tl.connectorConflict', {
+                source: sourceLabel,
+                target: targetLabel,
+                sourceEnd: connector.sourceEndDate.slice(5),
+                targetStart: connector.targetStartDate.slice(5),
+              })
+            : t('ins.tl.connectorBlocks', { source: sourceLabel, target: targetLabel });
 
           return (
             <g

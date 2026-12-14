@@ -7,6 +7,7 @@ import { updateProjectProfileAction } from '@/actions/project-lifecycle';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { ProjectRef } from '@/server/projects/access';
 import type { ProjectColor } from '@/shared/contracts';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { notifySuccess } from '@/ui/workspace/toast';
 import { ProjectColorPicker } from './project-color-picker';
 
@@ -21,13 +22,14 @@ export type EditProjectDialogProps = {
 
 export function EditProjectDialog({
   project,
-  triggerLabel = '编辑',
+  triggerLabel,
   triggerClassName = 'ws-btn',
   disabled = false,
   disabledTitle,
   onSaved,
 }: EditProjectDialogProps) {
   const router = useRouter();
+  const { t } = useLocale();
   const baseId = useId();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(project.name);
@@ -54,7 +56,7 @@ export function EditProjectDialog({
     event.preventDefault();
     const trimmedName = name.trim();
     if (!trimmedName) {
-      setError('项目名称不能为空。');
+      setError(t('shl.pj.nameRequired'));
       return;
     }
     setError(null);
@@ -70,11 +72,11 @@ export function EditProjectDialog({
           return;
         }
         setOpen(false);
-        notifySuccess(`已更新项目 ${res.project.code} · ${res.project.name}`);
+        notifySuccess(t('shl.pj.updated', { code: res.project.code, name: res.project.name }));
         onSaved?.(res.project);
         router.refresh();
       } catch {
-        setError('保存失败，请刷新后重试。');
+        setError(t('shl.pj.saveFailed'));
       }
     });
   }
@@ -89,18 +91,18 @@ export function EditProjectDialog({
         onClick={openDialog}
       >
         <Pencil size={14} strokeWidth={1.75} aria-hidden="true" />
-        {triggerLabel}
+        {triggerLabel ?? t('shl.pj.edit')}
       </button>
       <Dialog open={open} preventClose={pending} onOpenChange={handleOpenChange}>
         <DialogContent>
           {open && (
             <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>
               <DialogHeader>
-                <DialogTitle>编辑项目信息</DialogTitle>
+                <DialogTitle>{t('shl.pj.editTitle')}</DialogTitle>
                 <button
                   type="button"
                   className="ws-btn px-2"
-                  aria-label="关闭弹窗"
+                  aria-label={t('shl.pj.closeDialog')}
                   disabled={pending}
                   onClick={() => handleOpenChange(false)}
                 >
@@ -109,11 +111,11 @@ export function EditProjectDialog({
               </DialogHeader>
               <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-5 py-4" tabIndex={0}>
                 <div className="flex items-center justify-between rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-bg)] px-3 py-2 text-xs">
-                  <span className="text-[var(--ws-text-secondary)]">项目代号（创建后不可修改）</span>
+                  <span className="text-[var(--ws-text-secondary)]">{t('shl.pj.codeReadonly')}</span>
                   <span className="ws-project-code">{project.code}</span>
                 </div>
                 <label className="app-field" htmlFor={`${baseId}-name`}>
-                  <span className="app-label">项目名称</span>
+                  <span className="app-label">{t('shl.pj.name')}</span>
                   <input
                     id={`${baseId}-name`}
                     className="app-input"
@@ -126,7 +128,7 @@ export function EditProjectDialog({
                 </label>
                 <label className="app-field" htmlFor={`${baseId}-desc`}>
                   <span className="flex items-center justify-between">
-                    <span className="app-label">项目简介（可选）</span>
+                    <span className="app-label">{t('shl.pj.descOptional')}</span>
                     <span className="text-xs text-[var(--ws-text-secondary)]" aria-hidden="true">
                       {description.length}/500
                     </span>
@@ -138,7 +140,7 @@ export function EditProjectDialog({
                     onChange={(e) => setDescription(e.target.value)}
                     maxLength={500}
                     rows={3}
-                    placeholder="简要说明项目目标或业务范围..."
+                    placeholder={t('shl.pj.descPlaceholder')}
                     disabled={pending}
                   />
                 </label>
@@ -151,10 +153,10 @@ export function EditProjectDialog({
               </div>
               <DialogFooter>
                 <button type="button" className="ws-btn" disabled={pending} onClick={() => handleOpenChange(false)}>
-                  取消
+                  {t('shl.pj.cancel')}
                 </button>
                 <button type="submit" className="ws-btn ws-btn-primary" disabled={pending}>
-                  {pending ? '保存中...' : '保存修改'}
+                  {pending ? t('shl.pj.saving') : t('shl.pj.saveChanges')}
                 </button>
               </DialogFooter>
             </form>

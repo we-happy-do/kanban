@@ -4,7 +4,8 @@ import { GripVertical } from 'lucide-react';
 import type { ProjectRef } from '@/server/projects/access';
 import { formatDays, type BoardCard, type CardFieldPrefs } from '@/shared/board-model';
 import type { CustomFieldDef, Status } from '@/shared/work-item-types';
-import { priorityLabels, typeLabels } from '../table/config';
+import { useLocale } from '@/ui/i18n/locale-context';
+import { getPriorityLabels, getTypeLabels } from '../table/config';
 import { BlockedBadge } from '../workspace/blocked-badge';
 import { CustomFieldTag } from '../workspace/custom-field-tag';
 import { getCardBadgeInfo } from './board-helpers';
@@ -25,6 +26,7 @@ export function BoardCardOverlay({
   cardFields: CardFieldPrefs;
   customFields: CustomFieldDef[];
 }) {
+  const { t, locale } = useLocale();
   const short = `${project.code}-${item.number}`;
   const { overdue, selectChips, numberChips, showBadges } = getCardBadgeInfo(
     item,
@@ -50,17 +52,20 @@ export function BoardCardOverlay({
         <div className="board-card-badges">
           {cardFields.type && (
             <span className="board-chip board-chip-type" data-item-type={item.type}>
-              {typeLabels[item.type]}
+              {getTypeLabels(locale)[item.type]}
             </span>
           )}
           {cardFields.priority && (
             <span className="board-chip board-chip-priority" data-priority={item.priority}>
-              {priorityLabels[item.priority]}
+              {getPriorityLabels(locale)[item.priority]}
             </span>
           )}
           {item.blockedByCount > 0 && <BlockedBadge count={item.blockedByCount} compact />}
           {cardFields.estimateDays && item.estimateDays !== null && (
-            <span className="board-chip board-chip-estimate">{formatDays(item.estimateDays)}天</span>
+            <span className="board-chip board-chip-estimate">
+              {formatDays(item.estimateDays)}
+              {t('shl.bd.daysUnit')}
+            </span>
           )}
           <CardScheduleBadges item={item} cardFields={cardFields} overdue={overdue} withTooltip={false} />
           {cardFields.childProgress && item.childProgress && (
@@ -81,8 +86,8 @@ export function BoardCardOverlay({
 
       {cardFields.assignee && (
         <p className="board-card-assignee">
-          {item.assigneeName ?? '未分配'}
-          {item.assigneeActive === false ? '（已退出）' : ''}
+          {item.assigneeName ?? t('shl.bd.unassigned')}
+          {item.assigneeActive === false ? t('shl.bd.inactiveSuffix') : ''}
         </p>
       )}
     </div>

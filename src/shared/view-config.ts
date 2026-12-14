@@ -210,7 +210,11 @@ export function resolveEffectiveViewConfig(
   };
 }
 
-export function formatCustomFieldDisplay(def: CustomFieldDef, value: CustomFieldValue | undefined): string {
+export function formatCustomFieldDisplay(
+  def: CustomFieldDef,
+  value: CustomFieldValue | undefined,
+  separator = '、',
+): string {
   if (value === undefined || value === null) return '';
   if (def.fieldType === 'number') {
     return typeof value === 'number' && Number.isFinite(value) ? String(value) : '';
@@ -223,7 +227,7 @@ export function formatCustomFieldDisplay(def: CustomFieldDef, value: CustomField
   const labels = value
     .map((optId) => def.options.find((opt) => opt.id === optId)?.label)
     .filter((label): label is string => Boolean(label));
-  return labels.join('、');
+  return labels.join(separator);
 }
 
 export function serializeFiltersKey(filters: Filters): string {

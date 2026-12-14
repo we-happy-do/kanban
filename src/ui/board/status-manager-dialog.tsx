@@ -14,24 +14,16 @@ import {
   type StatusCategory,
   type StatusColor,
 } from '@/shared/contracts';
+import type { MessageKey } from '@/shared/i18n';
 import type { Status } from '@/shared/work-item-types';
+import { statusLabel } from '@/shared/i18n/status';
+import { useLocale } from '@/ui/i18n/locale-context';
+import { getTypeLabels } from '@/ui/table/config';
 import { SortableHandle, SortableList, SortableRow } from '@/ui/workspace/sortable-list';
 import { resolveStatusColor, statusColorOptions } from '@/ui/workspace/status-colors';
 import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 
 import { StatusTypeFields } from '../workspace/status-type-fields';
-
-const categoryNames: Record<StatusCategory, string> = {
-  unstarted: '未开始',
-  started: '进行中',
-  completed: '已完成',
-};
-
-const typeLabels: Record<ItemType, string> = {
-  task: '任务',
-  requirement: '需求',
-  defect: '缺陷',
-};
 
 type ManageStatusFn = (raw: ManageProjectStatusInput) => Promise<{ ok: true } | { ok: false; error: string }>;
 
@@ -54,6 +46,7 @@ export function StatusManagerDialog({
   manageStatus,
   onClose,
 }: Props) {
+  const { t } = useLocale();
   const router = useRouter();
   const addFormRef = useRef<HTMLFormElement>(null);
   const addInputRef = useRef<HTMLInputElement>(null);
@@ -96,7 +89,7 @@ export function StatusManagerDialog({
         onSuccess?.();
         router.refresh();
       } catch {
-        setError('状态操作失败，请刷新后重试。');
+        setError(t('shl.bd.sm.opFailed'));
         onFailure?.();
       }
     });
@@ -106,7 +99,7 @@ export function StatusManagerDialog({
     event.preventDefault();
     const trimmed = newName.trim();
     if (!trimmed) {
-      setError('状态名称不能为空。');
+      setError(t('shl.bd.sm.nameRequired'));
       addInputRef.current?.focus();
       return;
     }
@@ -132,11 +125,11 @@ export function StatusManagerDialog({
         initialFocus={focusAdd ? addInputRef : undefined}
       >
         <DialogHeader>
-          <DialogTitle>管理看板状态</DialogTitle>
+          <DialogTitle>{t('shl.bd.sm.title')}</DialogTitle>
           <button
             type="button"
             className="ws-btn board-btn-icon"
-            aria-label="关闭"
+            aria-label={t('shl.bd.sm.close')}
             disabled={pending}
             onClick={handleRequestClose}
           >
@@ -155,13 +148,13 @@ export function StatusManagerDialog({
             <StatusTypeFields disabled={pending} />
             <div className="board-status-add-fields">
               <label className="board-status-field board-status-field-grow">
-                <span className="board-status-label">新状态名称</span>
+                <span className="board-status-label">{t('shl.bd.sm.newName')}</span>
                 <input
                   ref={addInputRef}
                   type="text"
                   className="board-status-input"
-                  aria-label="新状态名称"
-                  placeholder="例如：代码评审中"
+                  aria-label={t('shl.bd.sm.newName')}
+                  placeholder={t('shl.bd.sm.namePlaceholder')}
                   maxLength={120}
                   value={newName}
                   disabled={pending}
@@ -169,33 +162,33 @@ export function StatusManagerDialog({
                 />
               </label>
               <label className="board-status-field">
-                <span className="board-status-label">语义分类</span>
+                <span className="board-status-label">{t('shl.bd.sm.category')}</span>
                 <select
                   className="board-status-select"
-                  aria-label="新状态语义"
+                  aria-label={t('shl.bd.sm.newCategoryAria')}
                   value={newCategory}
                   disabled={pending}
                   onChange={(event) => setNewCategory(event.currentTarget.value as StatusCategory)}
                 >
                   {statusCategorySchema.options.map((cat) => (
                     <option key={cat} value={cat}>
-                      {categoryNames[cat]}
+                      {t(categoryKeys[cat])}
                     </option>
                   ))}
                 </select>
               </label>
               <button type="submit" className="ws-btn ws-btn-primary" disabled={pending}>
                 <Plus size={15} strokeWidth={1.75} aria-hidden="true" />
-                添加状态
+                {t('shl.bd.sm.add')}
               </button>
             </div>
             <div className="board-status-add-colors">
-              <span className="board-status-label">颜色</span>
+              <span className="board-status-label">{t('shl.bd.sm.color')}</span>
               <ColorSwatchPicker
                 value={newColor}
                 category={newCategory}
                 disabled={pending}
-                labelPrefix="新状态颜色"
+                labelPrefix={t('shl.bd.sm.newColor')}
                 onChange={setNewColor}
               />
             </div>
@@ -232,17 +225,23 @@ export function StatusManagerDialog({
 
         <DialogFooter className="flex-wrap">
           <Link href={`/projects/${projectId}/settings#workflow-rules`} className="ws-btn">
-            前往项目设置配置流转规则与模板
+            {t('shl.bd.sm.goSettings')}
             <ArrowRight size={14} strokeWidth={1.75} aria-hidden="true" />
           </Link>
           <button type="button" className="ws-btn" disabled={pending} onClick={handleRequestClose}>
-            完成
+            {t('shl.bd.sm.done')}
           </button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
 }
+
+const categoryKeys: Record<StatusCategory, MessageKey> = {
+  unstarted: 'shl.bd.cat.unstarted',
+  started: 'shl.bd.cat.started',
+  completed: 'shl.bd.cat.completed',
+};
 
 function StatusManagerRow({
   status,
@@ -257,13 +256,16 @@ function StatusManagerRow({
   onValidationError: (message: string) => void;
   onMutate: (input: ManageProjectStatusInput, onSuccess?: () => void, onFailure?: () => void) => void;
 }) {
+  const { t, locale } = useLocale();
+  const typeLabels = getTypeLabels(locale);
   const [prevStatus, setPrevStatus] = useState(status);
-  const [draftName, setDraftName] = useState(status.name);
+  const displayName = statusLabel(status.name, t);
+  const [draftName, setDraftName] = useState<string | null>(null);
   const [draftColor, setDraftColor] = useState<StatusColor | null>(status.color);
 
   if (prevStatus !== status) {
     setPrevStatus(status);
-    setDraftName(status.name);
+    setDraftName(null);
     setDraftColor(status.color);
   }
 
@@ -271,9 +273,9 @@ function StatusManagerRow({
 
   function saveRename(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const trimmed = draftName.trim();
+    const trimmed = (draftName === null || draftName === displayName ? status.name : draftName).trim();
     if (!trimmed) {
-      onValidationError('状态名称不能为空。');
+      onValidationError(t('shl.bd.sm.nameRequired'));
       return;
     }
     const applicableTypes = new FormData(event.currentTarget)
@@ -283,9 +285,9 @@ function StatusManagerRow({
   }
 
   function pickColor(nextColor: StatusColor | null) {
-    const trimmed = draftName.trim();
+    const trimmed = (draftName === null || draftName === displayName ? status.name : draftName).trim();
     if (!trimmed) {
-      onValidationError('状态名称不能为空。');
+      onValidationError(t('shl.bd.sm.nameRequired'));
       return;
     }
     const prevColor = status.color;
@@ -298,7 +300,7 @@ function StatusManagerRow({
   return (
     <SortableRow
       id={status.id}
-      handleLabel={`拖动排序 ${status.name}`}
+      handleLabel={t('shl.bd.sm.dragAria', { name: displayName })}
       customHandle
       className={status.enabled ? 'board-status-row' : 'board-status-row board-status-row-muted'}
     >
@@ -314,28 +316,30 @@ function StatusManagerRow({
             <input
               type="text"
               className="board-status-input board-status-name-input min-w-0 flex-1"
-              aria-label={`状态名称 ${status.name}`}
+              aria-label={t('shl.bd.sm.nameAria', { name: displayName })}
               maxLength={120}
-              value={draftName}
+              value={draftName ?? displayName}
               disabled={pending}
               onChange={(event) => setDraftName(event.currentTarget.value)}
             />
             <button type="submit" className="ws-btn board-btn-sm shrink-0" disabled={pending}>
-              保存
+              {t('shl.bd.sm.save')}
             </button>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 pl-7">
             <StatusTypeFields types={status.applicableTypes} disabled={pending} />
             <div className="board-status-badges">
               <span className="ws-status-pill" data-category={status.category} data-status-color={effectiveColor}>
-                {categoryNames[status.category]}
+                {t(categoryKeys[status.category])}
               </span>
               {defaultTypes.map((type) => (
                 <span key={type} className="board-status-chip board-status-chip-primary">
-                  {typeLabels[type]}默认
+                  {t('shl.bd.sm.typeDefault', { type: typeLabels[type] })}
                 </span>
               ))}
-              {!status.enabled && <span className="board-status-chip board-status-chip-muted">已停用</span>}
+              {!status.enabled && (
+                <span className="board-status-chip board-status-chip-muted">{t('shl.bd.sm.disabled')}</span>
+              )}
             </div>
           </div>
         </form>
@@ -346,7 +350,7 @@ function StatusManagerRow({
           value={draftColor}
           category={status.category}
           disabled={pending}
-          labelPrefix={`颜色 ${status.name}`}
+          labelPrefix={t('shl.bd.sm.colorAria', { name: displayName })}
           onChange={pickColor}
         />
 
@@ -354,11 +358,11 @@ function StatusManagerRow({
           <button
             type="button"
             className="ws-btn board-btn-sm"
-            aria-label={`${status.enabled ? '停用' : '启用'} ${status.name}`}
+            aria-label={`${status.enabled ? t('shl.bd.sm.disable') : t('shl.bd.sm.enable')} ${displayName}`}
             disabled={pending || (status.enabled && defaultTypes.length > 0)}
             onClick={() => onMutate({ kind: 'toggle', id: status.id, enabled: !status.enabled })}
           >
-            {status.enabled ? '停用' : '启用'}
+            {status.enabled ? t('shl.bd.sm.disable') : t('shl.bd.sm.enable')}
           </button>
           {status.category === 'unstarted' &&
             status.enabled &&
@@ -367,11 +371,11 @@ function StatusManagerRow({
               <button
                 type="button"
                 className="ws-btn board-btn-sm"
-                aria-label={`设为默认 ${status.name}`}
+                aria-label={t('shl.bd.sm.setDefaultAria', { name: displayName })}
                 disabled={pending}
                 onClick={() => onMutate({ kind: 'default', id: status.id })}
               >
-                设为默认
+                {t('shl.bd.sm.setDefault')}
               </button>
             )}
         </div>
@@ -393,7 +397,9 @@ function ColorSwatchPicker({
   labelPrefix: string;
   onChange: (next: StatusColor | null) => void;
 }) {
+  const { t } = useLocale();
   const defaultColor = resolveStatusColor(null, category);
+  const colorName = (value: StatusColor) => t(`shl.bd.color.${value}` as MessageKey);
   return (
     <div className="board-swatch-group" role="group" aria-label={labelPrefix}>
       <button
@@ -401,11 +407,11 @@ function ColorSwatchPicker({
         className="board-swatch-default"
         data-active={value === null ? 'true' : undefined}
         aria-pressed={value === null}
-        title={`按语义默认（${statusColorOptions.find((c) => c.value === defaultColor)?.label ?? ''}）`}
+        title={t('shl.bd.sm.defaultByCategory', { color: colorName(defaultColor) })}
         disabled={disabled}
         onClick={() => onChange(null)}
       >
-        默认
+        {t('shl.bd.sm.default')}
       </button>
       {statusColorOptions.map((option) => {
         const active = value === option.value;
@@ -415,9 +421,9 @@ function ColorSwatchPicker({
             type="button"
             className="board-swatch-btn"
             data-active={active ? 'true' : undefined}
-            aria-label={`${labelPrefix} ${option.label}`}
+            aria-label={`${labelPrefix} ${colorName(option.value)}`}
             aria-pressed={active}
-            title={option.label}
+            title={colorName(option.value)}
             disabled={disabled}
             onClick={() => onChange(option.value)}
           >

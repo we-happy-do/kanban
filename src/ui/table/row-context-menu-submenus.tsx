@@ -14,9 +14,11 @@ import { cn } from '@/lib/utils';
 import type { ProjectMember } from '@/server/projects/access';
 import type { Id, ItemType, Priority, Scope } from '@/shared/contracts';
 import type { Status } from '@/shared/work-item-types';
+import { statusLabel } from '@/shared/i18n/status';
+import { useLocale } from '../i18n/locale-context';
 import { itemTypeDotClass, priorityDotClass } from '../workspace/status-colors';
 import { resolveStatusColor } from '../workspace/status-colors';
-import { priorityLabels, typeLabels } from './config';
+import { getPriorityLabelsT, getTypeLabelsT } from './config';
 import type { InactiveCurrentStatus, MoveScopeTarget } from './row-context-menu-model';
 
 export const UNASSIGNED_MENU_VALUE = '__unassigned__';
@@ -38,6 +40,7 @@ export function StatusSubmenu({
   pending: boolean;
   onSelect: (statusId: Id) => void;
 }) {
+  const { t } = useLocale();
   const hasOptions = statuses.length > 0 || Boolean(inactiveCurrent);
   return (
     <DropdownMenuSub>
@@ -54,7 +57,7 @@ export function StatusSubmenu({
                 data-status-color={resolveStatusColor(inactiveCurrent.color, inactiveCurrent.category)}
                 aria-hidden="true"
               />
-              <span className="truncate">{inactiveCurrent.name}</span>
+              <span className="truncate">{statusLabel(inactiveCurrent.name, t)}</span>
             </DropdownMenuRadioItem>
           )}
           {statuses.map((status) => (
@@ -64,7 +67,7 @@ export function StatusSubmenu({
                 data-status-color={resolveStatusColor(status.color, status.category)}
                 aria-hidden="true"
               />
-              <span className="truncate">{status.name}</span>
+              <span className="truncate">{statusLabel(status.name, t)}</span>
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
@@ -91,6 +94,7 @@ export function AssigneeSubmenu({
   pending: boolean;
   onSelect: (assigneeId: Id | null) => void;
 }) {
+  const { t } = useLocale();
   const hasOptions = includeUnassigned || Boolean(inactiveCurrent) || activeMembers.length > 0;
   return (
     <DropdownMenuSub>
@@ -105,7 +109,7 @@ export function AssigneeSubmenu({
         >
           {includeUnassigned && (
             <DropdownMenuRadioItem value={UNASSIGNED_MENU_VALUE} disabled={pending}>
-              未指派
+              {t('tbl.row.unassignedOption')}
             </DropdownMenuRadioItem>
           )}
           {inactiveCurrent && (
@@ -136,6 +140,8 @@ export function PrioritySubmenu({
   pending: boolean;
   onSelect: (priority: Priority) => void;
 }) {
+  const { t } = useLocale();
+  const priorityLabels = getPriorityLabelsT(t);
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger disabled={pending}>
@@ -168,6 +174,8 @@ export function TypeSubmenu({
   pending: boolean;
   onSelect: (type: ItemType) => void;
 }) {
+  const { t } = useLocale();
+  const typeLabels = getTypeLabelsT(t);
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger disabled={pending}>
@@ -176,10 +184,10 @@ export function TypeSubmenu({
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="min-w-[10rem]">
         <DropdownMenuRadioGroup value={value} onValueChange={(next) => next && onSelect(next as ItemType)}>
-          {itemTypeOrder.map((t) => (
-            <DropdownMenuRadioItem key={t} value={t} disabled={pending}>
-              <span className={cn('size-2 shrink-0 rounded-[2px]', itemTypeDotClass[t])} aria-hidden="true" />
-              {typeLabels[t]}
+          {itemTypeOrder.map((ty) => (
+            <DropdownMenuRadioItem key={ty} value={ty} disabled={pending}>
+              <span className={cn('size-2 shrink-0 rounded-[2px]', itemTypeDotClass[ty])} aria-hidden="true" />
+              {typeLabels[ty]}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

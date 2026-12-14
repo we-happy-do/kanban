@@ -5,7 +5,10 @@ import type { ProjectMember } from '@/server/projects/access';
 import type { Id, StatusColor } from '@/shared/contracts';
 import { CUSTOM_FIELD_EMPTY_FILTER, type CustomFieldFilterValue, type Filters } from '@/shared/view-config';
 import type { CustomFieldDef, Status } from '@/shared/work-item-types';
-import { priorityLabels, typeLabels } from '@/ui/table/config';
+import { statusLabel } from '@/shared/i18n/status';
+import { useLocale } from '@/ui/i18n/locale-context';
+import { translate, type MessageKey } from '@/shared/i18n';
+import { getPriorityLabelsT, getTypeLabelsT } from '@/ui/table/config';
 import { CustomFieldDot } from './custom-field-tag';
 import { resolveStatusColor } from './status-colors';
 
@@ -16,6 +19,8 @@ export type ActiveFilterBarProps = {
   customFields: CustomFieldDef[];
   ignoreStatusIds?: boolean;
   onUpdateFilters: (next: Filters) => void;
+  /** Locale-aware translator; defaults to zh-CN so the component stays hook-free. */
+  t?: (key: MessageKey, params?: Record<string, string | number>) => string;
 };
 
 type FilterPill = {
@@ -53,6 +58,8 @@ function removeCustomFieldItem(filters: Filters, rawFieldKey: Id, value: CustomF
   return next;
 }
 
+const zhT = (key: MessageKey, params?: Record<string, string | number>) => translate('zh-CN', key, params);
+
 /** Displays active filters as removable pills with a trailing clear-all button. */
 export function ActiveFilterBar({
   filters,
@@ -61,6 +68,7 @@ export function ActiveFilterBar({
   customFields,
   ignoreStatusIds = false,
   onUpdateFilters,
+  t = zhT,
 }: ActiveFilterBarProps) {
   const statusById = new Map(statuses.map((s) => [s.id, s]));
   const memberById = new Map(members.map((m) => [m.id, m]));
@@ -79,7 +87,7 @@ export function ActiveFilterBar({
         pills.push({
           key: `cf:${def.id}:${CUSTOM_FIELD_EMPTY_FILTER}`,
           fieldLabel: def.name,
-          valueLabel: '未填写',
+          valueLabel: t('shl.wk.unfilled'),
           onRemove: () => onUpdateFilters(removeCustomFieldItem(filters, entry.rawKey, val)),
         });
         continue;
@@ -88,7 +96,7 @@ export function ActiveFilterBar({
       pills.push({
         key: `cf:${def.id}:${val}`,
         fieldLabel: def.name,
-        valueLabel: opt ? `${opt.label}${opt.enabled ? '' : '（已停用）'}` : val,
+        valueLabel: opt ? `${opt.label}${opt.enabled ? '' : t('shl.wk.disabledSuffix')}` : val,
         dotColor: opt?.color ?? 'slate',
         onRemove: () => onUpdateFilters(removeCustomFieldItem(filters, entry.rawKey, val)),
       });
@@ -100,8 +108,10 @@ export function ActiveFilterBar({
       const status = statusById.get(statusId);
       pills.push({
         key: `status:${statusId}`,
-        fieldLabel: '状态',
-        valueLabel: status ? `${status.name}${status.enabled ? '' : '（已停用）'}` : statusId,
+        fieldLabel: t('shl.wk.filterStatus'),
+        valueLabel: status
+          ? `${statusLabel(status.name, t)}${status.enabled ? '' : t('shl.wk.disabledSuffix')}`
+          : statusId,
         dotColor: status ? resolveStatusColor(status.color, status.category) : undefined,
         onRemove: () => onUpdateFilters(removeListItem(filters, 'statusIds', statusId)),
       });
@@ -112,13 +122,13 @@ export function ActiveFilterBar({
     const member = assignee === 'unassigned' ? undefined : memberById.get(assignee);
     const label =
       assignee === 'unassigned'
-        ? '未分配'
+        ? t('shl.wk.unassigned')
         : member
-          ? `${member.displayName}${member.active ? '' : '（已退出）'}`
+          ? `${member.displayName}${member.active ? '' : t('shl.wk.formerSuffix')}`
           : assignee;
     pills.push({
       key: `assignee:${assignee}`,
-      fieldLabel: '负责人',
+      fieldLabel: t('shl.wk.filterAssignee'),
       valueLabel: label,
       onRemove: () => onUpdateFilters(removeListItem(filters, 'assignees', assignee)),
     });
@@ -127,8 +137,8 @@ export function ActiveFilterBar({
   for (const itemType of filters.types ?? []) {
     pills.push({
       key: `type:${itemType}`,
-      fieldLabel: '类型',
-      valueLabel: typeLabels[itemType],
+      fieldLabel: t('shl.wk.filterType'),
+      valueLabel: getTypeLabelsT(t)[itemType],
       onRemove: () => onUpdateFilters(removeListItem(filters, 'types', itemType)),
     });
   }
@@ -136,8 +146,8 @@ export function ActiveFilterBar({
   for (const priority of filters.priorities ?? []) {
     pills.push({
       key: `priority:${priority}`,
-      fieldLabel: '优先级',
-      valueLabel: priorityLabels[priority],
+      fieldLabel: t('shl.wk.filterPriority'),
+      valueLabel: getPriorityLabelsT(t)[priority],
       onRemove: () => onUpdateFilters(removeListItem(filters, 'priorities', priority)),
     });
   }
@@ -153,7 +163,11 @@ export function ActiveFilterBar({
   }
 
   return (
-    <div role="region" aria-label="当前筛选" className="mb-3 flex max-w-full flex-wrap items-center gap-1.5">
+    <div
+      role="region"
+      aria-label={t('shl.wk.currentFilters')}
+      className="mb-3 flex max-w-full flex-wrap items-center gap-1.5"
+    >
       {pills.map((pill) => (
         <span
           key={pill.key}
@@ -165,7 +179,7 @@ export function ActiveFilterBar({
           <button
             type="button"
             onClick={pill.onRemove}
-            aria-label={`移除筛选 ${pill.fieldLabel}：${pill.valueLabel}`}
+            aria-label={t('shl.wk.removeFilter', { field: pill.fieldLabel, value: pill.valueLabel })}
             className="ml-0.5 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             <X size={12} strokeWidth={1.75} aria-hidden="true" />
@@ -177,7 +191,7 @@ export function ActiveFilterBar({
         onClick={handleClearAll}
         className="ws-btn h-6 px-2 text-xs text-[var(--ws-text-secondary)]"
       >
-        清空筛选
+        {t('shl.wk.clearFilters')}
       </button>
     </div>
   );
@@ -202,6 +216,7 @@ export function CustomFieldFilterFieldsets({
   onToggle,
   classNames,
 }: CustomFieldFilterFieldsetsProps) {
+  const { t } = useLocale();
   const fieldsetClass = classNames?.fieldset ?? 'm-0 rounded-sm border border-border px-2 py-1.5';
   const legendClass = classNames?.legend ?? 'px-1 text-xs font-semibold text-[var(--ws-text-secondary)]';
   const listClass = classNames?.list ?? 'mt-1 flex flex-col gap-1';
@@ -224,7 +239,7 @@ export function CustomFieldFilterFieldsets({
                   checked={selectedIds.includes(CUSTOM_FIELD_EMPTY_FILTER)}
                   onChange={(event) => onToggle(field.id, CUSTOM_FIELD_EMPTY_FILTER, event.target.checked)}
                 />
-                <span>未填写</span>
+                <span>{t('shl.wk.unfilled')}</span>
               </label>
               {visibleOptions.map((opt) => (
                 <label key={opt.id} className={labelClass}>
@@ -236,7 +251,7 @@ export function CustomFieldFilterFieldsets({
                   <CustomFieldDot color={opt.color} />
                   <span className="min-w-0 truncate">
                     {opt.label}
-                    {!opt.enabled ? '（已停用）' : ''}
+                    {!opt.enabled ? t('shl.wk.disabledSuffix') : ''}
                   </span>
                 </label>
               ))}

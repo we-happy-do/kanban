@@ -1,26 +1,54 @@
-import { BUILTIN_SCHEDULE_LABELS } from '@/shared/work-item-types';
+import { translate, type Locale, type MessageKey } from '@/shared/i18n';
 
-export const columnLabels = {
-  number: '编号',
-  title: '标题',
-  status: '状态',
-  assignee: '负责人',
-  type: '类型',
-  priority: '优先级',
-  startDate: BUILTIN_SCHEDULE_LABELS.startDate,
-  dueDate: BUILTIN_SCHEDULE_LABELS.dueDate,
-  estimateDays: '预估人天',
-} as const;
+type T = (key: MessageKey) => string;
 
-export const typeLabels = {
-  task: '任务',
-  requirement: '需求',
-  defect: '缺陷',
-} as const;
+export function getColumnLabels(t: T) {
+  return {
+    number: t('tbl.tb.col.number'),
+    title: t('tbl.tb.col.title'),
+    status: t('tbl.tb.col.status'),
+    assignee: t('tbl.tb.col.assignee'),
+    type: t('tbl.tb.col.type'),
+    priority: t('tbl.tb.col.priority'),
+    startDate: t('tbl.tb.col.startDate'),
+    dueDate: t('tbl.tb.col.dueDate'),
+    estimateDays: t('tbl.tb.col.estimateDays'),
+  } as const;
+}
 
-export const priorityLabels = {
-  low: '低',
-  normal: '普通',
-  high: '高',
-  urgent: '紧急',
-} as const;
+export function getTypeLabelsT(t: T) {
+  return {
+    task: t('tbl.tb.type.task'),
+    requirement: t('tbl.tb.type.requirement'),
+    defect: t('tbl.tb.type.defect'),
+  } as const;
+}
+
+export function getPriorityLabelsT(t: T) {
+  return {
+    low: t('tbl.tb.pri.low'),
+    normal: t('tbl.tb.pri.normal'),
+    high: t('tbl.tb.pri.high'),
+    urgent: t('tbl.tb.pri.urgent'),
+  } as const;
+}
+
+const zhT: T = (key) => translate('zh-CN', key);
+const enT: T = (key) => translate('en', key);
+
+/** Default (zh-CN) label tables kept for callers that are not locale-aware. */
+export const columnLabels = getColumnLabels(zhT);
+export const typeLabels = getTypeLabelsT(zhT);
+export const priorityLabels = getPriorityLabelsT(zhT);
+
+export function getColumnLabelsFor(locale: Locale) {
+  return getColumnLabels(locale === 'en' ? enT : zhT);
+}
+
+export function getTypeLabels(locale: Locale) {
+  return getTypeLabelsT(locale === 'en' ? enT : zhT);
+}
+
+export function getPriorityLabels(locale: Locale) {
+  return getPriorityLabelsT(locale === 'en' ? enT : zhT);
+}

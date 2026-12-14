@@ -1,7 +1,12 @@
+import { statusLabel } from '@/shared/i18n/status';
 import type { Id, ItemType, Scope } from '@/shared/contracts';
+import { translate, type MessageKey } from '@/shared/i18n';
 import type { TableRow } from '@/shared/view-config';
 import type { BuiltinRequiredFieldKey, Iteration, Status } from '@/shared/work-item-types';
 import { allowedStatusOptions, type ProjectWorkflowConfig } from '@/shared/workflow-helpers';
+
+export type MenuTranslate = (key: MessageKey, params?: Record<string, string | number>) => string;
+const defaultT: MenuTranslate = (key, params) => translate('zh-CN', key, params);
 
 export type RowContextMenuMode = 'single' | 'bulk';
 export type RowContextMenuTriggerKind = 'contextmenu' | 'button';
@@ -88,10 +93,14 @@ export function classifyOutsidePressForRowMenu({
 }
 
 /** Lists valid destination scopes (backlog and active iterations) excluding the current scope. */
-export function buildMoveScopeTargets(currentScope: Scope, iterations: readonly Iteration[]): MoveScopeTarget[] {
+export function buildMoveScopeTargets(
+  currentScope: Scope,
+  iterations: readonly Iteration[],
+  t: MenuTranslate = defaultT,
+): MoveScopeTarget[] {
   const targets: MoveScopeTarget[] = [];
   if (currentScope.kind !== 'backlog') {
-    targets.push({ key: 'backlog', label: '待办池', scope: { kind: 'backlog' } });
+    targets.push({ key: 'backlog', label: t('tbl.row.backlog'), scope: { kind: 'backlog' } });
   }
   for (const iteration of iterations) {
     if (iteration.archivedAt) continue;
@@ -133,7 +142,9 @@ export function buildRowMenuCapabilities({
   canCreate,
   archived,
   readOnly,
+  t = defaultT,
 }: {
+  t?: MenuTranslate;
   row: Pick<TableRow, 'depth' | 'parentId' | 'type' | 'statusId'>;
   pickedRows: readonly Pick<TableRow, 'parentId'>[];
   statuses: readonly Status[];
@@ -153,7 +164,9 @@ export function buildRowMenuCapabilities({
     !locked && currentStatus && !allowedStatuses.some((status) => status.id === currentStatus.id)
       ? {
           id: currentStatus.id,
-          name: currentStatus.enabled ? currentStatus.name : `${currentStatus.name}（已停用）`,
+          name: currentStatus.enabled
+            ? statusLabel(currentStatus.name, t)
+            : `${statusLabel(currentStatus.name, t)}${t('tbl.row.disabledSuffix')}`,
           category: currentStatus.category,
           color: currentStatus.color,
         }

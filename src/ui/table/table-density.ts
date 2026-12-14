@@ -1,12 +1,14 @@
+import type { MessageKey } from '@/shared/i18n';
+
 export type TableDensity = 'compact' | 'comfortable' | 'spacious';
 
 export const TABLE_DENSITY_STORAGE_KEY = 'kanban:table-density';
 export const DEFAULT_TABLE_DENSITY: TableDensity = 'compact';
 
-export const TABLE_DENSITY_OPTIONS: readonly { value: TableDensity; label: string }[] = [
-  { value: 'compact', label: '紧凑' },
-  { value: 'comfortable', label: '舒适' },
-  { value: 'spacious', label: '宽松' },
+export const TABLE_DENSITY_OPTIONS: readonly { value: TableDensity; labelKey: MessageKey }[] = [
+  { value: 'compact', labelKey: 'tbl.tb.den.compact' },
+  { value: 'comfortable', labelKey: 'tbl.tb.den.comfortable' },
+  { value: 'spacious', labelKey: 'tbl.tb.den.spacious' },
 ];
 
 const ROW_CLICK_IGNORE_SELECTOR =

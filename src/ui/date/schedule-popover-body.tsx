@@ -1,6 +1,8 @@
 'use client';
 
 import { Calendar } from '@/components/ui/calendar';
+import { useLocale } from '@/ui/i18n/locale-context';
+import { useCalendarI18n } from './use-calendar-i18n';
 import { formatIsoDate, parseIsoDateStrict, quickDatePresets } from './date-utils';
 
 export type ScheduleDates = { startDate: string; dueDate: string };
@@ -36,6 +38,8 @@ export function SchedulePopoverBody({
   onSelectDay,
   onClearAll,
 }: Props) {
+  const { t } = useLocale();
+  const calendarI18n = useCalendarI18n();
   const start = parseIsoDateStrict(dates.startDate);
   const due = parseIsoDateStrict(dates.dueDate);
   const from = active === 'startDate' && hover && due ? hover : start;
@@ -61,11 +65,12 @@ export function SchedulePopoverBody({
             onClick={() => onActiveChange(field)}
             className="flex-1 rounded py-1 text-xs hover:bg-muted aria-pressed:bg-[var(--ws-primary-soft)] aria-pressed:text-[var(--ws-primary-hover)]"
           >
-            {field === 'startDate' ? '开始' : '截止'} {dates[field].slice(5) || '未设置'}
+            {field === 'startDate' ? t('date.start') : t('date.due')} {dates[field].slice(5) || t('date.unset')}
           </button>
         ))}
       </div>
       <Calendar
+        {...calendarI18n}
         mode="range"
         month={month}
         onMonthChange={onMonthChange}
@@ -76,7 +81,7 @@ export function SchedulePopoverBody({
         onDayMouseLeave={() => onHoverChange(null)}
       />
       <div className="mt-2 flex justify-between border-t border-[var(--ws-border)] pt-2 text-xs">
-        {quickDatePresets().map((preset) => {
+        {quickDatePresets(undefined, t).map((preset) => {
           const day = parseIsoDateStrict(preset.value)!;
           return (
             <button
@@ -96,7 +101,7 @@ export function SchedulePopoverBody({
             className="rounded px-1.5 py-1 text-muted-foreground hover:bg-muted"
             onClick={onClearAll}
           >
-            全部清除
+            {t('date.clearAll')}
           </button>
         )}
       </div>

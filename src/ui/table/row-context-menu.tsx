@@ -24,6 +24,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
+import { useLocale } from '../i18n/locale-context';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { BulkUpdateOperation } from '@/server/work-items/bulk-commands';
 import type { Id, ItemType, Priority, Scope } from '@/shared/contracts';
@@ -90,6 +91,7 @@ export type RowContextMenuProps = {
 export function RowContextMenu(props: RowContextMenuProps) {
   const { openState, onOpenChange, row, pickedRows, hasNestedChildren, isCollapsed, project, scope, statuses } = props;
   const { workflow, activeMembers, iterations, archived, readOnly, canCreate, pending } = props;
+  const { t } = useLocale();
 
   const resolvedAnchor = useMemo(() => {
     if (!openState) return undefined;
@@ -98,7 +100,7 @@ export function RowContextMenu(props: RowContextMenuProps) {
       : createPointVirtualAnchor(openState.anchor.x, openState.anchor.y);
   }, [openState]);
 
-  const moveTargets = useMemo(() => buildMoveScopeTargets(scope, iterations), [iterations, scope]);
+  const moveTargets = useMemo(() => buildMoveScopeTargets(scope, iterations, t), [iterations, scope, t]);
   const enabledStatuses = useMemo(() => statuses.filter((s) => s.enabled), [statuses]);
 
   const capabilities = useMemo(
@@ -114,6 +116,7 @@ export function RowContextMenu(props: RowContextMenuProps) {
             canCreate,
             archived,
             readOnly,
+            t,
           })
         : null,
     [
@@ -125,6 +128,7 @@ export function RowContextMenu(props: RowContextMenuProps) {
       readOnly,
       row,
       statuses,
+      t,
       workflow,
     ],
   );
@@ -136,7 +140,9 @@ export function RowContextMenu(props: RowContextMenuProps) {
     row?.assigneeId && !activeMembers.some((m) => m.id === row.assigneeId)
       ? {
           id: row.assigneeId,
-          label: (row.assigneeName ?? '不可指派成员') + (row.assigneeActive === false ? '（已退出）' : ''),
+          label:
+            (row.assigneeName ?? t('tbl.row.unassignableMember')) +
+            (row.assigneeActive === false ? t('tbl.row.leftSuffix') : ''),
         }
       : null;
 
@@ -153,26 +159,26 @@ export function RowContextMenu(props: RowContextMenuProps) {
             ? { side: 'shift', align: 'shift', fallbackAxisSide: 'none' }
             : undefined
         }
-        aria-label={isBulk ? '批量行操作' : `${short} 行操作`}
+        aria-label={isBulk ? t('tbl.row.bulkRowActions') : t('tbl.row.contextMenuAria', { key: short })}
         className="min-w-[13.5rem]"
       >
         {row && capabilities && (
           <DropdownMenuGroup>
             <DropdownMenuLabel className="font-mono">
-              {isBulk ? `已选 ${pickedRows.length} 项` : short}
+              {isBulk ? t('tbl.row.selectedCount', { count: pickedRows.length }) : short}
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             {isBulk ? (
               <>
                 <StatusSubmenu
-                  label="批量改状态"
+                  label={t('tbl.row.bulkSetStatus')}
                   value=""
                   statuses={enabledStatuses}
                   pending={pending}
                   onSelect={(statusId) => props.onBulkUpdate({ kind: 'status', statusId })}
                 />
                 <AssigneeSubmenu
-                  label="批量改负责人"
+                  label={t('tbl.row.bulkSetAssignee')}
                   value=""
                   includeUnassigned={capabilities.includeUnassigned}
                   activeMembers={activeMembers}
@@ -180,13 +186,13 @@ export function RowContextMenu(props: RowContextMenuProps) {
                   onSelect={(assigneeId) => props.onBulkUpdate({ kind: 'assignee', assigneeId })}
                 />
                 <PrioritySubmenu
-                  label="批量改优先级"
+                  label={t('tbl.row.bulkSetPriority')}
                   value=""
                   pending={pending}
                   onSelect={(priority) => props.onBulkUpdate({ kind: 'priority', priority })}
                 />
                 <TypeSubmenu
-                  label="批量改类型"
+                  label={t('tbl.row.bulkSetType')}
                   value=""
                   pending={pending}
                   onSelect={(typed) => {
@@ -198,10 +204,10 @@ export function RowContextMenu(props: RowContextMenuProps) {
                   }}
                 />
                 <MoveSubmenu
-                  label="批量迁移到"
+                  label={t('tbl.row.bulkMoveTo')}
                   targets={moveTargets}
-                  parentActionLabel="批量迁移到父任务…"
-                  unlinkLabel={capabilities.bulkCanUnlinkParent ? '批量解除父任务关联' : undefined}
+                  parentActionLabel={t('tbl.row.bulkMoveToParent')}
+                  unlinkLabel={capabilities.bulkCanUnlinkParent ? t('tbl.row.bulkUnlinkParent') : undefined}
                   pending={pending}
                   onMoveScope={props.onMoveBulkScope}
                   onOpenParentMove={props.onOpenBulkParentMove}
@@ -209,7 +215,7 @@ export function RowContextMenu(props: RowContextMenuProps) {
                 />
                 <DropdownMenuItem disabled={pending} onClick={props.onOpenBulkEdit}>
                   <SlidersHorizontal />
-                  批量编辑更多字段…
+                  {t('tbl.row.bulkEditMore')}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
@@ -218,17 +224,17 @@ export function RowContextMenu(props: RowContextMenuProps) {
                   onClick={() => props.onBulkUpdate({ kind: 'archive' })}
                 >
                   <Archive />
-                  批量归档
+                  {t('tbl.row.bulkArchive')}
                 </DropdownMenuItem>
                 <DropdownMenuItem disabled={pending} onClick={props.onClearSelection}>
-                  取消选择
+                  {t('tbl.row.clearSelection')}
                 </DropdownMenuItem>
               </>
             ) : (
               <>
                 <DropdownMenuItem onClick={() => props.onOpenDetail(row.id)}>
                   <PanelRightOpen />
-                  打开详情
+                  {t('tbl.row.openDetail')}
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={() =>
@@ -236,31 +242,31 @@ export function RowContextMenu(props: RowContextMenuProps) {
                   }
                 >
                   <ExternalLink />
-                  在新标签页打开
+                  {t('tbl.row.openNewTab')}
                 </DropdownMenuItem>
                 {capabilities.canEditTitle && (
                   <DropdownMenuItem disabled={pending} onClick={() => props.onEditTitle(row.id)}>
                     <Pencil />
-                    编辑标题
+                    {t('tbl.row.editTitle')}
                   </DropdownMenuItem>
                 )}
                 {capabilities.canCreateSubtask && (
                   <DropdownMenuItem disabled={pending} onClick={() => props.onCreateSubtask(row)}>
                     <GitBranchPlus />
-                    新建子工作项
+                    {t('tbl.row.createSubtask')}
                   </DropdownMenuItem>
                 )}
                 {capabilities.canToggleChildren && (
                   <DropdownMenuItem onClick={() => props.onToggleChildren(row.id)}>
                     {isCollapsed ? <ChevronRight /> : <ChevronDown />}
-                    {isCollapsed ? '展开子工作项' : '折叠子工作项'}
+                    {isCollapsed ? t('tbl.row.expandSubtasks') : t('tbl.row.collapseSubtasks')}
                   </DropdownMenuItem>
                 )}
                 {!archived && !readOnly && (
                   <>
                     <DropdownMenuSeparator />
                     <StatusSubmenu
-                      label="修改状态"
+                      label={t('tbl.row.setStatus')}
                       value={row.statusId}
                       statuses={capabilities.allowedStatuses}
                       inactiveCurrent={capabilities.inactiveCurrentStatus}
@@ -268,7 +274,7 @@ export function RowContextMenu(props: RowContextMenuProps) {
                       onSelect={(statusId) => statusId !== row.statusId && props.onChangeStatus(row, statusId)}
                     />
                     <AssigneeSubmenu
-                      label="修改负责人"
+                      label={t('tbl.row.setAssignee')}
                       value={row.assigneeId ?? UNASSIGNED_MENU_VALUE}
                       includeUnassigned={capabilities.includeUnassigned}
                       inactiveCurrent={inactiveCurrent}
@@ -279,23 +285,23 @@ export function RowContextMenu(props: RowContextMenuProps) {
                       }
                     />
                     <PrioritySubmenu
-                      label="修改优先级"
+                      label={t('tbl.row.setPriority')}
                       value={row.priority}
                       pending={pending}
                       onSelect={(priority) => priority !== row.priority && props.onChangePriority(row, priority)}
                     />
                     <TypeSubmenu
-                      label="修改类型"
+                      label={t('tbl.row.setType')}
                       value={row.type}
                       pending={pending}
                       onSelect={(type) => type !== row.type && props.onChangeType(row, type)}
                     />
                     <DropdownMenuSeparator />
                     <MoveSubmenu
-                      label="迁移到"
+                      label={t('tbl.row.moveTo')}
                       targets={moveTargets}
-                      parentActionLabel={row.parentId ? '变更父任务…' : '设置父任务…'}
-                      unlinkLabel={capabilities.canUnlinkParent ? '解除父任务关联' : undefined}
+                      parentActionLabel={row.parentId ? t('tbl.row.changeParent') : t('tbl.row.setParent')}
+                      unlinkLabel={capabilities.canUnlinkParent ? t('tbl.row.unlinkParent') : undefined}
                       pending={pending}
                       onMoveScope={(target) => props.onMoveSingleScope(row, target)}
                       onOpenParentMove={() => props.onOpenSingleParentMove(row)}
@@ -304,9 +310,13 @@ export function RowContextMenu(props: RowContextMenuProps) {
                   </>
                 )}
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => void copyTextWithFeedback(short, `已复制编号 ${short}`)}>
+                <DropdownMenuItem
+                  onClick={() =>
+                    void copyTextWithFeedback(short, t('tbl.row.copiedKey', { key: short }), t('tbl.row.copyFailed'))
+                  }
+                >
                   <Copy />
-                  复制编号
+                  {t('tbl.row.copyKey')}
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={() => {
@@ -314,11 +324,11 @@ export function RowContextMenu(props: RowContextMenuProps) {
                       typeof window !== 'undefined'
                         ? new URL(canonicalDetailPath, window.location.origin).toString()
                         : canonicalDetailPath;
-                    void copyTextWithFeedback(url, '已复制工作项链接');
+                    void copyTextWithFeedback(url, t('tbl.row.copiedLink'), t('tbl.row.copyFailed'));
                   }}
                 >
                   <Link2 />
-                  复制链接
+                  {t('tbl.row.copyLink')}
                 </DropdownMenuItem>
                 {capabilities.canArchive && (
                   <>
@@ -329,7 +339,7 @@ export function RowContextMenu(props: RowContextMenuProps) {
                       onClick={() => props.onArchiveOrRestore(row)}
                     >
                       <Archive />
-                      归档
+                      {t('tbl.row.archive')}
                     </DropdownMenuItem>
                   </>
                 )}
@@ -338,7 +348,7 @@ export function RowContextMenu(props: RowContextMenuProps) {
                     <DropdownMenuSeparator />
                     <DropdownMenuItem disabled={pending} onClick={() => props.onArchiveOrRestore(row)}>
                       <RotateCcw />
-                      恢复
+                      {t('tbl.row.restore')}
                     </DropdownMenuItem>
                   </>
                 )}
@@ -347,7 +357,7 @@ export function RowContextMenu(props: RowContextMenuProps) {
                     <DropdownMenuSeparator />
                     <DropdownMenuItem onClick={() => props.onOpenDetail(row.id)}>
                       <FileEdit />
-                      选择恢复状态
+                      {t('tbl.row.chooseRestoreStatus')}
                     </DropdownMenuItem>
                   </>
                 )}

@@ -8,6 +8,7 @@ import type { Scope } from '@/shared/contracts';
 import type { ProjectRef } from '@/server/projects/access';
 import type { Iteration } from '@/shared/work-item-types';
 import { formatIterationRange, type WorkspaceTab } from '@/shared/workspace-model';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { isPlainLeftClick, useDetailNavigation } from '@/ui/item-detail/detail-navigation';
 import { resolveProjectColorBgClass } from '@/ui/projects/project-color-picker';
 import { IterationRolloverButton } from './iteration-rollover-dialog';
@@ -32,6 +33,7 @@ export function ProjectHeader({
   tabHrefs,
   switchScope,
 }: ProjectHeaderProps) {
+  const { t } = useLocale();
   const router = useRouter();
   const { requestLeave } = useDetailNavigation();
   const [isPending, startTransition] = useTransition();
@@ -39,7 +41,7 @@ export function ProjectHeader({
   const active = iterations.filter((item) => !item.archivedAt);
   const historic = iterations.filter((item) => item.archivedAt);
   const selected = scope.kind === 'iteration' ? iterations.find((item) => item.id === scope.iterationId) : undefined;
-  const currentScopeName = selected?.name ?? '待办池';
+  const currentScopeName = selected?.name ?? t('workspace.backlog');
   const currentScopeValue = scope.kind === 'iteration' ? scope.iterationId : 'backlog';
 
   const handleTabPrefetch = useCallback(
@@ -91,14 +93,14 @@ export function ProjectHeader({
       <div className="ws-header-inner">
         <div className="ws-header-top">
           <div className="ws-header-left">
-            <nav aria-label="面包屑导航" className="ws-breadcrumb">
+            <nav aria-label={t('workspace.breadcrumbAria')} className="ws-breadcrumb">
               <Link
                 href="/my-tasks"
                 data-detail-guarded="true"
                 className="ws-back-link"
                 onClick={(event) => handleGuardedLinkClick(event, '/my-tasks')}
               >
-                我的工作台
+                {t('workspace.backMyTasks')}
               </Link>
               <span className="ws-header-sep" aria-hidden="true">
                 /
@@ -109,7 +111,7 @@ export function ProjectHeader({
                 className="ws-back-link"
                 onClick={(event) => handleGuardedLinkClick(event, '/projects')}
               >
-                我的项目
+                {t('workspace.backProjects')}
               </Link>
               <span className="ws-header-sep" aria-hidden="true">
                 /
@@ -122,12 +124,12 @@ export function ProjectHeader({
               />
               <span className="ws-project-name">{project.name}</span>
               <span className="ws-project-code">{project.code}</span>
-              {project.archivedAt && <span className="ws-badge ws-badge-archived">已归档</span>}
+              {project.archivedAt && <span className="ws-badge ws-badge-archived">{t('workspace.archivedBadge')}</span>}
             </h1>
             <WorkspacePopover
               key={currentScopeValue}
               label={currentScopeName}
-              ariaLabel="切换范围"
+              ariaLabel={t('workspace.switchScopeAria')}
               panelClassName="ws-scope-popover"
             >
               {(close) => {
@@ -168,7 +170,7 @@ export function ProjectHeader({
                       aria-current={currentScopeValue === 'backlog' ? 'true' : undefined}
                       onClick={closeIfCurrent('backlog')}
                     >
-                      <span>待办池</span>
+                      <span>{t('workspace.backlog')}</span>
                     </button>
                     {active.length > 0 && (
                       <div className="ws-scope-group">
@@ -190,7 +192,9 @@ export function ProjectHeader({
                     )}
                     {historic.length > 0 && (
                       <details className="ws-scope-historic">
-                        <summary className="ws-scope-historic-summary">历史迭代（{historic.length}）</summary>
+                        <summary className="ws-scope-historic-summary">
+                          {t('workspace.historicIterations', { count: historic.length })}
+                        </summary>
                         <div className="ws-scope-historic-list">
                           {historic.map((iter) => (
                             <button
@@ -203,7 +207,7 @@ export function ProjectHeader({
                               onClick={closeIfCurrent(iter.id)}
                             >
                               <span className="ws-scope-option-name">{iter.name}</span>
-                              <span className="ws-badge ws-badge-archived">已归档</span>
+                              <span className="ws-badge ws-badge-archived">{t('workspace.archivedBadge')}</span>
                             </button>
                           ))}
                         </div>
@@ -214,10 +218,10 @@ export function ProjectHeader({
               }}
             </WorkspacePopover>
             {selected && <span className="ws-header-dates">{formatIterationRange(selected)}</span>}
-            {selected?.archivedAt && <span className="ws-badge ws-badge-archived">已归档</span>}
+            {selected?.archivedAt && <span className="ws-badge ws-badge-archived">{t('workspace.archivedBadge')}</span>}
           </div>
           <div className="flex min-w-0 grow flex-wrap items-center gap-1.5">
-            <nav aria-label="项目视图" className="ws-tabs">
+            <nav aria-label={t('workspace.projectViewsAria')} className="ws-tabs">
               <Link
                 href={tabHrefs.table}
                 data-detail-guarded="true"
@@ -229,7 +233,7 @@ export function ProjectHeader({
                 onClick={(e) => handleTabClick(e, 'table', tabHrefs.table)}
               >
                 <Table2 size={15} strokeWidth={1.75} aria-hidden="true" />
-                表格
+                {t('workspace.tabTable')}
               </Link>
               <Link
                 href={tabHrefs.board}
@@ -242,7 +246,7 @@ export function ProjectHeader({
                 onClick={(e) => handleTabClick(e, 'board', tabHrefs.board)}
               >
                 <Kanban size={15} strokeWidth={1.75} aria-hidden="true" />
-                看板
+                {t('workspace.tabBoard')}
               </Link>
               <Link
                 href={tabHrefs.timeline}
@@ -255,7 +259,7 @@ export function ProjectHeader({
                 onClick={(e) => handleTabClick(e, 'timeline', tabHrefs.timeline)}
               >
                 <GanttChart size={15} strokeWidth={1.75} aria-hidden="true" />
-                时间线
+                {t('workspace.tabTimeline')}
               </Link>
               {tabHrefs.stats && (
                 <Link
@@ -269,7 +273,7 @@ export function ProjectHeader({
                   onClick={(e) => handleTabClick(e, 'stats', tabHrefs.stats!)}
                 >
                   <BarChart3 size={15} strokeWidth={1.75} aria-hidden="true" />
-                  成员统计
+                  {t('workspace.tabStats')}
                 </Link>
               )}
               <Link
@@ -283,7 +287,7 @@ export function ProjectHeader({
                 onClick={(e) => handleTabClick(e, 'changes', tabHrefs.changes)}
               >
                 <History size={15} strokeWidth={1.75} aria-hidden="true" />
-                变更记录
+                {t('workspace.tabChanges')}
               </Link>
             </nav>
             <div className="ws-header-right">
@@ -305,7 +309,7 @@ export function ProjectHeader({
                   onClick={(event) => handleGuardedLinkClick(event, `/projects/${project.id}/settings`)}
                 >
                   <Settings size={15} strokeWidth={1.75} aria-hidden="true" />
-                  项目设置
+                  {t('workspace.tabSettings')}
                 </Link>
               )}
             </div>

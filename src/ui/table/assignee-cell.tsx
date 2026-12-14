@@ -3,11 +3,16 @@
 import type { ProjectMember } from '@/server/projects/access';
 import type { TableRow } from '@/server/views/queries';
 import { MemberCombobox } from '@/ui/workspace/member-combobox';
+import { translate, type MessageKey } from '@/shared/i18n';
+import { useLocale } from '../i18n/locale-context';
 
 type Assignee = Pick<TableRow, 'assigneeId' | 'assigneeName' | 'assigneeActive'>;
 
-export function assigneeLabel({ assigneeName, assigneeActive }: Assignee) {
-  return (assigneeName ?? '未分配') + (assigneeActive === false ? '（已退出）' : '');
+type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
+const defaultT: Translate = (key, params) => translate('zh-CN', key, params);
+
+export function assigneeLabel({ assigneeName, assigneeActive }: Assignee, t: Translate = defaultT) {
+  return (assigneeName ?? t('tbl.row.unassigned')) + (assigneeActive === false ? t('tbl.row.leftSuffix') : '');
 }
 
 export function AssigneeCell({
@@ -23,9 +28,10 @@ export function AssigneeCell({
   pending: boolean;
   change: (assigneeId: string | null) => void;
 }) {
+  const { t } = useLocale();
   const currentFormer =
     assignee.assigneeId && assignee.assigneeActive === false
-      ? { id: assignee.assigneeId, displayName: assignee.assigneeName ?? '已退出成员' }
+      ? { id: assignee.assigneeId, displayName: assignee.assigneeName ?? t('tbl.row.formerMember') }
       : null;
   const comboboxMembers =
     assignee.assigneeId &&
@@ -35,7 +41,7 @@ export function AssigneeCell({
           ...activeMembers,
           {
             id: assignee.assigneeId,
-            displayName: assignee.assigneeName ?? '本地管理员',
+            displayName: assignee.assigneeName ?? t('tbl.row.localAdmin'),
             role: 'admin' as const,
             active: true,
             assignable: false,
@@ -50,7 +56,7 @@ export function AssigneeCell({
       members={comboboxMembers}
       value={assignee.assigneeId ?? null}
       currentFormer={currentFormer}
-      ariaLabel="负责人"
+      ariaLabel={t('tbl.row.assignee')}
       includeUnassigned={includeUnassigned}
       disabled={pending}
       onValueChange={(next) => {

@@ -14,6 +14,7 @@ import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { parseSameProjectAttachmentUrl } from '@/shared/attachments';
 import type { Id } from '@/shared/contracts';
+import { useLocale } from '@/ui/i18n/locale-context';
 
 const DeletedAttachmentUrlsContext = createContext<ReadonlySet<string> | null>(null);
 
@@ -325,6 +326,7 @@ function extractReactText(node: ReactNode): string {
 }
 
 function CopyCodeButton({ text }: { text: string }): ReactElement {
+  const { t } = useLocale();
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -346,11 +348,11 @@ function CopyCodeButton({ text }: { text: string }): ReactElement {
     <button
       type="button"
       className="item-md-code-copy"
-      aria-label={copied ? '已复制代码' : '复制代码'}
+      aria-label={copied ? t('dtl.md.copiedCode') : t('dtl.md.copyCode')}
       onClick={handleCopy}
     >
       {copied ? <Check className="size-3.5" aria-hidden="true" /> : <Copy className="size-3.5" aria-hidden="true" />}
-      <span>{copied ? '已复制' : '复制'}</span>
+      <span>{copied ? t('dtl.md.copied') : t('dtl.md.copy')}</span>
     </button>
   );
 }
@@ -366,13 +368,14 @@ export function AttachmentInlineImage({
   compact?: boolean;
   onPreviewImage?: PreviewImageHandler;
 }): ReactElement {
+  const { t } = useLocale();
   const deletedUrls = useContext(DeletedAttachmentUrlsContext);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   if (failedSrc === src || deletedUrls?.has(src.toLowerCase())) {
     return (
       <span className="my-1.5 inline-flex items-center gap-1.5 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-surface-subtle)] px-2.5 py-1.5 text-xs text-[var(--ws-text-muted)]">
         <ImageOff className="size-3.5 shrink-0" aria-hidden="true" />
-        <span>图片已删除或无法加载{alt ? `（${alt}）` : ''}</span>
+        <span>{alt ? t('dtl.md.deletedImageAlt', { alt }) : t('dtl.img.deletedOrFailed')}</span>
       </span>
     );
   }
@@ -391,12 +394,30 @@ export function AttachmentInlineImage({
     <button
       type="button"
       onClick={() => onPreviewImage({ src, alt })}
-      aria-label={alt ? `查看大图：${alt}` : '查看大图'}
+      aria-label={alt ? t('dtl.md.viewLargeAlt', { alt }) : t('dtl.md.viewLarge')}
       className="my-1.5 inline-block max-w-full cursor-zoom-in rounded-[var(--ws-radius-sm)] border-0 bg-transparent p-0 text-left align-middle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ws-primary)]"
     >
       {imgElement}
     </button>
   );
+}
+
+function MarkdownTaskCheckbox({ checked, disabled }: { checked: boolean; disabled: boolean }): ReactElement {
+  const { t } = useLocale();
+  return (
+    <input
+      type="checkbox"
+      checked={checked}
+      disabled={disabled}
+      readOnly
+      aria-label={checked ? t('dtl.md.taskDone') : t('dtl.md.taskTodo')}
+    />
+  );
+}
+
+function CodeBlockLang({ lang }: { lang?: string }): ReactElement {
+  const { t } = useLocale();
+  return <>{lang ?? t('dtl.md.code')}</>;
 }
 
 const baseMarkdownComponents: Components = {
@@ -411,15 +432,7 @@ const baseMarkdownComponents: Components = {
   },
   input({ type, checked, disabled }) {
     if (type !== 'checkbox') return null;
-    return (
-      <input
-        type="checkbox"
-        checked={Boolean(checked)}
-        disabled={disabled ?? true}
-        readOnly
-        aria-label={checked ? '已完成任务项' : '未完成任务项'}
-      />
-    );
+    return <MarkdownTaskCheckbox checked={Boolean(checked)} disabled={disabled ?? true} />;
   },
   pre({ children }) {
     const codeProps = isValidElement<{ className?: string; children?: ReactNode }>(children)
@@ -430,7 +443,9 @@ const baseMarkdownComponents: Components = {
     return (
       <div className="item-md-code-wrap">
         <div className="item-md-code-bar">
-          <span className="item-md-code-lang">{langMatch ? langMatch[1] : '代码'}</span>
+          <span className="item-md-code-lang">
+            <CodeBlockLang lang={langMatch ? langMatch[1] : undefined} />
+          </span>
           <CopyCodeButton text={codeText} />
         </div>
         <pre tabIndex={0}>{children}</pre>

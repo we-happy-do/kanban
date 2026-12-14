@@ -11,13 +11,14 @@ import type { Id, ItemType, Priority, Scope } from '@/shared/contracts';
 import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import type { CustomFieldDef, Iteration, Status } from '@/shared/work-item-types';
 import { allowedStatusOptions, type ProjectWorkflowConfig } from '@/shared/workflow-helpers';
+import { useLocale } from '../i18n/locale-context';
 import { CreateItemDialog, type SelectedParentRef } from '../workspace/create-item-dialog';
 import { createQuickCreateDialogBinding, type QuickCreateFallbackState } from '../workspace/required-field-helpers';
 import { StatusSelect } from '../workspace/status-select';
 import { BulkActionBar } from './bulk-action-bar';
 import { BulkEditDialog, type BulkEditFieldChoice } from './bulk-edit-dialog';
 import { BulkMoveDialog, type BulkMoveMode } from './bulk-move-dialog';
-import { typeLabels } from './config';
+import { getTypeLabelsT } from './config';
 import { RowContextMenu, type RowContextMenuState } from './row-context-menu';
 
 export type RemapDialogState = {
@@ -163,6 +164,8 @@ export function WorkTableOverlays({
   onClearSelection,
   onSubmitDialogMutation,
 }: WorkTableOverlaysProps) {
+  const { t } = useLocale();
+  const typeLabels = getTypeLabelsT(t);
   const moveRows = moveDialog.rows;
   const moveSelectionUpdate =
     moveDialog.selectionMode === 'single' && moveRows[0] ? { removeId: moveRows[0].id } : ('clear' as const);
@@ -186,7 +189,7 @@ export function WorkTableOverlays({
               }}
             >
               <DialogHeader>
-                <DialogTitle>切换工作项类型</DialogTitle>
+                <DialogTitle>{t('tbl.row.remapTitle')}</DialogTitle>
               </DialogHeader>
               <div className="ws-dialog-body">
                 {remapError && (
@@ -195,11 +198,11 @@ export function WorkTableOverlays({
                   </p>
                 )}
                 <div className="app-field">
-                  <span className="app-label">{typeLabels[remap.type]}的目标状态</span>
+                  <span className="app-label">{t('tbl.row.remapTarget', { type: typeLabels[remap.type] })}</span>
                   <StatusSelect
                     statuses={allowedStatusOptions(statuses, undefined, remap.type)}
                     value={remap.statusId}
-                    ariaLabel={`${typeLabels[remap.type]}的目标状态`}
+                    ariaLabel={t('tbl.row.remapTarget', { type: typeLabels[remap.type] })}
                     disabled={pending}
                     onValueChange={(statusId) => onRemapChange({ ...remap, statusId })}
                   />
@@ -207,10 +210,10 @@ export function WorkTableOverlays({
               </div>
               <DialogFooter>
                 <button type="button" className="ws-btn" disabled={pending} onClick={onCloseRemap}>
-                  取消
+                  {t('tbl.row.cancel')}
                 </button>
                 <button type="submit" className="ws-btn ws-btn-primary" disabled={pending}>
-                  确认切换
+                  {t('tbl.row.confirmRemap')}
                 </button>
               </DialogFooter>
             </form>

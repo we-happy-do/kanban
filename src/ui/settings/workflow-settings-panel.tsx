@@ -18,8 +18,12 @@ import type { ProjectAuditEvent, TemplateApplyPreview, WorkflowTemplate } from '
 import type { Status } from '@/shared/work-item-types';
 import { LocalTime } from '@/ui/reporting/local-time';
 import { ConfirmDialog } from '@/ui/settings/confirm-action-button';
-import { typeLabels } from '@/ui/table/config';
+import { domainLabel } from '@/shared/i18n/domain';
+import { statusLabel } from '@/shared/i18n/status';
+import { useLocale } from '@/ui/i18n/locale-context';
+import { getTypeLabels } from '@/ui/table/config';
 import { notifySuccess } from '@/ui/workspace/toast';
+import { PreviewList, TemplateFields } from './workflow-template-parts';
 import { allowedStatusOptions, type ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 
 type Props = {
@@ -31,7 +35,11 @@ type Props = {
   workspaceAdmin: boolean;
   readOnly?: boolean;
 };
-const categoryLabels = { unstarted: '未开始', started: '进行中', completed: '已完成' };
+const categoryLabelKeys = {
+  unstarted: 'set.wf.catUnstarted',
+  started: 'set.wf.catStarted',
+  completed: 'set.wf.catCompleted',
+} as const;
 
 export function WorkflowSettingsPanel({
   projectId,
@@ -42,6 +50,8 @@ export function WorkflowSettingsPanel({
   workspaceAdmin,
   readOnly = false,
 }: Props) {
+  const { t, locale } = useLocale();
+  const typeLabels = getTypeLabels(locale);
   const [type, setType] = useState<ItemType>('task');
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<TemplateApplyPreview>();
@@ -79,7 +89,7 @@ export function WorkflowSettingsPanel({
         if (result.ok) onSuccess(result.data);
         else onError(result.error);
       } catch {
-        onError('操作未完成，请刷新后重试。');
+        onError(t('set.wf.opFailed'));
       }
     });
   }
@@ -95,11 +105,11 @@ export function WorkflowSettingsPanel({
       )}
       <section className="app-card" id="workflow-rules">
         <div className="app-card-header">
-          <h2 className="app-card-title">流转规则</h2>
-          <span className="app-card-meta">按工作项类型配置默认初始状态与允许的状态迁移路径</span>
+          <h2 className="app-card-title">{t('set.wf.rulesTitle')}</h2>
+          <span className="app-card-meta">{t('set.wf.rulesMeta')}</span>
         </div>
         <div className="app-card-body flex flex-col gap-4">
-          <div className="mgmt-workflow-types" role="group" aria-label="配置工作项类型">
+          <div className="mgmt-workflow-types" role="group" aria-label={t('set.wf.typeGroup')}>
             {itemTypeSchema.options.map((value) => (
               <button
                 key={value}
@@ -121,12 +131,12 @@ export function WorkflowSettingsPanel({
               const statusId = String(new FormData(event.currentTarget).get('defaultStatus') ?? '');
               run(
                 () => setTypeDefaultAction(projectId, type, statusId),
-                () => announce('已保存默认状态。'),
+                () => announce(t('set.wf.defaultSaved')),
               );
             }}
           >
             <label className="app-field w-full sm:w-[220px] sm:flex-none">
-              <span className="app-label">{typeLabels[type]}默认状态</span>
+              <span className="app-label">{t('set.wf.defaultStatus', { type: typeLabels[type] })}</span>
               <select
                 name="defaultStatus"
                 className="app-select"
@@ -137,13 +147,13 @@ export function WorkflowSettingsPanel({
                   .filter((status) => status.category === 'unstarted')
                   .map((status) => (
                     <option key={status.id} value={status.id}>
-                      {status.name}
+                      {statusLabel(status.name, t)}
                     </option>
                   ))}
               </select>
             </label>
             <button type="submit" className="ws-btn h-9" disabled={isDisabled}>
-              {pending ? '保存中...' : '保存默认状态'}
+              {pending ? t('set.common.saving') : t('set.wf.saveDefault')}
             </button>
           </form>
           <form
@@ -159,16 +169,16 @@ export function WorkflowSettingsPanel({
               run(
                 () =>
                   saveWorkflowRulesAction(projectId, type, { enforceTransitions: data.has('restrict'), transitions }),
-                () => announce('已保存流转规则。'),
+                () => announce(t('set.wf.rulesSaved')),
               );
             }}
           >
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-surface-subtle)] px-3.5 py-2.5">
               <label className="mgmt-workflow-check font-medium text-[var(--ws-text)]">
                 <input name="restrict" type="checkbox" defaultChecked={workflow.rules[type]} disabled={isDisabled} />
-                限制状态流转
+                {t('set.wf.restrict')}
               </label>
-              <span className="text-xs text-[var(--ws-text-secondary)]">开启后仅允许按下方勾选路径流转状态</span>
+              <span className="text-xs text-[var(--ws-text-secondary)]">{t('set.wf.restrictHint')}</span>
             </div>
             <div className="mgmt-transition-list">
               {options.map((from) => (
@@ -178,7 +188,7 @@ export function WorkflowSettingsPanel({
                   className="m-0 min-w-0 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-surface)] px-3.5 py-2.5"
                 >
                   <legend className="px-1.5 text-xs font-semibold text-[var(--ws-text)]">
-                    {from.name} <span aria-hidden="true">→</span>
+                    {statusLabel(from.name, t)} <span aria-hidden="true">→</span>
                   </legend>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
                     {options
@@ -191,10 +201,13 @@ export function WorkflowSettingsPanel({
                               type="checkbox"
                               name="edge"
                               value={edge}
-                              aria-label={`${from.name}到${to.name}`}
+                              aria-label={t('set.wf.edgeAria', {
+                                from: statusLabel(from.name, t),
+                                to: statusLabel(to.name, t),
+                              })}
                               defaultChecked={edgeKeys.has(edge)}
                             />
-                            {to.name}
+                            {statusLabel(to.name, t)}
                           </label>
                         );
                       })}
@@ -204,7 +217,7 @@ export function WorkflowSettingsPanel({
             </div>
             <div className="flex justify-end">
               <button type="submit" className="ws-btn ws-btn-primary h-9" disabled={isDisabled}>
-                {pending ? '保存中...' : '保存流转规则'}
+                {pending ? t('set.common.saving') : t('set.wf.saveRules')}
               </button>
             </div>
           </form>
@@ -212,8 +225,8 @@ export function WorkflowSettingsPanel({
       </section>
       <section className="app-card">
         <div className="app-card-header">
-          <h2 className="app-card-title">流程模板与配置变更</h2>
-          <span className="app-card-meta">复用或沉淀团队标准工作流</span>
+          <h2 className="app-card-title">{t('set.wf.tplTitle')}</h2>
+          <span className="app-card-meta">{t('set.wf.tplMeta')}</span>
         </div>
         <div className="app-card-body flex flex-col gap-4">
           <ul className="mgmt-list">
@@ -221,9 +234,15 @@ export function WorkflowSettingsPanel({
               <li className="mgmt-row mgmt-template-row" key={template.id}>
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="mgmt-row-title min-w-0 wrap-anywhere">{template.name}</span>
+                    <span className="mgmt-row-title min-w-0 wrap-anywhere">
+                      {template.isBuiltin ? domainLabel(template.name, locale) : template.name}
+                    </span>
                     <span className="app-chip">
-                      {template.isBuiltin ? '内置模板' : template.projectId ? '项目模板' : '工作区共享模板'}
+                      {template.isBuiltin
+                        ? t('set.wf.tplBuiltin')
+                        : template.projectId
+                          ? t('set.wf.tplProject')
+                          : t('set.wf.tplShared')}
                     </span>
                   </div>
                   {template.description && (
@@ -242,7 +261,7 @@ export function WorkflowSettingsPanel({
                       run(() => previewTemplateAction(projectId, template.id), setPreview);
                     }}
                   >
-                    应用模板
+                    {t('set.wf.tplApply')}
                   </button>
                   {!template.isBuiltin && (template.projectId !== null || workspaceAdmin) && (
                     <button
@@ -251,7 +270,7 @@ export function WorkflowSettingsPanel({
                       disabled={isDisabled}
                       onClick={() => setDeleteTarget(template)}
                     >
-                      删除模板
+                      {t('set.wf.tplDelete')}
                     </button>
                   )}
                 </div>
@@ -264,7 +283,7 @@ export function WorkflowSettingsPanel({
                         aria-hidden="true"
                         className="shrink-0 transition-transform group-open:rotate-90"
                       />
-                      编辑模板
+                      {t('set.wf.tplEdit')}
                     </summary>
                     <form
                       className="app-inline-form mt-2 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-surface-subtle)] p-3"
@@ -273,13 +292,17 @@ export function WorkflowSettingsPanel({
                         const form = new FormData(event.currentTarget);
                         run(
                           () => updateTemplateAction(projectId, template.id, form),
-                          () => announce('已更新流程模板。'),
+                          () => announce(t('set.wf.tplUpdated')),
                         );
                       }}
                     >
-                      <TemplateFields name={template.name} description={template.description} disabled={isDisabled} />
+                      <TemplateFields
+                        name={template.isBuiltin ? domainLabel(template.name, locale) : template.name}
+                        description={template.description}
+                        disabled={isDisabled}
+                      />
                       <button type="submit" className="ws-btn h-9" disabled={isDisabled}>
-                        {pending ? '保存中...' : '保存模板修改'}
+                        {pending ? t('set.common.saving') : t('set.wf.tplSaveEdit')}
                       </button>
                     </form>
                   </details>
@@ -297,7 +320,7 @@ export function WorkflowSettingsPanel({
                 () => saveTemplateAction(projectId, form),
                 () => {
                   target.reset();
-                  announce('已保存流程模板。');
+                  announce(t('set.wf.tplSaved'));
                 },
               );
             }}
@@ -310,23 +333,26 @@ export function WorkflowSettingsPanel({
                 {workspaceAdmin && (
                   <label className="mgmt-workflow-check">
                     <input type="checkbox" name="shared" disabled={isDisabled} />
-                    存为工作区共享模板
+                    {t('set.wf.tplShare')}
                   </label>
                 )}
               </div>
               <button type="submit" className="ws-btn h-9" disabled={isDisabled}>
-                {pending ? '保存中...' : '保存当前流程为模板'}
+                {pending ? t('set.common.saving') : t('set.wf.tplSaveCurrent')}
               </button>
             </div>
           </form>
           <div className="flex flex-col gap-2.5 border-t border-[var(--ws-border)] pt-4">
-            <h3 className="app-card-title text-sm">最近配置变更</h3>
+            <h3 className="app-card-title text-sm">{t('set.wf.recentChanges')}</h3>
             {audits.length ? (
               <ul className="mgmt-list">
                 {audits.map((entry) => (
                   <li className="mgmt-row" key={entry.id}>
                     <span className="min-w-0 wrap-anywhere text-[13px]">
-                      {entry.actorName} 应用了「{String(entry.payload.templateName ?? '流程模板')}」
+                      {t('set.wf.appliedBy', {
+                        actor: entry.actorName,
+                        template: domainLabel(String(entry.payload.templateName ?? t('set.wf.defaultTplName')), locale),
+                      })}
                     </span>
                     <span className="shrink-0 text-xs text-[var(--ws-text-muted)] tabular-nums">
                       <LocalTime value={entry.occurredAt} />
@@ -335,7 +361,7 @@ export function WorkflowSettingsPanel({
                 ))}
               </ul>
             ) : (
-              <p className="app-card-meta m-0">暂无配置变更</p>
+              <p className="app-card-meta m-0">{t('set.wf.noChanges')}</p>
             )}
           </div>
         </div>
@@ -351,7 +377,7 @@ export function WorkflowSettingsPanel({
           {preview && (
             <>
               <DialogHeader>
-                <DialogTitle>应用模板「{preview.templateName}」</DialogTitle>
+                <DialogTitle>{t('set.wf.applyTitle', { name: domainLabel(preview.templateName, locale) })}</DialogTitle>
               </DialogHeader>
               <div className="ws-dialog-body mgmt-workflow" tabIndex={0}>
                 {previewError && (
@@ -360,30 +386,50 @@ export function WorkflowSettingsPanel({
                   </p>
                 )}
                 <PreviewList
-                  title="同名状态冲突"
-                  values={preview.conflicts.map(
-                    (s) => `${s.name}（${categoryLabels[s.existingCategory]} → ${categoryLabels[s.templateCategory]}）`,
+                  title={t('set.wf.pvConflicts')}
+                  values={preview.conflicts.map((s) =>
+                    t('set.wf.detail', {
+                      name: statusLabel(s.name, t),
+                      detail: t('set.wf.conflictDetail', {
+                        from: t(categoryLabelKeys[s.existingCategory]),
+                        to: t(categoryLabelKeys[s.templateCategory]),
+                      }),
+                    }),
                   )}
                 />
                 <PreviewList
-                  title="新增状态"
-                  values={preview.toAdd.map(
-                    (s) => `${s.name}（${s.applicableTypes.map((t) => typeLabels[t]).join('、')}）`,
+                  title={t('set.wf.pvAdd')}
+                  values={preview.toAdd.map((s) =>
+                    t('set.wf.detail', {
+                      name: statusLabel(s.name, t),
+                      detail: s.applicableTypes.map((ty) => typeLabels[ty]).join(t('set.wf.listSep')),
+                    }),
                   )}
                 />
                 <PreviewList
-                  title="保留活跃占用的状态与类型"
-                  values={preview.retainedActive.map(
-                    (s) => `${s.name}（${s.retainedTypes.map((t) => typeLabels[t]).join('、')}）`,
+                  title={t('set.wf.pvRetain')}
+                  values={preview.retainedActive.map((s) =>
+                    t('set.wf.detail', {
+                      name: statusLabel(s.name, t),
+                      detail: s.retainedTypes.map((ty) => typeLabels[ty]).join(t('set.wf.listSep')),
+                    }),
                   )}
                 />
-                <PreviewList title="停用未使用的状态" values={preview.toDisable.map((s) => s.name)} />
-                <p>限制流转类型 {preview.enforceTypes.map((t) => typeLabels[t]).join('、') || '无'}</p>
-                <p>自动补充 {preview.escapeEdgeCount} 条迁出规则</p>
+                <PreviewList
+                  title={t('set.wf.pvDisable')}
+                  values={preview.toDisable.map((s) => statusLabel(s.name, t))}
+                />
+                <p>
+                  {t('set.wf.pvEnforce', {
+                    types:
+                      preview.enforceTypes.map((ty) => typeLabels[ty]).join(t('set.wf.listSep')) || t('set.wf.none'),
+                  })}
+                </p>
+                <p>{t('set.wf.pvEdges', { n: preview.escapeEdgeCount })}</p>
               </div>
               <DialogFooter>
                 <button type="button" className="ws-btn" disabled={pending} onClick={closePreview}>
-                  取消
+                  {t('set.common.cancel')}
                 </button>
                 <button
                   type="button"
@@ -396,13 +442,13 @@ export function WorkflowSettingsPanel({
                       () => {
                         setPreview(undefined);
                         setPreviewError('');
-                        announce('已应用流程模板。');
+                        announce(t('set.wf.tplApplied'));
                       },
                       setPreviewError,
                     );
                   }}
                 >
-                  {pending ? '应用中...' : '确认应用'}
+                  {pending ? t('set.wf.applying') : t('set.wf.confirmApply')}
                 </button>
               </DialogFooter>
             </>
@@ -414,12 +460,10 @@ export function WorkflowSettingsPanel({
         onOpenChange={(nextOpen) => {
           if (!nextOpen) setDeleteTarget(null);
         }}
-        title="确认删除流程模板"
-        description={
-          deleteTarget ? `删除流程模板「${deleteTarget.name}」后无法恢复，已应用该模板的项目流转规则不受影响。` : ''
-        }
-        confirmLabel="确认删除"
-        pendingLabel="删除中..."
+        title={t('set.wf.delTitle')}
+        description={deleteTarget ? t('set.wf.delDesc', { name: deleteTarget.name }) : ''}
+        confirmLabel={t('set.wf.confirmDelete')}
+        pendingLabel={t('set.wf.deleting')}
         confirmVariant="danger"
         pending={pending}
         onConfirm={() => {
@@ -429,7 +473,7 @@ export function WorkflowSettingsPanel({
             () => deleteTemplateAction(projectId, targetId),
             () => {
               setDeleteTarget(null);
-              announce('已删除流程模板。');
+              announce(t('set.wf.tplDeleted'));
             },
             (text) => {
               setDeleteTarget(null);
@@ -439,43 +483,5 @@ export function WorkflowSettingsPanel({
         }}
       />
     </>
-  );
-}
-
-function TemplateFields({ name, description, disabled }: { name?: string; description?: string; disabled?: boolean }) {
-  return (
-    <>
-      <label className="app-field">
-        <span className="app-label">模板名称</span>
-        <input name="name" className="app-input" required maxLength={120} defaultValue={name} disabled={disabled} />
-      </label>
-      <label className="app-field mgmt-field-grow">
-        <span className="app-label">模板说明</span>
-        <input
-          name="description"
-          className="app-input"
-          maxLength={2000}
-          defaultValue={description}
-          disabled={disabled}
-        />
-      </label>
-    </>
-  );
-}
-
-function PreviewList({ title, values }: { title: string; values: string[] }) {
-  return (
-    <div>
-      <h3 className="app-card-title">{title}</h3>
-      {values.length ? (
-        <ul className="my-1 list-disc space-y-1 pl-5 text-[13px]">
-          {values.map((value, index) => (
-            <li key={`${index}:${value}`}>{value}</li>
-          ))}
-        </ul>
-      ) : (
-        <p className="app-card-meta">无</p>
-      )}
-    </div>
   );
 }

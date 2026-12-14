@@ -1,6 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+import { useLocale } from '@/ui/i18n/locale-context';
 import {
   createContext,
   useCallback,
@@ -79,6 +80,7 @@ export function useDetailEditState(
 
 /** Guards in-app navigation, drawer switches, filter transitions, history traversal, and tab unload against unsaved edits. */
 export function DetailNavigationProvider({ children }: { children: ReactNode }) {
+  const { t } = useLocale();
   const router = useRouter();
   const [store] = useState(() => new DetailNavigationStore());
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, () => SERVER_DETAIL_NAVIGATION_SNAPSHOT);
@@ -173,23 +175,21 @@ export function DetailNavigationProvider({ children }: { children: ReactNode }) 
           finalFocus={() => !discardingRef.current}
         >
           <DialogHeader>
-            <DialogTitle>放弃未保存的修改？</DialogTitle>
+            <DialogTitle>{t('dtl.nav.title')}</DialogTitle>
           </DialogHeader>
           <div className="px-5 py-4">
-            <DialogDescription className="leading-relaxed">
-              当前工作项有尚未保存的修改，离开后这些更改将会丢失。
-            </DialogDescription>
+            <DialogDescription className="leading-relaxed">{t('dtl.nav.desc')}</DialogDescription>
           </div>
           <DialogFooter>
             <button type="button" className="ws-btn app-btn-danger" onClick={handleConfirmDiscard}>
-              放弃修改
+              {t('dtl.nav.discard')}
             </button>
             <button ref={keepEditingBtnRef} type="button" className="ws-btn" onClick={handleKeepEditing}>
-              继续编辑
+              {t('dtl.nav.keepEditing')}
             </button>
             {snapshot.canSaveDirty && (
               <button type="button" className="ws-btn ws-btn-primary" onClick={handleSaveAndLeave}>
-                保存并离开
+                {t('dtl.nav.saveLeave')}
               </button>
             )}
           </DialogFooter>

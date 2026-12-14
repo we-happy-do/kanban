@@ -6,6 +6,7 @@ import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/pr
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { ProjectCardSummary } from '@/server/projects/favorites';
+import { useLocale } from '@/ui/i18n/locale-context';
 import type { Id } from '@/shared/contracts';
 import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import type { CustomFieldDef, Iteration, Status } from '@/shared/work-item-types';
@@ -59,13 +60,14 @@ export function HomeCreate({
   onGuardedNavigate,
 }: Props) {
   const baseId = useId();
+  const { t } = useLocale();
 
   return (
     <>
       {createState.status === 'error' && (
         <div role="alert" className="mt-alert">
           <span>{createState.error}</span>
-          <button type="button" className="mt-alert-dismiss" aria-label="关闭创建提示" onClick={onClose}>
+          <button type="button" className="mt-alert-dismiss" aria-label={t('mt.create.dismissAria')} onClick={onClose}>
             ×
           </button>
         </div>
@@ -77,7 +79,10 @@ export function HomeCreate({
           className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--ws-radius-md)] border border-[var(--ws-emerald-border)] bg-[var(--ws-emerald-bg)] px-3.5 py-2.5 text-[13px] text-[var(--ws-emerald-fg)]"
         >
           <span className="min-w-0 truncate font-medium">
-            已创建 {lastCreated.projectCode}-{lastCreated.number} · {lastCreated.title}
+            {t('mt.create.created', {
+              ref: `${lastCreated.projectCode}-${lastCreated.number}`,
+              title: lastCreated.title,
+            })}
           </span>
           <div className="flex shrink-0 items-center gap-2">
             <Link
@@ -88,9 +93,14 @@ export function HomeCreate({
               }
               className="font-semibold text-primary no-underline hover:underline"
             >
-              查看 {lastCreated.projectCode}-{lastCreated.number}
+              {t('mt.create.view', { ref: `${lastCreated.projectCode}-${lastCreated.number}` })}
             </Link>
-            <button type="button" className="mt-alert-dismiss" aria-label="关闭创建结果提示" onClick={onDismissCreated}>
+            <button
+              type="button"
+              className="mt-alert-dismiss"
+              aria-label={t('mt.create.dismissResultAria')}
+              onClick={onDismissCreated}
+            >
               ×
             </button>
           </div>
@@ -123,7 +133,7 @@ export function HomeCreate({
           topContent={
             <div className="grid grid-cols-2 gap-3 rounded-[var(--ws-radius-md)] border border-[var(--ws-border)] bg-[var(--ws-surface-subtle)] p-3">
               <div className={fieldClass}>
-                <label htmlFor={`${baseId}-project`}>目标项目</label>
+                <label htmlFor={`${baseId}-project`}>{t('mt.create.targetProject')}</label>
                 <Select
                   value={createState.target.project.id}
                   disabled={isSwitching}
@@ -132,7 +142,11 @@ export function HomeCreate({
                     onSelectTarget(nextProjectId, 'backlog');
                   }}
                 >
-                  <SelectTrigger id={`${baseId}-project`} aria-label="目标项目" className="h-9 w-full bg-card">
+                  <SelectTrigger
+                    id={`${baseId}-project`}
+                    aria-label={t('mt.create.targetProject')}
+                    className="h-9 w-full bg-card"
+                  >
                     <span className="truncate">
                       {createState.target.project.code} · {createState.target.project.name}
                     </span>
@@ -147,7 +161,7 @@ export function HomeCreate({
                 </Select>
               </div>
               <div className={fieldClass}>
-                <label htmlFor={`${baseId}-scope`}>目标范围</label>
+                <label htmlFor={`${baseId}-scope`}>{t('mt.create.targetScope')}</label>
                 <Select
                   value={createState.target.scopeKey}
                   disabled={isSwitching}
@@ -156,16 +170,20 @@ export function HomeCreate({
                     onSelectTarget(createState.target.project.id, nextScope);
                   }}
                 >
-                  <SelectTrigger id={`${baseId}-scope`} aria-label="目标范围" className="h-9 w-full bg-card">
+                  <SelectTrigger
+                    id={`${baseId}-scope`}
+                    aria-label={t('mt.create.targetScope')}
+                    className="h-9 w-full bg-card"
+                  >
                     <span className="truncate">
                       {createState.target.scopeKey === 'backlog'
-                        ? '待办池'
+                        ? t('mt.backlog')
                         : (createState.target.activeIterations.find((iter) => iter.id === createState.target.scopeKey)
-                            ?.name ?? '待办池')}
+                            ?.name ?? t('mt.backlog'))}
                     </span>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="backlog">待办池</SelectItem>
+                    <SelectItem value="backlog">{t('mt.backlog')}</SelectItem>
                     {createState.target.activeIterations.map((iter) => (
                       <SelectItem key={iter.id} value={iter.id}>
                         {iter.name}

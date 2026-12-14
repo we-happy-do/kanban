@@ -8,9 +8,11 @@ import { startTransition, useCallback, useEffect, useId, useMemo, useRef, useSta
 import type { ItemDetailDynamicPayload, ItemDetailSharedContext } from '@/actions/item-detail';
 import type { ItemDetailPayload } from '@/actions/project';
 import type { ErrorCode, Id } from '@/shared/contracts';
+import type { MessageKey } from '@/shared/i18n';
 import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import type { WorkItem } from '@/shared/work-item-types';
-import { typeLabels } from '@/ui/table/config';
+import { useLocale } from '@/ui/i18n/locale-context';
+import { getTypeLabelsT } from '@/ui/table/config';
 import { DRAWER_QUERY_OPTIONS, drawerQueryParsers } from '@/ui/workspace/query-parsers';
 import { useDetailNavigation } from './detail-navigation';
 import {
@@ -236,10 +238,10 @@ type PanelProps = Omit<Props, 'projectId'> & {
   onClose: () => void;
 };
 
-function resolveDrawerErrorMessage(code?: ErrorCode): string {
-  if (code === 'not_found') return '工作项不存在或已被删除。';
-  if (code === 'forbidden') return '您没有权限查看此工作项。';
-  return '加载工作项详情失败，请稍后重试。';
+function resolveDrawerErrorMessage(code?: ErrorCode): MessageKey {
+  if (code === 'not_found') return 'dtl.drawer.notFound';
+  if (code === 'forbidden') return 'dtl.drawer.forbidden';
+  return 'dtl.drawer.loadFailed';
 }
 
 function ItemDetailDrawerPanel({
@@ -255,13 +257,15 @@ function ItemDetailDrawerPanel({
   archiveAction,
   onClose,
 }: PanelProps) {
+  const { t } = useLocale();
+  const typeLabels = getTypeLabelsT(t);
   const headingId = useId();
   const refreshSeqRef = useRef(0);
   const [retrySeq, setRetrySeq] = useState(0);
   const [fetched, setFetched] = useState<{
     itemId: Id;
     detail: ItemDetailPayload | null;
-    error: string | null;
+    error: MessageKey | null;
   } | null>(() => {
     if (itemId === initialItemId || initialDetail?.item.id === itemId) return null;
     const cached = getCachedItemDetail(projectId, itemId);
@@ -299,7 +303,7 @@ function ItemDetailDrawerPanel({
       })
       .catch(() => {
         if (cancelled || seq !== refreshSeqRef.current) return;
-        setFetched({ itemId, detail: null, error: '加载工作项详情失败，请检查网络后重试。' });
+        setFetched({ itemId, detail: null, error: 'dtl.drawer.networkFailed' });
       });
     return () => {
       cancelled = true;
@@ -334,21 +338,21 @@ function ItemDetailDrawerPanel({
         onClose={onClose}
         headerLeft={
           <span id={headingId} className="item-subbar-key">
-            加载失败
+            {t('dtl.drawer.loadFailedTitle')}
           </span>
         }
       >
         <div className="item-drawer-body items-center justify-center p-6">
           <div className="flex max-w-sm flex-col items-center gap-3 text-center">
             <p role="alert" className="ws-alert m-0 w-full">
-              {loadError ?? resolveDrawerErrorMessage()}
+              {t(loadError ?? resolveDrawerErrorMessage())}
             </p>
             <div className="flex items-center gap-2">
               <button type="button" className="ws-btn ws-btn-primary" onClick={handleRetry}>
-                重试
+                {t('dtl.retry')}
               </button>
               <button type="button" className="ws-btn" onClick={onClose}>
-                关闭
+                {t('dtl.close')}
               </button>
             </div>
           </div>
@@ -368,7 +372,7 @@ function ItemDetailDrawerPanel({
         headerLeft={
           <>
             <span id={headingId} className="sr-only">
-              正在加载工作项详情
+              {t('dtl.drawer.loading')}
             </span>
             <span className="inline-block h-5 w-20 animate-pulse rounded bg-muted" aria-hidden="true" />
             <span className="inline-block h-5 w-12 animate-pulse rounded bg-muted" aria-hidden="true" />
@@ -415,7 +419,7 @@ function ItemDetailDrawerPanel({
       }
       headerActions={
         <Link href={`/projects/${projectId}/items/${displayItem.id}`} className="item-drawer-open-link">
-          独立页打开
+          {t('dtl.drawer.openPage')}
           <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
         </Link>
       }

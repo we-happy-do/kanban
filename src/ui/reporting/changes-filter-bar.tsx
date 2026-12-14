@@ -6,7 +6,8 @@ import { useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 
 import type { TypeFilter } from '@/shared/contracts';
 import { categories, type ChangeCategory } from '@/shared/reporting-types';
 import { DateRangePicker, type DateRangePreset } from '@/ui/date/date-range-picker';
-import { categoryLabels, typeLabels } from './labels';
+import { useLocale } from '@/ui/i18n/locale-context';
+import { getCategoryLabels, getTypeLabels } from './labels';
 import {
   detectRangePreset,
   isoToLocalDate,
@@ -47,6 +48,9 @@ export function ChangesFilterBar({
   iteration?: IterationBounds;
 }) {
   const router = useRouter();
+  const { t } = useLocale();
+  const typeLabels = useMemo(() => getTypeLabels(t), [t]);
+  const categoryLabels = useMemo(() => getCategoryLabels(t), [t]);
   const mounted = useSyncExternalStore(subscribe, isClient, isServer);
   const startDateRef = useRef<HTMLInputElement>(null);
 
@@ -60,7 +64,7 @@ export function ChangesFilterBar({
         startDate: isoToLocalDate(from, 0, false) ?? '',
         endDate: isoToLocalDate(to, 0, true) ?? '',
         activePreset: 'custom' as RangePreset,
-        timeZone: '本地',
+        timeZone: t('ins.rep.cfb.local'),
       };
     }
     const now = new Date();
@@ -70,9 +74,9 @@ export function ChangesFilterBar({
       startDate: isoToLocalDate(from, offset, false) ?? fallback.startDate,
       endDate: isoToLocalDate(to, offset, true) ?? fallback.endDate,
       activePreset: detectRangePreset(from, to, now, offset, iteration),
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || '本地',
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || t('ins.rep.cfb.local'),
     };
-  }, [mounted, from, to, iteration]);
+  }, [mounted, from, to, iteration, t]);
 
   const current =
     draft && draft.key === propKey
@@ -92,17 +96,17 @@ export function ChangesFilterBar({
   }
 
   function validateDateRange(startDate: string, endDate: string): string | null {
-    if (!startDate || !endDate) return '请选择完整的开始日期和结束日期。';
-    if (startDate > endDate) return '开始日期不能晚于结束日期。';
+    if (!startDate || !endDate) return t('ins.rep.cfb.pickBoth');
+    if (startDate > endDate) return t('ins.rep.cfb.startAfterEnd');
     return null;
   }
 
   const presets: { key: RangePreset; label: string }[] = [
-    { key: 'today', label: '今天' },
-    { key: '7d', label: '近 7 天' },
-    { key: 'week', label: '本周' },
-    ...(iteration ? [{ key: 'iteration' as const, label: '当前迭代' }] : []),
-    { key: 'custom', label: '自定义' },
+    { key: 'today', label: t('ins.rep.cfb.today') },
+    { key: '7d', label: t('ins.rep.cfb.7d') },
+    { key: 'week', label: t('ins.rep.cfb.week') },
+    ...(iteration ? [{ key: 'iteration' as const, label: t('ins.rep.cfb.iteration') }] : []),
+    { key: 'custom', label: t('ins.rep.cfb.custom') },
   ];
 
   const popoverPresets = useMemo<DateRangePreset[]>(() => {
@@ -112,16 +116,16 @@ export function ChangesFilterBar({
       ? ['today', '7d', 'week', 'iteration']
       : ['today', '7d', 'week'];
     const labels: Record<Exclude<RangePreset, 'custom'>, string> = {
-      today: '今天',
-      '7d': '近 7 天',
-      week: '本周',
-      iteration: '当前迭代',
+      today: t('ins.rep.cfb.today'),
+      '7d': t('ins.rep.cfb.7d'),
+      week: t('ins.rep.cfb.week'),
+      iteration: t('ins.rep.cfb.iteration'),
     };
     return keys.map((key) => ({
       label: labels[key],
       ...presetToLocalDates(key, now, iteration),
     }));
-  }, [mounted, iteration]);
+  }, [mounted, iteration, t]);
 
   function navigateWithRange(nextFrom: string, nextTo: string) {
     const search = new URLSearchParams({
@@ -164,10 +168,10 @@ export function ChangesFilterBar({
   }
 
   return (
-    <div role="region" aria-label="报表筛选">
+    <div role="region" aria-label={t('ins.rep.cfb.regionAria')}>
       <section className="app-card report-filter-bar">
         <div className="report-preset-row">
-          <div className="report-segment" role="group" aria-label="快捷时间范围">
+          <div className="report-segment" role="group" aria-label={t('ins.rep.cfb.quickAria')}>
             {presets.map((preset) => {
               const isActive = current.activePreset === preset.key;
               return (
@@ -186,7 +190,7 @@ export function ChangesFilterBar({
           </div>
           <span className="report-tz-badge gap-1.5">
             <Globe size={14} strokeWidth={1.75} aria-hidden="true" />
-            本地时区 {base.timeZone}
+            {t('ins.rep.cfb.tz', { tz: base.timeZone })}
           </span>
         </div>
 
@@ -212,7 +216,7 @@ export function ChangesFilterBar({
           />
           <div className="app-field">
             <label htmlFor="changes-type" className="app-label">
-              工作项类型
+              {t('ins.rep.cfb.itemType')}
             </label>
             <select
               id="changes-type"
@@ -230,7 +234,7 @@ export function ChangesFilterBar({
           </div>
           <div className="app-field">
             <label htmlFor="changes-category" className="app-label">
-              变更类别
+              {t('ins.rep.cfb.category')}
             </label>
             <select
               id="changes-category"
@@ -239,7 +243,7 @@ export function ChangesFilterBar({
               onChange={(event) => patchDraft({ category: event.target.value })}
               className="app-select"
             >
-              <option value="">全部原始事件</option>
+              <option value="">{t('ins.rep.cfb.allEvents')}</option>
               {categories.map((key) => (
                 <option key={key} value={key}>
                   {categoryLabels[key]}
@@ -250,7 +254,7 @@ export function ChangesFilterBar({
           <div className="report-filter-submit">
             <button type="submit" className="ws-btn ws-btn-primary h-9">
               <Search size={14} strokeWidth={1.75} aria-hidden="true" />
-              查询变更
+              {t('ins.rep.cfb.submit')}
             </button>
           </div>
         </form>

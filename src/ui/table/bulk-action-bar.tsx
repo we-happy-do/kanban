@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 import type { BulkUpdateOperation } from '@/server/work-items/bulk-commands';
 import type { ProjectMember } from '@/server/projects/access';
 import type { CustomFieldDef, Status } from '@/shared/work-item-types';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { MemberCombobox } from '@/ui/workspace/member-combobox';
 import { PrioritySelect } from '@/ui/workspace/priority-select';
 import { StatusSelect } from '@/ui/workspace/status-select';
@@ -37,6 +38,7 @@ export function BulkActionBar({
   onOpenBulkMove,
   onClearSelection,
 }: Props) {
+  const { t } = useLocale();
   if (pickedCount <= 0) return null;
   // Inline (toolbar) variant matches the 36px toolbar controls; floating variant stays compact.
   const control = slot ? 'h-9 px-2.5 text-[13px]' : undefined;
@@ -45,7 +47,7 @@ export function BulkActionBar({
   const bar = (
     <div
       role="region"
-      aria-label="批量操作"
+      aria-label={t('tbl.bulk.region')}
       className={cn(
         'flex min-w-0 max-w-full items-center',
         slot
@@ -66,14 +68,14 @@ export function BulkActionBar({
               'inline-flex h-7 items-center rounded-full bg-[var(--ws-primary)] px-2.5 text-xs font-semibold text-primary-foreground',
           )}
         >
-          已选 {pickedCount} 项
+          {t('tbl.bulk.selected', { n: pickedCount })}
         </span>
         <StatusSelect
           compact
           statuses={statuses.filter((s) => s.enabled)}
           value=""
-          ariaLabel="批量改状态"
-          placeholder="批量改状态"
+          ariaLabel={t('tbl.bulk.quickStatus')}
+          placeholder={t('tbl.bulk.quickStatus')}
           disabled={pending}
           className={cn('w-auto min-w-[6.25rem]', control)}
           onValueChange={(statusId) => {
@@ -85,8 +87,8 @@ export function BulkActionBar({
           compact
           members={activeMembers}
           value={null}
-          ariaLabel="批量改负责人"
-          placeholder="批量改负责人"
+          ariaLabel={t('tbl.bulk.quickAssignee')}
+          placeholder={t('tbl.bulk.quickAssignee')}
           includeUnassigned={includeUnassigned}
           disabled={pending}
           className={cn('w-auto min-w-[6.75rem]', control)}
@@ -95,8 +97,8 @@ export function BulkActionBar({
         <PrioritySelect
           compact
           value=""
-          ariaLabel="批量改优先级"
-          placeholder="批量改优先级"
+          ariaLabel={t('tbl.bulk.quickPriority')}
+          placeholder={t('tbl.bulk.quickPriority')}
           disabled={pending}
           className={cn('w-auto min-w-[6.25rem]', control)}
           onValueChange={(priority) => onQuickUpdate({ kind: 'priority', priority })}
@@ -109,10 +111,10 @@ export function BulkActionBar({
           triggerClassName={button}
         />
         <button type="button" className={button} disabled={pending} onClick={onOpenBulkEdit}>
-          批量编辑…
+          {t('tbl.bulk.edit')}
         </button>
         <button type="button" className={button} disabled={pending} onClick={onOpenBulkMove}>
-          迁移…
+          {t('tbl.bulk.move')}
         </button>
         <button
           type="button"
@@ -120,7 +122,7 @@ export function BulkActionBar({
           disabled={pending}
           onClick={() => onQuickUpdate({ kind: 'archive' })}
         >
-          批量归档
+          {t('tbl.bulk.archive')}
         </button>
       </div>
       <button
@@ -129,7 +131,7 @@ export function BulkActionBar({
         disabled={pending}
         onClick={onClearSelection}
       >
-        取消选择
+        {t('tbl.bulk.clearSelection')}
       </button>
     </div>
   );

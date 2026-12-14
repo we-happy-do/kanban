@@ -1,5 +1,7 @@
 'use client';
 
+import { useLocale } from '@/ui/i18n/locale-context';
+
 /** `description` stacks description, checklist and attachments; `hierarchy` holds subtasks/links; `activity` holds comments and history. */
 export type DetailTabKey = 'description' | 'hierarchy' | 'activity';
 
@@ -17,16 +19,21 @@ export function ItemDetailTabBar({
   onSelect: (tab: DetailTabKey) => void;
   counts: DetailTabCounts;
 }) {
+  const { t } = useLocale();
   const tabs: Array<{ key: DetailTabKey; label: string; badge?: string | null }> = [
-    { key: 'description', label: '详情描述' },
-    { key: 'hierarchy', label: '子任务与关联', badge: counts.hierarchyLabel },
-    { key: 'activity', label: '评论与动态', badge: counts.activityCount > 0 ? String(counts.activityCount) : null },
+    { key: 'description', label: t('dtl.tabs.description') },
+    { key: 'hierarchy', label: t('dtl.tabs.hierarchy'), badge: counts.hierarchyLabel },
+    {
+      key: 'activity',
+      label: t('dtl.tabs.activity'),
+      badge: counts.activityCount > 0 ? String(counts.activityCount) : null,
+    },
   ];
 
   return (
     <div
       role="tablist"
-      aria-label="工作项详情页签"
+      aria-label={t('dtl.tabs.ariaLabel')}
       className="flex shrink-0 items-center gap-4 overflow-x-auto border-b border-border px-4"
     >
       {tabs.map((tab) => {

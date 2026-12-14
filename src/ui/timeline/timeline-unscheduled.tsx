@@ -5,7 +5,9 @@ import { useState } from 'react';
 import type { Id } from '@/shared/contracts';
 import { computeQuickScheduleDates, type TimelineItem } from '@/shared/timeline-model';
 import type { Iteration } from '@/shared/work-item-types';
-import { typeLabels } from '@/ui/table/config';
+import { getTypeLabelsT } from '@/ui/table/config';
+import { statusLabel } from '@/shared/i18n/status';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { BlockedBadge } from '@/ui/workspace/blocked-badge';
 import { resolveStatusColor } from '@/ui/workspace/status-colors';
 
@@ -35,11 +37,12 @@ export function TimelineUnscheduled({
   onOpenItem,
   onQuickSchedule,
 }: Props) {
+  const { t } = useLocale();
   const [expandedOverride, setExpandedOverride] = useState<boolean | null>(null);
   const expanded = expandedOverride ?? (scheduledCount === 0 && items.length > 0);
 
   return (
-    <section aria-label="未排期工作项" className="mt-3 overflow-hidden border-y border-border bg-card">
+    <section aria-label={t('ins.tl.unscheduledTitle')} className="mt-3 overflow-hidden border-y border-border bg-card">
       <button
         type="button"
         aria-expanded={expanded}
@@ -52,24 +55,24 @@ export function TimelineUnscheduled({
           ) : (
             <ChevronRight size={15} strokeWidth={1.75} aria-hidden="true" />
           )}
-          <span>未排期工作项（{items.length}）</span>
+          <span>{t('ins.tl.unscheduledHeading', { count: items.length })}</span>
         </span>
         {scheduledCount === 0 && items.length > 0 && !readOnly && (
-          <span className="hidden text-xs text-muted-foreground sm:inline">点击「一键排期」快速落点至时间轴</span>
+          <span className="hidden text-xs text-muted-foreground sm:inline">{t('ins.tl.unscheduledHint')}</span>
         )}
       </button>
 
       {expanded && (
         <div className="border-t border-border">
           {items.length === 0 ? (
-            <p className="m-0 px-4 py-3 text-[13px] text-muted-foreground">当前范围所有工作项均已排期。</p>
+            <p className="m-0 px-4 py-3 text-[13px] text-muted-foreground">{t('ins.tl.allScheduled')}</p>
           ) : (
             <ul className="m-0 divide-y divide-border p-0">
               {items.map((item) => {
                 const statusColor = resolveStatusColor(item.statusColor, item.statusCategory);
                 const assigneeText = item.assigneeId
-                  ? `${item.assigneeName ?? '未知成员'}${item.assigneeActive === false ? '（已退出）' : ''}`
-                  : '未分配';
+                  ? `${item.assigneeName ?? t('ins.tl.unknownMember')}${item.assigneeActive === false ? t('ins.tl.inactiveSuffix') : ''}`
+                  : t('ins.tl.unassigned');
                 const quickDates = computeQuickScheduleDates(item.estimateDays, iteration, todayIso);
                 const isPending = pendingItemIds.has(item.id);
 
@@ -82,7 +85,7 @@ export function TimelineUnscheduled({
                       <span
                         className="ws-status-dot shrink-0"
                         data-status-color={statusColor}
-                        title={item.statusName}
+                        title={statusLabel(item.statusName, t)}
                         aria-hidden="true"
                       />
                       <span className="shrink-0 text-xs font-medium text-muted-foreground tabular-nums">
@@ -97,11 +100,13 @@ export function TimelineUnscheduled({
                       </button>
                       {item.blockedByCount > 0 && <BlockedBadge count={item.blockedByCount} compact />}
                       <span className="rounded border border-border bg-[var(--ws-surface-subtle)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--ws-text-secondary)]">
-                        {typeLabels[item.type]}
+                        {getTypeLabelsT(t)[item.type]}
                       </span>
                       <span className="text-xs text-[var(--ws-text-secondary)]">{assigneeText}</span>
                       <span className="text-xs text-muted-foreground tabular-nums">
-                        {item.estimateDays !== null ? `${item.estimateDays} 天` : '未估人天'}
+                        {item.estimateDays !== null
+                          ? t('ins.tl.days', { n: item.estimateDays })
+                          : t('ins.tl.noEstimate')}
                       </span>
                     </div>
 
@@ -110,14 +115,14 @@ export function TimelineUnscheduled({
                       disabled={readOnly || isPending}
                       title={
                         readOnly
-                          ? '项目已归档，只读模式不可排期'
-                          : `一键排期为 ${quickDates.startDate} ~ ${quickDates.dueDate}`
+                          ? t('ins.tl.archivedNoSchedule')
+                          : t('ins.tl.quickScheduleTitle', { start: quickDates.startDate, due: quickDates.dueDate })
                       }
                       onClick={() => onQuickSchedule(item)}
                       className="ws-btn h-7 shrink-0 px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <CalendarPlus size={13} strokeWidth={1.75} aria-hidden="true" />
-                      <span>{isPending ? '排期中...' : '一键排期'}</span>
+                      <span>{isPending ? t('ins.tl.scheduling') : t('ins.tl.quickSchedule')}</span>
                     </button>
                   </li>
                 );

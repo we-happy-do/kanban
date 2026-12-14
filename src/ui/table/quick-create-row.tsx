@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState, type FormEvent } from 'react';
+import { useLocale } from '../i18n/locale-context';
 
 export type QuickCreateRowProps = {
   groupLabel?: string;
@@ -12,7 +13,8 @@ export type QuickCreateRowProps = {
 
 /** Inline quick-create input row displayed at the bottom of table groups or lists. */
 export function QuickCreateRow({ groupLabel, parentLabel, disabled, onSubmit }: QuickCreateRowProps) {
-  const subject = parentLabel ? `在 ${parentLabel} 下快速新建子任务` : '快速新建工作项';
+  const { t } = useLocale();
+  const subject = parentLabel ? t('tbl.row.quickCreateSubtask', { parent: parentLabel }) : t('tbl.row.quickCreate');
   const [title, setTitle] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -27,8 +29,8 @@ export function QuickCreateRow({ groupLabel, parentLabel, disabled, onSubmit }: 
         ref={inputRef}
         type="text"
         className="work-quick-create-input"
-        aria-label={groupLabel ? `${subject}（${groupLabel}）` : subject}
-        placeholder={`+ ${subject}，回车保存...`}
+        aria-label={groupLabel ? t('tbl.row.quickCreateInGroup', { subject, group: groupLabel }) : subject}
+        placeholder={t('tbl.row.quickCreatePlaceholder', { subject })}
         maxLength={240}
         value={title}
         disabled={disabled}
@@ -43,7 +45,7 @@ export function QuickCreateRow({ groupLabel, parentLabel, disabled, onSubmit }: 
       />
       {title.trim().length > 0 && (
         <button type="submit" className="ws-btn ws-btn-primary ws-btn-xs" disabled={disabled}>
-          创建
+          {t('tbl.row.create')}
         </button>
       )}
     </form>

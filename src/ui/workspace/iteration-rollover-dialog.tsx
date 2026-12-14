@@ -9,7 +9,9 @@ import type { Id } from '@/shared/contracts';
 import type { RolloverPreview, RolloverTarget } from '@/server/work-items/rollover';
 import { DatePicker } from '@/ui/date/date-picker';
 import { stepIsoDate } from '@/ui/date/date-utils';
-import { typeLabels } from '@/ui/table/config';
+import { statusLabel } from '@/shared/i18n/status';
+import { useLocale } from '@/ui/i18n/locale-context';
+import { getTypeLabelsT } from '@/ui/table/config';
 import { formatIterationRange } from '@/shared/workspace-model';
 
 type TargetMode = 'iteration' | 'backlog' | 'new_iteration';
@@ -31,6 +33,7 @@ export function IterationRolloverButton({
   navigateOnSuccess = false,
   className = 'ws-btn',
 }: Props) {
+  const { t } = useLocale();
   const router = useRouter();
   const baseId = useId();
   const [open, setOpen] = useState(false);
@@ -81,7 +84,7 @@ export function IterationRolloverButton({
     } catch {
       if (seq !== fetchSeqRef.current) return;
       setPreview(null);
-      setError('加载迭代结转预览失败，请稍后重试。');
+      setError(t('shl.wk.rlLoadFailed'));
     } finally {
       if (seq === fetchSeqRef.current) setLoading(false);
     }
@@ -137,7 +140,7 @@ export function IterationRolloverButton({
     const effectiveArchive = zeroCandidates ? true : archiveSource;
 
     if (selected.length === 0 && !effectiveArchive) {
-      setError('请至少选择一个待结转工作项，或勾选归档当前迭代。');
+      setError(t('shl.wk.rlSelectAtLeastOne'));
       return;
     }
 
@@ -145,22 +148,22 @@ export function IterationRolloverButton({
     if (selected.length > 0) {
       if (targetMode === 'iteration') {
         if (!targetIterationId) {
-          setError('请选择目标迭代。');
+          setError(t('shl.wk.rlSelectTarget'));
           return;
         }
         target = { kind: 'iteration', iterationId: targetIterationId };
       } else if (targetMode === 'new_iteration') {
         const trimmedName = newName.trim();
         if (!trimmedName) {
-          setError('请输入新建迭代的名称。');
+          setError(t('shl.wk.rlEnterName'));
           return;
         }
         if (!newStartsOn || !newEndsOn) {
-          setError('请填写新建迭代的开始与结束日期。');
+          setError(t('shl.wk.rlFillDates'));
           return;
         }
         if (newEndsOn < newStartsOn) {
-          setError('新建迭代的结束日期不能早于开始日期。');
+          setError(t('shl.wk.rlEndBeforeStart'));
           return;
         }
         target = { kind: 'new_iteration', name: trimmedName, startsOn: newStartsOn, endsOn: newEndsOn };
@@ -192,7 +195,7 @@ export function IterationRolloverButton({
           router.refresh();
         }
       } catch {
-        setError('结转失败，请刷新后重试。');
+        setError(t('shl.wk.rlFailed'));
       }
     });
   }
@@ -207,26 +210,26 @@ export function IterationRolloverButton({
     (preview!.candidates.length === 0 || selectedIds.size > 0 || archiveSource);
 
   const submitLabel = pending
-    ? '处理中...'
+    ? t('shl.wk.rlProcessing')
     : preview && (preview.candidates.length === 0 || selectedIds.size === 0)
-      ? '确认归档迭代'
-      : '确认结转';
+      ? t('shl.wk.rlConfirmArchive')
+      : t('shl.wk.rlConfirmRollover');
 
   return (
     <>
       <button type="button" className={className} onClick={openDialog}>
         <RefreshCw size={15} strokeWidth={1.75} aria-hidden="true" />
-        结束并结转
+        {t('shl.wk.rlButton')}
       </button>
       <Dialog open={open} preventClose={pending} onOpenChange={handleOpenChange}>
         <DialogContent className="ws-rollover-dialog w-[min(44rem,calc(100vw-1.5rem))]">
           <form onSubmit={handleSubmit} className="ws-rollover-form">
             <DialogHeader>
-              <DialogTitle>结束并结转「{preview?.iteration.name ?? iterationName}」</DialogTitle>
+              <DialogTitle>{t('shl.wk.rlTitle', { name: preview?.iteration.name ?? iterationName })}</DialogTitle>
               <button
                 type="button"
                 className="ws-btn ws-dialog-close"
-                aria-label="关闭"
+                aria-label={t('shl.wk.close')}
                 disabled={pending}
                 onClick={closeDialog}
               >
@@ -241,21 +244,21 @@ export function IterationRolloverButton({
                 </p>
               )}
 
-              {loading && <p className="ws-rollover-loading">正在加载迭代统计与待结转工作项...</p>}
+              {loading && <p className="ws-rollover-loading">{t('shl.wk.rlLoading')}</p>}
 
               {!loading && preview && (
                 <>
-                  <div className="ws-rollover-summary" aria-label="迭代完成统计">
+                  <div className="ws-rollover-summary" aria-label={t('shl.wk.rlSummaryAria')}>
                     <div className="ws-rollover-stat">
-                      <span className="ws-rollover-stat-label">已完成</span>
+                      <span className="ws-rollover-stat-label">{t('shl.wk.rlStatDone')}</span>
                       <strong className="ws-rollover-stat-value">{preview.completedCount}</strong>
                     </div>
                     <div className="ws-rollover-stat">
-                      <span className="ws-rollover-stat-label">待结转</span>
+                      <span className="ws-rollover-stat-label">{t('shl.wk.rlStatPending')}</span>
                       <strong className="ws-rollover-stat-value">{preview.incompleteCount}</strong>
                     </div>
                     <div className="ws-rollover-stat">
-                      <span className="ws-rollover-stat-label">完成率</span>
+                      <span className="ws-rollover-stat-label">{t('shl.wk.rlStatRate')}</span>
                       <strong className="ws-rollover-stat-value">
                         {preview.completionRate === null ? '—' : `${Math.round(preview.completionRate * 100)}%`}
                       </strong>
@@ -264,19 +267,21 @@ export function IterationRolloverButton({
 
                   {preview.candidates.length === 0 ? (
                     <div className="ws-rollover-empty">
-                      <p className="ws-rollover-empty-title">当前迭代没有未完成的工作项</p>
+                      <p className="ws-rollover-empty-title">{t('shl.wk.rlNoOpen')}</p>
                       <p className="ws-rollover-empty-desc">
-                        所有活跃工作项均已完成（或迭代为空），无需迁移工作项，确认后将直接归档「{preview.iteration.name}
-                        」。
+                        {t('shl.wk.rlNoOpenDesc', { name: preview.iteration.name })}
                       </p>
                     </div>
                   ) : (
                     <>
                       <div className="ws-rollover-section">
                         <div className="ws-rollover-section-head">
-                          <span className="ws-rollover-section-title">选择要结转的未完成工作项</span>
+                          <span className="ws-rollover-section-title">{t('shl.wk.rlPickItems')}</span>
                           <span className="ws-rollover-section-meta">
-                            已选 {selectedIds.size} / {preview.candidates.length} 项
+                            {t('shl.wk.rlSelectedCount', {
+                              selected: selectedIds.size,
+                              total: preview.candidates.length,
+                            })}
                           </span>
                         </div>
                         <div className="ws-rollover-table-wrap" tabIndex={0}>
@@ -286,17 +291,17 @@ export function IterationRolloverButton({
                                 <th className="ws-rollover-col-check">
                                   <input
                                     type="checkbox"
-                                    aria-label="全选待结转工作项"
+                                    aria-label={t('shl.wk.rlSelectAll')}
                                     checked={allChecked}
                                     disabled={pending}
                                     onChange={(e) => toggleAll(e.currentTarget.checked)}
                                   />
                                 </th>
-                                <th>工作项</th>
-                                <th>类型</th>
-                                <th>状态</th>
-                                <th>负责人</th>
-                                <th>截止日期</th>
+                                <th>{t('shl.wk.rlColItem')}</th>
+                                <th>{t('shl.wk.rlColType')}</th>
+                                <th>{t('shl.wk.rlColStatus')}</th>
+                                <th>{t('shl.wk.rlColAssignee')}</th>
+                                <th>{t('shl.wk.rlColDue')}</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -308,7 +313,7 @@ export function IterationRolloverButton({
                                     <td className="ws-rollover-col-check">
                                       <input
                                         type="checkbox"
-                                        aria-label={`选择 ${itemCode} ${item.title}`}
+                                        aria-label={t('shl.wk.rlSelectItem', { code: itemCode, title: item.title })}
                                         checked={checked}
                                         disabled={pending}
                                         onChange={(e) => toggleItem(item.id, e.currentTarget.checked)}
@@ -318,7 +323,7 @@ export function IterationRolloverButton({
                                       <span className="ws-rollover-item-code">{itemCode}</span>
                                       <span className="ws-rollover-item-title">{item.title}</span>
                                     </td>
-                                    <td>{typeLabels[item.type]}</td>
+                                    <td>{getTypeLabelsT(t)[item.type]}</td>
                                     <td>
                                       <span className="ws-status-pill" data-status-color={item.statusColor ?? 'slate'}>
                                         <span
@@ -326,10 +331,10 @@ export function IterationRolloverButton({
                                           data-status-color={item.statusColor ?? 'slate'}
                                           aria-hidden="true"
                                         />
-                                        {item.statusName}
+                                        {statusLabel(item.statusName, t)}
                                       </span>
                                     </td>
-                                    <td>{item.assigneeName ?? '未分配'}</td>
+                                    <td>{item.assigneeName ?? t('shl.wk.unassigned')}</td>
                                     <td className="ws-rollover-col-date">{item.dueDate ?? '—'}</td>
                                   </tr>
                                 );
@@ -341,7 +346,7 @@ export function IterationRolloverButton({
 
                       {selectedIds.size > 0 && (
                         <fieldset className="ws-rollover-targets" disabled={pending}>
-                          <legend className="ws-rollover-section-title">结转目标</legend>
+                          <legend className="ws-rollover-section-title">{t('shl.wk.rlTargetLegend')}</legend>
 
                           <label className="ws-rollover-radio-row">
                             <input
@@ -352,19 +357,19 @@ export function IterationRolloverButton({
                               disabled={preview.targetIterations.length === 0}
                               onChange={() => setTargetMode('iteration')}
                             />
-                            <span>已有未归档迭代</span>
+                            <span>{t('shl.wk.rlExisting')}</span>
                           </label>
                           {targetMode === 'iteration' && preview.targetIterations.length > 0 && (
                             <div className="ws-rollover-subpanel">
                               <select
                                 className="ws-rollover-control"
-                                aria-label="选择目标迭代"
+                                aria-label={t('shl.wk.rlSelectTargetAria')}
                                 value={targetIterationId}
                                 onChange={(e) => setTargetIterationId(e.currentTarget.value)}
                               >
                                 {preview.targetIterations.map((iter) => (
                                   <option key={iter.id} value={iter.id}>
-                                    {iter.name}（{formatIterationRange(iter)}）
+                                    {t('app.qualifiedName', { name: iter.name, detail: formatIterationRange(iter) })}
                                   </option>
                                 ))}
                               </select>
@@ -379,7 +384,7 @@ export function IterationRolloverButton({
                               checked={targetMode === 'backlog'}
                               onChange={() => setTargetMode('backlog')}
                             />
-                            <span>退回待办池</span>
+                            <span>{t('shl.wk.rlBacklog')}</span>
                           </label>
 
                           <label className="ws-rollover-radio-row">
@@ -387,46 +392,46 @@ export function IterationRolloverButton({
                               type="radio"
                               name="rolloverTargetMode"
                               value="new_iteration"
-                              aria-label="+ 快速新建下一迭代"
+                              aria-label={t('shl.wk.rlNewIterAria')}
                               checked={targetMode === 'new_iteration'}
                               onChange={() => setTargetMode('new_iteration')}
                             />
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                               <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
-                              快速新建下一迭代
+                              {t('shl.wk.rlNewIter')}
                             </span>
                           </label>
                           {targetMode === 'new_iteration' && (
                             <div className="ws-rollover-subpanel ws-rollover-new-grid">
                               <label className="ws-rollover-field ws-rollover-field-wide">
-                                <span>迭代名称</span>
+                                <span>{t('shl.wk.rlIterName')}</span>
                                 <input
                                   type="text"
                                   className="ws-rollover-control"
                                   value={newName}
                                   maxLength={120}
-                                  placeholder="例如：迭代 08"
+                                  placeholder={t('shl.wk.rlIterPlaceholder')}
                                   required
                                   onChange={(e) => setNewName(e.currentTarget.value)}
                                 />
                               </label>
                               <div className="ws-rollover-field">
-                                <label htmlFor={`${baseId}-starts-on`}>开始日期</label>
+                                <label htmlFor={`${baseId}-starts-on`}>{t('shl.wk.rlStartDate')}</label>
                                 <DatePicker
                                   id={`${baseId}-starts-on`}
                                   value={newStartsOn}
                                   onChange={setNewStartsOn}
-                                  ariaLabel="开始日期"
+                                  ariaLabel={t('shl.wk.rlStartDate')}
                                   disabled={pending}
                                 />
                               </div>
                               <div className="ws-rollover-field">
-                                <label htmlFor={`${baseId}-ends-on`}>结束日期</label>
+                                <label htmlFor={`${baseId}-ends-on`}>{t('shl.wk.rlEndDate')}</label>
                                 <DatePicker
                                   id={`${baseId}-ends-on`}
                                   value={newEndsOn}
                                   onChange={setNewEndsOn}
-                                  ariaLabel="结束日期"
+                                  ariaLabel={t('shl.wk.rlEndDate')}
                                   disabled={pending}
                                 />
                               </div>
@@ -442,7 +447,7 @@ export function IterationRolloverButton({
                           disabled={pending}
                           onChange={(e) => setArchiveSource(e.currentTarget.checked)}
                         />
-                        <span>结转完成后立即归档「{preview.iteration.name}」</span>
+                        <span>{t('shl.wk.rlArchiveAfter', { name: preview.iteration.name })}</span>
                       </label>
                     </>
                   )}
@@ -452,7 +457,7 @@ export function IterationRolloverButton({
 
             <DialogFooter>
               <button type="button" className="ws-btn" disabled={pending} onClick={closeDialog}>
-                取消
+                {t('shl.wk.cancel')}
               </button>
               {preview ? (
                 <button type="submit" className="ws-btn ws-btn-primary" disabled={!canSubmit}>
@@ -461,7 +466,7 @@ export function IterationRolloverButton({
               ) : (
                 !loading && (
                   <button type="button" className="ws-btn ws-btn-primary" onClick={() => void fetchPreview()}>
-                    重试加载
+                    {t('shl.wk.rlRetry')}
                   </button>
                 )
               )}
