@@ -129,6 +129,7 @@ export default defineConfig([
     'reports/',
     '.stryker-tmp/',
     'test-results/',
+    'private/',
   ]),
   {
     files: ['src/shared/**/*.{ts,tsx}'],

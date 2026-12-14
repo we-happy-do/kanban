@@ -102,7 +102,7 @@ git clone https://github.com/we-happy-do/kanban.git && cd kanban
 docker compose up -d --build
 ```
 
-See [Deployment, Bootstrap &amp; Backup Runbook](docs/deployment.md) for HTTPS setup and disaster-recovery drills. For public English demo hosting (with auto-fill credentials &amp; periodic reset), see `compose.demo.yaml` and [GCP Demo Runbook](docs/marketing/gcp-demo-runbook.md).
+See [Deployment, Bootstrap &amp; Backup Runbook](docs/deployment.md) for HTTPS setup and disaster-recovery drills. For public English demo hosting (with auto-fill credentials &amp; periodic reset), see `compose.demo.yaml`.
 
 ---
 
