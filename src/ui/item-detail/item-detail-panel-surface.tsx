@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
 import type { Id } from '@/shared/contracts';
+import { useLocale } from '@/ui/i18n/locale-context';
 
 export type ItemDetailPlacement = 'inline' | 'overlay';
 
@@ -73,13 +74,14 @@ export function DetailPanelSurface({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const { t } = useLocale();
   const content = (
     <>
       <header className="item-drawer-header">
         <div className="item-drawer-header-left">{headerLeft}</div>
         <div className="item-drawer-header-right">
           {headerActions}
-          <button type="button" className="ws-btn item-drawer-close" aria-label="关闭" onClick={onClose}>
+          <button type="button" className="ws-btn item-drawer-close" aria-label={t('dtl.close')} onClick={onClose}>
             <X size={15} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
@@ -91,7 +93,7 @@ export function DetailPanelSurface({
     return (
       <section
         role="region"
-        aria-label="工作项详情"
+        aria-label={t('dtl.surface.region')}
         aria-busy={busy || undefined}
         data-detail-inline-panel="true"
         className={cn(

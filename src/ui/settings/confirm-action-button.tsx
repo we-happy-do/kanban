@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useLocale } from '@/ui/i18n/locale-context';
 
 export type ConfirmDialogProps = {
   open: boolean;
@@ -29,13 +30,14 @@ export function ConfirmDialog({
   onOpenChange,
   title,
   description,
-  confirmLabel = '确认',
-  pendingLabel = '处理中...',
-  cancelLabel = '取消',
+  confirmLabel,
+  pendingLabel,
+  cancelLabel,
   confirmVariant = 'primary',
   pending = false,
   onConfirm,
 }: ConfirmDialogProps) {
+  const { t } = useLocale();
   const confirmClass = confirmVariant === 'danger' ? 'ws-btn app-btn-danger' : 'ws-btn ws-btn-primary';
 
   return (
@@ -57,7 +59,7 @@ export function ConfirmDialog({
               <button
                 type="button"
                 className="ws-btn px-2"
-                aria-label="关闭弹窗"
+                aria-label={t('set.dialog.close')}
                 disabled={pending}
                 onClick={() => onOpenChange(false)}
               >
@@ -69,10 +71,10 @@ export function ConfirmDialog({
             </div>
             <DialogFooter>
               <button type="button" className="ws-btn" disabled={pending} onClick={() => onOpenChange(false)}>
-                {cancelLabel}
+                {cancelLabel ?? t('set.common.cancel')}
               </button>
               <button type="button" className={confirmClass} disabled={pending} onClick={onConfirm}>
-                {pending ? pendingLabel : confirmLabel}
+                {pending ? (pendingLabel ?? t('set.common.processing')) : (confirmLabel ?? t('set.common.confirm'))}
               </button>
             </DialogFooter>
           </>
@@ -106,8 +108,8 @@ export function ConfirmActionButton({
   disabled = false,
   title,
   description,
-  confirmLabel = '确认',
-  pendingLabel = '处理中...',
+  confirmLabel,
+  pendingLabel,
   confirmVariant = 'primary',
   action,
   onConfirm,

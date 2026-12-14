@@ -4,6 +4,7 @@ import { AlertTriangle } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { cn } from '@/lib/utils';
 import type { Id } from '@/shared/contracts';
+import type { MessageKey } from '@/shared/i18n';
 import {
   computeDraggedDates,
   resolveBarRect,
@@ -11,6 +12,7 @@ import {
   type TimelineItemRow,
   type TimelineViewport,
 } from '@/shared/timeline-model';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { resolveStatusColor } from '@/ui/workspace/status-colors';
 
 type DragMode = 'move' | 'resize-start' | 'resize-end';
@@ -51,10 +53,12 @@ type DragTooltip = {
   dueDate: string | null;
 };
 
-function formatDragBadge(dates: DragTooltip): string {
+type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
+
+function formatDragBadge(dates: DragTooltip, t: Translate): string {
   if (dates.startDate && dates.dueDate) return `${dates.startDate.slice(5)} ~ ${dates.dueDate.slice(5)}`;
-  if (dates.startDate) return `开始 ${dates.startDate.slice(5)}`;
-  if (dates.dueDate) return `截止 ${dates.dueDate.slice(5)}`;
+  if (dates.startDate) return t('ins.tl.dragStart', { date: dates.startDate.slice(5) });
+  if (dates.dueDate) return t('ins.tl.dragDue', { date: dates.dueDate.slice(5) });
   return '';
 }
 
@@ -80,6 +84,7 @@ export function TimelineBar({
   onDragPreview,
   onCommitSchedule,
 }: Props) {
+  const { t } = useLocale();
   const { item, bar } = row;
   const rect = resolveBarRect(bar, viewport);
   const isEnvelope = bar.kind === 'envelope';
@@ -195,17 +200,18 @@ export function TimelineBar({
   }
 
   const codeLabel = `${projectCode}-${item.number}`;
-  const overdueSuffix = isOverdue ? ` · 已逾期 ${overdueDays} 天` : '';
-  const blockedSuffix = item.blockedByCount > 0 ? ` · 被 ${item.blockedByCount} 个前置项阻塞` : '';
+  const overdueSuffix = isOverdue ? t('ins.tl.overdueSuffix', { days: overdueDays }) : '';
+  const blockedSuffix = item.blockedByCount > 0 ? t('ins.tl.blockedSuffix', { count: item.blockedByCount }) : '';
   const rangeText = `${bar.startDate} ~ ${bar.endDate}`;
-  const singleDragHint = readOnly ? '' : '，拖动左右手柄可补齐区间';
+  const singleDragHint = readOnly ? '' : t('ins.tl.singleDragHint');
+  const titleParams = { code: codeLabel, title: item.title, overdue: overdueSuffix, blocked: blockedSuffix };
   const barTitle = isEnvelope
-    ? `${codeLabel} ${item.title}（父项未单独排期，按子任务日期自动包络：${rangeText}）`
+    ? t('ins.tl.barEnvelope', { ...titleParams, range: rangeText })
     : bar.kind === 'single_start'
-      ? `${codeLabel} ${item.title}（仅计划开始 ${bar.startDate}${singleDragHint}${overdueSuffix}${blockedSuffix}）`
+      ? t('ins.tl.barSingleStart', { ...titleParams, date: bar.startDate, hint: singleDragHint })
       : bar.kind === 'single_due'
-        ? `${codeLabel} ${item.title}（仅截止日期 ${bar.endDate}${singleDragHint}${overdueSuffix}${blockedSuffix}）`
-        : `${codeLabel} ${item.title}（${rangeText}${overdueSuffix}${blockedSuffix}）`;
+        ? t('ins.tl.barSingleDue', { ...titleParams, date: bar.endDate, hint: singleDragHint })
+        : t('ins.tl.barRange', { ...titleParams, range: rangeText });
 
   if (isEnvelope) {
     const top = rowTop + Math.round((rowHeight - 16) / 2);
@@ -275,7 +281,7 @@ export function TimelineBar({
         {showResizeHandles && (
           <button
             type="button"
-            aria-label="调整开始日期"
+            aria-label={t('ins.tl.resizeStart')}
             onPointerDown={(e) => startPointerDrag(e, 'resize-start')}
             className={cn(
               'absolute inset-y-0 left-0 z-10 cursor-ew-resize rounded-l-[inherit] bg-transparent opacity-0 transition-opacity hover:bg-[var(--ws-focus-tint)] focus-visible:opacity-100 group-hover/bar:opacity-100',
@@ -303,7 +309,7 @@ export function TimelineBar({
             )}
             {isOverdue && rect.width >= 52 && (
               <span className="shrink-0 text-[10px] font-semibold tabular-nums">
-                {rect.width >= 110 ? `逾期 ${overdueDays} 天` : '逾期'}
+                {rect.width >= 110 ? t('ins.tl.overdueLong', { days: overdueDays }) : t('ins.tl.overdueShort')}
               </span>
             )}
             <span className="truncate">
@@ -311,8 +317,8 @@ export function TimelineBar({
                 ? item.title
                 : isSingle
                   ? bar.kind === 'single_start'
-                    ? '始'
-                    : '止'
+                    ? t('ins.tl.singleStartShort')
+                    : t('ins.tl.singleDueShort')
                   : `#${item.number}`}
             </span>
           </span>
@@ -327,7 +333,7 @@ export function TimelineBar({
         {showResizeHandles && (
           <button
             type="button"
-            aria-label="调整截止日期"
+            aria-label={t('ins.tl.resizeEnd')}
             onPointerDown={(e) => startPointerDrag(e, 'resize-end')}
             className={cn(
               'absolute inset-y-0 right-0 z-10 cursor-ew-resize rounded-r-[inherit] bg-transparent opacity-0 transition-opacity hover:bg-[var(--ws-focus-tint)] focus-visible:opacity-100 group-hover/bar:opacity-100',
@@ -346,7 +352,7 @@ export function TimelineBar({
           }}
           className="pointer-events-none fixed z-50 rounded-sm bg-foreground px-2 py-1 text-xs font-medium whitespace-nowrap text-card shadow-[var(--ws-shadow-md)] tabular-nums"
         >
-          {formatDragBadge(dragTooltip)}
+          {formatDragBadge(dragTooltip, t)}
         </div>
       )}
     </>

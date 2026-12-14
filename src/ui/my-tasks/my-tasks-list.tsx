@@ -16,18 +16,21 @@ import type { MyTaskItem, MyTasksCategory, MyTasksResult } from '@/server/work-i
 import { dueBucket, type DueBucket } from '@/shared/my-task-dates';
 import { allowedStatusOptions } from '@/shared/workflow-helpers';
 import type { Status } from '@/shared/work-item-types';
-import { priorityLabels, typeLabels } from '@/ui/table/config';
+import type { MessageKey } from '@/shared/i18n';
+import { statusLabel } from '@/shared/i18n/status';
+import { useLocale } from '@/ui/i18n/locale-context';
+import { getPriorityLabelsT, getTypeLabelsT } from '@/ui/table/config';
 import { BlockedBadge } from '@/ui/workspace/blocked-badge';
 import { StatusSelect } from '@/ui/workspace/status-select';
 
 export type MyTasksDisplayOrder = 'agenda' | 'project' | 'dueDate';
 
-const AGENDA_BUCKETS: readonly { key: DueBucket; label: string; titleClass: string }[] = [
-  { key: 'overdue', label: '已逾期', titleClass: 'text-destructive' },
-  { key: 'today', label: '今天到期', titleClass: 'text-primary' },
-  { key: 'soon', label: '近期截止', titleClass: 'text-foreground' },
-  { key: 'later', label: '更晚', titleClass: 'text-foreground' },
-  { key: 'none', label: '未设截止日期', titleClass: 'text-muted-foreground' },
+const AGENDA_BUCKETS: readonly { key: DueBucket; labelKey: MessageKey; titleClass: string }[] = [
+  { key: 'overdue', labelKey: 'mt.bucket.overdue', titleClass: 'text-destructive' },
+  { key: 'today', labelKey: 'mt.bucket.today', titleClass: 'text-primary' },
+  { key: 'soon', labelKey: 'mt.bucket.soon', titleClass: 'text-foreground' },
+  { key: 'later', labelKey: 'mt.bucket.later', titleClass: 'text-foreground' },
+  { key: 'none', labelKey: 'mt.bucket.none', titleClass: 'text-muted-foreground' },
 ];
 
 type Props = {
@@ -60,6 +63,7 @@ export function MyTasksList({
   onResetFilters,
   onGuardedNavigate,
 }: Props) {
+  const { t } = useLocale();
   const projectGroups = useMemo(() => {
     const map = new Map<Id, { projectId: Id; projectCode: string; projectName: string; items: MyTaskItem[] }>();
     for (const item of result.items) {
@@ -106,7 +110,7 @@ export function MyTasksList({
       : [
           currentFromProject ?? {
             id: row.statusId,
-            name: row.statusName,
+            name: statusLabel(row.statusName, t),
             category: row.statusCategory,
             color: null,
             position: 0,
@@ -148,7 +152,7 @@ export function MyTasksList({
             {row.projectCode}-{row.number}
           </span>
           <span className="mt-row-type" data-item-type={row.type}>
-            {typeLabels[row.type]}
+            {getTypeLabelsT(t)[row.type]}
           </span>
           <button
             type="button"
@@ -162,17 +166,21 @@ export function MyTasksList({
         </div>
         <div className="mt-row-meta">
           <span className="mt-row-scope">
-            {row.scope.kind === 'backlog' ? '待办池' : (row.iterationName ?? '迭代')}
+            {row.scope.kind === 'backlog' ? t('mt.backlog') : (row.iterationName ?? t('mt.iteration'))}
           </span>
           <span className="mt-priority" data-priority={row.priority}>
-            {priorityLabels[row.priority]}
+            {getPriorityLabelsT(t)[row.priority]}
           </span>
-          {row.dueDate && <span className={dueClass}>{isOverdue ? `已逾期 ${row.dueDate}` : row.dueDate}</span>}
+          {row.dueDate && (
+            <span className={dueClass}>
+              {isOverdue ? t('mt.list.overdueDate', { date: row.dueDate }) : row.dueDate}
+            </span>
+          )}
           <StatusSelect
             compact
             statuses={options}
             value={row.statusId}
-            ariaLabel={`修改 ${row.projectCode}-${row.number} 状态`}
+            ariaLabel={t('mt.list.changeStatus', { ref: `${row.projectCode}-${row.number}` })}
             disabled={Boolean(pendingIds[row.id])}
             className="ml-auto max-w-[10rem]"
             onValueChange={(nextStatusId) => onStatusChange(row, nextStatusId)}
@@ -181,8 +189,8 @@ export function MyTasksList({
             <button
               type="button"
               className={quickCompleteBtnClass}
-              aria-label={`快捷完成 ${row.projectCode}-${row.number}`}
-              title={`标记为「${completedTargets[0].name}」`}
+              aria-label={t('mt.list.quickComplete', { ref: `${row.projectCode}-${row.number}` })}
+              title={t('mt.list.markAs', { name: statusLabel(completedTargets[0].name, t) })}
               disabled={Boolean(pendingIds[row.id])}
               onClick={() => onStatusChange(row, completedTargets[0].id)}
             >
@@ -194,18 +202,18 @@ export function MyTasksList({
               <DropdownMenuTrigger
                 type="button"
                 className={quickCompleteBtnClass}
-                aria-label={`快捷完成 ${row.projectCode}-${row.number}`}
-                title="选择完成状态"
+                aria-label={t('mt.list.quickComplete', { ref: `${row.projectCode}-${row.number}` })}
+                title={t('mt.list.pickCompleted')}
                 disabled={Boolean(pendingIds[row.id])}
               >
                 <Check size={14} strokeWidth={2} aria-hidden="true" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuGroup>
-                  <DropdownMenuLabel>选择完成状态</DropdownMenuLabel>
+                  <DropdownMenuLabel>{t('mt.list.pickCompleted')}</DropdownMenuLabel>
                   {completedTargets.map((target) => (
                     <DropdownMenuItem key={target.id} onClick={() => onStatusChange(row, target.id)}>
-                      {target.name}
+                      {statusLabel(target.name, t)}
                     </DropdownMenuItem>
                   ))}
                 </DropdownMenuGroup>
@@ -220,12 +228,10 @@ export function MyTasksList({
   if (result.items.length === 0) {
     return (
       <div className="app-card mt-empty">
-        <p className="mt-empty-text">
-          {hasActiveFilters ? '当前筛选条件下暂无归属你的工作项。' : '当前暂无归属你的未完成工作项。'}
-        </p>
+        <p className="mt-empty-text">{hasActiveFilters ? t('mt.list.emptyFiltered') : t('mt.list.empty')}</p>
         {hasActiveFilters ? (
           <button type="button" className="ws-btn" onClick={onResetFilters}>
-            重置筛选
+            {t('mt.list.resetFilters')}
           </button>
         ) : (
           <Link
@@ -234,7 +240,7 @@ export function MyTasksList({
             onClick={(event) => onGuardedNavigate(event, '/projects')}
             className="ws-btn"
           >
-            前往项目库
+            {t('mt.list.toProjects')}
           </Link>
         )}
       </div>
@@ -260,7 +266,7 @@ export function MyTasksList({
                     {group.projectName}
                   </Link>
                 </div>
-                <span className="app-card-meta">共 {group.items.length} 项</span>
+                <span className="app-card-meta">{t('mt.list.count', { count: group.items.length })}</span>
               </header>
               <ul className="mt-list">{group.items.map((row) => renderRow(row, false))}</ul>
             </section>
@@ -274,8 +280,8 @@ export function MyTasksList({
     return (
       <section className="app-card">
         <header className="app-card-header">
-          <h2 className="app-card-title">按截止日期排序</h2>
-          <span className="app-card-meta">共 {result.items.length} 项</span>
+          <h2 className="app-card-title">{t('mt.list.sortedByDue')}</h2>
+          <span className="app-card-meta">{t('mt.list.count', { count: result.items.length })}</span>
         </header>
         <ul className="mt-list">{result.items.map((row) => renderRow(row, true))}</ul>
       </section>
@@ -286,8 +292,8 @@ export function MyTasksList({
     return (
       <section className="app-card">
         <header className="app-card-header">
-          <h2 className="app-card-title">已完成</h2>
-          <span className="app-card-meta">共 {result.items.length} 项</span>
+          <h2 className="app-card-title">{t('mt.list.completed')}</h2>
+          <span className="app-card-meta">{t('mt.list.count', { count: result.items.length })}</span>
         </header>
         <ul className="mt-list">{result.items.map((row) => renderRow(row, true))}</ul>
       </section>
@@ -299,8 +305,8 @@ export function MyTasksList({
       {agendaGroups.map((bucket) => (
         <section key={bucket.key} className="app-card" data-agenda-bucket={bucket.key}>
           <header className="app-card-header">
-            <h2 className={`m-0 text-[15px] leading-snug font-semibold ${bucket.titleClass}`}>{bucket.label}</h2>
-            <span className="app-card-meta">共 {bucket.items.length} 项</span>
+            <h2 className={`m-0 text-[15px] leading-snug font-semibold ${bucket.titleClass}`}>{t(bucket.labelKey)}</h2>
+            <span className="app-card-meta">{t('mt.list.count', { count: bucket.items.length })}</span>
           </header>
           <ul className="mt-list">{bucket.items.map((row) => renderRow(row, true))}</ul>
         </section>

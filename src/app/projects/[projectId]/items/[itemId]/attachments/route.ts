@@ -3,6 +3,9 @@ import { createItemAttachment } from '@/server/work-items/attachments';
 import { ATTACHMENT_MAX_BYTES } from '@/shared/attachments';
 import { DomainError, type ErrorCode } from '@/shared/contracts';
 import { sessionCookie } from '@/actions/session';
+import { getRequestLocale } from '@/app/locale';
+import { translate, type Locale, type MessageKey } from '@/shared/i18n';
+import { englishError } from '@/shared/i18n/errors';
 
 const STATUS_BY_CODE: Record<ErrorCode, number> = {
   invalid: 400,
@@ -12,12 +15,12 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
   conflict: 409,
 };
 
-const FALLBACK_ERRORS: Record<ErrorCode, string> = {
-  invalid: '上传参数无效，请检查文件后重试。',
-  unauthenticated: '请先登录。',
-  forbidden: '无权执行此操作。',
-  not_found: '工作项不存在或不可见。',
-  conflict: '当前工作项或项目无法上传附件。',
+const FALLBACK_ERRORS: Record<ErrorCode, MessageKey> = {
+  invalid: 'dtl.route.invalid',
+  unauthenticated: 'dtl.route.unauthenticated',
+  forbidden: 'dtl.route.forbidden',
+  not_found: 'dtl.route.notFound',
+  conflict: 'dtl.route.conflict',
 };
 
 const NO_STORE_HEADERS = { 'cache-control': 'private, no-store' };
@@ -27,17 +30,18 @@ function jsonError(error: string, status: number): Response {
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ projectId: string; itemId: string }> }) {
+  const locale: Locale = await getRequestLocale();
   try {
     const actor = await requireBusinessActor(await sessionCookie());
     if (request.headers.get('origin') !== configuredAppUrl().origin) {
-      throw new DomainError('forbidden', '非法来源请求');
+      throw new DomainError('forbidden', translate(locale, 'dtl.route.badOrigin'));
     }
 
     const rawContentLength = request.headers.get('content-length');
     if (rawContentLength !== null) {
       const contentLength = Number(rawContentLength);
       if (Number.isFinite(contentLength) && contentLength > ATTACHMENT_MAX_BYTES + 1024 * 1024) {
-        return jsonError('附件大小不能超过 10 MB', 413);
+        return jsonError(translate(locale, 'dtl.upload.tooLarge'), 413);
       }
     }
 
@@ -45,18 +49,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ pro
     try {
       formData = await request.formData();
     } catch {
-      throw new DomainError('invalid', '请使用有效的文件表单上传附件');
+      throw new DomainError('invalid', translate(locale, 'dtl.route.badForm'));
     }
 
     const file = formData.get('file');
     if (!(file instanceof File)) {
-      throw new DomainError('invalid', '请选择要上传的附件文件');
+      throw new DomainError('invalid', translate(locale, 'dtl.route.noFile'));
     }
     if (file.size === 0) {
-      throw new DomainError('invalid', '附件内容不能为空');
+      throw new DomainError('invalid', translate(locale, 'dtl.upload.empty'));
     }
     if (file.size > ATTACHMENT_MAX_BYTES) {
-      return jsonError('附件大小不能超过 10 MB', 413);
+      return jsonError(translate(locale, 'dtl.upload.tooLarge'), 413);
     }
 
     const { projectId, itemId } = await params;
@@ -69,7 +73,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ pro
     return Response.json({ ok: true, attachment }, { status: 201, headers: NO_STORE_HEADERS });
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
-    const message = error.message && error.message !== error.code ? error.message : FALLBACK_ERRORS[error.code];
+    const message =
+      error.message && error.message !== error.code
+        ? locale === 'en'
+          ? englishError(error.message)
+          : error.message
+        : translate(locale, FALLBACK_ERRORS[error.code]);
     return jsonError(message, STATUS_BY_CODE[error.code]);
   }
 }

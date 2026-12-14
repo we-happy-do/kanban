@@ -3,7 +3,12 @@
 import { AlertCircle, CheckCircle2, Info } from 'lucide-react';
 import { Toaster as SonnerToaster, type ToasterProps } from 'sonner';
 
-export function Toaster({ icons, toastOptions, ...props }: ToasterProps) {
+export function Toaster({
+  icons,
+  toastOptions,
+  closeLabel = '关闭提示',
+  ...props
+}: ToasterProps & { closeLabel?: string }) {
   return (
     <SonnerToaster
       position="bottom-right"
@@ -25,7 +30,7 @@ export function Toaster({ icons, toastOptions, ...props }: ToasterProps) {
         ...icons,
       }}
       toastOptions={{
-        closeButtonAriaLabel: '关闭提示',
+        closeButtonAriaLabel: closeLabel,
         ...toastOptions,
         style: {
           background: 'var(--ws-surface)',

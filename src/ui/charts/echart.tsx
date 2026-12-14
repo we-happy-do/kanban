@@ -4,6 +4,7 @@ import { palette } from '../palette';
 import { Download } from 'lucide-react';
 import { memo, useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { toast } from 'sonner';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { echarts, type ECElementEvent, type ECharts, type EChartsCoreOption } from './echarts-setup';
 
 export type EChartDatumClick = {
@@ -34,6 +35,7 @@ export const EChart = memo(function EChart({
   onDatumClick,
   className,
 }: EChartProps) {
+  const { t } = useLocale();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<ECharts | null>(null);
   const optionRef = useRef<EChartsCoreOption>(option);
@@ -67,9 +69,9 @@ export const EChart = memo(function EChart({
       link.click();
       link.remove();
     } catch {
-      toast.error('导出图表图片失败，请稍后重试。');
+      toast.error(t('ins.ch.exportFailed'));
     }
-  }, [exportFilename]);
+  }, [exportFilename, t]);
 
   useEffect(() => {
     if (!exportTriggerRef) return;
@@ -156,7 +158,7 @@ export const EChart = memo(function EChart({
         <div className="chart-host-header">
           <button type="button" className="chart-export-btn" onClick={handleExport}>
             <Download size={14} strokeWidth={1.75} aria-hidden="true" />
-            导出图片
+            {t('ins.ch.exportImage')}
           </button>
         </div>
       )}

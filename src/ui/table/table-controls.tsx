@@ -2,6 +2,7 @@
 
 import { useRef, useState, type FormEvent } from 'react';
 import type { SelectionTriState } from '@/shared/table-selection';
+import { useLocale } from '@/ui/i18n/locale-context';
 
 export function TriCheckbox({
   state,
@@ -38,6 +39,7 @@ export function QuickCreateRow({
   disabled: boolean;
   onSubmit: (title: string, clear: () => void) => void;
 }) {
+  const { t } = useLocale();
   const [title, setTitle] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -52,8 +54,8 @@ export function QuickCreateRow({
         ref={inputRef}
         type="text"
         className="work-quick-create-input"
-        aria-label={groupLabel ? `快速新建工作项（${groupLabel}）` : '快速新建工作项'}
-        placeholder="+ 快速新建工作项，回车保存..."
+        aria-label={groupLabel ? t('tbl.tb.qc.labelGroup', { group: groupLabel }) : t('tbl.tb.qc.label')}
+        placeholder={t('tbl.tb.qc.placeholder')}
         maxLength={240}
         value={title}
         disabled={disabled}
@@ -68,7 +70,7 @@ export function QuickCreateRow({
       />
       {title.trim().length > 0 && (
         <button type="submit" className="ws-btn ws-btn-primary ws-btn-xs" disabled={disabled}>
-          创建
+          {t('tbl.tb.qc.create')}
         </button>
       )}
     </form>

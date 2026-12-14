@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/dialog';
 import type { Id } from '@/shared/contracts';
 import type { MonthCapacitySnapshot } from '@/server/reporting/capacity';
+import { useLocale } from '@/ui/i18n/locale-context';
 
 export type CapacityModalMember = {
   userId: Id;
@@ -57,6 +58,7 @@ export function CapacityModal({
   onClose,
   onSaved,
 }: Props) {
+  const { t } = useLocale();
   const editableSet = useMemo(() => new Set(snapshot.editableMemberIds), [snapshot.editableMemberIds]);
 
   const [defaultMonthly, setDefaultMonthly] = useState(String(snapshot.defaults.defaultMonthlyCapacity));
@@ -127,7 +129,7 @@ export function CapacityModal({
         nextMonthly > 31 ||
         !hasAtMostTwoDecimals(nextMonthly)
       ) {
-        setError('默认每月可用工作日须为 0–31 之间的数字（最多两位小数）。');
+        setError(t('wl.cap.errDefaultMonthly'));
         return;
       }
       if (
@@ -137,7 +139,7 @@ export function CapacityModal({
         nextWeekly > 7 ||
         !hasAtMostTwoDecimals(nextWeekly)
       ) {
-        setError('默认每周可用工作日须为 0–7 之间的数字（最多两位小数）。');
+        setError(t('wl.cap.errDefaultWeekly'));
         return;
       }
 
@@ -161,7 +163,7 @@ export function CapacityModal({
           nextMonthDays > 31 ||
           !hasAtMostTwoDecimals(nextMonthDays)
         ) {
-          setError(`${month} 特定月份标准须为 0–31 之间的数字（最多两位小数），或留空继承默认。`);
+          setError(t('wl.cap.errMonthOverride', { month }));
           return;
         }
       }
@@ -180,17 +182,17 @@ export function CapacityModal({
       const nextNote = draft.note.trim();
 
       if (nextDays === null && nextNote.length > 0) {
-        setError(`填写成员「${member.displayName}」的调整备注前，请先设置其本月可用人天。`);
+        setError(t('wl.cap.errNoteNeedsDays', { name: member.displayName }));
         return;
       }
 
       if (nextDays !== null) {
         if (!Number.isFinite(nextDays) || nextDays < 0 || nextDays > 31 || !hasAtMostTwoDecimals(nextDays)) {
-          setError(`成员「${member.displayName}」的可用人天须为 0–31 之间的数字（最多两位小数）。`);
+          setError(t('wl.cap.errMemberDays', { name: member.displayName }));
           return;
         }
         if (nextNote.length > 120) {
-          setError(`成员「${member.displayName}」的调整备注不能超过 120 字。`);
+          setError(t('wl.cap.errNoteLength', { name: member.displayName }));
           return;
         }
       }
@@ -227,7 +229,7 @@ export function CapacityModal({
       }
       onSaved();
     } catch {
-      setError('保存容量配置失败，请稍后重试。');
+      setError(t('wl.cap.errSave'));
     } finally {
       setSubmitting(false);
     }
@@ -239,17 +241,15 @@ export function CapacityModal({
         <form className="wl-modal-form" noValidate onSubmit={handleSubmit}>
           <DialogHeader className="wl-modal-header items-start px-4 pt-5 pb-4 sm:px-6">
             <div>
-              <DialogTitle className="wl-modal-title text-lg font-bold">容量与工作日设置</DialogTitle>
+              <DialogTitle className="wl-modal-title text-lg font-bold">{t('wl.cap.title')}</DialogTitle>
               <DialogDescription className="wl-modal-subtitle mt-1 text-xs">
-                {period === 'week'
-                  ? `当前编辑月份：${month}（周视图下特定月份标准与成员个人上限按该自然月生效），保存后立即生效于所有人力统计与超标预警`
-                  : `当前编辑月份：${month} · 配置默认工作日基准、法定节假日月份与成员请假微调，立即生效于所有人力统计与超标预警`}
+                {period === 'week' ? t('wl.cap.descWeek', { month }) : t('wl.cap.descMonth', { month })}
               </DialogDescription>
             </div>
             <button
               type="button"
               className="wl-modal-close"
-              aria-label="关闭弹窗"
+              aria-label={t('wl.cap.close')}
               disabled={submitting}
               onClick={handleRequestClose}
             >
@@ -266,18 +266,14 @@ export function CapacityModal({
           )}
 
           <div className="wl-modal-body px-4 sm:px-6" tabIndex={0}>
-            {!snapshot.canEditWorkspace && (
-              <div className="wl-modal-permission-note">
-                仅工作区管理员可修改公司默认标准与特定月份标准；您作为项目管理员可调整所管理项目成员的个人上限。
-              </div>
-            )}
+            {!snapshot.canEditWorkspace && <div className="wl-modal-permission-note">{t('wl.cap.permissionNote')}</div>}
 
             {/* Section 1: Company Defaults */}
             <section className="wl-modal-section">
-              <h3 className="wl-modal-section-title">公司默认标准</h3>
+              <h3 className="wl-modal-section-title">{t('wl.cap.sectionDefaults')}</h3>
               <div className="wl-modal-box wl-modal-defaults-grid">
                 <label className="wl-modal-field">
-                  <span className="wl-modal-label">默认每月可用工作日（人天）</span>
+                  <span className="wl-modal-label">{t('wl.cap.defaultMonthlyLabel')}</span>
                   <div className="wl-input-suffix-wrap">
                     <input
                       type="number"
@@ -289,11 +285,11 @@ export function CapacityModal({
                       disabled={!snapshot.canEditWorkspace || submitting}
                       onChange={(e) => setDefaultMonthly(e.target.value)}
                     />
-                    <span className="wl-input-suffix">天/月</span>
+                    <span className="wl-input-suffix">{t('wl.cap.perMonth')}</span>
                   </div>
                 </label>
                 <label className="wl-modal-field">
-                  <span className="wl-modal-label">默认每周可用工作日（人天）</span>
+                  <span className="wl-modal-label">{t('wl.cap.defaultWeeklyLabel')}</span>
                   <div className="wl-input-suffix-wrap">
                     <input
                       type="number"
@@ -305,7 +301,7 @@ export function CapacityModal({
                       disabled={!snapshot.canEditWorkspace || submitting}
                       onChange={(e) => setDefaultWeekly(e.target.value)}
                     />
-                    <span className="wl-input-suffix">天/周</span>
+                    <span className="wl-input-suffix">{t('wl.cap.perWeek')}</span>
                   </div>
                 </label>
               </div>
@@ -313,14 +309,14 @@ export function CapacityModal({
 
             {/* Section 2: Specific Month Override */}
             <section className="wl-modal-section">
-              <h3 className="wl-modal-section-title">{month} 特定月份标准</h3>
+              <h3 className="wl-modal-section-title">{t('wl.cap.sectionMonth', { month })}</h3>
               <div className="wl-modal-box wl-modal-month-row">
                 <span className="wl-month-pill">{month}</span>
                 <div className="wl-input-suffix-wrap wl-month-input-wrap">
                   <input
                     type="number"
                     className="app-input wl-modal-num-input"
-                    aria-label={`${month} 特定月份工作日`}
+                    aria-label={t('wl.cap.ariaMonthDays', { month })}
                     min="0.01"
                     max="31"
                     step="0.01"
@@ -329,38 +325,36 @@ export function CapacityModal({
                     disabled={!snapshot.canEditWorkspace || submitting}
                     onChange={(e) => setMonthOverrideText(e.target.value)}
                   />
-                  <span className="wl-input-suffix">天</span>
+                  <span className="wl-input-suffix">{t('wl.cap.dayUnit')}</span>
                 </div>
-                <span className="wl-modal-helper">如遇春节、国庆等法定长假月份，可在此覆盖为 17–19 天</span>
+                <span className="wl-modal-helper">{t('wl.cap.monthHelper')}</span>
                 <button
                   type="button"
                   className="wl-link-btn"
                   disabled={!snapshot.canEditWorkspace || submitting || monthOverrideText === ''}
                   onClick={() => setMonthOverrideText('')}
                 >
-                  恢复默认
+                  {t('wl.cap.restoreDefault')}
                 </button>
               </div>
             </section>
 
             {/* Section 3: Member Personal Overrides */}
             <section className="wl-modal-section">
-              <h3 className="wl-modal-section-title">{month} 成员个人上限</h3>
-              <p className="wl-modal-section-desc">
-                默认继承当月公司标准（{effectiveCompanyPreview} 天）；若成员请假、培训或非全职投入，可单独覆盖并填写备注
-              </p>
+              <h3 className="wl-modal-section-title">{t('wl.cap.sectionMembers', { month })}</h3>
+              <p className="wl-modal-section-desc">{t('wl.cap.membersDesc', { days: effectiveCompanyPreview })}</p>
               {activeMembers.length === 0 ? (
-                <div className="wl-modal-box wl-modal-empty">当前项目范围内暂无有效成员。</div>
+                <div className="wl-modal-box wl-modal-empty">{t('wl.cap.noMembers')}</div>
               ) : (
                 <div className="ws-scroll-x wl-modal-table-wrap" tabIndex={0}>
                   <table className="wl-modal-table">
                     <thead>
                       <tr>
-                        <th scope="col">成员</th>
-                        <th scope="col">本月可用（天）</th>
-                        <th scope="col">调整备注</th>
+                        <th scope="col">{t('wl.cap.colMember')}</th>
+                        <th scope="col">{t('wl.cap.colAvailable')}</th>
+                        <th scope="col">{t('wl.cap.colNote')}</th>
                         <th scope="col" className="wl-modal-op-col">
-                          操作
+                          {t('wl.cap.colActions')}
                         </th>
                       </tr>
                     </thead>
@@ -376,7 +370,7 @@ export function CapacityModal({
                               <input
                                 type="number"
                                 className={`app-input wl-modal-member-days${hasOverride ? ' wl-input-overridden' : ''}`}
-                                aria-label={`${member.displayName} ${month} 可用人天`}
+                                aria-label={t('wl.cap.ariaMemberDays', { name: member.displayName, month })}
                                 min="0"
                                 max="31"
                                 step="0.01"
@@ -390,9 +384,9 @@ export function CapacityModal({
                               <input
                                 type="text"
                                 className="app-input wl-modal-member-note"
-                                aria-label={`${member.displayName} 调整备注`}
+                                aria-label={t('wl.cap.ariaMemberNote', { name: member.displayName })}
                                 maxLength={120}
-                                placeholder="如：年假 3 天"
+                                placeholder={t('wl.cap.notePlaceholder')}
                                 value={draft.note}
                                 disabled={!canEditRow || submitting}
                                 onChange={(e) => updateMemberDraft(member.userId, { note: e.target.value })}
@@ -400,7 +394,7 @@ export function CapacityModal({
                             </td>
                             <td className="wl-modal-op-col">
                               {!canEditRow ? (
-                                <span className="wl-modal-muted">仅查看</span>
+                                <span className="wl-modal-muted">{t('wl.cap.viewOnly')}</span>
                               ) : hasOverride ? (
                                 <button
                                   type="button"
@@ -408,10 +402,10 @@ export function CapacityModal({
                                   disabled={submitting}
                                   onClick={() => updateMemberDraft(member.userId, { daysText: '', note: '' })}
                                 >
-                                  重置
+                                  {t('wl.cap.reset')}
                                 </button>
                               ) : (
-                                <span className="wl-modal-muted">继承默认</span>
+                                <span className="wl-modal-muted">{t('wl.cap.inheritDefault')}</span>
                               )}
                             </td>
                           </tr>
@@ -425,13 +419,13 @@ export function CapacityModal({
           </div>
 
           <DialogFooter className="wl-modal-footer flex-wrap justify-between gap-2.5 px-4 py-3.5 sm:px-6">
-            <span className="wl-modal-footer-hint">工作区管理员可修改公司基准；项目管理员可微调同项目成员个人上限</span>
+            <span className="wl-modal-footer-hint">{t('wl.cap.footerHint')}</span>
             <div className="wl-modal-footer-actions ml-auto">
               <button type="button" className="ws-btn" disabled={submitting} onClick={handleRequestClose}>
-                取消
+                {t('wl.cap.cancel')}
               </button>
               <button type="submit" className="ws-btn ws-btn-primary" disabled={submitting}>
-                {submitting ? '保存中…' : '保存配置'}
+                {submitting ? t('wl.cap.saving') : t('wl.cap.save')}
               </button>
             </div>
           </DialogFooter>

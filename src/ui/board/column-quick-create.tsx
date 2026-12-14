@@ -2,6 +2,7 @@
 
 import { Plus } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
+import { useLocale } from '@/ui/i18n/locale-context';
 
 type Props = {
   statusName: string;
@@ -12,6 +13,7 @@ type Props = {
 
 /** Inline quick-create input rendered in the footer of a board column. */
 export function ColumnQuickCreate({ statusName, busy, disabledReason, onSubmit }: Props) {
+  const { t } = useLocale();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
@@ -28,7 +30,7 @@ export function ColumnQuickCreate({ statusName, busy, disabledReason, onSubmit }
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!title.trim()) {
-      setLocalError('标题不能为空');
+      setLocalError(t('board.titleRequired'));
       inputRef.current?.focus();
       return;
     }
@@ -48,9 +50,9 @@ export function ColumnQuickCreate({ statusName, busy, disabledReason, onSubmit }
             ref={inputRef}
             type="text"
             className="board-quick-add-input"
-            aria-label={`在${statusName}列快速新建`}
+            aria-label={t('board.quickCreateInColumnAria', { status: statusName })}
             aria-invalid={localError ? true : undefined}
-            placeholder="输入标题，回车保存..."
+            placeholder={t('board.quickCreatePlaceholder')}
             maxLength={240}
             autoFocus
             value={title}
@@ -73,10 +75,10 @@ export function ColumnQuickCreate({ statusName, busy, disabledReason, onSubmit }
           )}
           <div className="board-quick-add-actions">
             <button type="submit" className="ws-btn ws-btn-primary board-quick-add-btn-sm" disabled={busy}>
-              创建
+              {t('board.create')}
             </button>
             <button type="button" className="ws-btn board-quick-add-btn-sm" disabled={busy} onClick={cancel}>
-              取消
+              {t('board.cancel')}
             </button>
           </div>
         </form>
@@ -85,13 +87,13 @@ export function ColumnQuickCreate({ statusName, busy, disabledReason, onSubmit }
           ref={triggerRef}
           type="button"
           className="board-quick-add-trigger disabled:cursor-not-allowed disabled:opacity-50"
-          aria-label={disabledReason ?? '+ 快速新建'}
+          aria-label={disabledReason ?? t('board.quickCreateAria')}
           title={disabledReason}
           disabled={busy || Boolean(disabledReason)}
           onClick={() => setOpen(true)}
         >
           <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
-          {disabledReason ? '已退出成员不可新建' : '快速新建'}
+          {disabledReason ? t('board.inactiveMemberDisabled') : t('board.quickCreate')}
         </button>
       )}
     </div>

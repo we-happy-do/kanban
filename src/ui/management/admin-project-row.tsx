@@ -11,6 +11,7 @@ import { EditProjectDialog } from '@/ui/projects/edit-project-dialog';
 import { resolveProjectColorBgClass } from '@/ui/projects/project-color-picker';
 import { ConfirmDialog } from '@/ui/settings/confirm-action-button';
 import { notifySuccess } from '@/ui/workspace/toast';
+import { useLocale } from '@/ui/i18n/locale-context';
 
 export type AdminProjectMember = {
   id: Id;
@@ -39,6 +40,7 @@ type ConfirmTarget =
   { kind: 'archive' } | { kind: 'demote'; admin: AdminProjectMember } | { kind: 'remove'; admin: AdminProjectMember };
 
 export function AdminProjectRow({ project, administrators, supplementSlot }: AdminProjectRowProps) {
+  const { t } = useLocale();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<ConfirmTarget | null>(null);
@@ -58,12 +60,12 @@ export function AdminProjectRow({ project, administrators, supplementSlot }: Adm
         }
         notifySuccess(
           targetRole === 'member'
-            ? `已将 ${admin.displayName} 调整为项目 ${project.code} 普通成员`
-            : `已将 ${admin.displayName} 移出项目 ${project.code}`,
+            ? t('adm.row.demoted', { name: admin.displayName, code: project.code })
+            : t('adm.row.removed', { name: admin.displayName, code: project.code }),
         );
         router.refresh();
       } catch {
-        setError('更新项目管理员失败，请刷新后重试。');
+        setError(t('adm.row.adminUpdateFailed'));
       }
     });
   }
@@ -80,12 +82,12 @@ export function AdminProjectRow({ project, administrators, supplementSlot }: Adm
         }
         notifySuccess(
           nextArchived
-            ? `已归档项目 ${project.code} · ${project.name}`
-            : `已恢复项目 ${project.code} · ${project.name}`,
+            ? t('adm.row.archivedToast', { code: project.code, name: project.name })
+            : t('adm.row.restoredToast', { code: project.code, name: project.name }),
         );
         router.refresh();
       } catch {
-        setError(nextArchived ? '归档项目失败，请刷新后重试。' : '恢复项目失败，请刷新后重试。');
+        setError(nextArchived ? t('adm.row.archiveFailed') : t('adm.row.restoreFailed'));
       }
     });
   }
@@ -103,67 +105,63 @@ export function AdminProjectRow({ project, administrators, supplementSlot }: Adm
               <span className="ws-project-code">{project.code}</span>
               <span className="mgmt-row-title">{project.name}</span>
               {isArchived ? (
-                <span className="app-chip app-chip-warn">已归档</span>
+                <span className="app-chip app-chip-warn">{t('adm.row.archivedChip')}</span>
               ) : (
-                <span className="app-chip app-chip-success">活跃</span>
+                <span className="app-chip app-chip-success">{t('adm.row.activeChip')}</span>
               )}
             </div>
             <p className="mt-1.5 mb-0 wrap-anywhere text-xs leading-relaxed text-[var(--ws-text-secondary)]">
-              {project.description || '暂无项目简介。'}
+              {project.description || t('adm.row.noDescription')}
             </p>
           </div>
           <EditProjectDialog
             project={project}
-            triggerLabel="编辑"
+            triggerLabel={t('adm.row.edit')}
             disabled={isArchived || pending}
-            disabledTitle="请先恢复项目后再编辑"
+            disabledTitle={t('adm.row.editDisabled')}
           />
         </div>
       </section>
 
       <section className="flex flex-col gap-3 rounded-[var(--ws-radius-md)] border border-border bg-card p-4">
         <div className="flex flex-col gap-0.5">
-          <h3 className="m-0 text-sm font-semibold text-foreground">项目管理员</h3>
-          <p className="m-0 text-xs text-[var(--ws-text-secondary)]">
-            活跃项目至少保留一位已设置密码的有效管理员；工作区管理员可通过下方补位调整权限。
-          </p>
+          <h3 className="m-0 text-sm font-semibold text-foreground">{t('adm.row.adminsTitle')}</h3>
+          <p className="m-0 text-xs text-[var(--ws-text-secondary)]">{t('adm.row.adminsHint')}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
           {administrators.length === 0 ? (
-            <span className="text-[var(--ws-text-secondary)]">暂无有效管理员，请先补位</span>
+            <span className="text-[var(--ws-text-secondary)]">{t('adm.row.noAdmins')}</span>
           ) : (
             administrators.map((admin) => {
               const protectLastAdmin = !isArchived && admin.ready && readyAdminCount <= 1;
-              const disabledReason = protectLastAdmin
-                ? '活跃项目至少保留一位已设置密码的有效管理员，请先补位'
-                : undefined;
+              const disabledReason = protectLastAdmin ? t('adm.row.lastAdminTitle') : undefined;
               return (
                 <div
                   key={admin.id}
                   className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-bg)] px-2.5 py-1.5"
                 >
                   <span className="min-w-0 wrap-anywhere font-medium text-[var(--ws-text)]">{admin.displayName}</span>
-                  {!admin.ready && <span className="app-chip app-chip-warn">待设置密码</span>}
+                  {!admin.ready && <span className="app-chip app-chip-warn">{t('adm.row.pendingPassword')}</span>}
                   <button
                     type="button"
                     className="rounded border border-[var(--ws-border)] bg-card px-1.5 py-0.5 text-[11px] text-[var(--ws-text-secondary)] transition-colors hover:border-[var(--ws-border-strong)] hover:text-[var(--ws-text)] disabled:cursor-not-allowed disabled:opacity-45"
-                    aria-label={`将 ${admin.displayName} 改为普通成员`}
+                    aria-label={t('adm.row.demoteAria', { name: admin.displayName })}
                     disabled={pending || protectLastAdmin}
                     title={disabledReason}
                     onClick={() => setConfirmTarget({ kind: 'demote', admin })}
                   >
-                    改为普通成员
+                    {t('adm.row.demote')}
                   </button>
                   <button
                     type="button"
                     className="rounded border border-danger-border bg-card px-1.5 py-0.5 text-[11px] text-destructive transition-colors hover:bg-danger-surface disabled:cursor-not-allowed disabled:opacity-45"
-                    aria-label={`将 ${admin.displayName} 移出项目`}
+                    aria-label={t('adm.row.removeAria', { name: admin.displayName })}
                     disabled={pending || protectLastAdmin}
                     title={disabledReason}
                     onClick={() => setConfirmTarget({ kind: 'remove', admin })}
                   >
-                    移出项目
+                    {t('adm.row.remove')}
                   </button>
                 </div>
               );
@@ -176,11 +174,9 @@ export function AdminProjectRow({ project, administrators, supplementSlot }: Adm
 
       <section className="flex flex-col gap-3 rounded-[var(--ws-radius-md)] border border-danger-border bg-danger-surface p-4">
         <div className="flex flex-col gap-0.5">
-          <h3 className="m-0 text-sm font-semibold text-destructive">危险操作</h3>
+          <h3 className="m-0 text-sm font-semibold text-destructive">{t('adm.row.dangerTitle')}</h3>
           <p className="m-0 text-xs leading-relaxed text-destructive">
-            {isArchived
-              ? '恢复项目后将重新开放写操作；永久删除会清空全部工作项、迭代、评论与 AI 令牌且不可撤销。'
-              : '归档将冻结项目全部写操作并进入只读状态；永久删除不可恢复，请谨慎确认。'}
+            {isArchived ? t('adm.row.dangerArchived') : t('adm.row.dangerActive')}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -193,16 +189,16 @@ export function AdminProjectRow({ project, administrators, supplementSlot }: Adm
             {isArchived ? (
               <>
                 <ArchiveRestore size={14} strokeWidth={1.75} aria-hidden="true" />
-                {pending ? '恢复中...' : '恢复项目'}
+                {pending ? t('adm.row.restoring') : t('adm.row.restore')}
               </>
             ) : (
               <>
                 <Archive size={14} strokeWidth={1.75} aria-hidden="true" />
-                {pending ? '归档中...' : '归档项目'}
+                {pending ? t('adm.row.archiving') : t('adm.row.archive')}
               </>
             )}
           </button>
-          <DeleteProjectDialog project={project} triggerLabel="删除项目" />
+          <DeleteProjectDialog project={project} triggerLabel={t('adm.row.delete')} />
         </div>
       </section>
 
@@ -219,25 +215,33 @@ export function AdminProjectRow({ project, administrators, supplementSlot }: Adm
         }}
         title={
           confirmTarget?.kind === 'archive'
-            ? '确认归档项目'
+            ? t('adm.row.confirmArchiveTitle')
             : confirmTarget?.kind === 'demote'
-              ? '确认调整管理员角色'
-              : '确认移出项目'
+              ? t('adm.row.confirmDemoteTitle')
+              : t('adm.row.confirmRemoveTitle')
         }
         description={
           confirmTarget?.kind === 'archive'
-            ? `归档项目「${project.name}」（${project.code}）后，项目将冻结全部写操作并进入只读状态；随时可恢复。`
+            ? t('adm.row.confirmArchiveDesc', { name: project.name, code: project.code })
             : confirmTarget?.kind === 'demote'
-              ? `将「${confirmTarget.admin.displayName}」从项目 ${project.code} 管理员调整为普通成员？`
+              ? t('adm.row.confirmDemoteDesc', { name: confirmTarget.admin.displayName, code: project.code })
               : confirmTarget?.kind === 'remove'
-                ? `将「${confirmTarget.admin.displayName}」移出项目 ${project.code}？移出后该成员将无法访问项目数据。`
+                ? t('adm.row.confirmRemoveDesc', { name: confirmTarget.admin.displayName, code: project.code })
                 : ''
         }
         confirmLabel={
-          confirmTarget?.kind === 'archive' ? '确认归档' : confirmTarget?.kind === 'demote' ? '确认调整' : '确认移出'
+          confirmTarget?.kind === 'archive'
+            ? t('adm.row.confirmArchive')
+            : confirmTarget?.kind === 'demote'
+              ? t('adm.row.confirmDemote')
+              : t('adm.row.confirmRemove')
         }
         pendingLabel={
-          confirmTarget?.kind === 'archive' ? '归档中...' : confirmTarget?.kind === 'demote' ? '调整中...' : '移出中...'
+          confirmTarget?.kind === 'archive'
+            ? t('adm.row.archiving')
+            : confirmTarget?.kind === 'demote'
+              ? t('adm.row.demoting')
+              : t('adm.row.removing')
         }
         confirmVariant={confirmTarget?.kind === 'remove' ? 'danger' : 'primary'}
         pending={pending}

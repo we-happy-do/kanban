@@ -1,7 +1,10 @@
+import { StatusNameInput } from '@/ui/settings/settings-row-actions';
 import { WorkspaceFrame } from '@/app/workspace-frame';
+import { getRequestLocale } from '@/app/locale';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { DomainError, itemTypeSchema, statusCategorySchema } from '@/shared/contracts';
+import { translate, type MessageKey } from '@/shared/i18n';
 import { canAdministerWorkspace } from '@/server/accounts/admin';
 import { listProjectAuditEvents, listWorkflowTemplates } from '@/server/work-items/templates';
 import { getProjectWorkflowConfig } from '@/server/work-items/workflows';
@@ -9,15 +12,16 @@ import { listCustomFields } from '@/server/work-items/custom-fields';
 import { listProjectItemTemplates } from '@/server/projects/item-templates';
 import { CustomFieldsPanel } from '@/ui/settings/custom-fields-panel';
 import { ItemTemplatesPanel } from '@/ui/settings/item-templates-panel';
-import { DatePicker } from '@/ui/date/date-picker';
+import { IterationFields } from '@/ui/settings/iteration-fields';
 import { ProjectDangerPanel } from '@/ui/settings/project-danger-panel';
 import { ProjectGeneralPanel } from '@/ui/settings/project-general-panel';
 import { PendingSubmitButton } from '@/ui/settings/pending-submit-button';
 import { SettingsNavShell, type SettingsNavItem } from '@/ui/settings/settings-nav-shell';
 import { IterationRowActions, MemberRowActions, StatusRowActions } from '@/ui/settings/settings-row-actions';
 import { WorkflowSettingsPanel } from '@/ui/settings/workflow-settings-panel';
+import { colorLabelKeys } from '@/ui/settings/settings-labels';
 import { StatusTypeFields } from '@/ui/workspace/status-type-fields';
-import { typeLabels } from '@/ui/table/config';
+import { getTypeLabels } from '@/ui/table/config';
 import { getProject, listProjectMembers, requireProject } from '@/server/projects/access';
 import { listIterations, listStatuses } from '@/server/work-items/settings';
 import type { Iteration } from '@/server/work-items/types';
@@ -25,7 +29,11 @@ import { resolveStatusColor, statusColorOptions } from '@/ui/workspace/status-co
 import { requirePageActor } from '@/actions/session';
 import { changeSettings } from '@/actions/project';
 
-const categoryNames = { unstarted: '未开始', started: '进行中', completed: '已完成' };
+const categoryNameKeys = {
+  unstarted: 'set.wf.catUnstarted',
+  started: 'set.wf.catStarted',
+  completed: 'set.wf.catCompleted',
+} as const;
 
 export default async function SettingsPage({
   params,
@@ -54,6 +62,7 @@ export default async function SettingsPage({
     workspaceAdmin,
     customFields,
     itemTemplates,
+    locale,
   ] = await Promise.all([
     getProject(actor, projectId),
     listIterations(actor, projectId),
@@ -66,7 +75,10 @@ export default async function SettingsPage({
     canAdministerWorkspace(actor),
     listCustomFields(actor, projectId),
     listProjectItemTemplates(actor, projectId),
+    getRequestLocale(),
   ]);
+  const t = (key: MessageKey, params?: Record<string, string | number>) => translate(locale, key, params);
+  const typeLabels = getTypeLabels(locale);
   const selectedType = itemTypeSchema.safeParse(statusType).data;
   const action = (operation: string, id?: string) => changeSettings.bind(null, projectId, operation, id, selectedType);
   const visibleStatuses = selectedType
@@ -75,58 +87,30 @@ export default async function SettingsPage({
   const activeMembersCount = members.filter((m) => m.active).length;
   const projectArchived = Boolean(project.archivedAt);
   const navItems: SettingsNavItem[] = [
-    { id: 'settings-general', label: '基本信息', icon: 'general' },
-    { id: 'settings-iterations', label: '迭代管理', icon: 'iterations' },
-    { id: 'settings-statuses', label: '状态管理', icon: 'statuses' },
-    { id: 'settings-members', label: '项目成员', icon: 'members', badge: activeMembersCount },
-    { id: 'settings-workflow', label: '工作流与审计', icon: 'audit' },
-    { id: 'project-custom-fields', label: '自定义字段', icon: 'fields' },
-    { id: 'settings-templates', label: '工作项模板', icon: 'templates' },
-    { id: 'settings-tokens', label: '只读 API 令牌', icon: 'tokens', href: `/projects/${projectId}/settings/tokens` },
-    { id: 'settings-danger', label: '危险操作', icon: 'danger', tone: 'danger' },
+    { id: 'settings-general', label: t('set.page.navGeneral'), icon: 'general' },
+    { id: 'settings-iterations', label: t('set.page.navIterations'), icon: 'iterations' },
+    { id: 'settings-statuses', label: t('set.page.navStatuses'), icon: 'statuses' },
+    { id: 'settings-members', label: t('set.page.navMembers'), icon: 'members', badge: activeMembersCount },
+    { id: 'settings-workflow', label: t('set.page.navWorkflow'), icon: 'audit' },
+    { id: 'project-custom-fields', label: t('set.page.navFields'), icon: 'fields' },
+    { id: 'settings-templates', label: t('set.page.navTemplates'), icon: 'templates' },
+    {
+      id: 'settings-tokens',
+      label: t('set.page.navTokens'),
+      icon: 'tokens',
+      href: `/projects/${projectId}/settings/tokens`,
+    },
+    { id: 'settings-danger', label: t('set.page.navDanger'), icon: 'danger', tone: 'danger' },
   ];
 
-  const iterationFields = (i?: Iteration) => {
-    const prefix = i ? `iter-${i.id}` : 'iter-new';
-    const startsOnId = `${prefix}-starts-on`;
-    const endsOnId = `${prefix}-ends-on`;
-    return (
-      <>
-        <label className="app-field min-w-[160px] flex-1">
-          <span className="app-label">迭代名称</span>
-          <input className="app-input" name="name" defaultValue={i?.name} required maxLength={120} />
-        </label>
-        <div className="app-field w-full sm:w-[144px] sm:flex-none">
-          <label htmlFor={startsOnId} className="app-label">
-            开始日期
-          </label>
-          <DatePicker
-            key={i ? `iter-${i.id}-starts-${i.startsOn}` : `iter-new-starts-${iterations.length}`}
-            id={startsOnId}
-            name="startsOn"
-            defaultValue={i?.startsOn ?? ''}
-            ariaLabel="开始日期"
-            required
-            disabled={projectArchived}
-          />
-        </div>
-        <div className="app-field w-full sm:w-[144px] sm:flex-none">
-          <label htmlFor={endsOnId} className="app-label">
-            结束日期
-          </label>
-          <DatePicker
-            key={i ? `iter-${i.id}-ends-${i.endsOn}` : `iter-new-ends-${iterations.length}`}
-            id={endsOnId}
-            name="endsOn"
-            defaultValue={i?.endsOn ?? ''}
-            ariaLabel="结束日期"
-            required
-            disabled={projectArchived}
-          />
-        </div>
-      </>
-    );
-  };
+  const iterationFields = (i?: Iteration) => (
+    <IterationFields
+      iteration={i}
+      iterationCount={iterations.length}
+      disabled={projectArchived}
+      labels={{ name: t('set.page.iterName'), start: t('set.page.startDate'), end: t('set.page.endDate') }}
+    />
+  );
 
   return (
     <WorkspaceFrame
@@ -139,20 +123,23 @@ export default async function SettingsPage({
         <div className="app-subbar-inner min-h-full max-w-[1160px] py-2">
           <div className="app-subbar-left min-w-0">
             <Link href={`/projects/${projectId}`} className="app-subbar-back min-h-[36px] px-3 text-sm">
-              ← 返回项目
+              {t('set.page.back')}
             </Link>
             <span className="app-subbar-sep" aria-hidden="true">
               /
             </span>
-            <h1 className="app-subbar-title min-w-0 truncate text-base" title={`${project.name} · 项目设置`}>
-              {project.name} · 项目设置
+            <h1
+              className="app-subbar-title min-w-0 truncate text-base"
+              title={t('set.page.title', { name: project.name })}
+            >
+              {t('set.page.title', { name: project.name })}
             </h1>
             <span className="ws-project-code">{project.code}</span>
-            {projectArchived && <span className="app-chip app-chip-warn">已归档</span>}
+            {projectArchived && <span className="app-chip app-chip-warn">{t('set.page.archived')}</span>}
           </div>
           <div className="app-subbar-right">
             <Link href={`/projects/${projectId}/settings/tokens`} className="ws-btn min-h-[36px] px-3.5 text-sm">
-              管理 AI 只读令牌
+              {t('set.page.manageTokens')}
             </Link>
           </div>
         </div>
@@ -166,13 +153,13 @@ export default async function SettingsPage({
         >
           {error && (
             <p role="alert" className="ws-alert mb-4">
-              {error === 'conflict' ? '操作冲突：请检查管理员、状态或迭代限制。' : '无法保存，请检查输入和权限。'}
+              {error === 'conflict' ? t('set.page.errConflict') : t('set.page.errGeneric')}
             </p>
           )}
 
           {projectArchived && (
             <div role="status" className="app-status-banner app-status-banner-warn mb-4">
-              <span>该项目已归档，当前处于只读状态。如需修改配置或成员，请先在页面底部「恢复项目」。</span>
+              <span>{t('set.page.archivedBanner')}</span>
             </div>
           )}
 
@@ -184,21 +171,21 @@ export default async function SettingsPage({
             <fieldset disabled={projectArchived} className="m-0 flex min-w-0 flex-col gap-6 border-0 p-0">
               <section id="settings-iterations" className="app-card scroll-mt-6">
                 <div className="app-card-header">
-                  <h2 className="app-card-title">迭代</h2>
-                  <span className="app-card-meta">共 {iterations.length} 个迭代</span>
+                  <h2 className="app-card-title">{t('set.page.iterations')}</h2>
+                  <span className="app-card-meta">{t('set.page.iterCount', { n: iterations.length })}</span>
                 </div>
                 <div className="app-card-body">
                   <div className="mgmt-create-strip">
                     <form action={action('iteration')} className="app-inline-form">
                       {iterationFields()}
-                      <PendingSubmitButton className="ws-btn ws-btn-primary h-9" pendingLabel="新建中...">
-                        新建迭代
+                      <PendingSubmitButton className="ws-btn ws-btn-primary h-9" pendingLabel={t('set.page.creating')}>
+                        {t('set.page.createIter')}
                       </PendingSubmitButton>
                     </form>
                   </div>
                   <ul className="mgmt-list">
                     {iterations.length === 0 ? (
-                      <li className="mgmt-empty-row">暂无迭代，可在上方创建第一个迭代。</li>
+                      <li className="mgmt-empty-row">{t('set.page.noIter')}</li>
                     ) : (
                       iterations.map((i) => (
                         <li
@@ -211,16 +198,16 @@ export default async function SettingsPage({
                         >
                           <form action={action('iteration', i.id)} className="app-inline-form w-full">
                             {iterationFields(i)}
-                            <PendingSubmitButton className="ws-btn h-9" pendingLabel="保存中...">
-                              保存迭代
+                            <PendingSubmitButton className="ws-btn h-9" pendingLabel={t('set.common.saving')}>
+                              {t('set.page.saveIter')}
                             </PendingSubmitButton>
                           </form>
                           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
                             <div className="flex items-center gap-2">
                               {i.archivedAt ? (
-                                <span className="app-chip app-chip-warn">已归档</span>
+                                <span className="app-chip app-chip-warn">{t('set.page.archived')}</span>
                               ) : (
-                                <span className="text-xs text-[var(--ws-text-muted)]">活跃迭代</span>
+                                <span className="text-xs text-[var(--ws-text-muted)]">{t('set.page.activeIter')}</span>
                               )}
                             </div>
                             <IterationRowActions
@@ -244,21 +231,21 @@ export default async function SettingsPage({
               <section id="settings-statuses" className="app-card scroll-mt-6">
                 <div className="app-card-header">
                   <h2 className="app-card-title scroll-mt-6" id="project-statuses">
-                    状态
+                    {t('set.page.statuses')}
                   </h2>
                   <span className="app-card-meta">
-                    共 {visibleStatuses.length} 个状态 · 按看板列顺序展示
-                    {selectedType ? '（切换至「全部」可调整列顺序）' : ''}
+                    {t('set.page.statusMeta', { n: visibleStatuses.length })}
+                    {selectedType ? t('set.page.statusMetaFiltered') : ''}
                   </span>
                 </div>
                 <div className="app-card-body">
-                  <nav className="mgmt-workflow-types mgmt-status-filter" aria-label="按类型查看状态">
+                  <nav className="mgmt-workflow-types mgmt-status-filter" aria-label={t('set.page.statusFilterAria')}>
                     <Link
                       className="ws-btn"
                       aria-current={selectedType ? undefined : 'true'}
                       href={`/projects/${projectId}/settings#project-statuses`}
                     >
-                      全部
+                      {t('set.page.all')}
                     </Link>
                     {itemTypeSchema.options.map((type) => (
                       <Link
@@ -273,34 +260,34 @@ export default async function SettingsPage({
                   </nav>
                   <div className="mgmt-create-strip">
                     <form action={action('status')} className="flex flex-col gap-3">
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_144px_144px]">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_144px_12rem]">
                         <label className="app-field">
-                          <span className="app-label">新状态名称</span>
+                          <span className="app-label">{t('set.page.newStatusName')}</span>
                           <input
                             className="app-input"
                             name="name"
                             required
                             maxLength={120}
-                            placeholder="例如：待测试"
+                            placeholder={t('set.page.newStatusPh')}
                           />
                         </label>
                         <label className="app-field">
-                          <span className="app-label">状态语义</span>
+                          <span className="app-label">{t('set.page.statusCategory')}</span>
                           <select className="app-select" name="category">
                             {statusCategorySchema.options.map((c) => (
                               <option key={c} value={c}>
-                                {categoryNames[c]}
+                                {t(categoryNameKeys[c])}
                               </option>
                             ))}
                           </select>
                         </label>
                         <label className="app-field">
-                          <span className="app-label">状态颜色</span>
+                          <span className="app-label">{t('set.page.statusColor')}</span>
                           <select className="app-select" name="color" defaultValue="">
-                            <option value="">按语义默认</option>
+                            <option value="">{t('set.page.colorDefault')}</option>
                             {statusColorOptions.map((c) => (
                               <option key={c.value} value={c.value}>
-                                {c.label}
+                                {t(colorLabelKeys[c.value])}
                               </option>
                             ))}
                           </select>
@@ -308,8 +295,8 @@ export default async function SettingsPage({
                       </div>
                       <div className="flex flex-wrap items-end justify-between gap-3">
                         <StatusTypeFields types={selectedType ? [selectedType] : undefined} />
-                        <PendingSubmitButton className="ws-btn ws-btn-primary h-9" pendingLabel="添加中...">
-                          添加状态
+                        <PendingSubmitButton className="ws-btn ws-btn-primary h-9" pendingLabel={t('set.page.adding')}>
+                          {t('set.page.addStatus')}
                         </PendingSubmitButton>
                       </div>
                     </form>
@@ -325,24 +312,24 @@ export default async function SettingsPage({
                         }
                       >
                         <form action={action('status', s.id)} className="flex w-full flex-col gap-3">
-                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_150px_auto] sm:items-end">
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_12rem_auto] sm:items-end">
                             <label className="app-field">
-                              <span className="app-label">状态名</span>
-                              <input className="app-input" name="name" defaultValue={s.name} required maxLength={120} />
+                              <span className="app-label">{t('set.page.statusName')}</span>
+                              <StatusNameInput key={s.name} name={s.name} />
                             </label>
                             <label className="app-field">
-                              <span className="app-label">颜色</span>
+                              <span className="app-label">{t('set.page.color')}</span>
                               <select className="app-select" name="color" defaultValue={s.color ?? ''}>
-                                <option value="">按语义默认</option>
+                                <option value="">{t('set.page.colorDefault')}</option>
                                 {statusColorOptions.map((c) => (
                                   <option key={c.value} value={c.value}>
-                                    {c.label}
+                                    {t(colorLabelKeys[c.value])}
                                   </option>
                                 ))}
                               </select>
                             </label>
-                            <PendingSubmitButton className="ws-btn h-9" pendingLabel="保存中...">
-                              保存
+                            <PendingSubmitButton className="ws-btn h-9" pendingLabel={t('set.common.saving')}>
+                              {t('set.page.save')}
                             </PendingSubmitButton>
                           </div>
                           <StatusTypeFields key={s.applicableTypes.join()} types={s.applicableTypes} />
@@ -359,16 +346,16 @@ export default async function SettingsPage({
                                 data-status-color={resolveStatusColor(s.color, s.category)}
                                 aria-hidden="true"
                               />
-                              {categoryNames[s.category]}
+                              {t(categoryNameKeys[s.category])}
                             </span>
                             {itemTypeSchema.options
                               .filter((type) => workflow.typeDefaults[type] === s.id)
                               .map((type) => (
                                 <span key={type} className="app-chip app-chip-primary">
-                                  {typeLabels[type]}默认
+                                  {t('set.page.typeDefault', { type: typeLabels[type] })}
                                 </span>
                               ))}
-                            {!s.enabled && <span className="app-chip app-chip-muted">已停用</span>}
+                            {!s.enabled && <span className="app-chip app-chip-muted">{t('set.cf.disabledChip')}</span>}
                           </div>
                           <StatusRowActions
                             statusName={s.name}
@@ -399,30 +386,34 @@ export default async function SettingsPage({
 
               <section id="settings-members" className="app-card scroll-mt-6">
                 <div className="app-card-header">
-                  <h2 className="app-card-title">成员</h2>
-                  <span className="app-card-meta">共 {activeMembersCount} 位有效成员</span>
+                  <h2 className="app-card-title">{t('set.page.members')}</h2>
+                  <span className="app-card-meta">{t('set.page.memberCount', { n: activeMembersCount })}</span>
                 </div>
                 <div className="app-card-body">
                   <div className="mgmt-create-strip">
                     <form action={action('member-add')} className="app-inline-form">
                       <label className="app-field mgmt-field-grow">
-                        <span className="app-label">成员登录名</span>
+                        <span className="app-label">{t('set.page.memberLogin')}</span>
                         <input
                           className="app-input"
                           name="login"
                           maxLength={120}
                           required
-                          placeholder="输入成员登录名"
+                          placeholder={t('set.page.memberLoginPh')}
                         />
                       </label>
-                      <PendingSubmitButton className="ws-btn ws-btn-primary h-9" pendingLabel="添加中...">
-                        添加成员
+                      <PendingSubmitButton className="ws-btn ws-btn-primary h-9" pendingLabel={t('set.page.adding')}>
+                        {t('set.page.addMember')}
                       </PendingSubmitButton>
                     </form>
                   </div>
                   <ul className="mgmt-list">
                     {members.map((m) => {
-                      const roleLabel = m.active ? (m.role === 'admin' ? '项目管理员' : '成员') : '已退出';
+                      const roleLabel = m.active
+                        ? m.role === 'admin'
+                          ? t('set.page.roleAdmin')
+                          : t('set.page.roleMember')
+                        : t('set.page.roleLeft');
                       return (
                         <li key={m.id} className={m.active ? 'mgmt-row' : 'mgmt-row mgmt-row-muted'}>
                           <div className="mgmt-row-main">

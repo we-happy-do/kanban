@@ -1,0 +1,15 @@
+# Public Demo override for compose.yaml
+# Usage:
+#   docker compose -f compose.yaml -f compose.demo.yaml up -d --build
+#
+# Required in .env (in addition to compose.yaml variables):
+#   APP_DEFAULT_LOCALE=en
+#   DEMO_AUTO_LOGIN=demo_admin
+#   DEMO_AUTO_PASSWORD=<demo-password>
+
+services:
+  web:
+    environment:
+      APP_DEFAULT_LOCALE: ${APP_DEFAULT_LOCALE:-en}
+      DEMO_AUTO_LOGIN: ${DEMO_AUTO_LOGIN:-demo_admin}
+      DEMO_AUTO_PASSWORD: ${DEMO_AUTO_PASSWORD:?Set DEMO_AUTO_PASSWORD}

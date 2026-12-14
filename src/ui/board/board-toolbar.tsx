@@ -13,7 +13,9 @@ import { serializeFiltersKey } from '@/shared/view-config';
 import type { QuickFilterKey } from '@/shared/quick-filters';
 import type { CustomFieldDef, Status } from '@/shared/work-item-types';
 import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
-import { priorityLabels, typeLabels } from '@/ui/table/config';
+import type { MessageKey } from '@/shared/i18n';
+import { useLocale } from '@/ui/i18n/locale-context';
+import { getPriorityLabels, getTypeLabels } from '@/ui/table/config';
 import {
   cloneCustomFieldFilters,
   packCustomFieldFilters,
@@ -60,15 +62,15 @@ type BoardFilterDraft = {
 };
 
 type BuiltinCardFieldKey = Exclude<keyof CardFieldPrefs, 'customFields'>;
-const cardFieldOptions: readonly { key: BuiltinCardFieldKey; label: string }[] = [
-  { key: 'number', label: '编号' },
-  { key: 'type', label: '类型' },
-  { key: 'priority', label: '优先级' },
-  { key: 'assignee', label: '负责人' },
-  { key: 'startDate', label: '计划开始' },
-  { key: 'dueDate', label: '截止日期' },
-  { key: 'estimateDays', label: '预估人天' },
-  { key: 'childProgress', label: '子任务进度' },
+const cardFieldOptions: readonly { key: BuiltinCardFieldKey; label: MessageKey }[] = [
+  { key: 'number', label: 'shl.bd.tb.fieldNumber' },
+  { key: 'type', label: 'shl.bd.tb.fieldType' },
+  { key: 'priority', label: 'shl.bd.tb.fieldPriority' },
+  { key: 'assignee', label: 'shl.bd.tb.fieldAssignee' },
+  { key: 'startDate', label: 'shl.bd.tb.fieldStartDate' },
+  { key: 'dueDate', label: 'shl.bd.tb.fieldDueDate' },
+  { key: 'estimateDays', label: 'shl.bd.tb.fieldEstimate' },
+  { key: 'childProgress', label: 'shl.bd.tb.fieldChildProgress' },
 ];
 
 function cloneBoardFilters(filters: Filters): BoardFilterDraft {
@@ -116,6 +118,9 @@ export function BoardToolbar({
   createItem,
   itemTemplates,
 }: BoardToolbarProps) {
+  const { t, locale } = useLocale();
+  const typeLabels = getTypeLabels(locale);
+  const priorityLabels = getPriorityLabels(locale);
   const [workspaceQuery, setWorkspaceQuery] = useQueryStates(workspaceQueryParsers, SERVER_QUERY_OPTIONS);
   const filtersKey = serializeFiltersKey(config.filters);
   const [prevFiltersKey, setPrevFiltersKey] = useState(filtersKey);
@@ -161,15 +166,15 @@ export function BoardToolbar({
 
   const activeFilterCount = countBoardFilters(config.filters);
   const assigneeOptions: [string, string][] = [
-    ['unassigned', '未分配'],
+    ['unassigned', t('shl.bd.unassigned')],
     ...members
       .filter((m) => m.assignable)
-      .map((m): [string, string] => [m.id, m.displayName + (m.active ? '' : '（已退出）')]),
+      .map((m): [string, string] => [m.id, m.displayName + (m.active ? '' : t('shl.bd.inactiveSuffix'))]),
   ];
 
   return (
     <>
-      <div className="board-toolbar" role="toolbar" aria-label="看板工具栏">
+      <div className="board-toolbar" role="toolbar" aria-label={t('board.toolbarAria')}>
         <div className="board-toolbar-left">
           <form role="search" onSubmit={submitSearch} className="board-search-form">
             <span className="relative inline-flex max-w-full items-center">
@@ -180,10 +185,10 @@ export function BoardToolbar({
                 className="pointer-events-none absolute left-[9px] text-muted-foreground"
               />
               <input
-                aria-label="搜索标题或编号"
+                aria-label={t('board.searchPlaceholder')}
                 name="q"
                 type="search"
-                placeholder="搜索标题或编号"
+                placeholder={t('board.searchPlaceholder')}
                 value={searchInput}
                 maxLength={240}
                 onChange={handleSearchChange}
@@ -194,7 +199,7 @@ export function BoardToolbar({
               {searchInput.length > 0 && (
                 <button
                   type="button"
-                  aria-label="清空搜索"
+                  aria-label={t('board.clearSearchAria')}
                   onClick={clearSearch}
                   className="absolute right-1.5 inline-flex h-5 w-5 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 >
@@ -203,14 +208,14 @@ export function BoardToolbar({
               )}
             </span>
             <button type="submit" className="ws-btn">
-              搜索
+              {t('board.searchBtn')}
             </button>
           </form>
 
           <QuickFilterBar active={quickFilters} href={effectiveHref} includeOpen={false} />
 
           <WorkspacePopover
-            label="筛选"
+            label={t('board.filterBtn')}
             icon={<SlidersHorizontal size={14} strokeWidth={1.75} aria-hidden="true" />}
             badge={activeFilterCount}
             onDismiss={() => setFilterDraft(cloneBoardFilters(config.filters))}
@@ -236,7 +241,7 @@ export function BoardToolbar({
                   />
 
                   <fieldset className="board-fieldset">
-                    <legend className="board-legend">负责人</legend>
+                    <legend className="board-legend">{t('shl.bd.tb.legendAssignee')}</legend>
                     <div className="board-check-list">
                       {assigneeOptions.map(([value, label]) => (
                         <label key={value} className="board-check-label">
@@ -257,7 +262,7 @@ export function BoardToolbar({
                   </fieldset>
 
                   <fieldset className="board-fieldset">
-                    <legend className="board-legend">类型</legend>
+                    <legend className="board-legend">{t('shl.bd.tb.legendType')}</legend>
                     <div className="board-check-list">
                       {(Object.entries(typeLabels) as [NonNullable<Filters['types']>[number], string][]).map(
                         ([value, label]) => (
@@ -280,7 +285,7 @@ export function BoardToolbar({
                   </fieldset>
 
                   <fieldset className="board-fieldset">
-                    <legend className="board-legend">优先级</legend>
+                    <legend className="board-legend">{t('shl.bd.tb.legendPriority')}</legend>
                     <div className="board-check-list">
                       {(Object.entries(priorityLabels) as [NonNullable<Filters['priorities']>[number], string][]).map(
                         ([value, label]) => (
@@ -309,7 +314,7 @@ export function BoardToolbar({
                     className="ws-btn board-btn-sm"
                     onClick={() => setFilterDraft({ assignees: [], types: [], priorities: [], customFields: {} })}
                   >
-                    清空
+                    {t('shl.bd.tb.clear')}
                   </button>
                   <button
                     type="button"
@@ -319,7 +324,7 @@ export function BoardToolbar({
                       close();
                     }}
                   >
-                    取消
+                    {t('shl.bd.tb.cancel')}
                   </button>
                   <button
                     type="button"
@@ -329,26 +334,27 @@ export function BoardToolbar({
                       close();
                     }}
                   >
-                    应用
+                    {t('shl.bd.tb.apply')}
                   </button>
                 </div>
               </div>
             )}
           </WorkspacePopover>
-
+        </div>
+        <div className="board-toolbar-left flex-auto">
           <Link
             href={toggleHref}
             className={swimlanes ? 'ws-btn board-btn-active' : 'ws-btn'}
             data-active={swimlanes ? 'true' : undefined}
           >
             <Layers size={14} strokeWidth={1.75} aria-hidden="true" />
-            {swimlanes ? '关闭负责人泳道' : '按负责人分泳道'}
+            {swimlanes ? t('board.swimlanesOn') : t('board.swimlanesOff')}
           </Link>
 
           <WorkspacePopover
-            label="卡片字段"
+            label={t('board.cardFieldsBtn')}
             icon={<Columns3 size={14} strokeWidth={1.75} aria-hidden="true" />}
-            ariaLabel="卡片字段"
+            ariaLabel={t('board.cardFieldsBtn')}
           >
             {() => (
               <div className="board-popover-body board-fields-popover">
@@ -365,7 +371,7 @@ export function BoardToolbar({
                           })
                         }
                       />
-                      {option.label}
+                      {t(option.label)}
                     </label>
                   ))}
                   {boardCustomFields.map((field) => (
@@ -393,7 +399,7 @@ export function BoardToolbar({
                     className="ws-btn board-btn-sm"
                     onClick={() => onChangeCardFields({ ...defaultCardFields, customFields: {} })}
                   >
-                    恢复默认
+                    {t('shl.bd.tb.resetDefault')}
                   </button>
                 </div>
               </div>
@@ -402,42 +408,42 @@ export function BoardToolbar({
 
           {firstHref && (
             <Link href={firstHref} className="ws-btn">
-              返回首页
+              {t('shl.bd.tb.backHome')}
             </Link>
           )}
           {nextHref && (
             <Link href={nextHref} className="ws-btn" prefetch={false}>
-              下一页
+              {t('shl.bd.tb.nextPage')}
             </Link>
           )}
-          {(firstHref || nextHref) && <span className="board-toolbar-note">列计数仅含当前页</span>}
-          {ignoredFilter && <span className="board-toolbar-note">表格的状态筛选不作用于看板</span>}
-          {quickFilters.includes('open') && <span className="board-toolbar-note">「未完成」快捷筛选不作用于看板</span>}
+          {(firstHref || nextHref) && <span className="board-toolbar-note">{t('shl.bd.tb.noteCounts')}</span>}
+          {ignoredFilter && <span className="board-toolbar-note">{t('shl.bd.tb.noteStatusFilter')}</span>}
+          {quickFilters.includes('open') && <span className="board-toolbar-note">{t('shl.bd.tb.noteOpenFilter')}</span>}
+          {(admin || (canCreate && createItem)) && (
+            <div className="board-toolbar-right ml-auto">
+              {admin && onOpenStatusManager && (
+                <button type="button" className="ws-btn" onClick={onOpenStatusManager}>
+                  <Settings size={14} strokeWidth={1.75} aria-hidden="true" />
+                  {t('board.manageStatusesBtn')}
+                </button>
+              )}
+              {canCreate && createItem && (
+                <CreateItemDialog
+                  project={project}
+                  statuses={statuses}
+                  workflow={workflow}
+                  members={members}
+                  customFields={customFields}
+                  itemTemplates={itemTemplates}
+                  createAction={createItem}
+                />
+              )}
+            </div>
+          )}
         </div>
-
-        {(admin || (canCreate && createItem)) && (
-          <div className="board-toolbar-right">
-            {admin && onOpenStatusManager && (
-              <button type="button" className="ws-btn" onClick={onOpenStatusManager}>
-                <Settings size={14} strokeWidth={1.75} aria-hidden="true" />
-                管理状态
-              </button>
-            )}
-            {canCreate && createItem && (
-              <CreateItemDialog
-                project={project}
-                statuses={statuses}
-                workflow={workflow}
-                members={members}
-                customFields={customFields}
-                itemTemplates={itemTemplates}
-                createAction={createItem}
-              />
-            )}
-          </div>
-        )}
       </div>
       <ActiveFilterBar
+        t={t}
         filters={config.filters}
         statuses={statuses}
         members={members}

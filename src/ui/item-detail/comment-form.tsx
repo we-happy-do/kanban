@@ -6,6 +6,7 @@ import { formatMarkdownImageInsert, type WorkItemAttachment } from '@/shared/att
 import type { Id } from '@/shared/contracts';
 import type { ProjectMember } from '@/server/projects/access';
 import type { WorkItemComment } from '@/server/work-items/comments';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { extractClipboardImages, insertTextAtSelection, uploadItemAttachment } from './attachment-upload';
 import { mentionPattern } from './comment-body';
 import { detailCommentSource, useDetailEditState } from './detail-navigation';
@@ -90,6 +91,7 @@ export function CommentForm({
   onCancel?: () => void;
   onAttachmentUploaded?: (attachment: WorkItemAttachment) => void;
 }) {
+  const { t } = useLocale();
   const id = useId();
   const listId = `${id}-mentions`;
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -152,7 +154,7 @@ export function CommentForm({
     if (!peers.length) return member.displayName;
     let length = 8;
     while (peers.some((peer) => peer.id.slice(0, length) === member.id.slice(0, length))) length++;
-    return member.displayName + '（成员 ' + member.id.slice(0, length) + '）';
+    return t('dtl.cmt.memberLabel', { name: member.displayName, id: member.id.slice(0, length) });
   }
 
   function selectMention(member: ProjectMember) {
@@ -196,9 +198,11 @@ export function CommentForm({
       const errors: string[] = [];
       try {
         for (const file of files) {
-          const result = await uploadItemAttachment(projectId, itemId, file);
+          const result = await uploadItemAttachment(projectId, itemId, file, t);
           if (!result.ok) {
-            errors.push(files.length === 1 ? result.error : `${file.name}：${result.error}`);
+            errors.push(
+              files.length === 1 ? result.error : t('dtl.fileError', { name: file.name, error: result.error }),
+            );
             continue;
           }
           onAttachmentUploaded?.(result.attachment);
@@ -224,7 +228,7 @@ export function CommentForm({
           });
         }
         if (errors.length > 0) {
-          setUploadError(errors.join('；'));
+          setUploadError(errors.join(t('dtl.errorSeparator')));
         }
       } finally {
         setActiveUploads((count) => Math.max(0, count - 1));
@@ -252,7 +256,7 @@ export function CommentForm({
       }}
     >
       <label className="app-label" htmlFor={id}>
-        {initial ? '编辑评论' : '发表评论'}
+        {initial ? t('dtl.cmt.edit') : t('dtl.cmt.post')}
       </label>
       <div className="item-comment-input">
         <textarea
@@ -263,7 +267,7 @@ export function CommentForm({
           aria-controls={candidates.length ? listId : undefined}
           aria-activedescendant={candidates[activeOption] ? optionId(candidates[activeOption]) : undefined}
           autoFocus={Boolean(initial)}
-          placeholder="输入评论，使用 @ 提及项目成员，支持直接粘贴截图"
+          placeholder={t('dtl.cmt.placeholder')}
           value={body}
           rows={3}
           maxLength={10_000}
@@ -306,7 +310,13 @@ export function CommentForm({
           }}
         />
         {candidates.length > 0 && (
-          <ul ref={listRef} role="listbox" id={listId} aria-label="可提及的项目成员" className="item-mention-options">
+          <ul
+            ref={listRef}
+            role="listbox"
+            id={listId}
+            aria-label={t('dtl.cmt.mentionsAria')}
+            className="item-mention-options"
+          >
             {candidates.map((member, index) => (
               <li
                 key={member.id}
@@ -324,7 +334,7 @@ export function CommentForm({
       </div>
       {uploadingImage && (
         <span aria-live="polite" className="text-xs font-medium text-[var(--ws-primary)]">
-          正在上传截图…
+          {t('dtl.desc.uploading')}
         </span>
       )}
       {uploadError && (
@@ -338,7 +348,7 @@ export function CommentForm({
           type="file"
           accept="image/png,image/jpeg,image/webp,image/gif"
           className="hidden"
-          aria-label="选择插入评论的图片"
+          aria-label={t('dtl.cmt.pickImageAria')}
           disabled={pending || uploadingImage}
           onChange={handleImageSelect}
         />
@@ -349,15 +359,15 @@ export function CommentForm({
           onClick={() => imageInputRef.current?.click()}
         >
           <ImagePlus className="size-3.5" aria-hidden="true" />
-          插入图片
+          {t('dtl.cmt.insertImage')}
         </button>
         {onCancel && (
           <button type="button" className="ws-btn" disabled={pending || uploadingImage} onClick={onCancel}>
-            取消
+            {t('dtl.cancel')}
           </button>
         )}
         <button type="submit" className="ws-btn ws-btn-primary" disabled={pending || uploadingImage || !body.trim()}>
-          {initial ? '保存评论' : '发表评论'}
+          {initial ? t('dtl.cmt.save') : t('dtl.cmt.post')}
         </button>
       </div>
     </form>

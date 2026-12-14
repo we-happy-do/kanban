@@ -1,3 +1,6 @@
+import { domainLabel } from '@/shared/i18n/domain';
+import { localizedStatus } from '@/shared/i18n/status';
+import type { Locale } from '@/shared/i18n';
 import { parse, type Actor, type Id, type Scope } from '@/shared/contracts';
 import { getProject } from '../projects/access';
 import { listCustomFields } from '../work-items/custom-fields';
@@ -35,6 +38,7 @@ export async function exportTableCsv(
   projectId: Id,
   scope: Scope,
   input: {
+    locale?: Locale;
     config: ViewConfig;
     search?: string;
     archived?: boolean;
@@ -42,6 +46,8 @@ export async function exportTableCsv(
     isDefaultView?: boolean;
   },
 ): Promise<Response> {
+  const locale = input.locale ?? 'zh-CN';
+  const label = (value: string) => domainLabel(value, locale);
   const [project, defs] = await Promise.all([getProject(actor, projectId), listCustomFields(actor, projectId)]);
   const effectiveConfig = resolveEffectiveViewConfig(
     parse(viewConfigSchema, input.config),
@@ -63,21 +69,21 @@ export async function exportTableCsv(
   const columnHeading = (c: ColumnKey): string => {
     const fieldId = parseCustomFieldKey(c);
     if (fieldId) return defById.get(fieldId)?.name ?? '';
-    return heading[c as BuiltinColumnKey];
+    return label(heading[c as BuiltinColumnKey]);
   };
   const value = (w: TableRow, c: ColumnKey): string => {
     const fieldId = parseCustomFieldKey(c);
     if (fieldId) {
       const def = defById.get(fieldId);
-      return def ? formatCustomFieldDisplay(def, w.customFields[fieldId]) : '';
+      return def ? formatCustomFieldDisplay(def, w.customFields[fieldId], locale === 'en' ? ', ' : undefined) : '';
     }
     return {
       number: `${project.code}-${w.number}`,
       title: w.title,
-      status: w.statusName,
-      assignee: w.assigneeName ?? '未分配',
-      type: { task: '任务', defect: '缺陷', requirement: '需求' }[w.type],
-      priority: { low: '低', normal: '普通', high: '高', urgent: '紧急' }[w.priority],
+      status: localizedStatus(w.statusName, locale),
+      assignee: w.assigneeName ?? label('未分配'),
+      type: label({ task: '任务', defect: '缺陷', requirement: '需求' }[w.type]),
+      priority: label({ low: '低', normal: '普通', high: '高', urgent: '紧急' }[w.priority]),
       startDate: w.startDate ?? '',
       dueDate: w.dueDate ?? '',
       estimateDays: w.estimateDays === null ? '' : String(w.estimateDays),

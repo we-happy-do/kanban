@@ -1,4 +1,6 @@
+import { getRequestLocale } from '@/app/locale';
 import { WorkspaceFrame } from '@/app/workspace-frame';
+import { translate } from '@/shared/i18n';
 import { Suspense } from 'react';
 import { DomainError, idSchema, typeFilterSchema, type Id } from '@/shared/contracts';
 import {
@@ -104,6 +106,7 @@ function parseAlert(raw?: string): WorkloadAlertFilter | null {
 
 export default async function WorkloadPage({ searchParams }: { searchParams: Promise<Query> }) {
   const actor = await requirePageActor();
+  const locale = await getRequestLocale();
   const params = await searchParams;
 
   const period = parsePeriod(params.period);
@@ -205,7 +208,7 @@ export default async function WorkloadPage({ searchParams }: { searchParams: Pro
 
   return (
     <WorkspaceFrame actor={actor}>
-      <AppTopBar title="团队项目管理" />
+      <AppTopBar title={translate(locale, 'app.title')} />
       <main className="wl-container">
         <Suspense fallback={null}>
           <WorkloadDashboard

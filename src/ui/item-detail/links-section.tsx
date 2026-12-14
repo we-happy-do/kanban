@@ -13,13 +13,15 @@ import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList } 
 import type { Id, Scope } from '@/shared/contracts';
 import {
   LINK_MAX_PER_ITEM,
-  linkDirectionLabels,
   type LinkCandidate,
   type WorkItemLinkDirection,
   type WorkItemLinkItem,
 } from '@/shared/work-item-links';
 import type { WorkItem } from '@/shared/work-item-types';
-import { typeLabels } from '@/ui/table/config';
+import { statusLabel } from '@/shared/i18n/status';
+import { useLocale } from '@/ui/i18n/locale-context';
+import { getTypeLabelsT } from '@/ui/table/config';
+import type { DetailT } from './detail-i18n';
 import { resolveStatusColor } from '@/ui/workspace/status-colors';
 import { notifySuccess } from '@/ui/workspace/toast';
 
@@ -48,14 +50,21 @@ function sortLinks(items: readonly WorkItemLinkItem[]): WorkItemLinkItem[] {
   );
 }
 
-function scopeLabel(scope: Scope, iterationName: string | null): string {
-  return scope.kind === 'backlog' ? '待办池' : (iterationName ?? '迭代');
+function scopeLabel(scope: Scope, iterationName: string | null, t: DetailT): string {
+  return scope.kind === 'backlog' ? t('dtl.scope.backlog') : (iterationName ?? t('dtl.scope.iteration'));
 }
 
 /**
  * Work item links & dependency management panel grouped by relationship semantics.
  */
 export function LinksSection({ mode, projectId, item, links, readOnly = false, onLinksChange }: Props) {
+  const { t } = useLocale();
+  const typeLabels = getTypeLabelsT(t);
+  const linkDirectionLabels: Record<WorkItemLinkDirection, string> = {
+    blocked_by: t('dtl.link.dir.blocked_by'),
+    blocks: t('dtl.link.dir.blocks'),
+    relates_to: t('dtl.link.dir.relates_to'),
+  };
   const headingId = useId();
   const router = useRouter();
   const pathname = usePathname();
@@ -109,7 +118,7 @@ export function LinksSection({ mode, projectId, item, links, readOnly = false, o
       setNextCursor(res.nextCursor);
     } catch {
       if (seq !== searchSeqRef.current) return;
-      setError('加载可关联工作项失败，请重试。');
+      setError(t('dtl.link.loadFailed'));
     } finally {
       if (seq === searchSeqRef.current) {
         setSearching(false);
@@ -157,10 +166,10 @@ export function LinksSection({ mode, projectId, item, links, readOnly = false, o
         }
         onLinksChange(sortLinks([...links, res.link]));
         closePicker();
-        notifySuccess('已添加工作项关联');
+        notifySuccess(t('dtl.link.added'));
         router.refresh();
       } catch {
-        setError('添加关联失败，请重试。');
+        setError(t('dtl.link.addFailed'));
       }
     });
   }
@@ -178,10 +187,10 @@ export function LinksSection({ mode, projectId, item, links, readOnly = false, o
           return;
         }
         onLinksChange(links.filter((entry) => entry.id !== link.id));
-        notifySuccess('已移除关联');
+        notifySuccess(t('dtl.link.removed'));
         router.refresh();
       } catch {
-        setError('移除关联失败，请重试。');
+        setError(t('dtl.link.removeFailed'));
       }
     });
   }
@@ -199,10 +208,10 @@ export function LinksSection({ mode, projectId, item, links, readOnly = false, o
       <div className="app-card-header">
         <div className="flex min-w-0 items-center gap-2">
           <h2 id={headingId} className="app-card-title">
-            关联与依赖
+            {t('dtl.link.heading')}
           </h2>
           {links.length > 0 && (
-            <span className="app-chip tabular-nums" aria-label="关联总数">
+            <span className="app-chip tabular-nums" aria-label={t('dtl.link.totalAria')}>
               {links.length}
             </span>
           )}
@@ -211,17 +220,17 @@ export function LinksSection({ mode, projectId, item, links, readOnly = false, o
           <button
             type="button"
             className="ws-btn"
-            aria-label="+ 添加关联"
+            aria-label={t('dtl.link.addAria')}
             disabled={pending}
             onClick={handleOpenPicker}
           >
             <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
-            添加关联
+            {t('dtl.link.add')}
           </button>
         )}
       </div>
 
-      <div className="app-card-body item-collaboration-body">
+      <div className="app-card-body item-collaboration-body @container">
         {error && (
           <p role="alert" className="ws-alert m-0">
             {error}
@@ -229,16 +238,14 @@ export function LinksSection({ mode, projectId, item, links, readOnly = false, o
         )}
 
         {!readOnly && atLimit && (
-          <p className="m-0 text-xs text-[var(--ws-text-muted)]">
-            已达单工作项关联上限（{LINK_MAX_PER_ITEM} 条），移除旧关联后可继续添加。
-          </p>
+          <p className="m-0 text-xs text-[var(--ws-text-muted)]">{t('dtl.link.limit', { max: LINK_MAX_PER_ITEM })}</p>
         )}
 
         {!readOnly && pickerOpen && (
-          <div className="flex flex-col gap-2 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-surface-subtle)] p-2.5 sm:flex-row sm:items-center">
+          <div className="grid grid-cols-1 gap-2 rounded-[var(--ws-radius-sm)] border border-[var(--ws-border)] bg-[var(--ws-surface-subtle)] p-2.5 @min-[38rem]:grid-cols-[14rem_minmax(0,1fr)]">
             <select
-              aria-label="关联方向"
-              className="app-select h-[34px] shrink-0 text-[13px] sm:w-[11.5rem]"
+              aria-label={t('dtl.link.directionAria')}
+              className="app-select h-[34px] w-full text-[13px]"
               value={direction}
               disabled={pending}
               onChange={(event) => {
@@ -257,7 +264,7 @@ export function LinksSection({ mode, projectId, item, links, readOnly = false, o
               ))}
             </select>
 
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0">
               <Combobox
                 open={popupOpen}
                 onOpenChange={setPopupOpen}
@@ -280,25 +287,27 @@ export function LinksSection({ mode, projectId, item, links, readOnly = false, o
               >
                 <form className="flex flex-wrap items-center gap-2" onSubmit={handleSearchSubmit}>
                   <ComboboxInput
-                    aria-label="搜索关联工作项"
-                    placeholder="搜索标题或编号（如 DEV-1）"
+                    aria-label={t('dtl.link.searchAria')}
+                    placeholder={t('dtl.link.searchPlaceholder')}
                     className="h-[34px] min-w-[9rem] flex-1"
                     disabled={pending}
                   />
                   <button type="submit" className="ws-btn" disabled={pending || searching}>
                     <Search size={14} strokeWidth={1.75} aria-hidden="true" />
-                    搜索
+                    {t('dtl.search')}
                   </button>
                   <button type="button" className="ws-btn" disabled={pending} onClick={closePicker}>
-                    取消
+                    {t('dtl.cancel')}
                   </button>
                 </form>
 
                 <ComboboxContent className="min-w-[min(26rem,calc(100vw-2rem))]">
                   {searching && candidates.length === 0 ? (
-                    <p className="px-2.5 py-3 text-center text-xs text-muted-foreground">正在搜索候选工作项...</p>
+                    <p className="px-2.5 py-3 text-center text-xs text-muted-foreground">{t('dtl.link.searching')}</p>
                   ) : candidates.length === 0 ? (
-                    <p className="px-2.5 py-3 text-center text-xs text-muted-foreground">暂无可关联的未归档工作项</p>
+                    <p className="px-2.5 py-3 text-center text-xs text-muted-foreground">
+                      {t('dtl.link.noCandidates')}
+                    </p>
                   ) : (
                     <>
                       <ComboboxList>
@@ -310,9 +319,11 @@ export function LinksSection({ mode, projectId, item, links, readOnly = false, o
                               </span>
                               <span className="truncate font-medium">{candidate.title}</span>
                               <span className="app-chip shrink-0">
-                                {scopeLabel(candidate.scope, candidate.iterationName)}
+                                {scopeLabel(candidate.scope, candidate.iterationName, t)}
                               </span>
-                              <span className="shrink-0 text-xs text-muted-foreground">{candidate.statusName}</span>
+                              <span className="shrink-0 text-xs text-muted-foreground">
+                                {statusLabel(candidate.statusName, t)}
+                              </span>
                             </span>
                           </ComboboxItem>
                         ))}
@@ -325,7 +336,7 @@ export function LinksSection({ mode, projectId, item, links, readOnly = false, o
                             disabled={searching || pending}
                             onClick={() => void loadCandidates(search, direction, nextCursor)}
                           >
-                            {searching ? '加载中…' : '加载更多候选'}
+                            {searching ? t('dtl.loading') : t('dtl.link.loadMore')}
                           </button>
                         </div>
                       )}
@@ -338,9 +349,7 @@ export function LinksSection({ mode, projectId, item, links, readOnly = false, o
         )}
 
         {groups.length === 0 ? (
-          <p className="item-collaboration-empty">
-            {readOnly ? '暂无关联工作项' : '暂无关联工作项，可点击「+ 添加关联」建立前置依赖或普通关联'}
-          </p>
+          <p className="item-collaboration-empty">{readOnly ? t('dtl.link.emptyReadOnly') : t('dtl.link.empty')}</p>
         ) : (
           <div className="flex flex-col gap-3">
             {groups.map((group) => (
@@ -386,20 +395,22 @@ export function LinksSection({ mode, projectId, item, links, readOnly = false, o
                             data-status-color={color}
                           >
                             <span className="ws-status-dot" data-status-color={color} aria-hidden="true" />
-                            {link.target.statusName}
+                            {statusLabel(link.target.statusName, t)}
                           </span>
                           <span className="app-chip">{typeLabels[link.target.type]}</span>
-                          <span className="app-chip">{scopeLabel(link.target.scope, link.target.iterationName)}</span>
-                          {isArchived && <span className="ws-badge ws-badge-archived">已归档</span>}
+                          <span className="app-chip">
+                            {scopeLabel(link.target.scope, link.target.iterationName, t)}
+                          </span>
+                          {isArchived && <span className="ws-badge ws-badge-archived">{t('dtl.archived')}</span>}
                           {!readOnly && (
                             <button
                               type="button"
-                              aria-label={`移除关联 ${link.target.shortNumber}`}
+                              aria-label={t('dtl.link.removeAria', { key: link.target.shortNumber })}
                               disabled={pending}
                               onClick={() => handleDeleteLink(link)}
                               className="inline-flex h-6 cursor-pointer items-center rounded border border-transparent bg-transparent px-1.5 text-xs text-[var(--ws-danger-fg)] transition-colors hover:border-[var(--ws-danger-border)] hover:bg-[var(--ws-danger-bg)] disabled:cursor-not-allowed disabled:opacity-50"
                             >
-                              移除
+                              {t('dtl.remove')}
                             </button>
                           )}
                         </div>

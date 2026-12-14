@@ -3,6 +3,7 @@
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import type { Id } from '@/shared/contracts';
 import type { CustomFieldDef } from '@/shared/work-item-types';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { RequiredMark } from './required-field-helpers';
 
 type Props = {
@@ -19,12 +20,13 @@ const controlClass =
 
 /** Renders all enabled custom field inputs inside CreateItemDialog. */
 export function CreateItemCustomFields({ baseId, fields, values, disabled = false, onChange }: Props) {
+  const { t } = useLocale();
   const enabledFields = fields.filter((field) => field.enabled);
   if (enabledFields.length === 0) return null;
 
   return (
     <div className="flex flex-col gap-2.5 border-t border-[var(--ws-border)] pt-3">
-      <span className="text-xs font-semibold text-[var(--ws-text-secondary)]">自定义字段</span>
+      <span className="text-xs font-semibold text-[var(--ws-text-secondary)]">{t('shl.wk.customFields')}</span>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-3">
         {enabledFields.map((field) => {
           const controlId = `${baseId}-cf-${field.id}`;
@@ -64,11 +66,13 @@ export function CreateItemCustomFields({ baseId, fields, values, disabled = fals
                         <span className="truncate">{selectedOpt.label}</span>
                       </span>
                     ) : (
-                      <span className="truncate text-muted-foreground">{field.required ? '请选择' : '未设置'}</span>
+                      <span className="truncate text-muted-foreground">
+                        {field.required ? t('shl.wk.pleaseSelect') : t('shl.wk.notSet')}
+                      </span>
                     )}
                   </SelectTrigger>
                   <SelectContent>
-                    {!field.required && <SelectItem value="__empty__">未设置</SelectItem>}
+                    {!field.required && <SelectItem value="__empty__">{t('shl.wk.notSet')}</SelectItem>}
                     {enabledOptions.map((opt) => (
                       <SelectItem key={opt.id} value={opt.id}>
                         <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
@@ -97,7 +101,7 @@ export function CreateItemCustomFields({ baseId, fields, values, disabled = fals
                 </span>
                 {field.required && (
                   <span className="sr-only" id={`${controlId}-required`}>
-                    必填，至少选择一项
+                    {t('shl.wk.requiredPickOne')}
                   </span>
                 )}
                 <div
@@ -107,7 +111,7 @@ export function CreateItemCustomFields({ baseId, fields, values, disabled = fals
                   aria-describedby={field.required ? `${controlId}-required` : undefined}
                 >
                   {enabledOptions.length === 0 ? (
-                    <span className="text-xs text-muted-foreground">暂无可用选项</span>
+                    <span className="text-xs text-muted-foreground">{t('shl.wk.noOptions')}</span>
                   ) : (
                     enabledOptions.map((opt) => {
                       const checked = currentArr.includes(opt.id);
@@ -158,7 +162,7 @@ export function CreateItemCustomFields({ baseId, fields, values, disabled = fals
                 aria-required={field.required || undefined}
                 value={currentStr}
                 disabled={disabled}
-                placeholder="输入数值"
+                placeholder={t('shl.wk.enterNumber')}
                 className={controlClass}
                 onChange={(event) => onChange(field.id, event.currentTarget.value)}
               />
@@ -181,17 +185,18 @@ export function SelectedParentBanner({
   pending: boolean;
   onClear: () => void;
 }) {
+  const { t } = useLocale();
   return (
     <div className="flex items-center justify-between gap-2 rounded-[var(--ws-radius-sm)] border border-[var(--ws-status-started-border)] bg-[var(--ws-status-started-bg)] px-3 py-2 text-xs text-foreground">
       <span className="min-w-0 truncate">
-        父工作项：
+        {t('shl.wk.parentItem')}
         <strong className="font-mono">
           {projectCode}-{parent.number}
         </strong>{' '}
         · {parent.title}
       </span>
       <button type="button" className="ws-btn h-6 shrink-0 px-2 text-xs" disabled={pending} onClick={onClear}>
-        改建普通工作项
+        {t('shl.wk.convertToNormal')}
       </button>
     </div>
   );

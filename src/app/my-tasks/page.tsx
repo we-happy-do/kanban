@@ -1,9 +1,11 @@
+import { getRequestLocale } from '@/app/locale';
 import { WorkspaceFrame } from '@/app/workspace-frame';
 import { Suspense } from 'react';
 import { canAdministerWorkspace } from '@/server/accounts/admin';
 import { getProject, listProjectMembers, requireProject, withProjectAccessScope } from '@/server/projects/access';
 import { listProjectCards } from '@/server/projects/favorites';
 import { listProjectItemTemplates } from '@/server/projects/item-templates';
+import { translate, type Locale } from '@/shared/i18n';
 import { DomainError, type Actor, type Id, type Scope } from '@/shared/contracts';
 import { addIsoDays, isIsoDate } from '@/shared/my-task-dates';
 import { listCustomFields } from '@/server/work-items/custom-fields';
@@ -60,6 +62,7 @@ async function loadHomeCreateState(
   actor: Actor,
   createProjectId: Id | null,
   createScopeRaw: string | null,
+  locale: Locale,
 ): Promise<HomeCreateState> {
   if (!createProjectId) return { status: 'closed' };
   try {
@@ -67,7 +70,7 @@ async function loadHomeCreateState(
       await requireProject(actor, createProjectId, 'write');
       const project = await getProject(actor, createProjectId);
       if (project.archivedAt) {
-        return { status: 'error', error: '所选项目已归档，无法新建工作项。' };
+        return { status: 'error', error: translate(locale, 'mt.page.err.projectArchived') };
       }
 
       const iterations = await listIterations(actor, createProjectId);
@@ -82,7 +85,7 @@ async function loadHomeCreateState(
         scope = { kind: 'iteration', iterationId: createScopeRaw };
         scopeKey = createScopeRaw;
       } else {
-        return { status: 'error', error: '所选范围无效或迭代已归档，请重新选择。' };
+        return { status: 'error', error: translate(locale, 'mt.page.err.scopeInvalid') };
       }
 
       const [statuses, members, customFields, workflow, itemTemplates] = await Promise.all([
@@ -116,7 +119,7 @@ async function loadHomeCreateState(
         error.code === 'invalid' ||
         error.code === 'conflict')
     ) {
-      return { status: 'error', error: '所选项目不可访问或已归档，无法新建工作项。' };
+      return { status: 'error', error: translate(locale, 'mt.page.err.projectInaccessible') };
     }
     throw error;
   }
@@ -124,6 +127,7 @@ async function loadHomeCreateState(
 
 export default async function MyTasksPage({ searchParams }: Props) {
   const actor = await requirePageActor();
+  const locale = await getRequestLocale();
   const params = await searchParams;
 
   const requestedProjectId = typeof params.project === 'string' && params.project.trim() ? params.project.trim() : '';
@@ -177,7 +181,7 @@ export default async function MyTasksPage({ searchParams }: Props) {
           throw error;
         })
       : Promise.resolve(null),
-    loadHomeCreateState(actor, requestedCreateProject, requestedCreateScope),
+    loadHomeCreateState(actor, requestedCreateProject, requestedCreateScope, locale),
   ]);
 
   const today = result.today;
@@ -185,7 +189,7 @@ export default async function MyTasksPage({ searchParams }: Props) {
 
   return (
     <WorkspaceFrame actor={actor} canAdmin={admin} visibleIds={projectCards.map((project) => project.id)}>
-      <AppTopBar title="我的工作台" />
+      <AppTopBar title={translate(locale, 'mt.pageTitle')} />
       <main className="app-container mt-container">
         <Suspense fallback={null}>
           <MyTasksWorkbench

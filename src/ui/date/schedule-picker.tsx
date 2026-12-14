@@ -4,7 +4,8 @@ import { Calendar as CalendarIcon, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Popover, PopoverContent } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
-import { BUILTIN_SCHEDULE_LABELS } from '@/shared/work-item-types';
+import { useLocale } from '@/ui/i18n/locale-context';
+
 import { RequiredMark } from '@/ui/workspace/required-field-helpers';
 import { formatIsoDate, parseIsoDateStrict } from './date-utils';
 import {
@@ -36,6 +37,7 @@ export function SchedulePicker({
   requireDueDate,
   disabled,
 }: Props) {
+  const { t } = useLocale();
   const anchor = useRef<HTMLDivElement>(null);
   const [local, setLocal] = useState(defaultValue);
   const dates = value ?? local;
@@ -84,7 +86,7 @@ export function SchedulePicker({
       <div ref={anchor} className="col-span-2 grid grid-cols-2 gap-2">
         {SCHEDULE_FIELDS.map((field) => {
           const first = field === 'startDate';
-          const label = first ? BUILTIN_SCHEDULE_LABELS.startDate : BUILTIN_SCHEDULE_LABELS.dueDate;
+          const label = first ? t('date.startDate') : t('tbl.row.dueDate');
           const required = first ? requireStartDate : requireDueDate;
           const id = baseId + (first ? '-start-date' : '-due-date');
           return (
@@ -143,7 +145,7 @@ export function SchedulePicker({
                   <button
                     type="button"
                     disabled={disabled}
-                    aria-label={first ? '清除开始' : '清除截止'}
+                    aria-label={first ? t('date.clearStart') : t('date.clearDue')}
                     className="grid size-5 shrink-0 place-items-center rounded text-muted-foreground hover:bg-muted"
                     onClick={() => {
                       update({ ...dates, [field]: '' });
@@ -156,7 +158,7 @@ export function SchedulePicker({
                 <button
                   type="button"
                   disabled={disabled}
-                  aria-label="打开日历"
+                  aria-label={t('date.openCalendar')}
                   aria-expanded={active === field}
                   className="grid size-6 shrink-0 place-items-center rounded text-muted-foreground hover:bg-muted"
                   onClick={() => (active === field ? setActive(null) : open(field))}
@@ -173,7 +175,7 @@ export function SchedulePicker({
           anchor={anchor}
           align="start"
           initialFocus={false}
-          aria-label="排期日历"
+          aria-label={t('date.scheduleCalendar')}
           className="w-auto p-2.5"
         >
           <SchedulePopoverBody

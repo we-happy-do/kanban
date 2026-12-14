@@ -1,8 +1,10 @@
 import { WorkspaceFrame } from '@/app/workspace-frame';
+import { getRequestLocale } from '@/app/locale';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import { DomainError, idSchema, typeFilterSchema } from '@/shared/contracts';
+import { translate } from '@/shared/i18n';
 import { getProject, requireProject, withProjectAccessScope } from '@/server/projects/access';
 import {
   getIterationAnalytics,
@@ -100,17 +102,18 @@ export default async function StatsPage({
     .catch(missing);
   const path = `/projects/${projectId}`;
   if (scope.kind === 'backlog') {
+    const locale = await getRequestLocale();
     return (
       <WorkspaceFrame actor={actor} projectId={projectId} className="app-auth-shell">
         <main className="app-card report-notice-card">
           <div className="app-card-body report-notice-body">
-            <h1 className="report-notice-title">待办池不提供成员统计，请选择一个迭代。</h1>
+            <h1 className="report-notice-title">{translate(locale, 'reporting.backlogNotice')}</h1>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
               <Link href={`${path}?scope=backlog`} className="ws-btn ws-btn-primary">
-                返回待办池
+                {translate(locale, 'reporting.backToBacklog')}
               </Link>
               <Link href={`/workload?projects=${projectId}`} className="ws-btn">
-                查看团队人力总览
+                {translate(locale, 'reporting.viewTeamWorkload')}
               </Link>
             </div>
           </div>

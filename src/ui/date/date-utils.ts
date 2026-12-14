@@ -9,6 +9,10 @@ import {
   parse,
   startOfWeek,
 } from 'date-fns';
+import { translate, type MessageKey } from '@/shared/i18n';
+
+export type DateT = (key: MessageKey, params?: Record<string, string | number>) => string;
+const zhT: DateT = (key, params) => translate('zh-CN', key, params);
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_MONTH_RE = /^\d{4}-\d{2}$/;
@@ -118,48 +122,48 @@ export function formatShortWeekRange(startIso: string, endIso: string): string {
   return `${s}–${e}`;
 }
 
-export function formatItemDateRange(startDate: string | null, dueDate: string | null): string | null {
+export function formatItemDateRange(startDate: string | null, dueDate: string | null, t: DateT = zhT): string | null {
   const short = (d: string) => (d.length >= 10 ? d.slice(5) : d);
   if (startDate && dueDate) return `${short(startDate)} ~ ${short(dueDate)}`;
-  if (dueDate) return `截止 ${short(dueDate)}`;
-  if (startDate) return `开始 ${short(startDate)}`;
+  if (dueDate) return t('date.dueOn', { date: short(dueDate) });
+  if (startDate) return t('date.startOn', { date: short(startDate) });
   return null;
 }
 
-export function formatRelativeZh(value: string, now: Date = new Date()): string {
+export function formatRelativeZh(value: string, now: Date = new Date(), t: DateT = zhT): string {
   const date = new Date(value);
   if (!isValid(date)) return value;
 
   const diffSeconds = Math.floor((now.getTime() - date.getTime()) / 1000);
   if (diffSeconds > -60 && diffSeconds < 60) {
-    return '刚刚';
+    return t('date.justNow');
   }
   if (diffSeconds >= 60 && diffSeconds < 3600) {
-    return `${Math.floor(diffSeconds / 60)} 分钟前`;
+    return t('date.minutesAgo', { n: Math.floor(diffSeconds / 60) });
   }
 
   const calDays = differenceInCalendarDays(now, date);
   if (calDays === 0 && diffSeconds >= 0) {
-    return `${Math.floor(diffSeconds / 3600)} 小时前`;
+    return t('date.hoursAgo', { n: Math.floor(diffSeconds / 3600) });
   }
   if (calDays === 1) {
-    return `昨天 ${format(date, 'HH:mm')}`;
+    return t('date.yesterdayAt', { time: format(date, 'HH:mm') });
   }
   if (calDays === 2) {
-    return `前天 ${format(date, 'HH:mm')}`;
+    return t('date.dayBeforeAt', { time: format(date, 'HH:mm') });
   }
   if (isSameYear(date, now)) {
-    return format(date, 'M月d日');
+    return format(date, t('date.monthDayFormat'));
   }
   return format(date, 'yyyy-MM-dd');
 }
 
-export function quickDatePresets(now: Date = new Date()): readonly { label: string; value: string }[] {
+export function quickDatePresets(now: Date = new Date(), t: DateT = zhT): readonly { label: string; value: string }[] {
   const weekMonday = startOfWeek(now, { weekStartsOn: 1 });
   const weekFriday = addDays(weekMonday, 4);
   return [
-    { label: '今天', value: formatIsoDate(now) },
-    { label: '本周五', value: formatIsoDate(weekFriday) },
-    { label: '本月末', value: formatIsoDate(endOfMonth(now)) },
+    { label: t('date.today'), value: formatIsoDate(now) },
+    { label: t('date.thisFriday'), value: formatIsoDate(weekFriday) },
+    { label: t('date.endOfMonth'), value: formatIsoDate(endOfMonth(now)) },
   ];
 }

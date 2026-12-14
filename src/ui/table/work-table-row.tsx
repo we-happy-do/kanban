@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { memo, type MouseEvent } from 'react';
 import type { TableMutation } from '@/actions/table';
 import { cn } from '@/lib/utils';
+import { useLocale } from '../i18n/locale-context';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { ColumnKey, TableRow } from '@/server/views/queries';
 import type { Id, ItemType } from '@/shared/contracts';
@@ -95,6 +96,7 @@ export const WorkTableRow = memo(function WorkTableRow({
   onArchiveOrRestore,
   onError,
 }: WorkTableRowProps) {
+  const { t } = useLocale();
   const isRowClickable = !isEditingTitle;
 
   const handleRowClick = (event: MouseEvent<HTMLTableCellElement>) => {
@@ -133,7 +135,7 @@ export const WorkTableRow = memo(function WorkTableRow({
         >
           <input
             type="checkbox"
-            aria-label={`选中 ${project.code}-${row.number}`}
+            aria-label={t('tbl.row.selectRow', { key: `${project.code}-${row.number}` })}
             checked={isSelected}
             onClick={(e) => onRowCheckboxClick(e.shiftKey)}
             onChange={(e) => onRowCheckboxChange(row.id, e.target.checked)}
@@ -184,7 +186,7 @@ export const WorkTableRow = memo(function WorkTableRow({
             className="work-row-link"
             onClick={(event) => onOpenDetailLink(event, row.id)}
           >
-            查看
+            {t('tbl.row.view')}
           </Link>
         ) : archived && !enabledStatuses.get(row.statusId)?.applicableTypes.includes(row.type) ? (
           <Link
@@ -195,11 +197,11 @@ export const WorkTableRow = memo(function WorkTableRow({
             className="work-row-link"
             onClick={(event) => onOpenDetailLink(event, row.id)}
           >
-            选择恢复状态
+            {t('tbl.row.chooseRestoreStatus')}
           </Link>
         ) : (
           <button type="button" className="work-row-action" disabled={pending} onClick={() => onArchiveOrRestore(row)}>
-            {archived ? '恢复' : '归档'}
+            {archived ? t('tbl.row.restore') : t('tbl.row.archive')}
           </button>
         )}
       </td>

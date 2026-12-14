@@ -1,8 +1,10 @@
 import { WorkspaceFrame } from '@/app/workspace-frame';
+import { getRequestLocale } from '@/app/locale';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requirePageActor } from '@/actions/session';
 import { DomainError } from '@/shared/contracts';
+import { translate } from '@/shared/i18n';
 import { listTokens } from '@/server/integrations/tokens';
 import { getProject } from '@/server/projects/access';
 import { LocalTime } from '@/ui/reporting/local-time';
@@ -11,12 +13,14 @@ import { IssueToken, RevokeToken } from './form';
 export default async function TokensPage({ params }: { params: Promise<{ projectId: string }> }) {
   const actor = await requirePageActor();
   const { projectId } = await params;
-  const [project, tokens] = await Promise.all([getProject(actor, projectId), listTokens(actor, projectId)]).catch(
-    (error) => {
-      if (error instanceof DomainError) notFound();
-      throw error;
-    },
-  );
+  const [project, tokens, locale] = await Promise.all([
+    getProject(actor, projectId),
+    listTokens(actor, projectId),
+    getRequestLocale(),
+  ]).catch((error) => {
+    if (error instanceof DomainError) notFound();
+    throw error;
+  });
 
   const projectArchived = Boolean(project.archivedAt);
 
@@ -26,30 +30,34 @@ export default async function TokensPage({ params }: { params: Promise<{ project
         <div className="app-subbar-inner min-h-full max-w-[1080px] py-2">
           <div className="app-subbar-left min-w-0">
             <Link href={`/projects/${projectId}/settings`} className="app-subbar-back min-h-[36px] px-3 text-sm">
-              ← 返回项目设置
+              {translate(locale, 'tokens.backToSettings')}
             </Link>
             <span className="app-subbar-sep" aria-hidden="true">
               /
             </span>
-            <h1 className="app-subbar-title min-w-0 truncate text-base">{project.code} · AI 只读令牌</h1>
-            {projectArchived && <span className="app-chip app-chip-warn">已归档</span>}
+            <h1 className="app-subbar-title min-w-0 truncate text-base">
+              {translate(locale, 'tokens.pageTitle', { code: project.code })}
+            </h1>
+            {projectArchived && (
+              <span className="app-chip app-chip-warn">{translate(locale, 'workspace.archivedBadge')}</span>
+            )}
           </div>
         </div>
       </header>
 
       <main className="app-container">
         <div className="app-status-banner app-status-banner-warn mgmt-tokens-banner">
-          <span>令牌只读取当前项目。请通过安全渠道交付，不要放在 URL、日志或聊天记录中。</span>
+          <span>{translate(locale, 'tokens.banner')}</span>
         </div>
 
         <section className="app-card mgmt-tokens-issue-card">
           <div className="app-card-header">
-            <h2 className="app-card-title">签发只读令牌</h2>
+            <h2 className="app-card-title">{translate(locale, 'tokens.issueSectionTitle')}</h2>
           </div>
           <div className="app-card-body">
             {projectArchived ? (
               <p className="m-0 text-sm text-[var(--ws-text-secondary)]">
-                项目已归档，无法签发新令牌，仅可撤销已有令牌。
+                {translate(locale, 'tokens.archivedNotice')}
               </p>
             ) : (
               <IssueToken projectId={projectId} />
@@ -59,26 +67,26 @@ export default async function TokensPage({ params }: { params: Promise<{ project
 
         <section className="app-card">
           <div className="app-card-header">
-            <h2 className="app-card-title">已签发令牌</h2>
-            <span className="app-card-meta">共 {tokens.length} 条记录</span>
+            <h2 className="app-card-title">{translate(locale, 'tokens.issuedSectionTitle')}</h2>
+            <span className="app-card-meta">{translate(locale, 'tokens.totalRecords', { count: tokens.length })}</span>
           </div>
           <div className="ws-scroll-x">
             <table className="app-table min-w-[680px]">
               <thead>
                 <tr>
-                  <th>名称</th>
-                  <th>权限</th>
-                  <th>签发人</th>
-                  <th>签发时间</th>
-                  <th>到期时间</th>
-                  <th>操作</th>
+                  <th>{translate(locale, 'tokens.colName')}</th>
+                  <th>{translate(locale, 'tokens.colPermission')}</th>
+                  <th>{translate(locale, 'tokens.colIssuedBy')}</th>
+                  <th>{translate(locale, 'tokens.colCreatedAt')}</th>
+                  <th>{translate(locale, 'tokens.colExpiresAt')}</th>
+                  <th>{translate(locale, 'tokens.colActions')}</th>
                 </tr>
               </thead>
               <tbody>
                 {tokens.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="mgmt-empty-row">
-                      尚未签发任何只读令牌。
+                      {translate(locale, 'tokens.empty')}
                     </td>
                   </tr>
                 ) : (
@@ -89,7 +97,9 @@ export default async function TokensPage({ params }: { params: Promise<{ project
                       </th>
                       <td>
                         <span className={t.allowComments ? 'app-chip app-chip-primary' : 'app-chip app-chip-muted'}>
-                          {t.allowComments ? '含评论' : '仅元数据'}
+                          {t.allowComments
+                            ? translate(locale, 'tokens.withComments')
+                            : translate(locale, 'tokens.metadataOnly')}
                         </span>
                       </td>
                       <td className="max-w-[16rem] truncate" title={t.issuedBy}>
@@ -104,7 +114,7 @@ export default async function TokensPage({ params }: { params: Promise<{ project
                       <td>
                         {t.revokedAt ? (
                           <span className="app-chip app-chip-muted">
-                            已撤销：
+                            {translate(locale, 'tokens.revokedPrefix')}
                             <LocalTime value={t.revokedAt.toISOString()} />
                           </span>
                         ) : (

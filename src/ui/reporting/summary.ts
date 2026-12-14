@@ -3,22 +3,29 @@ import type { MemberRow } from '@/server/reporting/types';
 import type { TypeFilter } from '@/shared/contracts';
 import type { ChangeCategory } from '@/shared/reporting-types';
 import type { EventKind } from '@/server/work-items/events';
+import type { MessageKey } from '@/shared/i18n';
 import { formatDaysValue } from '@/ui/charts/chart-options';
 
-export const STATS_TYPE_OPTIONS: { value: TypeFilter; label: string }[] = [
-  { value: 'task', label: '任务' },
-  { value: 'requirement', label: '需求' },
-  { value: 'defect', label: '缺陷' },
-  { value: 'all', label: '全部（父子防重算）' },
+type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
+
+export const STATS_TYPE_OPTION_KEYS: { value: TypeFilter; labelKey: MessageKey }[] = [
+  { value: 'task', labelKey: 'ins.rep.type.task' },
+  { value: 'requirement', labelKey: 'ins.rep.type.requirement' },
+  { value: 'defect', labelKey: 'ins.rep.type.defect' },
+  { value: 'all', labelKey: 'ins.rep.typeOpt.all' },
 ];
 
-export const STATS_FILTER_LABELS: Record<DrilldownFilter, string> = {
-  all: '全部',
-  completed: '已完成',
-  open: '未完成',
-  overdue: '已逾期',
-  unscheduled: '未排日期',
-  unestimated: '未填预估人天',
+export function getStatsTypeOptions(t: Translate): { value: TypeFilter; label: string }[] {
+  return STATS_TYPE_OPTION_KEYS.map((o) => ({ value: o.value, label: t(o.labelKey) }));
+}
+
+export const STATS_FILTER_LABEL_KEYS: Record<DrilldownFilter, MessageKey> = {
+  all: 'ins.rep.filter.all',
+  completed: 'ins.rep.filter.completed',
+  open: 'ins.rep.filter.open',
+  overdue: 'ins.rep.filter.overdue',
+  unscheduled: 'ins.rep.filter.unscheduled',
+  unestimated: 'ins.rep.filter.unestimated',
 };
 
 export function formatDeltaBadge(
@@ -26,16 +33,21 @@ export function formatDeltaBadge(
   previous: number | null,
   period: AnalyticsPeriod,
   unit: AnalyticsUnit,
+  t: Translate,
 ): { text: string; tone: 'positive' | 'negative' | 'neutral' } | null {
   if (previous === null || !Number.isFinite(previous) || !Number.isFinite(current)) return null;
-  const prefix = period === 'month' ? '较上月' : '较上周';
+  const prefix = t(period === 'month' ? 'ins.rep.delta.prevMonth' : 'ins.rep.delta.prevWeek');
+  const flat = { text: t('ins.rep.delta.flat', { prefix }), tone: 'neutral' as const };
   if (previous === 0) {
-    if (current === 0) return { text: `${prefix} 持平`, tone: 'neutral' };
-    const unitLabel = unit === 'days' ? `${formatDaysValue(current)}天` : `${Math.round(current)}项`;
+    if (current === 0) return flat;
+    const unitLabel =
+      unit === 'days'
+        ? t('ins.rep.delta.unitDays', { value: formatDaysValue(current) })
+        : t('ins.rep.delta.unitItems', { value: Math.round(current) });
     return { text: `${prefix} +${unitLabel}`, tone: 'positive' };
   }
   const pct = Math.round(((current - previous) / previous) * 1000) / 10;
-  if (!Number.isFinite(pct) || pct === 0) return { text: `${prefix} 持平`, tone: 'neutral' };
+  if (!Number.isFinite(pct) || pct === 0) return flat;
   if (pct > 0) return { text: `${prefix} +${pct}%`, tone: 'positive' };
   return { text: `${prefix} ${pct}%`, tone: 'negative' };
 }

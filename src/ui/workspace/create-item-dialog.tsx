@@ -10,12 +10,14 @@ import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
 import type { BuiltinRequiredFieldKey, CustomFieldDef, Status } from '@/shared/work-item-types';
 import { SchedulePicker } from '@/ui/date/schedule-picker';
-import { typeLabels } from '@/ui/table/config';
+import { useLocale } from '@/ui/i18n/locale-context';
+import { getTypeLabelsT } from '@/ui/table/config';
 import { CreateItemCustomFields, SelectedParentBanner } from './create-item-custom-fields';
 import { ItemTypeSelect } from './item-type-select';
 import { MemberCombobox } from './member-combobox';
 import { PrioritySelect } from './priority-select';
 import {
+  QUICK_CREATE_REQUIRED_NOTICE,
   RequiredMark,
   buildInitialCreateDialogState,
   extractCustomFieldPatchForCreate,
@@ -82,6 +84,7 @@ export function CreateItemDialog({
   topContent,
   skipDefaultRefresh = false,
 }: Props) {
+  const { t } = useLocale();
   const router = useRouter();
   const baseId = useId();
   const formRef = useRef<HTMLFormElement>(null);
@@ -166,18 +169,18 @@ export function CreateItemDialog({
     const input = titleInputRef.current;
     if (input) {
       if (!trimmedTitle) {
-        input.setCustomValidity('标题不能为空');
+        input.setCustomValidity(t('shl.wk.titleRequired'));
         input.reportValidity();
         return;
       }
       input.setCustomValidity('');
     }
     if (!trimmedTitle) {
-      setSubmitError('标题不能为空。');
+      setSubmitError(t('shl.wk.titleRequiredDot'));
       return;
     }
 
-    const estimateResult = parseEstimateDaysValue(estimateDays, estimateInputRef.current?.validity.badInput);
+    const estimateResult = parseEstimateDaysValue(estimateDays, estimateInputRef.current?.validity.badInput, t);
     if (!estimateResult.ok) {
       setSubmitError(estimateResult.error);
       return;
@@ -189,7 +192,7 @@ export function CreateItemDialog({
         badNumberIds.add(el.dataset.cfNumberId);
       }
     }
-    const customResult = extractCustomFieldPatchForCreate(customFields, customValues, badNumberIds);
+    const customResult = extractCustomFieldPatchForCreate(customFields, customValues, badNumberIds, t);
     if (!customResult.ok) {
       setSubmitError(customResult.error);
       return;
@@ -198,6 +201,7 @@ export function CreateItemDialog({
     const normalizedStartDate = startDate.trim() || null;
     const normalizedDueDate = dueDate.trim() || null;
     const missing = findMissingRequiredFieldLabels({
+      t,
       requiredBuiltinFields: project.requiredBuiltinFields,
       builtinValues: {
         assigneeId,
@@ -210,7 +214,7 @@ export function CreateItemDialog({
       resolveCustomFieldValue: (field) => customResult.patch[field.id],
     });
     if (missing.length > 0) {
-      setSubmitError(`请填写必填字段：${missing.join('、')}`);
+      setSubmitError(t('shl.wk.fillRequired', { fields: missing.join(t('shl.wk.listSep')) }));
       return;
     }
 
@@ -239,14 +243,15 @@ export function CreateItemDialog({
           setOpen(false);
         },
         onSuccessNotify: (item) =>
-          notifySuccess(`已创建 ${project.code}-${item.number} · ${item.title}`, {
-            actionLabel: '查看详情',
+          notifySuccess(t('shl.wk.created', { code: `${project.code}-${item.number}`, title: item.title }), {
+            actionLabel: t('shl.wk.viewDetails'),
             href: `/projects/${project.id}/items/${item.id}`,
           }),
         onRefresh: () => {
           if (!skipDefaultRefresh) router.refresh();
         },
         onError: (message) => setSubmitError(message),
+        t,
       }),
     );
   }
@@ -257,11 +262,13 @@ export function CreateItemDialog({
         <button
           type="button"
           className="ws-btn ws-btn-primary"
-          title={defaultParent ? `在 ${project.code}-${defaultParent.number} 下新建子任务` : undefined}
+          title={
+            defaultParent ? t('shl.wk.newSubUnder', { code: `${project.code}-${defaultParent.number}` }) : undefined
+          }
           onClick={() => setOpen(true)}
         >
           <Plus size={15} strokeWidth={1.75} aria-hidden="true" />
-          {defaultParent ? '新建子任务' : '新建工作项'}
+          {defaultParent ? t('shl.wk.newSub') : t('workspace.createItem')}
         </button>
       )}
       <Dialog open={open} preventClose={pending} onOpenChange={handleOpenChange}>
@@ -274,11 +281,11 @@ export function CreateItemDialog({
             onSubmit={handleSubmit}
           >
             <DialogHeader>
-              <DialogTitle>{activeParent ? '新建子任务' : '新建工作项'}</DialogTitle>
+              <DialogTitle>{activeParent ? t('shl.wk.newSub') : t('shl.wk.newItem')}</DialogTitle>
               <button
                 type="button"
                 className="ws-btn h-7 border-transparent px-2"
-                aria-label="关闭"
+                aria-label={t('shl.wk.close')}
                 disabled={pending}
                 onClick={closeDialog}
               >
@@ -292,7 +299,9 @@ export function CreateItemDialog({
                   role="note"
                   className="m-0 rounded-[var(--ws-radius-md)] border border-[var(--ws-blue-border)] bg-[var(--ws-primary-soft)] px-3 py-2 text-[13px] font-medium text-[var(--ws-primary-hover)]"
                 >
-                  {initialPrefill.notice}
+                  {initialPrefill.notice === QUICK_CREATE_REQUIRED_NOTICE
+                    ? t('shl.wk.quickCreateRequiredNotice')
+                    : initialPrefill.notice}
                 </p>
               )}
               {submitError && (
@@ -309,7 +318,7 @@ export function CreateItemDialog({
                 />
               )}
               <label className={fieldClass}>
-                新建标题
+                {t('shl.wk.newTitle')}
                 <input
                   ref={titleInputRef}
                   name="title"
@@ -326,25 +335,29 @@ export function CreateItemDialog({
               </label>
               <div className="grid grid-cols-4 gap-3">
                 <div className={fieldClass}>
-                  <label htmlFor={`${baseId}-status`}>初始状态</label>
+                  <label htmlFor={`${baseId}-status`}>{t('shl.wk.initialStatus')}</label>
                   <StatusSelect
                     id={`${baseId}-status`}
                     name="statusId"
                     statuses={enabledStatuses}
                     value={explicitStatus}
                     onValueChange={(nextStatus) => updateForm({ explicitStatus: nextStatus })}
-                    ariaLabel="初始状态"
-                    allowEmpty={{ label: defaultStatus ? `默认（${defaultStatus.name}）` : '默认' }}
+                    ariaLabel={t('shl.wk.initialStatus')}
+                    allowEmpty={{
+                      label: defaultStatus
+                        ? t('shl.wk.defaultWithStatus', { name: defaultStatus.name })
+                        : t('shl.wk.defaultOpt'),
+                    }}
                     disabled={pending}
                   />
                 </div>
                 <div className={fieldClass}>
-                  <label htmlFor={`${baseId}-type`}>类型</label>
+                  <label htmlFor={`${baseId}-type`}>{t('shl.wk.type')}</label>
                   <ItemTypeSelect
                     id={`${baseId}-type`}
                     name="type"
                     value={type}
-                    ariaLabel="类型"
+                    ariaLabel={t('shl.wk.type')}
                     disabled={pending}
                     onValueChange={(next) => {
                       const nextStatus = allowedStatusOptions(statuses, undefined, next).some(
@@ -366,7 +379,7 @@ export function CreateItemDialog({
                 </div>
                 <div className={fieldClass}>
                   <label htmlFor={`${baseId}-assignee`}>
-                    负责人
+                    {t('shl.wk.assignee')}
                     {requireAssignee && <RequiredMark />}
                   </label>
                   <MemberCombobox
@@ -375,20 +388,20 @@ export function CreateItemDialog({
                     members={activeMembers}
                     value={assigneeId}
                     onValueChange={(nextAssignee) => updateForm({ assigneeId: nextAssignee })}
-                    ariaLabel="负责人"
+                    ariaLabel={t('shl.wk.assignee')}
                     includeUnassigned={!requireAssignee}
-                    placeholder={requireAssignee ? '请选择负责人' : undefined}
+                    placeholder={requireAssignee ? t('shl.wk.selectAssignee') : undefined}
                     disabled={pending}
                   />
                 </div>
                 <div className={fieldClass}>
-                  <label htmlFor={`${baseId}-priority`}>优先级</label>
+                  <label htmlFor={`${baseId}-priority`}>{t('shl.wk.priority')}</label>
                   <PrioritySelect
                     id={`${baseId}-priority`}
                     name="priority"
                     value={priority}
                     onValueChange={(nextPriority) => updateForm({ priority: nextPriority })}
-                    ariaLabel="优先级"
+                    ariaLabel={t('shl.wk.priority')}
                     disabled={pending}
                   />
                 </div>
@@ -404,7 +417,7 @@ export function CreateItemDialog({
                 />
                 <label className={fieldClass}>
                   <span>
-                    预估人天
+                    {t('shl.wk.estimateDays')}
                     {requireEstimateDays && <RequiredMark />}
                   </span>
                   <input
@@ -414,7 +427,7 @@ export function CreateItemDialog({
                     min="0"
                     max="999"
                     step="0.01"
-                    placeholder="如 1.5"
+                    placeholder={t('shl.wk.estimatePlaceholder')}
                     aria-required={requireEstimateDays || undefined}
                     value={estimateDays}
                     disabled={pending}
@@ -440,7 +453,7 @@ export function CreateItemDialog({
               <div className={fieldClass}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label htmlFor={`${baseId}-description`}>
-                    {requireDescription ? '描述（Markdown）' : '描述（Markdown，可选）'}
+                    {requireDescription ? t('shl.wk.descRequired') : t('shl.wk.descOptional')}
                     {requireDescription && <RequiredMark />}
                   </label>
                   {showApplyTemplateButton && (
@@ -450,7 +463,7 @@ export function CreateItemDialog({
                       disabled={pending}
                       onClick={() => updateForm({ description: targetTemplate, lastAppliedTemplate: targetTemplate })}
                     >
-                      套用「{typeLabels[type]}」模板
+                      {t('shl.wk.applyTemplate', { type: getTypeLabelsT(t)[type] })}
                     </button>
                   )}
                 </div>
@@ -463,17 +476,17 @@ export function CreateItemDialog({
                   disabled={pending}
                   value={description}
                   onChange={(event) => updateForm({ description: event.currentTarget.value })}
-                  placeholder="支持 Markdown 语法；如项目已配置该类型模板会自动预填"
+                  placeholder={t('shl.wk.descPlaceholder')}
                   className="min-h-[112px] w-full rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card px-2.5 py-2 text-sm leading-relaxed text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-60"
                 />
               </div>
             </div>
             <DialogFooter>
               <button type="button" className="ws-btn" disabled={pending} onClick={closeDialog}>
-                取消
+                {t('shl.wk.cancel')}
               </button>
               <button type="submit" className="ws-btn ws-btn-primary" disabled={pending}>
-                {pending ? '创建中...' : '创建'}
+                {pending ? t('shl.wk.creating') : t('shl.wk.create')}
               </button>
             </DialogFooter>
           </form>

@@ -1,89 +1,132 @@
-# 团队项目管理
+<div align="center">
+  <h1>TraceBoard (Team Kanban)</h1>
+  <p><strong>Lightweight self-hosted Kanban &amp; sprint workspace with a built-in read-only MCP server.</strong></p>
+  <p>Manage backlogs, iterations, grouped tables, and team capacity on your own server — while Claude &amp; Cursor safely query sprint burndowns, blockers, and auditable change logs with zero write permissions and zero PII leaks.</p>
 
-面向小团队的自托管项目工作区：待办池与迭代、可保存的分组表格、看板、成员统计、历史记录与 CSV。项目管理员可为授权的外部 AI 客户端签发只读令牌，查询统计和可追溯的变更来源。
+  <p>
+    <a href="#quick-start">Quick Start</a> ·
+    <a href="#connect-claude--cursor-via-mcp">MCP Integration</a> ·
+    <a href="docs/api/openapi.yaml">OpenAPI Spec</a> ·
+    <a href="docs/deployment.md">HTTPS Deployment</a> ·
+    <a href="README.zh-CN.md">简体中文</a>
+  </p>
 
-- [单机 HTTPS 部署、初始化和备份恢复](docs/deployment.md)
-- [只读 JSON / MCP 接入](docs/ai-integration.md)
-- [P0 设计与验收范围](docs/superpowers/specs/2026-11-30-team-project-management-p0-design.md)
+  <img src="docs/assets/03-board-en.png" alt="TraceBoard Sprint Kanban View" width="100%" />
+</div>
 
-## 本地开发与快速启动
+---
 
-需要 Node.js 24 LTS、Docker Compose 和可运行 Chromium 的环境。
+## Why TraceBoard?
 
-### 方式一：交互式 TUI 控制台（推荐日常使用）
+Most self-hosted project tools are either too heavy (requiring a cluster of services like Jira/Plane) or completely blind to AI workflows. Handing full write API keys or database credentials to an LLM agent is a security risk.
 
-```sh
-fish setup.fish   # 或 bash setup.sh，或先安装依赖后执行 npm run cli
+**TraceBoard** is built for small, desktop-first engineering teams who want:
+
+- **Safe AI visibility by design**: Native stateless Streamable HTTP MCP (`/api/mcp`) and read-only JSON API (`/api/v1/*`). Project admins issue named, expiring Bearer tokens. Comment access is opt-in per token. Emails, login names, task descriptions, and credentials are never exposed.
+- **Real sprint intelligence**: ECharts sprint burndown charts, member capacity &amp; workload rates, dependency blocking (`blockedByCount`), sub-item &amp; checklist progress, saved grouped tables, and snapshot-based change provenance (`get_iteration_change_summary` + `list_changes`).
+- **Zero-bloat self-hosting**: Single-node Docker Compose + Caddy automatic HTTPS (`compose.yaml`), or host standalone mode managed via an interactive TUI console (`@clack/prompts`) and pure JSON CLI.
+- **High-trust engineering**: Next.js 16 + React 19 + Tailwind v4 + PostgreSQL, enforced by a strict 6-layer one-way DAG architecture, automated ESLint/AST guards, dual-database test isolation, Playwright E2E, and Stryker mutation testing.
+
+---
+
+## Connect Claude / Cursor via Read-Only MCP
+
+1. Open **Project Settings → AI Read-Only Tokens** and issue a named, expiring token (optionally check **Allow reading comments**).
+2. Point any Streamable HTTP MCP client to `https://<your-host>/api/mcp` with `Authorization: Bearer <token>` (POST-only, stateless, no SSE, no server-side sessions).
+
+<p align="center">
+  <img src="docs/assets/04-mcp-tokens-en.png" alt="AI Read-Only Token Management" width="100%" />
+</p>
+
+### Built-in Read-Only MCP Tools
+
+| Tool                                            | Purpose                                                                                                             |
+| :---------------------------------------------- | :------------------------------------------------------------------------------------------------------------------ |
+| `list_projects` / `list_iterations`             | Discover accessible projects and sprint ranges                                                                      |
+| `list_items`                                    | Query backlog or sprint items with dates, estimates, `blockedByCount`, child/checklist progress &amp; custom fields |
+| `list_item_links` / `list_item_comments`        | Inspect dependencies (`blocked_by`, `blocks`, `relates_to`) and paginated comments (opt-in)                         |
+| `get_iteration_analytics`                       | Sprint/month/week KPIs, daily burndown series, status/type breakdown &amp; member load rates                        |
+| `get_iteration_member_stats`                    | Per-member open/completed counts and non-double-counted estimate days                                               |
+| `get_iteration_change_summary` / `list_changes` | Auditable change summaries and cursor-paginated change provenance with source links                                 |
+
+### TypeScript MCP SDK Example
+
+```js
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+
+const client = new Client({ name: 'sprint-brief', version: '1.0.0' });
+const transport = new StreamableHTTPClientTransport(new URL('/api/mcp', process.env.KANBAN_URL), {
+  requestInit: { headers: { Authorization: `Bearer ${process.env.KANBAN_TOKEN}` } },
+});
+
+await client.connect(transport);
+const res = await client.callTool({
+  name: 'get_iteration_analytics',
+  arguments: { projectId: process.env.PROJECT_ID, iterationId: process.env.ITERATION_ID },
+});
+console.log(res.structuredContent);
+await client.close();
 ```
 
-无参数在交互终端（TTY）运行会打开 `@clack/prompts` 运维控制台（仅在缺少 `tsx` 时首次自动安装依赖），提供：
+Full contract and security rules: [AI Integration Guide](docs/ai-integration.md) · [OpenAPI 3.1](docs/api/openapi.yaml).
 
-- 一键启动服务（自动拉起并迁移业务库 `postgres:55432`，空库时自动引导设置 `admin` 密码）
-- 实时查看当前工作区 `dev` / `prod` 服务运行状态、一键停止旧服务，并在启动遇到 `.next/dev/lock` 或同端口冲突时自动提示“停旧启新”
-- 一键切换运行模式（`dev` 开发模式 / `prod` 宿主机 standalone 轻量高性能模式）
-- 修改端口与访问方式（仅本机 `127.0.0.1` 或自动探测本机局域网 IP 写入 `config.json`）
-- 独立启停/迁移持久化业务库（`55432`）与内存测试库（`55433`）、重设 `admin` 密码与按需更新依赖
+---
 
-`setup.fish` 与 `setup.sh` 保留全部原有快捷参数兼容（等价于 `npm run cli -- launch ...`）：
+## More Screenshots
 
-```sh
-bash setup.sh --port 3100 --hostname 0.0.0.0 --reset-password
-```
+|                                Projects Workspace                                 |                                 Public Demo &amp; Login                                  |
+| :-------------------------------------------------------------------------------: | :--------------------------------------------------------------------------------------: |
+| <img src="docs/assets/02-projects-en.png" alt="Projects Overview" width="100%" /> | <img src="docs/assets/01-login-en.png" alt="Sign In with One-Click Demo" width="100%" /> |
 
-### 方式二：手动分步与轻量内网生产模式
+---
 
-```sh
-npm ci
-docker compose -f compose.dev.yaml up -d postgres
-set -a; . ./.env.example; set +a
-npm run db:migrate
-npm run admin:bootstrap -- admin '本地管理员' < /path/to/private-password-file
-npm run dev -- --hostname 127.0.0.1
-```
+## Quick Start
 
-打开 `http://127.0.0.1:3000/login`。密码通过权限受限、单行文本的私密输入提供，不要放在命令行参数中。
+Requires **Node.js 24 LTS** and **Docker Compose**.
 
-### 端口、模式与局域网 HTTP 显式开关
-
-`config.json`（可从 [config.example.json](config.example.json) 复制或由 TUI/CLI 自动生成，已在 `.gitignore` 中忽略）支持 `mode`（`dev` / `prod`）、`hostname`、`port`、`appBaseUrl`、`allowInsecureDevOrigin`、`allowInsecureLanHttp` 与 `allowedDevOrigins`。配置优先级为：`CLI 参数 > 环境变量 > config.json > 默认值`。
-
-- **`dev` 模式**：运行 `next dev`，支持局域网 `allowInsecureDevOrigin: true`。
-- **`prod` 轻量模式**：运行 `npm run build` 产出的 `.next/standalone/server.js`（自动同步 `.next/static` 与 `public/`），关闭 HMR 与按需编译开销；默认仍强制要求 `https://`，仅当显式开启 `allowInsecureLanHttp: true`（或环境变量 `ALLOW_INSECURE_LAN_HTTP=1`）时允许**私有内网/环回地址**（`localhost`、`127.0.0.0/8`、`::1`、RFC 1918、`fc00::/7`、`*.local`）使用 `http://`；公网域名、公网 IP 及 Docker 生产栈 `compose.yaml` 一律强制 `https://`。
-
-## 统一非交互 CLI 与测试库隔离
-
-自动化脚本与测试框架可使用统一非交互入口 `npm run cli -- <子命令>`（所有子命令均支持 `--json` 输出单行合法 JSON，禁止在命令行传明文密码）：
+### Option 1: Interactive TUI Console (Fastest Local Start)
 
 ```sh
-npm run cli -- status --json
-npm run cli -- config show --json
-npm run cli -- config set --mode prod --port 3100 --lan true --lan-ip 10.65.77.123 --json
-npm run cli -- db status --target all --json
-npm run cli -- db start --target test --json
-npm run cli -- db migrate --target test --json
-npm run cli -- admin init --login cli_admin --name 'CLI管理员' --target test --json < /path/to/private-password-file
-npm run cli -- admin reset-password --login cli_admin --target test --json < /path/to/private-password-file
-npm run cli -- server start --mode prod --target test --port 3200 --allow-lan-http true --ready-file /tmp/kanban-ready.json
-npm run cli -- server status --json
-npm run cli -- server stop --mode all --json
+git clone https://github.com/we-happy-do/kanban.git && cd kanban
+bash setup.sh   # or: fish setup.fish
 ```
 
-**数据库双隔离规则**：
+The interactive `@clack/prompts` console starts PostgreSQL (`55432`), runs migrations, guides you through setting the initial `admin` password, and lets you switch between `dev` and lightweight `prod` standalone mode with one keystroke.
 
-- 持久化业务库（`dev` -> `postgres` / `127.0.0.1:55432/kanban_dev`）与内存临时测试库（`test` -> `postgres-test` / `127.0.0.1:55433/kanban_test`）在 `compose.dev.yaml` 中独立启停，连接串严格从 `.env.example` 校验读取，绝不信任外部任意 `DATABASE_URL`。
-- 在 `NODE_ENV=test`、`VITEST` 或 `PLAYWRIGHT_TEST` 进程中，CLI 默认绑定 `test` 库，并在未显式传入 `--allow-dev-db` 时以退出码 `2` 拦截对 `dev` 库的启停、迁移或管理员变更操作。
-
-## 格式化与校验
-
-`npm run format` 格式化受支持的文件。`npm ci` 会安装提交钩子，用 Prettier 格式化暂存的受支持文件，并用 ESLint 检查暂存的 JavaScript 和 TypeScript 文件。
-
-GitHub Actions 在推送和拉取请求时运行以下检查。复验前先停止本地开发服务器。
+### Option 2: Single-Node Production HTTPS (Docker + Caddy)
 
 ```sh
-npx playwright install chromium
-docker compose -f compose.dev.yaml up -d --wait postgres-test
-set -a; . ./.env.example; set +a
-npm run format:check && npm run lint && npm run typecheck && npm test && npm run build
+git clone https://github.com/we-happy-do/kanban.git && cd kanban
+# Configure DATABASE_URL, POSTGRES_PASSWORD, and HTTPS APP_BASE_URL in .env
+docker compose up -d --build
 ```
 
-测试仅连接专用的 `kanban_test` 数据库，重建其 schema；不要把 `TEST_DATABASE_URL` 指向业务库。首批范围不等于飞书项目一比一对齐。
+See [Deployment, Bootstrap &amp; Backup Runbook](docs/deployment.md) for HTTPS setup and disaster-recovery drills. For public English demo hosting (with auto-fill credentials &amp; periodic reset), see `compose.demo.yaml` and [GCP Demo Runbook](docs/marketing/gcp-demo-runbook.md).
+
+---
+
+## Architecture &amp; Verification
+
+The codebase enforces a strict 6-layer one-way dependency DAG (`shared/lib ← components/ui ← server ← actions ← ui ← app`) with zero runtime cycles:
+
+```sh
+npm run check     # format:check + lint + typecheck (next typegen && tsc --noEmit) + unit & architecture guards
+npm run verify    # full gate: check + standalone build + integration tests + Playwright E2E
+```
+
+- **UI Language**: Built-in `English` / `简体中文` switcher on the login screen and workspace navigation rail (`APP_DEFAULT_LOCALE=en` sets English as default).
+
+---
+
+## Explicit Non-Goals
+
+- **Desktop-first only** (`1280×800` and `1920×1080`): No mobile UI compromises on dense tables or sprint boards.
+- **Strictly read-only AI**: MCP will never mutate tasks or run arbitrary SQL.
+- **Not a Jira / Feishu clone**: Built for small teams that value speed, clarity, and clean self-hosting.
+
+---
+
+## License
+
+[MIT](LICENSE)

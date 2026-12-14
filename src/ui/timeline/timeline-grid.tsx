@@ -13,10 +13,11 @@ import {
   type TimelineViewport,
 } from '@/shared/timeline-model';
 import type { Iteration } from '@/shared/work-item-types';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { resolveStatusColor } from '@/ui/workspace/status-colors';
 import { TimelineBar } from './timeline-bar';
 import { TimelineConnectors } from './timeline-connectors';
-import { extendViewportGrid } from './timeline-grid-helpers';
+import { extendViewportGrid, formatMonthHeader, weekdayKey } from './timeline-grid-helpers';
 
 type ScheduleDates = { startDate: string | null; dueDate: string | null };
 
@@ -81,6 +82,7 @@ export function TimelineGrid({
   onDragPreview,
   onCommitSchedule,
 }: Props) {
+  const { t } = useLocale();
   const { rowOffsets, totalBodyHeight } = buildRowOffsets(rows, rowHeights);
   const [canvasWidth, setCanvasWidth] = useState(0);
 
@@ -111,14 +113,14 @@ export function TimelineGrid({
   const emptyMessage =
     unscheduledCount > 0
       ? readOnly
-        ? '当前范围或筛选条件下暂无已排期工作项，下方另有未排期工作项。'
-        : '当前范围或筛选条件下暂无已排期工作项，可在下方「未排期工作项」一键排期。'
-      : '当前范围或筛选条件下暂无工作项。';
+        ? t('ins.tl.emptyUnscheduledBelow')
+        : t('ins.tl.emptyQuickSchedule')
+      : t('ins.tl.emptyNoItems');
 
   return (
     <div
       role="region"
-      aria-label="时间线排期"
+      aria-label={t('ins.tl.gridAria')}
       className="w-full max-w-full overflow-hidden rounded-md border border-border bg-card"
     >
       <div ref={scrollContainerRef} className="max-h-[72vh] w-full max-w-full overflow-auto">
@@ -134,12 +136,16 @@ export function TimelineGrid({
                 headerHeightClass,
               )}
             >
-              <span>工作项</span>
-              <span className="hidden text-[11px] font-normal text-muted-foreground sm:inline">编号 / 标题</span>
+              <span>{t('ins.tl.colWorkItem')}</span>
+              <span className="hidden text-[11px] font-normal text-muted-foreground sm:inline">
+                {t('ins.tl.colCodeTitle')}
+              </span>
             </div>
 
             {rows.length === 0 ? (
-              <div className="flex h-[120px] items-center px-3 text-xs text-muted-foreground">暂无已排期项</div>
+              <div className="flex h-[120px] items-center px-3 text-xs text-muted-foreground">
+                {t('ins.tl.noScheduledRows')}
+              </div>
             ) : (
               <div>
                 {rowOffsets.map(({ row, height }) => {
@@ -161,10 +167,18 @@ export function TimelineGrid({
                           ) : (
                             <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />
                           )}
-                          <span className="truncate">{row.label}</span>
+                          <span className="truncate">
+                            {row.assigneeId === null
+                              ? t('ins.tl.unassigned')
+                              : `${row.assigneeName ?? t('ins.tl.unknownMember')}${row.assigneeActive === false ? t('ins.tl.inactiveSuffix') : ''}`}
+                          </span>
                         </button>
                         <span className="shrink-0 text-[11px] font-medium text-muted-foreground tabular-nums">
-                          {row.itemCount}项<span className="hidden sm:inline"> · {row.estimateDaysSum}天</span>
+                          {t('ins.tl.itemCount', { n: row.itemCount })}
+                          <span className="hidden sm:inline">
+                            {' '}
+                            · {t('ins.tl.daysCompact', { n: row.estimateDaysSum })}
+                          </span>
                         </span>
                       </div>
                     );
@@ -191,7 +205,7 @@ export function TimelineGrid({
                       {row.hasChildren ? (
                         <button
                           type="button"
-                          aria-label={row.collapsed ? '展开子工作项' : '折叠子工作项'}
+                          aria-label={row.collapsed ? t('ins.tl.expandChildren') : t('ins.tl.collapseChildren')}
                           aria-expanded={!row.collapsed}
                           onClick={() => onToggleCollapse(item.id)}
                           className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-xs text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -223,7 +237,7 @@ export function TimelineGrid({
 
                       {row.isOrphan && item.parentNumber !== null && (
                         <span
-                          title={`父项 ${projectCode}-${item.parentNumber}`}
+                          title={t('ins.tl.parentTitle', { code: `${projectCode}-${item.parentNumber}` })}
                           className="hidden shrink-0 rounded border border-border bg-[var(--ws-surface-subtle)] px-1 text-[10px] text-muted-foreground tabular-nums sm:inline-flex"
                         >
                           ↳ #{item.parentNumber}
@@ -232,7 +246,11 @@ export function TimelineGrid({
 
                       {item.assigneeName && (
                         <span
-                          title={item.assigneeActive === false ? `${item.assigneeName}（已退出）` : item.assigneeName}
+                          title={
+                            item.assigneeActive === false
+                              ? `${item.assigneeName}${t('ins.tl.inactiveSuffix')}`
+                              : item.assigneeName
+                          }
                           className="hidden max-w-[4.5rem] shrink-0 truncate text-[11px] text-muted-foreground sm:inline"
                         >
                           {item.assigneeName}
@@ -241,7 +259,7 @@ export function TimelineGrid({
 
                       {item.blockedByCount > 0 && (
                         <span
-                          title={`有 ${item.blockedByCount} 个未完成前置依赖`}
+                          title={t('ins.tl.blockedTitle', { count: item.blockedByCount })}
                           className="hidden shrink-0 items-center text-warning sm:inline-flex"
                         >
                           <AlertTriangle size={13} strokeWidth={2} aria-hidden="true" />
@@ -268,11 +286,11 @@ export function TimelineGrid({
                 {grid.topHeaders.map((span) => (
                   <div
                     key={span.key}
-                    title={span.label}
+                    title={formatMonthHeader(span, t)}
                     style={{ left: span.x, width: span.width }}
                     className="absolute inset-y-0 flex items-center overflow-hidden border-r border-border px-1.5 text-[11px] font-semibold whitespace-nowrap text-[var(--ws-text-secondary)]"
                   >
-                    {span.width >= 64 ? span.label : null}
+                    {span.width >= 64 ? formatMonthHeader(span, t) : null}
                   </div>
                 ))}
               </div>
@@ -282,10 +300,14 @@ export function TimelineGrid({
                 {grid.subHeaders.map((span) => {
                   const isToday =
                     viewport.scale === 'day' && viewport.todayX !== null && span.key === viewport.todayIso;
+                  const subLabel = span.weekday !== undefined ? t(weekdayKey(span.weekday, 'short')) : null;
                   const tickTitle = isToday
-                    ? `今天 · ${span.label}${span.subLabel ? ` 周${span.subLabel}` : ''}`
-                    : span.subLabel
-                      ? `${span.label} ${span.subLabel}`
+                    ? t('ins.tl.todayTick', {
+                        label: span.label,
+                        weekday: span.weekday !== undefined ? ` ${t(weekdayKey(span.weekday, 'long'))}` : '',
+                      })
+                    : subLabel
+                      ? `${span.label} ${subLabel}`
                       : span.label;
                   return (
                     <div
@@ -305,10 +327,8 @@ export function TimelineGrid({
                       {span.width >= 32 && (
                         <>
                           <span>{span.label}</span>
-                          {span.subLabel && (
-                            <span className={cn('text-[10px]', isToday ? 'opacity-90' : 'opacity-75')}>
-                              {span.subLabel}
-                            </span>
+                          {subLabel && (
+                            <span className={cn('text-[10px]', isToday ? 'opacity-90' : 'opacity-75')}>{subLabel}</span>
                           )}
                         </>
                       )}
@@ -327,7 +347,7 @@ export function TimelineGrid({
                       className="pointer-events-none absolute inset-y-0 z-10 flex items-center border-l border-dashed border-[var(--ws-indigo-dot)]"
                     >
                       <span className="ml-1 inline-block rounded bg-[var(--ws-indigo-bg)] px-1 py-0.5 text-[10px] leading-none font-medium whitespace-nowrap text-[var(--ws-indigo-fg)]">
-                        迭代开始
+                        {t('ins.tl.iterationStart')}
                       </span>
                     </div>
                   )}
@@ -338,7 +358,7 @@ export function TimelineGrid({
                       className="pointer-events-none absolute inset-y-0 z-10 flex items-center border-l border-dashed border-[var(--ws-indigo-dot)]"
                     >
                       <span className="-ml-1 inline-block -translate-x-full rounded bg-[var(--ws-indigo-bg)] px-1 py-0.5 text-[10px] leading-none font-medium whitespace-nowrap text-[var(--ws-indigo-fg)]">
-                        迭代结束
+                        {t('ins.tl.iterationEnd')}
                       </span>
                     </div>
                   )}
@@ -349,7 +369,7 @@ export function TimelineGrid({
                       className="pointer-events-none absolute inset-y-0 z-20 flex items-center border-l-2 border-primary"
                     >
                       <span className="ml-1 inline-block rounded bg-primary px-1.5 py-0.5 text-[10px] leading-none font-semibold whitespace-nowrap text-primary-foreground">
-                        今天
+                        {t('ins.tl.today')}
                       </span>
                     </div>
                   )}

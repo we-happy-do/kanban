@@ -1,5 +1,6 @@
 'use client';
 
+import { statusLabel } from '@/shared/i18n/status';
 import {
   ArrowDown,
   ArrowUp,
@@ -15,6 +16,7 @@ import {
 import Link from 'next/link';
 import { useQueryStates } from 'nuqs';
 import { useState, useTransition } from 'react';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { cn } from '@/lib/utils';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/project';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
@@ -43,7 +45,7 @@ import { WorkspacePopover } from '@/ui/workspace/popover';
 import { SERVER_QUERY_OPTIONS, workspaceQueryParsers } from '@/ui/workspace/query-parsers';
 import { QuickFilterBar } from '@/ui/workspace/quick-filter-bar';
 import { SortableList, SortableRow } from '@/ui/workspace/sortable-list';
-import { columnLabels, priorityLabels, typeLabels } from './config';
+import { columnLabels as baseColumnLabels, getColumnLabels, getPriorityLabelsT, getTypeLabelsT } from './config';
 import { DensitySwitcher } from './density-switcher';
 import { SavedViews } from './saved-views';
 import type { TableDensity } from './table-density';
@@ -87,7 +89,7 @@ type ColumnsDraft = {
   titlePinned: boolean;
 };
 
-const builtinColumns = Object.keys(columnLabels) as BuiltinColumnKey[];
+const builtinColumns = Object.keys(baseColumnLabels) as BuiltinColumnKey[];
 const builtinGroupOptions: readonly BuiltinGroupKey[] = ['status', 'assignee', 'type', 'priority'];
 
 function swap<T>(list: T[], from: number, to: number): T[] {
@@ -180,6 +182,10 @@ export function TableToolbar({
   bulkSelectionActive = false,
   bulkSlotRef,
 }: TableToolbarProps) {
+  const { t } = useLocale();
+  const columnLabels = getColumnLabels(t);
+  const typeLabels = getTypeLabelsT(t);
+  const priorityLabels = getPriorityLabelsT(t);
   const [isQueryPending, startQueryTransition] = useTransition();
   const [workspaceQuery, setWorkspaceQuery] = useQueryStates(workspaceQueryParsers, {
     ...SERVER_QUERY_OPTIONS,
@@ -238,10 +244,10 @@ export function TableToolbar({
   const archivedHref = withQuery(effectiveHref, { archived: '1', cursor: null });
 
   const assigneeOptions: [string, string][] = [
-    ['unassigned', '未分配'],
+    ['unassigned', t('tbl.tb.unassigned')],
     ...members
       .filter((m) => m.assignable)
-      .map((m): [string, string] => [m.id, m.displayName + (m.active ? '' : '（已退出）')]),
+      .map((m): [string, string] => [m.id, m.displayName + (m.active ? '' : t('tbl.tb.memberLeft'))]),
   ];
   const createItemDialog = canCreate ? (
     <CreateItemDialog
@@ -264,7 +270,7 @@ export function TableToolbar({
           bulkSelectionActive ? 'bg-[var(--ws-primary-soft)]' : 'bg-transparent',
         )}
         role="toolbar"
-        aria-label="表格工具栏"
+        aria-label={t('tbl.tb.toolbar')}
       >
         <div
           className={cn(
@@ -275,7 +281,7 @@ export function TableToolbar({
           <div className="flex min-w-0 flex-wrap items-center gap-1.5 min-[1760px]:gap-2">
             <WorkspacePopover
               key={`${href}:${selectedView ? `${selectedView.id}:${selectedView.name}` : 'default-view'}`}
-              label="视图"
+              label={t('tbl.tb.views')}
               icon={<Columns3 size={14} strokeWidth={1.75} aria-hidden="true" />}
               disabled={isQueryPending}
             >
@@ -305,21 +311,21 @@ export function TableToolbar({
                   className="pointer-events-none absolute left-2.5 text-muted-foreground"
                 />
                 <input
-                  aria-label="搜索标题或编号"
+                  aria-label={t('tbl.tb.search.label')}
                   name="q"
                   type="search"
-                  placeholder="搜索标题或编号"
+                  placeholder={t('workspace.searchPlaceholder')}
                   value={searchInput}
                   maxLength={240}
                   onChange={handleSearchChange}
                   onCompositionStart={handleCompositionStart}
                   onCompositionEnd={handleCompositionEnd}
-                  className={`h-9 w-36 max-w-full rounded-[var(--ws-radius-sm)] border border-border bg-secondary pl-8 text-sm text-foreground placeholder:text-muted-foreground min-[1440px]:w-48 min-[1760px]:w-60 ${searchInput.length > 0 ? 'pr-7' : 'pr-2.5'}`}
+                  className={`h-9 w-36 max-w-full rounded-[var(--ws-radius-sm)] border border-border bg-secondary pl-8 text-sm text-foreground placeholder:text-muted-foreground min-[1440px]:w-48 ${searchInput.length > 0 ? 'pr-7' : 'pr-2.5'}`}
                 />
                 {searchInput.length > 0 && (
                   <button
                     type="button"
-                    aria-label="清空搜索"
+                    aria-label={t('tbl.tb.search.clear')}
                     onClick={clearSearch}
                     className="absolute right-1.5 inline-flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                   >
@@ -328,14 +334,15 @@ export function TableToolbar({
                 )}
               </span>
               <button type="submit" className="ws-btn h-9 px-2.5 text-sm min-[1760px]:px-3.5">
-                搜索
+                {t('tbl.tb.search.submit')}
               </button>
             </form>
 
             <QuickFilterBar active={quickFilters} href={effectiveHref} includeOpen={true} />
-
+          </div>
+          <div className="flex min-w-0 flex-auto flex-wrap items-center gap-1.5 min-[1760px]:gap-2">
             <WorkspacePopover
-              label="筛选"
+              label={t('tbl.tb.filter')}
               icon={<SlidersHorizontal size={14} strokeWidth={1.75} aria-hidden="true" />}
               badge={activeFilterCount}
               onDismiss={() => setFilterDraft(cloneFilters(config.filters))}
@@ -360,19 +367,19 @@ export function TableToolbar({
                     />
 
                     <FilterOptionFieldset
-                      legend="状态"
-                      options={statuses.map((s): [string, string] => [s.id, s.name])}
+                      legend={t('tbl.tb.f.status')}
+                      options={statuses.map((s): [string, string] => [s.id, statusLabel(s.name, t)])}
                       selected={filterDraft.statusIds}
                       onToggle={(v, c) => setFilterDraft((d) => ({ ...d, statusIds: toggleValue(d.statusIds, v, c) }))}
                     />
                     <FilterOptionFieldset
-                      legend="负责人"
+                      legend={t('tbl.tb.f.assignee')}
                       options={assigneeOptions}
                       selected={filterDraft.assignees}
                       onToggle={(v, c) => setFilterDraft((d) => ({ ...d, assignees: toggleValue(d.assignees, v, c) }))}
                     />
                     <FilterOptionFieldset
-                      legend="类型"
+                      legend={t('tbl.tb.f.type')}
                       options={Object.entries(typeLabels)}
                       selected={filterDraft.types}
                       onToggle={(v, c) =>
@@ -383,7 +390,7 @@ export function TableToolbar({
                       }
                     />
                     <FilterOptionFieldset
-                      legend="优先级"
+                      legend={t('tbl.tb.f.priority')}
                       options={Object.entries(priorityLabels)}
                       selected={filterDraft.priorities}
                       onToggle={(v, c) =>
@@ -403,7 +410,7 @@ export function TableToolbar({
                         setFilterDraft({ statusIds: [], assignees: [], types: [], priorities: [], customFields: {} })
                       }
                     >
-                      清空
+                      {t('tbl.tb.clear')}
                     </button>
                     <button
                       type="button"
@@ -413,7 +420,7 @@ export function TableToolbar({
                         close();
                       }}
                     >
-                      取消
+                      {t('tbl.tb.cancel')}
                     </button>
                     <button
                       type="button"
@@ -423,7 +430,7 @@ export function TableToolbar({
                         close();
                       }}
                     >
-                      应用
+                      {t('tbl.tb.apply')}
                     </button>
                   </div>
                 </div>
@@ -431,7 +438,7 @@ export function TableToolbar({
             </WorkspacePopover>
 
             <WorkspacePopover
-              label="分组"
+              label={t('tbl.tb.group')}
               icon={<Layers size={14} strokeWidth={1.75} aria-hidden="true" />}
               badge={config.groupBy.length}
               onDismiss={() => setGroupDraft([...config.groupBy])}
@@ -441,7 +448,7 @@ export function TableToolbar({
                   {[0, 1, 2].map((index) => (
                     <div key={index} className="flex items-center justify-between gap-1.5 text-[13px]">
                       <label className="inline-flex items-center gap-1.5">
-                        <span>第 {index + 1} 级分组</span>
+                        <span>{t('tbl.tb.group.level', { n: index + 1 })}</span>
                         <select
                           className={selectClass}
                           value={groupDraft[index] ?? ''}
@@ -456,7 +463,7 @@ export function TableToolbar({
                             });
                           }}
                         >
-                          <option value="">不分组</option>
+                          <option value="">{t('tbl.tb.group.none')}</option>
                           {groupOptions.map((key) => (
                             <option
                               key={key}
@@ -472,7 +479,7 @@ export function TableToolbar({
                         <button
                           type="button"
                           className={smallBtnClass}
-                          aria-label={`向上移动分组 ${index + 1}`}
+                          aria-label={t('tbl.tb.group.up', { n: index + 1 })}
                           disabled={index === 0 || index >= groupDraft.length}
                           onClick={() => setGroupDraft((prev) => swap(prev, index, index - 1))}
                         >
@@ -481,7 +488,7 @@ export function TableToolbar({
                         <button
                           type="button"
                           className={smallBtnClass}
-                          aria-label={`向下移动分组 ${index + 1}`}
+                          aria-label={t('tbl.tb.group.down', { n: index + 1 })}
                           disabled={index >= groupDraft.length - 1}
                           onClick={() => setGroupDraft((prev) => swap(prev, index, index + 1))}
                         >
@@ -499,7 +506,7 @@ export function TableToolbar({
                         close();
                       }}
                     >
-                      取消
+                      {t('tbl.tb.cancel')}
                     </button>
                     <button
                       type="button"
@@ -509,7 +516,7 @@ export function TableToolbar({
                         close();
                       }}
                     >
-                      应用
+                      {t('tbl.tb.apply')}
                     </button>
                   </div>
                 </div>
@@ -517,7 +524,7 @@ export function TableToolbar({
             </WorkspacePopover>
 
             <WorkspacePopover
-              label="排序"
+              label={t('tbl.tb.sort')}
               icon={<ArrowUpDown size={14} strokeWidth={1.75} aria-hidden="true" />}
               badge={config.sort.length}
               onDismiss={() => setSortDraft(config.sort.map((s) => ({ ...s })))}
@@ -544,7 +551,7 @@ export function TableToolbar({
                                   )
                                 }
                               >
-                                {rule.direction === 'asc' ? '升序' : '降序'}
+                                {rule.direction === 'asc' ? t('tbl.tb.sort.asc') : t('tbl.tb.sort.desc')}
                               </button>
                               <button
                                 type="button"
@@ -552,14 +559,14 @@ export function TableToolbar({
                                 disabled={index === 0}
                                 onClick={() => setSortDraft((prev) => swap(prev, index, index - 1))}
                               >
-                                优先
+                                {t('tbl.tb.sort.first')}
                               </button>
                               <button
                                 type="button"
                                 className={smallBtnClass}
                                 onClick={() => setSortDraft((prev) => prev.filter((s) => s.key !== rule.key))}
                               >
-                                移除
+                                {t('tbl.tb.sort.remove')}
                               </button>
                             </span>
                           </div>
@@ -568,7 +575,7 @@ export function TableToolbar({
                     </ol>
                   )}
                   <label className="flex items-center justify-between gap-2 text-[13px]">
-                    <span>添加排序字段</span>
+                    <span>{t('tbl.tb.sort.add')}</span>
                     <select
                       className={selectClass}
                       value=""
@@ -577,7 +584,7 @@ export function TableToolbar({
                         if (key) setSortDraft((prev) => [...prev, { key, direction: 'asc' }]);
                       }}
                     >
-                      <option value="">请选择</option>
+                      <option value="">{t('tbl.tb.sort.choose')}</option>
                       {builtinColumns
                         .filter((key) => !sortDraft.some((s) => s.key === key))
                         .map((key) => (
@@ -596,7 +603,7 @@ export function TableToolbar({
                         close();
                       }}
                     >
-                      取消
+                      {t('tbl.tb.cancel')}
                     </button>
                     <button
                       type="button"
@@ -606,7 +613,7 @@ export function TableToolbar({
                         close();
                       }}
                     >
-                      应用
+                      {t('tbl.tb.apply')}
                     </button>
                   </div>
                 </div>
@@ -614,7 +621,7 @@ export function TableToolbar({
             </WorkspacePopover>
 
             <WorkspacePopover
-              label="更多"
+              label={t('tbl.tb.more')}
               icon={<MoreHorizontal size={14} strokeWidth={1.75} aria-hidden="true" />}
               align="right"
               onDismiss={() => setColumnsDraft(cloneColumns(config))}
@@ -622,7 +629,7 @@ export function TableToolbar({
               {(close) => (
                 <div className="flex min-w-[17rem] flex-col gap-2.5">
                   <fieldset className={fieldsetClass}>
-                    <legend className={legendClass}>列设置</legend>
+                    <legend className={legendClass}>{t('tbl.tb.cols.legend')}</legend>
                     <div className="mt-1 flex flex-col gap-2">
                       <label className={checkLabelClass}>
                         <input
@@ -632,7 +639,7 @@ export function TableToolbar({
                             setColumnsDraft((prev) => ({ ...prev, titlePinned: event.target.checked }))
                           }
                         />
-                        冻结标题列
+                        {t('tbl.tb.cols.pin')}
                       </label>
                       <SortableList
                         as="ul"
@@ -651,7 +658,7 @@ export function TableToolbar({
                             <SortableRow
                               key={key}
                               id={key}
-                              handleLabel={`拖动排序 ${getColumnLabel(key)}列`}
+                              handleLabel={t('tbl.tb.cols.drag', { label: getColumnLabel(key) })}
                               className="flex items-center justify-between gap-1.5 rounded-sm py-0.5 text-[13px]"
                             >
                               <span className="flex-1 truncate">{getColumnLabel(key)}</span>
@@ -666,7 +673,7 @@ export function TableToolbar({
                                     }))
                                   }
                                 >
-                                  隐藏
+                                  {t('tbl.tb.cols.hide')}
                                 </button>
                               )}
                             </SortableRow>
@@ -684,7 +691,7 @@ export function TableToolbar({
                                 className={smallBtnClass}
                                 onClick={() => setColumnsDraft((prev) => ({ ...prev, columns: [...prev.columns, k] }))}
                               >
-                                显示{getColumnLabel(k)}
+                                {t('tbl.tb.cols.show', { label: getColumnLabel(k) })}
                               </button>
                             ))}
                         </div>
@@ -702,7 +709,7 @@ export function TableToolbar({
                             close();
                           }}
                         >
-                          应用
+                          {t('tbl.tb.apply')}
                         </button>
                       </div>
                     </div>
@@ -710,7 +717,9 @@ export function TableToolbar({
 
                   {density && onDensityChange && (
                     <div className="flex items-center justify-between gap-2 border-t border-border pt-2 min-[1440px]:hidden">
-                      <span className="text-xs font-semibold text-[var(--ws-text-secondary)]">显示密度</span>
+                      <span className="text-xs font-semibold text-[var(--ws-text-secondary)]">
+                        {t('tbl.tb.density')}
+                      </span>
                       <DensitySwitcher value={density} onChange={onDensityChange} />
                     </div>
                   )}
@@ -725,7 +734,7 @@ export function TableToolbar({
                       className={menuLinkClass}
                     >
                       <Download size={14} strokeWidth={1.75} aria-hidden="true" />
-                      导出 CSV
+                      {t('tbl.tb.exportCsv')}
                     </a>
                     {!archived && (
                       <Link
@@ -736,22 +745,21 @@ export function TableToolbar({
                         }}
                         className={menuLinkClass}
                       >
-                        已归档
+                        {t('tbl.tb.archived')}
                       </Link>
                     )}
                   </div>
                 </div>
               )}
             </WorkspacePopover>
-          </div>
-
-          <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-1.5 min-[1760px]:gap-2">
-            {density && onDensityChange && (
-              <div className="hidden min-[1440px]:inline-flex">
-                <DensitySwitcher value={density} onChange={onDensityChange} />
-              </div>
-            )}
-            {createItemDialog}
+            <div className="ml-auto flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-1.5 min-[1760px]:gap-2">
+              {density && onDensityChange && (
+                <div className="hidden min-[1440px]:inline-flex">
+                  <DensitySwitcher value={density} onChange={onDensityChange} />
+                </div>
+              )}
+              {createItemDialog}
+            </div>
           </div>
         </div>
 
@@ -764,6 +772,7 @@ export function TableToolbar({
       </div>
 
       <ActiveFilterBar
+        t={t}
         filters={config.filters}
         statuses={statuses}
         members={members}
@@ -774,16 +783,12 @@ export function TableToolbar({
       {archived && (
         <div
           role="region"
-          aria-label="归档模式"
+          aria-label={t('tbl.tb.archive.region')}
           className="ws-archive-banner mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-md border border-[var(--ws-warn-border)] bg-[var(--ws-warn-bg)] px-3.5 py-2.5 text-[13px] font-medium text-[var(--ws-warn-fg)]"
         >
-          <span>
-            {project.archivedAt
-              ? '当前正在查看已归档工作项（所属项目已归档，仅支持只读查看）。'
-              : '当前正在查看已归档工作项（只读列表，可恢复工作项）。'}
-          </span>
+          <span>{project.archivedAt ? t('tbl.tb.archive.projectArchived') : t('tbl.tb.archive.readonly')}</span>
           <Link href={activeHref} className="ws-btn">
-            返回当前工作项
+            {t('tbl.tb.archive.back')}
           </Link>
         </div>
       )}

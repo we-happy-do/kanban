@@ -4,6 +4,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { useId, useOptimistic, useState, useTransition } from 'react';
 import type { Id } from '@/shared/contracts';
 import type { WorkItemChecklistItem } from '@/server/work-items/comments';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { SortableList, SortableRow } from '@/ui/workspace/sortable-list';
 import {
   addChecklistAction,
@@ -21,6 +22,7 @@ type Props = {
 };
 
 export function ChecklistSection({ projectId, itemId, checklists, readOnly }: Props) {
+  const { t } = useLocale();
   const headingId = useId();
   const [updated, setUpdated] = useState<{ previous: WorkItemChecklistItem[]; items: WorkItemChecklistItem[] }>();
   const [title, setTitle] = useState('');
@@ -52,7 +54,7 @@ export function ChecklistSection({ projectId, itemId, checklists, readOnly }: Pr
         setUpdated({ previous: checklists, items: result.data });
         afterSave?.();
       } catch {
-        setError('更新验收清单失败，请重试。');
+        setError(t('dtl.checklist.updateFailed'));
       }
     });
   }
@@ -61,14 +63,14 @@ export function ChecklistSection({ projectId, itemId, checklists, readOnly }: Pr
     <section className="app-card item-collaboration-card" aria-labelledby={headingId}>
       <div className="app-card-header">
         <h2 id={headingId} className="app-card-title">
-          验收清单（{completed}/{items.length}）
+          {t('dtl.checklist.title', { done: completed, total: items.length })}
         </h2>
       </div>
       <div className="app-card-body item-collaboration-body">
         <progress
           className="item-checklist-progress"
-          aria-label="验收清单完成进度"
-          aria-valuetext={`已完成 ${completed} 项，共 ${items.length} 项`}
+          aria-label={t('dtl.checklist.progressAria')}
+          aria-valuetext={t('dtl.checklist.progressText', { done: completed, total: items.length })}
           value={completed}
           max={items.length || 1}
         />
@@ -101,7 +103,7 @@ export function ChecklistSection({ projectId, itemId, checklists, readOnly }: Pr
                   <SortableRow
                     key={entry.id}
                     id={entry.id}
-                    handleLabel={`拖动排序 ${entry.title}`}
+                    handleLabel={t('dtl.checklist.dragHandle', { title: entry.title })}
                     disabled={pending || renaming?.id === entry.id}
                     className="item-checklist-row"
                     data-completed={entry.completed}
@@ -143,7 +145,7 @@ export function ChecklistSection({ projectId, itemId, checklists, readOnly }: Pr
                       >
                         <input
                           className="app-input"
-                          aria-label="检查项名称"
+                          aria-label={t('dtl.checklist.nameAria')}
                           autoFocus
                           required
                           maxLength={240}
@@ -152,10 +154,10 @@ export function ChecklistSection({ projectId, itemId, checklists, readOnly }: Pr
                           onChange={(event) => setRenaming({ id: entry.id, title: event.currentTarget.value })}
                         />
                         <button className="ws-btn" type="submit" disabled={pending || !renaming.title.trim()}>
-                          保存
+                          {t('dtl.save')}
                         </button>
                         <button className="ws-btn" type="button" disabled={pending} onClick={() => setRenaming(null)}>
-                          取消
+                          {t('dtl.cancel')}
                         </button>
                       </form>
                     ) : (
@@ -164,7 +166,7 @@ export function ChecklistSection({ projectId, itemId, checklists, readOnly }: Pr
                           className="item-checklist-title item-checklist-rename-button"
                           type="button"
                           disabled={pending}
-                          title="重命名检查项"
+                          title={t('dtl.checklist.rename')}
                           onClick={() => setRenaming({ id: entry.id, title: entry.title })}
                         >
                           {entry.title}
@@ -177,7 +179,7 @@ export function ChecklistSection({ projectId, itemId, checklists, readOnly }: Pr
                             onClick={() => mutate(() => deleteChecklistAction(projectId, itemId, entry.id))}
                           >
                             <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
-                            删除
+                            {t('dtl.delete')}
                           </button>
                         </div>
                       </>
@@ -188,7 +190,7 @@ export function ChecklistSection({ projectId, itemId, checklists, readOnly }: Pr
             </SortableList>
           ))}
         {readOnly ? (
-          items.length === 0 && <p className="item-collaboration-empty">暂无检查项</p>
+          items.length === 0 && <p className="item-collaboration-empty">{t('dtl.checklist.empty')}</p>
         ) : (
           <form
             className="item-collaboration-controls item-checklist-add"
@@ -202,17 +204,22 @@ export function ChecklistSection({ projectId, itemId, checklists, readOnly }: Pr
           >
             <input
               className="app-input"
-              aria-label="新检查项"
-              placeholder="输入检查项"
+              aria-label={t('dtl.checklist.newAria')}
+              placeholder={t('dtl.checklist.placeholder')}
               required
               maxLength={240}
               value={title}
               disabled={pending}
               onChange={(event) => setTitle(event.currentTarget.value)}
             />
-            <button className="ws-btn" type="submit" aria-label="+ 添加检查项" disabled={pending || !title.trim()}>
+            <button
+              className="ws-btn"
+              type="submit"
+              aria-label={t('dtl.checklist.addAria')}
+              disabled={pending || !title.trim()}
+            >
               <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
-              添加检查项
+              {t('dtl.checklist.add')}
             </button>
           </form>
         )}

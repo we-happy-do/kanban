@@ -4,6 +4,7 @@ import type { Menu as MenuPrimitive } from '@base-ui/react/menu';
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import type { Id } from '@/shared/contracts';
 import type { TableRow } from '@/shared/view-config';
+import { translate } from '@/shared/i18n';
 import { notifySuccess, notifyWarning } from '../workspace/toast';
 import {
   classifyOutsidePressForRowMenu,
@@ -28,7 +29,11 @@ export function createPointVirtualAnchor(x: number, y: number) {
 }
 
 /** Copies text to the clipboard with a fallback textarea and surfaces a status toast. */
-export async function copyTextWithFeedback(text: string, successMessage: string): Promise<void> {
+export async function copyTextWithFeedback(
+  text: string,
+  successMessage: string,
+  failureMessage: string = translate('zh-CN', 'tbl.row.copyFailed'),
+): Promise<void> {
   try {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(text);
@@ -48,9 +53,9 @@ export async function copyTextWithFeedback(text: string, successMessage: string)
     textarea.select();
     const ok = document.execCommand('copy');
     if (ok) notifySuccess(successMessage);
-    else notifyWarning('复制失败，请手动复制。');
+    else notifyWarning(failureMessage);
   } catch {
-    notifyWarning('复制失败，请手动复制。');
+    notifyWarning(failureMessage);
   } finally {
     textarea.remove();
   }

@@ -27,18 +27,15 @@ import {
   formatDaysValue,
   STATUS_SLICE_COLORS,
 } from '@/ui/charts/chart-options';
+import { domainLabel } from '@/shared/i18n/domain';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { PROJECT_PALETTE } from '@/ui/charts/project-colors';
 import { EChart, type EChartDatumClick } from '@/ui/charts/echart';
 import { formatShortWeekRange, stepIsoDate, stepIsoMonth } from '@/ui/date/date-utils';
 import { serializeStatsQuery, SERVER_QUERY_OPTIONS, statsQueryParsers } from '@/ui/workspace/query-parsers';
 import { isPlainLeftClick, StatsAlertStrip } from './stats-alert-strip';
 import { StatsDetailPanel } from './stats-detail-panel';
-import {
-  formatCompletionRate,
-  formatDeltaBadge,
-  STATS_FILTER_LABELS as FILTER_LABELS,
-  STATS_TYPE_OPTIONS,
-} from './summary';
+import { formatCompletionRate, formatDeltaBadge, getStatsTypeOptions, STATS_FILTER_LABEL_KEYS } from './summary';
 
 export type StatsQueryState = {
   scope: Id;
@@ -85,6 +82,8 @@ export function ProjectStatsDashboard({
   drilldownActive,
   details,
 }: Props) {
+  const { t, locale } = useLocale();
+  const statsTypeOptions = useMemo(() => getStatsTypeOptions(t), [t]);
   const [, setStatsQuery] = useQueryStates(statsQueryParsers, SERVER_QUERY_OPTIONS);
   const { handleLinkClick: handleDrawerLinkClick } = useOpenItemDrawer();
   const [progressTab, setProgressTab] = useState<'burndown' | 'burnup' | 'daily'>('burndown');
@@ -157,38 +156,40 @@ export function ProjectStatsDashboard({
     return {
       startDate: range.startDate,
       endDate: range.endDate,
-      label: period === 'month' ? `${range.month} 统计区间` : '本周统计区间',
+      label:
+        period === 'month' ? t('ins.rep.dash.monthRange', { month: range.month ?? '' }) : t('ins.rep.dash.weekRange'),
     };
-  }, [period, range.endDate, range.month, range.startDate]);
+  }, [period, range.endDate, range.month, range.startDate, t]);
 
   const progressOption = useMemo(() => {
     if (progressTab === 'daily') {
-      return buildDailyTrendOption({ points: analytics.dailyTrend, unit });
+      return buildDailyTrendOption({ t, points: analytics.dailyTrend, unit });
     }
     if (progressTab === 'burnup') {
-      return buildBurnupOption({ points: analytics.burndown, unit, highlightRange });
+      return buildBurnupOption({ t, points: analytics.burndown, unit, highlightRange });
     }
-    return buildBurndownOption({ points: analytics.burndown, unit, highlightRange });
-  }, [analytics.burndown, analytics.dailyTrend, highlightRange, progressTab, unit]);
+    return buildBurndownOption({ t, points: analytics.burndown, unit, highlightRange });
+  }, [analytics.burndown, analytics.dailyTrend, highlightRange, progressTab, unit, t]);
 
   const statusDonutOption = useMemo(
-    () => buildStatusDonutOption({ slices: analytics.statusBreakdown, unit }),
-    [analytics.statusBreakdown, unit],
+    () => buildStatusDonutOption({ t, slices: analytics.statusBreakdown, unit }),
+    [analytics.statusBreakdown, unit, t],
   );
 
   const breakdownDonutOption = useMemo(
-    () => buildBreakdownDonutOption({ slices: analytics.typeBreakdown.slices, unit }),
-    [analytics.typeBreakdown.slices, unit],
+    () => buildBreakdownDonutOption({ t, slices: analytics.typeBreakdown.slices, unit }),
+    [analytics.typeBreakdown.slices, unit, t],
   );
 
   const memberBarOption = useMemo(
     () =>
       buildMemberStackedBarOption({
+        t,
         members: analytics.members,
         unit,
         benchmarkCapacityDays: analytics.benchmarkCapacityDays,
       }),
-    [analytics.benchmarkCapacityDays, analytics.members, unit],
+    [analytics.benchmarkCapacityDays, analytics.members, unit, t],
   );
 
   const primaryCompletionRate = unit === 'days' ? kpis.completionRateDays : kpis.completionRateCount;
@@ -197,7 +198,13 @@ export function ProjectStatsDashboard({
       ? 0
       : Math.min(100, Math.max(0, primaryCompletionRate * 100));
 
-  const periodPrefix = period === 'month' ? '本月' : period === 'week' ? '本周' : '当期';
+  const periodPrefix = t(
+    period === 'month'
+      ? 'ins.rep.dash.prefixMonth'
+      : period === 'week'
+        ? 'ins.rep.dash.prefixWeek'
+        : 'ins.rep.dash.prefixPeriod',
+  );
   const deltaBadge =
     period === 'iteration'
       ? null
@@ -206,6 +213,7 @@ export function ProjectStatsDashboard({
           unit === 'days' ? kpis.previousDeliveredDays : kpis.previousDeliveredCount,
           period,
           unit,
+          t,
         );
 
   const breakdownTotal = useMemo(
@@ -260,74 +268,78 @@ export function ProjectStatsDashboard({
   const hasProgressData = progressTab === 'daily' ? analytics.dailyTrend.length > 0 : analytics.burndown.length > 0;
   const memberChartHeight = Math.max(190, analytics.members.length * 40 + 64);
 
+  const filterLabel = t(STATS_FILTER_LABEL_KEYS[activeFilter]);
   const detailTitle = selectedMember
-    ? `${selectedMember.displayName} · ${FILTER_LABELS[activeFilter]}明细`
+    ? t('ins.rep.detail.titleMemberFilter', {
+        name: selectedMember.assigneeId === null ? t('wl.dash.item.unassigned') : selectedMember.displayName,
+        filter: filterLabel,
+      })
     : drilldownActive
-      ? `${FILTER_LABELS[activeFilter]}明细`
-      : '成员明细';
+      ? t('ins.rep.detail.titleFilter', { filter: filterLabel })
+      : t('ins.rep.detail.memberTitle');
 
   return (
     <>
       {/* 1. Top Global Control Bar */}
-      <div role="region" aria-label="报表筛选">
-        <section className="app-card report-filter-bar" aria-label="统计筛选控制条">
+      <div role="region" aria-label={t('ins.rep.cfb.regionAria')}>
+        <section className="app-card report-filter-bar" aria-label={t('ins.rep.dash.filterBarAria')}>
           <div className="report-controls-row">
             <div className="report-controls-left">
-              <div className="report-segment" role="group" aria-label="统计周期">
+              <div className="report-segment" role="group" aria-label={t('ins.rep.dash.periodAria')}>
                 <Link
                   href={statsHref({ period: 'week', month: null, week: null })}
                   className="report-segment-link"
                   aria-current={period === 'week' ? 'page' : undefined}
                 >
-                  本周
+                  {t('ins.rep.dash.thisWeek')}
                 </Link>
                 <Link
                   href={statsHref({ period: 'month', month: null, week: null })}
                   className="report-segment-link"
                   aria-current={period === 'month' ? 'page' : undefined}
                 >
-                  按月
+                  {t('ins.rep.dash.byMonth')}
                 </Link>
                 <Link
                   href={statsHref({ period: 'iteration', month: null, week: null })}
                   className="report-segment-link"
                   aria-current={period === 'iteration' ? 'page' : undefined}
                 >
-                  整迭代
+                  {t('ins.rep.dash.wholeIteration')}
                 </Link>
               </div>
 
               {period === 'month' && (
-                <div className="report-stepper" role="group" aria-label="月份切换">
+                <div className="report-stepper" role="group" aria-label={t('ins.rep.dash.monthStepAria')}>
                   <Link
                     href={statsHref({ period: 'month', month: stepIsoMonth(activeMonth, -1) })}
                     className="report-stepper-link"
-                    aria-label="上月"
+                    aria-label={t('ins.rep.dash.prevMonth')}
                   >
-                    ‹ 上月
+                    {t('ins.rep.dash.prevMonthBtn')}
                   </Link>
                   <span className="report-stepper-label">{activeMonth}</span>
                   <Link
                     href={statsHref({ period: 'month', month: stepIsoMonth(activeMonth, 1) })}
                     className="report-stepper-link"
-                    aria-label="下月"
+                    aria-label={t('ins.rep.dash.nextMonth')}
                   >
-                    下月 ›
+                    {t('ins.rep.dash.nextMonthBtn')}
                   </Link>
                 </div>
               )}
 
               {period === 'week' && (
-                <div className="report-stepper" role="group" aria-label="周次切换">
+                <div className="report-stepper" role="group" aria-label={t('ins.rep.dash.weekStepAria')}>
                   <Link
                     href={statsHref({
                       period: 'week',
                       week: stepIsoDate(activeWeekStart, -7),
                     })}
                     className="report-stepper-link"
-                    aria-label="上周"
+                    aria-label={t('ins.rep.dash.prevWeek')}
                   >
-                    ‹ 上周
+                    {t('ins.rep.dash.prevWeekBtn')}
                   </Link>
                   <span className="report-stepper-label">{formatShortWeekRange(range.startDate, range.endDate)}</span>
                   <Link
@@ -336,16 +348,16 @@ export function ProjectStatsDashboard({
                       week: stepIsoDate(activeWeekStart, 7),
                     })}
                     className="report-stepper-link"
-                    aria-label="下周"
+                    aria-label={t('ins.rep.dash.nextWeek')}
                   >
-                    下周 ›
+                    {t('ins.rep.dash.nextWeekBtn')}
                   </Link>
                 </div>
               )}
 
               <div className="report-type-select-wrap">
                 <label htmlFor="stats-type" className="report-inline-label">
-                  统计类型
+                  {t('ins.rep.dash.statsType')}
                 </label>
                 <select
                   id="stats-type"
@@ -357,7 +369,7 @@ export function ProjectStatsDashboard({
                     void setStatsQuery({ scope: queryState.scope, type: nextType, cursor: null }, SERVER_QUERY_OPTIONS);
                   }}
                 >
-                  {STATS_TYPE_OPTIONS.map((opt) => (
+                  {statsTypeOptions.map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
                     </option>
@@ -367,20 +379,20 @@ export function ProjectStatsDashboard({
             </div>
 
             <div className="report-controls-right">
-              <div className="report-segment" role="group" aria-label="统计单位">
+              <div className="report-segment" role="group" aria-label={t('ins.rep.dash.unitAria')}>
                 <Link
                   href={statsHref({ unit: 'days' })}
                   className="report-segment-link"
                   aria-current={unit === 'days' ? 'page' : undefined}
                 >
-                  按人天
+                  {t('ins.rep.dash.byDays')}
                 </Link>
                 <Link
                   href={statsHref({ unit: 'count' })}
                   className="report-segment-link"
                   aria-current={unit === 'count' ? 'page' : undefined}
                 >
-                  按事项数
+                  {t('ins.rep.dash.byCount')}
                 </Link>
               </div>
             </div>
@@ -388,9 +400,7 @@ export function ProjectStatsDashboard({
 
           {analytics.autoFallbackToCount && (
             <div className="report-info-banner" role="status">
-              {project.archived
-                ? '当前迭代尚未填写预估人天，已暂按事项数展示。'
-                : '当前迭代尚未填写预估人天，已暂按事项数展示；补填人天后将自动按人天统计。'}
+              {project.archived ? t('ins.rep.dash.fallbackArchived') : t('ins.rep.dash.fallbackActive')}
             </div>
           )}
 
@@ -410,34 +420,43 @@ export function ProjectStatsDashboard({
       </div>
 
       {/* 2. 4-Card KPI Summary Strip */}
-      <section className="app-card divide-x divide-border report-kpi-grid report-kpi-grid-4" aria-label="统计汇总">
+      <section
+        className="app-card divide-x divide-border report-kpi-grid report-kpi-grid-4"
+        aria-label={t('ins.rep.dash.kpiAria')}
+      >
         <div className="report-kpi-card">
           <div className="report-kpi-top">
-            <span className="report-kpi-label">{periodPrefix}计划总量</span>
+            <span className="report-kpi-label">{t('ins.rep.dash.plannedTotal', { prefix: periodPrefix })}</span>
             <span className="app-chip">
-              {STATS_TYPE_OPTIONS.find((o) => o.value === queryState.type)?.label ?? '任务'}
+              {statsTypeOptions.find((o) => o.value === queryState.type)?.label ?? t('ins.rep.type.task')}
             </span>
           </div>
           <div className="report-kpi-value-row">
             <span className="report-kpi-value">
               {unit === 'days' ? formatDaysValue(kpis.plannedDays) : kpis.totalCount}
-              <span className="report-kpi-unit">{unit === 'days' ? '人天' : '项'}</span>
+              <span className="report-kpi-unit">
+                {unit === 'days' ? t('ins.rep.dash.unitDay') : t('ins.rep.dash.unitItem')}
+              </span>
             </span>
           </div>
           <span className="report-kpi-sub">
-            {unit === 'days' ? `共 ${kpis.totalCount} 项工作` : `共 ${formatDaysValue(kpis.plannedDays)} 人天`}
+            {unit === 'days'
+              ? t('ins.rep.dash.totalItems', { count: kpis.totalCount })
+              : t('ins.rep.dash.totalDays', { days: formatDaysValue(kpis.plannedDays) })}
           </span>
         </div>
 
         <div className="report-kpi-card">
           <div className="report-kpi-top">
-            <span className="report-kpi-label">已完成</span>
+            <span className="report-kpi-label">{t('ins.rep.dash.completed')}</span>
             <span className="report-kpi-rate-badge">{formatCompletionRate(primaryCompletionRate)}</span>
           </div>
           <div className="report-kpi-value-row">
             <span className="report-kpi-value report-kpi-value-primary">
               {unit === 'days' ? formatDaysValue(kpis.completedDays) : kpis.completedCount}
-              <span className="report-kpi-unit">{unit === 'days' ? '人天' : '项'}</span>
+              <span className="report-kpi-unit">
+                {unit === 'days' ? t('ins.rep.dash.unitDay') : t('ins.rep.dash.unitItem')}
+              </span>
             </span>
           </div>
           <div className="report-progress" aria-hidden="true">
@@ -445,14 +464,21 @@ export function ProjectStatsDashboard({
           </div>
           <span className="report-kpi-sub">
             {unit === 'days'
-              ? `事项 ${kpis.completedCount} / ${kpis.totalCount}（${formatCompletionRate(kpis.completionRateCount)}）`
-              : `人天 ${formatDaysValue(kpis.completedDays)} / ${formatDaysValue(kpis.plannedDays)}`}
+              ? t('ins.rep.dash.subItems', {
+                  done: kpis.completedCount,
+                  total: kpis.totalCount,
+                  rate: formatCompletionRate(kpis.completionRateCount),
+                })
+              : t('ins.rep.dash.subDays', {
+                  done: formatDaysValue(kpis.completedDays),
+                  total: formatDaysValue(kpis.plannedDays),
+                })}
           </span>
         </div>
 
         <div className="report-kpi-card">
           <div className="report-kpi-top">
-            <span className="report-kpi-label">未完成（含已逾期）</span>
+            <span className="report-kpi-label">{t('ins.rep.dash.open')}</span>
             {kpis.overdueCount > 0 && (
               <Link
                 href={statsHref({ a: null, filter: 'overdue' })}
@@ -461,26 +487,30 @@ export function ProjectStatsDashboard({
                   requestDetailScroll(event, drilldownActive && activeFilter === 'overdue' && !selectedMember)
                 }
               >
-                其中已逾期 {kpis.overdueCount} 项
+                {t('ins.rep.dash.overdueBadge', { count: kpis.overdueCount })}
               </Link>
             )}
           </div>
           <div className="report-kpi-value-row">
             <span className="report-kpi-value">
               {unit === 'days' ? formatDaysValue(kpis.openDays) : kpis.openCount}
-              <span className="report-kpi-unit">{unit === 'days' ? '人天' : '项'}</span>
+              <span className="report-kpi-unit">
+                {unit === 'days' ? t('ins.rep.dash.unitDay') : t('ins.rep.dash.unitItem')}
+              </span>
             </span>
           </div>
           <span className="report-kpi-sub">
-            {unit === 'days' ? `剩余待推进 ${kpis.openCount} 项` : `剩余 ${formatDaysValue(kpis.openDays)} 人天`}
+            {unit === 'days'
+              ? t('ins.rep.dash.openRemainItems', { count: kpis.openCount })
+              : t('ins.rep.dash.openRemainDays', { days: formatDaysValue(kpis.openDays) })}
           </span>
         </div>
 
         <div className="report-kpi-card">
           <div className="report-kpi-top">
-            <span className="report-kpi-label">{periodPrefix}实际交付</span>
+            <span className="report-kpi-label">{t('ins.rep.dash.delivered', { prefix: periodPrefix })}</span>
             {period === 'iteration' ? (
-              <span className="app-chip">剩余 {analytics.remainingWorkdays} 个工作日</span>
+              <span className="app-chip">{t('ins.rep.dash.workdaysLeft', { count: analytics.remainingWorkdays })}</span>
             ) : (
               deltaBadge && (
                 <span className="report-delta-badge" data-tone={deltaBadge.tone}>
@@ -492,38 +522,40 @@ export function ProjectStatsDashboard({
           <div className="report-kpi-value-row">
             <span className="report-kpi-value">
               {unit === 'days' ? formatDaysValue(kpis.deliveredDays) : kpis.deliveredCount}
-              <span className="report-kpi-unit">{unit === 'days' ? '人天' : '项'}</span>
+              <span className="report-kpi-unit">
+                {unit === 'days' ? t('ins.rep.dash.unitDay') : t('ins.rep.dash.unitItem')}
+              </span>
             </span>
           </div>
           <span className="report-kpi-sub">
             {period === 'iteration'
               ? unit === 'days'
                 ? analytics.requiredDailyBurnDays !== null
-                  ? `日均需完成 ${formatDaysValue(analytics.requiredDailyBurnDays)} 人天`
-                  : '迭代已结束'
+                  ? t('ins.rep.dash.dailyDays', { value: formatDaysValue(analytics.requiredDailyBurnDays) })
+                  : t('ins.rep.dash.iterationEnded')
                 : analytics.requiredDailyBurnCount !== null
-                  ? `日均需完成 ${formatDaysValue(analytics.requiredDailyBurnCount)} 项`
-                  : '迭代已结束'
+                  ? t('ins.rep.dash.dailyItems', { value: formatDaysValue(analytics.requiredDailyBurnCount) })
+                  : t('ins.rep.dash.iterationEnded')
               : unit === 'days'
-                ? `当期实际完成 ${kpis.deliveredCount} 项`
-                : `当期实际完成 ${formatDaysValue(kpis.deliveredDays)} 人天`}
+                ? t('ins.rep.dash.deliveredItems', { count: kpis.deliveredCount })
+                : t('ins.rep.dash.deliveredDays', { days: formatDaysValue(kpis.deliveredDays) })}
           </span>
         </div>
       </section>
 
       {/* 3. Core Charts Grid */}
-      <section className="report-charts-grid" aria-label="统计图表区">
+      <section className="report-charts-grid" aria-label={t('ins.rep.dash.chartsAria')}>
         {/* Card 1: Full-width Progress Curve */}
         <article className="app-card report-chart-card report-chart-full">
           <div className="app-card-header report-chart-header">
             <div className="report-chart-title-group">
-              <h2 className="app-card-title">迭代进度曲线</h2>
+              <h2 className="app-card-title">{t('ins.rep.dash.progressTitle')}</h2>
               <span className="app-card-meta">
                 {iteration.startsOn} ~ {iteration.endsOn}
               </span>
             </div>
             <div className="report-chart-actions">
-              <div className="report-segment" role="group" aria-label="曲线视图切换">
+              <div className="report-segment" role="group" aria-label={t('ins.rep.dash.curveAria')}>
                 <button
                   type="button"
                   className="report-segment-btn"
@@ -531,7 +563,7 @@ export function ProjectStatsDashboard({
                   aria-pressed={progressTab === 'burndown'}
                   onClick={() => setProgressTab('burndown')}
                 >
-                  燃尽图
+                  {t('ins.rep.dash.burndown')}
                 </button>
                 <button
                   type="button"
@@ -540,7 +572,7 @@ export function ProjectStatsDashboard({
                   aria-pressed={progressTab === 'burnup'}
                   onClick={() => setProgressTab('burnup')}
                 >
-                  燃起图
+                  {t('ins.rep.dash.burnup')}
                 </button>
                 <button
                   type="button"
@@ -549,7 +581,7 @@ export function ProjectStatsDashboard({
                   aria-pressed={progressTab === 'daily'}
                   onClick={() => setProgressTab('daily')}
                 >
-                  每日趋势
+                  {t('ins.rep.dash.dailyTrend')}
                 </button>
               </div>
               <button
@@ -559,7 +591,7 @@ export function ProjectStatsDashboard({
                 onClick={() => progressExportRef.current?.()}
               >
                 <Download size={14} strokeWidth={1.75} aria-hidden="true" />
-                导出图片
+                {t('ins.rep.dash.exportImage')}
               </button>
             </div>
           </div>
@@ -569,10 +601,10 @@ export function ProjectStatsDashboard({
               height={260}
               ariaLabel={
                 progressTab === 'burndown'
-                  ? '迭代燃尽图'
+                  ? t('ins.rep.dash.burndownAria')
                   : progressTab === 'burnup'
-                    ? '迭代燃起图'
-                    : '当期每日完成与新增趋势柱状图'
+                    ? t('ins.rep.dash.burnupAria')
+                    : t('ins.rep.dash.dailyAria')
               }
               exportFilename={progressExportName}
               hideExportButton
@@ -584,20 +616,20 @@ export function ProjectStatsDashboard({
         {/* Card 2: Status Distribution Donut */}
         <article className="app-card report-chart-card">
           <div className="app-card-header">
-            <h2 className="app-card-title">已完成 vs 未完成状态分布</h2>
-            <span className="app-card-meta">点击扇区筛选明细</span>
+            <h2 className="app-card-title">{t('ins.rep.dash.statusTitle')}</h2>
+            <span className="app-card-meta">{t('ins.rep.dash.statusMeta')}</span>
           </div>
           <div className="app-card-body report-donut-layout">
             <div className="report-donut-box">
               <EChart
                 option={statusDonutOption}
                 height={176}
-                ariaLabel="已完成与未完成状态分布环形图"
+                ariaLabel={t('ins.rep.dash.statusDonutAria')}
                 onDatumClick={handleStatusSliceClick}
               />
               <div className="report-donut-center" aria-hidden="true">
                 <span className="report-donut-center-value">{formatCompletionRate(primaryCompletionRate)}</span>
-                <span className="report-donut-center-label">已完成</span>
+                <span className="report-donut-center-label">{t('ins.rep.dash.completed')}</span>
               </div>
             </div>
             <ul className="report-donut-legend">
@@ -610,13 +642,13 @@ export function ProjectStatsDashboard({
                         style={{ backgroundColor: STATUS_SLICE_COLORS[slice.key] }}
                         aria-hidden="true"
                       />
-                      <span className="report-legend-name">{slice.label}</span>
+                      <span className="report-legend-name">{domainLabel(slice.label, locale)}</span>
                     </span>
                     <span
                       className="report-legend-val"
                       data-danger={slice.key === 'overdue' && slice.count > 0 ? 'true' : undefined}
                     >
-                      {formatDaysValue(slice.days)} 人天 · {slice.count} 项
+                      {t('ins.rep.dash.legendVal', { days: formatDaysValue(slice.days), count: slice.count })}
                     </span>
                   </Link>
                 </li>
@@ -629,22 +661,32 @@ export function ProjectStatsDashboard({
         <article className="app-card report-chart-card">
           <div className="app-card-header">
             <h2 className="app-card-title">
-              {analytics.typeBreakdown.mode === 'type' ? '人力投向结构（按类型）' : '人力投向结构（按优先级）'}
+              {analytics.typeBreakdown.mode === 'type'
+                ? t('ins.rep.dash.breakdownByType')
+                : t('ins.rep.dash.breakdownByPriority')}
             </h2>
-            <span className="app-card-meta">{unit === 'days' ? '按人天占比' : '按事项数占比'}</span>
+            <span className="app-card-meta">
+              {unit === 'days' ? t('ins.rep.dash.shareByDays') : t('ins.rep.dash.shareByCount')}
+            </span>
           </div>
           <div className="app-card-body report-donut-layout">
             <div className="report-donut-box">
               <EChart
                 option={breakdownDonutOption}
                 height={176}
-                ariaLabel={analytics.typeBreakdown.mode === 'type' ? '按工作项类型分布环形图' : '按优先级分布环形图'}
+                ariaLabel={
+                  analytics.typeBreakdown.mode === 'type'
+                    ? t('ins.rep.dash.typeDonutAria')
+                    : t('ins.rep.dash.priorityDonutAria')
+                }
               />
               <div className="report-donut-center" aria-hidden="true">
                 <span className="report-donut-center-value">
                   {unit === 'days' ? formatDaysValue(breakdownTotal) : Math.round(breakdownTotal)}
                 </span>
-                <span className="report-donut-center-label">{unit === 'days' ? '总人天' : '总事项'}</span>
+                <span className="report-donut-center-label">
+                  {unit === 'days' ? t('ins.rep.dash.totalDaysLabel') : t('ins.rep.dash.totalItemsLabel')}
+                </span>
               </div>
             </div>
             <ul className="report-donut-legend">
@@ -661,11 +703,13 @@ export function ProjectStatsDashboard({
                       <span className="report-legend-left">
                         <span className="report-legend-dot" style={{ backgroundColor: color }} aria-hidden="true" />
                         <span className="report-legend-name">
-                          {slice.label} {pct}
+                          {domainLabel(slice.label, locale)} {pct}
                         </span>
                       </span>
                       <span className="report-legend-val">
-                        {unit === 'days' ? `${formatDaysValue(slice.days)} 人天` : `${slice.count} 项`}
+                        {unit === 'days'
+                          ? t('ins.rep.dash.valDays', { days: formatDaysValue(slice.days) })
+                          : t('ins.rep.dash.valItems', { count: slice.count })}
                       </span>
                     </div>
                   </li>
@@ -678,11 +722,11 @@ export function ProjectStatsDashboard({
         {/* Card 4: Full-width Member Stacked Bar */}
         <article className="app-card report-chart-card report-chart-full">
           <div className="app-card-header">
-            <h2 className="app-card-title">本项目成员负载与完成分布</h2>
+            <h2 className="app-card-title">{t('ins.rep.dash.memberBarTitle')}</h2>
             <span className="app-card-meta">
               {unit === 'days'
-                ? `周期基准容量：${formatDaysValue(analytics.benchmarkCapacityDays)} 天 · 点击柱条查看成员明细`
-                : '点击柱条查看成员明细'}
+                ? t('ins.rep.dash.memberBarMetaDays', { days: formatDaysValue(analytics.benchmarkCapacityDays) })
+                : t('ins.rep.dash.memberBarMeta')}
             </span>
           </div>
           <div className="app-card-body">
@@ -690,11 +734,11 @@ export function ProjectStatsDashboard({
               <EChart
                 option={memberBarOption}
                 height={memberChartHeight}
-                ariaLabel="本项目成员负载与完成分布横向堆叠柱状图"
+                ariaLabel={t('ins.rep.dash.memberBarAria')}
                 onDatumClick={handleMemberBarClick}
               />
             ) : (
-              <p className="report-empty-text">当前周期暂无成员工作项分布。</p>
+              <p className="report-empty-text">{t('ins.rep.dash.memberBarEmpty')}</p>
             )}
           </div>
         </article>
@@ -704,19 +748,19 @@ export function ProjectStatsDashboard({
       <div className="report-split">
         <section className="app-card">
           <div className="app-card-header">
-            <h2 className="app-card-title">成员完成情况</h2>
-            <span className="app-card-meta">共 {analytics.members.length} 项统计对象</span>
+            <h2 className="app-card-title">{t('ins.rep.dash.memberTableTitle')}</h2>
+            <span className="app-card-meta">{t('ins.rep.dash.memberCount', { count: analytics.members.length })}</span>
           </div>
           <div className="ws-scroll-x">
             <table className="app-table report-members-table">
               <thead>
                 <tr>
-                  <th>负责人</th>
-                  <th className="report-num-col">已排人天 / 负载率</th>
-                  <th className="report-num-col">已完成</th>
-                  <th className="report-num-col">未完成</th>
-                  <th className="report-num-col">总数</th>
-                  <th>完成率</th>
+                  <th>{t('ins.rep.dash.thAssignee')}</th>
+                  <th className="report-num-col">{t('ins.rep.dash.thLoad')}</th>
+                  <th className="report-num-col">{t('ins.rep.dash.thCompleted')}</th>
+                  <th className="report-num-col">{t('ins.rep.dash.thOpen')}</th>
+                  <th className="report-num-col">{t('ins.rep.dash.thTotal')}</th>
+                  <th>{t('ins.rep.dash.thRate')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -726,7 +770,12 @@ export function ProjectStatsDashboard({
                     const isSelected = selectedMember !== null && selectedMember.assigneeId === m.assigneeId;
                     const ratePercent =
                       m.rate === null || !Number.isFinite(m.rate) ? 0 : Math.min(100, Math.max(0, m.rate * 100));
-                    const initial = m.assigneeId === null ? '—' : (Array.from(m.displayName.trim())[0] ?? '—');
+                    const initial =
+                      m.assigneeId === null
+                        ? '—'
+                        : (Array.from(
+                            (m.assigneeId === null ? t('wl.dash.item.unassigned') : m.displayName).trim(),
+                          )[0] ?? '—');
 
                     let loadText = '—';
                     let loadTone: 'overloaded' | 'healthy' | 'available' | 'muted' = 'muted';
@@ -735,11 +784,11 @@ export function ProjectStatsDashboard({
                         loadTone = 'overloaded';
                         loadText =
                           m.loadRate === null || !Number.isFinite(m.loadRate)
-                            ? '超标'
+                            ? t('ins.rep.dash.overLimit')
                             : `${Math.round(m.loadRate * 100)}%`;
                       } else if (m.capacityDays === 0 && m.assignedDays === 0) {
                         loadTone = 'available';
-                        loadText = '休假 / 0%';
+                        loadText = t('ins.rep.dash.onLeave');
                       } else if (m.loadRate !== null && Number.isFinite(m.loadRate)) {
                         loadTone = m.status === 'healthy' ? 'healthy' : 'available';
                         loadText = `${Math.round(m.loadRate * 100)}%`;
@@ -759,14 +808,16 @@ export function ProjectStatsDashboard({
                               {initial}
                             </span>
                             <span className="report-member-name">
-                              {m.displayName}
-                              {!m.active && '（已退出）'}
+                              {m.assigneeId === null ? t('wl.dash.item.unassigned') : m.displayName}
+                              {!m.active && t('ins.rep.dash.inactive')}
                             </span>
                           </div>
                         </th>
                         <td className="report-num-col">
                           <span className="report-load-cell">
-                            <span className="report-load-days">{formatDaysValue(m.assignedDays)} 天</span>
+                            <span className="report-load-days">
+                              {t('ins.rep.dash.assignedDays', { value: formatDaysValue(m.assignedDays) })}
+                            </span>
                             <span className="report-load-rate" data-tone={loadTone}>
                               {loadText}
                             </span>
@@ -801,7 +852,7 @@ export function ProjectStatsDashboard({
                 ) : (
                   <tr>
                     <td colSpan={6} className="report-empty-cell">
-                      当前迭代暂无符合条件的成员统计。
+                      {t('ins.rep.dash.memberEmpty')}
                     </td>
                   </tr>
                 )}

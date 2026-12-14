@@ -1,12 +1,16 @@
-import Link from 'next/link';
-import { formatQuickFilters, type QuickFilterKey } from '@/shared/quick-filters';
+'use client';
 
-const quickFilterOptions: readonly { key: QuickFilterKey; label: string }[] = [
-  { key: 'mine', label: '我负责的' },
-  { key: 'open', label: '未完成' },
-  { key: 'overdue', label: '已逾期' },
-  { key: 'high', label: '高优' },
-  { key: 'blocked', label: '已阻塞' },
+import Link from 'next/link';
+import type { MessageKey } from '@/shared/i18n';
+import { formatQuickFilters, type QuickFilterKey } from '@/shared/quick-filters';
+import { useLocale } from '@/ui/i18n/locale-context';
+
+const quickFilterOptions: readonly { key: QuickFilterKey; labelKey: MessageKey }[] = [
+  { key: 'mine', labelKey: 'board.qfMine' },
+  { key: 'open', labelKey: 'board.qfOpen' },
+  { key: 'overdue', labelKey: 'board.qfOverdue' },
+  { key: 'high', labelKey: 'board.qfHigh' },
+  { key: 'blocked', labelKey: 'board.qfBlocked' },
 ];
 
 function buildQuickFilterHref(href: string, nextKeys: readonly QuickFilterKey[]): string {
@@ -29,13 +33,14 @@ export function QuickFilterBar({
   href: string;
   includeOpen: boolean;
 }) {
+  const { t } = useLocale();
   const activeSet = new Set(active);
   const options = quickFilterOptions.filter((option) => includeOpen || option.key !== 'open');
   const hasVisibleActive = options.some((option) => activeSet.has(option.key));
   const resetKeys = includeOpen ? [] : active.filter((key) => key === 'open');
 
   return (
-    <div className="ws-qf-bar gap-1 min-[1760px]:gap-1.5" role="group" aria-label="快捷筛选">
+    <div className="ws-qf-bar gap-1 min-[1760px]:gap-1.5" role="group" aria-label={t('board.quickFilterAria')}>
       {options.map((option) => {
         const isActive = activeSet.has(option.key);
         const nextKeys = isActive ? active.filter((key) => key !== option.key) : [...active, option.key];
@@ -48,13 +53,13 @@ export function QuickFilterBar({
             aria-current={isActive ? 'true' : undefined}
             prefetch={false}
           >
-            {option.label}
+            {t(option.labelKey)}
           </Link>
         );
       })}
       {hasVisibleActive && (
         <Link href={buildQuickFilterHref(href, resetKeys)} className="ws-qf-reset" prefetch={false}>
-          重置
+          {t('board.qfReset')}
         </Link>
       )}
     </div>

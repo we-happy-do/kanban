@@ -4,7 +4,9 @@ import { Plus, X } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import type { ProjectRef } from '@/server/projects/access';
+import type { MessageKey } from '@/shared/i18n';
 import type { MyTasksCategory, MyTasksSummary } from '@/server/work-items/my-tasks';
+import { useLocale } from '@/ui/i18n/locale-context';
 import type { MyTasksDisplayOrder } from './my-tasks-list';
 
 export type MyTasksFilters = {
@@ -16,17 +18,17 @@ export type MyTasksFilters = {
   order: MyTasksDisplayOrder;
 };
 
-const categoryOptions: readonly { value: MyTasksCategory; label: string }[] = [
-  { value: 'open', label: '全部未完成' },
-  { value: 'unstarted', label: '未开始' },
-  { value: 'started', label: '进行中' },
-  { value: 'completed', label: '已完成' },
+const categoryOptions: readonly { value: MyTasksCategory; labelKey: MessageKey }[] = [
+  { value: 'open', labelKey: 'mt.cat.open' },
+  { value: 'unstarted', labelKey: 'mt.cat.unstarted' },
+  { value: 'started', labelKey: 'mt.cat.started' },
+  { value: 'completed', labelKey: 'mt.cat.completed' },
 ];
 
-const orderOptions: readonly { value: MyTasksDisplayOrder; label: string }[] = [
-  { value: 'agenda', label: '按日程' },
-  { value: 'project', label: '按项目分组' },
-  { value: 'dueDate', label: '按截止日期' },
+const orderOptions: readonly { value: MyTasksDisplayOrder; labelKey: MessageKey }[] = [
+  { value: 'agenda', labelKey: 'mt.order.agenda' },
+  { value: 'project', labelKey: 'mt.order.project' },
+  { value: 'dueDate', labelKey: 'mt.order.dueDate' },
 ];
 
 /** Renders the /my-tasks hero summary banner alongside the three legacy KPI counters. */
@@ -41,12 +43,13 @@ export function MyTasksHero({
   isCreatePending?: boolean;
   onOpenCreate: () => void;
 }) {
+  const { t, locale } = useLocale();
   const openCount = summary.pendingCount + summary.inProgressCount;
   const todayDueCount = summary.dueByDay[0] ?? 0;
 
   return (
     <section
-      aria-label="工作台欢迎概览"
+      aria-label={t('mt.hero.aria')}
       className="relative overflow-hidden rounded-[var(--ws-radius-lg)] border border-[var(--ws-blue-border)] bg-[var(--ws-blue-bg)] px-6 py-5"
     >
       <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 w-72 overflow-hidden">
@@ -57,40 +60,49 @@ export function MyTasksHero({
       <div className="relative z-10 flex flex-col gap-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="m-0 text-[22px] leading-tight font-semibold tracking-tight text-foreground">我的工作台</h1>
+            <h1 className="m-0 text-[22px] leading-tight font-semibold tracking-tight text-foreground">
+              {t('mt.hero.title')}
+            </h1>
             <p className="mt-1.5 mb-0 text-[13px] text-[var(--ws-text-secondary)]">
-              你有 <strong className="font-semibold tabular-nums text-foreground">{openCount}</strong> 项待办，其中{' '}
-              <strong className="font-semibold tabular-nums text-primary">{todayDueCount}</strong> 项今天到期，
+              {t('mt.hero.summaryPre')}{' '}
+              <strong className="font-semibold tabular-nums text-foreground">{openCount}</strong>{' '}
+              {t('mt.hero.summaryOpen')}{' '}
+              <strong className="font-semibold tabular-nums text-primary">{todayDueCount}</strong>{' '}
+              {t('mt.hero.summaryToday')}
+              {locale === 'en' ? ' ' : ''}
               <strong
                 className={`font-semibold tabular-nums ${summary.overdueCount > 0 ? 'text-destructive' : 'text-foreground'}`}
               >
                 {summary.overdueCount}
               </strong>{' '}
-              项已逾期。
+              {t('mt.hero.summaryOverdue')}
             </p>
           </div>
           <button
             type="button"
             className="ws-btn ws-btn-primary shrink-0"
             disabled={!canCreate || isCreatePending}
-            title={canCreate ? '跨项目新建工作项' : '暂无可新建工作项的活跃项目'}
+            title={canCreate ? t('mt.hero.createTitle') : t('mt.hero.createDisabled')}
             onClick={onOpenCreate}
           >
             <Plus size={15} strokeWidth={1.75} aria-hidden="true" />
-            新建工作项
+            {t('mt.hero.create')}
           </button>
         </div>
-        <div className="mt-kpi-grid mb-0 border-t border-[var(--ws-blue-border)] pt-3" aria-label="工作项概览">
+        <div
+          className="mt-kpi-grid mb-0 border-t border-[var(--ws-blue-border)] pt-3"
+          aria-label={t('mt.hero.kpiAria')}
+        >
           <div className="mt-kpi-card" data-tone="unstarted">
-            <span className="mt-kpi-label">待处理</span>
+            <span className="mt-kpi-label">{t('mt.hero.pending')}</span>
             <span className="mt-kpi-value">{summary.pendingCount}</span>
           </div>
           <div className="mt-kpi-card" data-tone="started">
-            <span className="mt-kpi-label">进行中</span>
+            <span className="mt-kpi-label">{t('mt.hero.inProgress')}</span>
             <span className="mt-kpi-value">{summary.inProgressCount}</span>
           </div>
           <div className="mt-kpi-card" data-tone={summary.dueSoonOrOverdueCount > 0 ? 'alert' : 'unstarted'}>
-            <span className="mt-kpi-label">已逾期 / 近 3 天到期</span>
+            <span className="mt-kpi-label">{t('mt.hero.overdueSoon')}</span>
             <span className="mt-kpi-value">{summary.dueSoonOrOverdueCount}</span>
           </div>
         </div>
@@ -125,6 +137,8 @@ export function MyTasksToolbar({
   onToggleOverdue,
   onClearDay,
 }: ToolbarProps) {
+  const { t } = useLocale();
+  const allProjectsLabel = t('mt.tb.allProjects', { count: projects.length });
   return (
     <>
       <div className="mt-toolbar border-t-0 pt-0">
@@ -135,18 +149,21 @@ export function MyTasksToolbar({
             onNavigate({ projectId: next === '__all__' ? '' : next });
           }}
         >
-          <SelectTrigger aria-label="按项目筛选" className="h-8 w-auto max-w-[16rem] min-w-[10.5rem] truncate">
+          <SelectTrigger
+            aria-label={t('mt.tb.filterProject')}
+            className="h-8 w-auto max-w-[16rem] min-w-[10.5rem] truncate"
+          >
             <span className="truncate">
               {filters.projectId
                 ? (() => {
                     const found = projects.find((p) => p.id === filters.projectId);
-                    return found ? `${found.code} · ${found.name}` : `全部项目（${projects.length}）`;
+                    return found ? `${found.code} · ${found.name}` : allProjectsLabel;
                   })()
-                : `全部项目（${projects.length}）`}
+                : allProjectsLabel}
             </span>
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="__all__">全部项目（{projects.length}）</SelectItem>
+            <SelectItem value="__all__">{allProjectsLabel}</SelectItem>
             {projects.map((p) => (
               <SelectItem key={p.id} value={p.id}>
                 {p.code} · {p.name}
@@ -155,7 +172,7 @@ export function MyTasksToolbar({
           </SelectContent>
         </Select>
 
-        <div className="mt-segmented" role="group" aria-label="按状态分类筛选">
+        <div className="mt-segmented" role="group" aria-label={t('mt.tb.filterCategory')}>
           {categoryOptions.map((opt) => (
             <button
               key={opt.value}
@@ -164,13 +181,13 @@ export function MyTasksToolbar({
               aria-pressed={filters.category === opt.value}
               onClick={() => onCategoryChange(opt.value)}
             >
-              {opt.label}
+              {t(opt.labelKey)}
             </button>
           ))}
         </div>
 
         <button type="button" className="mt-toggle-btn" aria-pressed={filters.overdueOnly} onClick={onToggleOverdue}>
-          仅看已逾期
+          {t('mt.tb.overdueOnly')}
         </button>
 
         <form className="mt-search-form" onSubmit={onSearchSubmit}>
@@ -179,8 +196,8 @@ export function MyTasksToolbar({
               type="search"
               name="q"
               className="mt-search-input pr-7"
-              aria-label="搜索标题或编号"
-              placeholder="搜索标题或编号（如 DEV-1）"
+              aria-label={t('mt.tb.searchAria')}
+              placeholder={t('mt.tb.searchPlaceholder')}
               value={searchDraft}
               maxLength={240}
               disabled={isQueryPending}
@@ -189,7 +206,7 @@ export function MyTasksToolbar({
             {searchDraft.length > 0 && (
               <button
                 type="button"
-                aria-label="清空搜索"
+                aria-label={t('mt.tb.clearSearch')}
                 disabled={isQueryPending}
                 onClick={() => onNavigate({ search: '' })}
                 className="absolute right-1.5 inline-flex h-5 w-5 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
@@ -199,11 +216,11 @@ export function MyTasksToolbar({
             )}
           </span>
           <button type="submit" className="ws-btn" disabled={isQueryPending}>
-            搜索
+            {t('mt.tb.search')}
           </button>
         </form>
 
-        <div className="mt-segmented mt-toolbar-spacer" role="group" aria-label="排序方式">
+        <div className="mt-segmented mt-toolbar-spacer" role="group" aria-label={t('mt.tb.orderAria')}>
           {orderOptions.map((opt) => (
             <button
               key={opt.value}
@@ -212,7 +229,7 @@ export function MyTasksToolbar({
               aria-pressed={filters.order === opt.value}
               onClick={() => onNavigate({ order: opt.value })}
             >
-              {opt.label}
+              {t(opt.labelKey)}
             </button>
           ))}
         </div>
@@ -221,10 +238,10 @@ export function MyTasksToolbar({
       {filters.dueOn && (
         <div className="mb-3 flex items-center gap-2 text-xs">
           <span className="app-chip app-chip-primary tabular-nums">
-            到期日：{filters.dueOn}
+            {t('mt.tb.dueOn', { date: filters.dueOn })}
             <button
               type="button"
-              aria-label="清除日期筛选"
+              aria-label={t('mt.tb.clearDay')}
               onClick={onClearDay}
               className="inline-flex items-center justify-center rounded-full border-0 bg-transparent p-0.5 text-current hover:bg-card"
             >

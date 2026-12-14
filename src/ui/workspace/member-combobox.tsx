@@ -12,6 +12,8 @@ import {
 } from '@/components/ui/combobox';
 import { cn } from '@/lib/utils';
 import type { Id } from '@/shared/contracts';
+import { translate, type MessageKey } from '@/shared/i18n';
+import { useLocale } from '@/ui/i18n/locale-context';
 import type { ProjectMember } from '@/server/projects/access';
 
 export const UNASSIGNED_MEMBER_VALUE = '__unassigned__';
@@ -40,12 +42,14 @@ export function buildMemberComboboxOptions({
   currentFormer,
   includeUnassigned = true,
   query = '',
+  t = (key) => translate('zh-CN', key),
 }: {
   members: readonly ProjectMember[];
   value: Id | null;
   currentFormer?: { id: Id; displayName: string } | null;
   includeUnassigned?: boolean;
   query?: string;
+  t?: (key: MessageKey) => string;
 }): MemberOption[] {
   const activeMembers = members.filter((m) => m.active && m.assignable);
   const activeIds = new Set(activeMembers.map((m) => m.id));
@@ -65,8 +69,8 @@ export function buildMemberComboboxOptions({
     options.push({
       value: UNASSIGNED_MEMBER_VALUE,
       id: null,
-      displayName: '未分配',
-      label: '未分配',
+      displayName: t('shl.wk.unassigned'),
+      label: t('shl.wk.unassigned'),
       initial: null,
       isUnassigned: true,
       isFormer: false,
@@ -79,7 +83,9 @@ export function buildMemberComboboxOptions({
       value: readonlyEntry.id,
       id: readonlyEntry.id,
       displayName: readonlyEntry.displayName,
-      label: readonlyEntry.isFormer ? `${readonlyEntry.displayName}（已退出）` : readonlyEntry.displayName,
+      label: readonlyEntry.isFormer
+        ? `${readonlyEntry.displayName}${t('shl.wk.formerSuffix')}`
+        : readonlyEntry.displayName,
       initial: getMemberInitial(readonlyEntry.displayName),
       isUnassigned: false,
       isFormer: readonlyEntry.isFormer,
@@ -142,20 +148,21 @@ export function MemberCombobox({
   includeUnassigned = true,
   className,
 }: MemberComboboxProps) {
+  const { t } = useLocale();
   const [activated, setActivated] = useState(false);
   const [query, setQuery] = useState('');
   const lazyTriggerRef = useRef<HTMLButtonElement>(null);
   const useLazyButton = lazy && !activated;
 
   const allOptions = useMemo(
-    () => (useLazyButton ? [] : buildMemberComboboxOptions({ members, value, currentFormer, includeUnassigned })),
-    [useLazyButton, members, value, currentFormer, includeUnassigned],
+    () => (useLazyButton ? [] : buildMemberComboboxOptions({ members, value, currentFormer, includeUnassigned, t })),
+    [useLazyButton, members, value, currentFormer, includeUnassigned, t],
   );
 
   const filteredOptions = useMemo(
     () =>
-      useLazyButton ? [] : buildMemberComboboxOptions({ members, value, currentFormer, includeUnassigned, query }),
-    [useLazyButton, members, value, currentFormer, includeUnassigned, query],
+      useLazyButton ? [] : buildMemberComboboxOptions({ members, value, currentFormer, includeUnassigned, query, t }),
+    [useLazyButton, members, value, currentFormer, includeUnassigned, query, t],
   );
 
   const selected = useMemo(() => {
@@ -170,7 +177,7 @@ export function MemberCombobox({
           value,
           id: value,
           displayName: currentFormer.displayName,
-          label: `${currentFormer.displayName}（已退出）`,
+          label: `${currentFormer.displayName}${t('shl.wk.formerSuffix')}`,
           initial: getMemberInitial(currentFormer.displayName),
           isUnassigned: false,
           isFormer: true,
@@ -183,7 +190,7 @@ export function MemberCombobox({
           value: m.id,
           id: m.id,
           displayName: m.displayName,
-          label: m.active ? m.displayName : `${m.displayName}（已退出）`,
+          label: m.active ? m.displayName : `${m.displayName}${t('shl.wk.formerSuffix')}`,
           initial: getMemberInitial(m.displayName),
           isUnassigned: false,
           isFormer: !m.active,
@@ -196,8 +203,8 @@ export function MemberCombobox({
       return {
         value: UNASSIGNED_MEMBER_VALUE,
         id: null,
-        displayName: '未分配',
-        label: '未分配',
+        displayName: t('shl.wk.unassigned'),
+        label: t('shl.wk.unassigned'),
         initial: null,
         isUnassigned: true,
         isFormer: false,
@@ -205,7 +212,7 @@ export function MemberCombobox({
       };
     }
     return null;
-  }, [useLazyButton, allOptions, members, currentFormer, value, placeholder, includeUnassigned]);
+  }, [useLazyButton, allOptions, members, currentFormer, value, placeholder, includeUnassigned, t]);
 
   const triggerClassName = cn(
     compact ? 'h-7 min-w-[6rem] px-2 text-xs' : 'h-9 w-full text-[13px]',
@@ -227,7 +234,7 @@ export function MemberCombobox({
         </span>
       )}
       <span className={cn('truncate', !selected && 'text-muted-foreground')}>
-        {selected ? selected.label : (placeholder ?? '未分配')}
+        {selected ? selected.label : (placeholder ?? t('shl.wk.unassigned'))}
       </span>
     </span>
   );
@@ -314,10 +321,14 @@ export function MemberCombobox({
               strokeWidth={1.75}
               aria-hidden="true"
             />
-            <ComboboxInput aria-label="搜索项目成员" placeholder="搜索项目成员..." className="h-7 pl-7 pr-2 text-xs" />
+            <ComboboxInput
+              aria-label={t('shl.wk.searchMembers')}
+              placeholder={t('shl.wk.searchMembersPlaceholder')}
+              className="h-7 pl-7 pr-2 text-xs"
+            />
           </div>
           {filteredOptions.length === 0 ? (
-            <div className="px-2.5 py-4 text-center text-xs text-muted-foreground">未找到匹配的成员</div>
+            <div className="px-2.5 py-4 text-center text-xs text-muted-foreground">{t('shl.wk.noMemberMatch')}</div>
           ) : (
             <ComboboxList>
               {filteredOptions.map((opt) => (

@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { cn } from '@/lib/utils';
 import { ATTACHMENT_MAX_COUNT_PER_ITEM, formatAttachmentSize, type WorkItemAttachment } from '@/shared/attachments';
 import type { Id } from '@/shared/contracts';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { LocalTime } from '@/ui/reporting/local-time';
 import { notifySuccess } from '@/ui/workspace/toast';
 import type { LightboxImage } from './attachment-lightbox';
@@ -39,6 +40,7 @@ function AttachmentThumbnail({
   attachment: WorkItemAttachment;
   onPreview?: (image: LightboxImage) => void;
 }) {
+  const { t } = useLocale();
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const failed = failedUrl === attachment.url;
 
@@ -53,13 +55,13 @@ function AttachmentThumbnail({
           sizeBytes: attachment.sizeBytes,
         })
       }
-      aria-label={`预览图片 ${attachment.filename}`}
+      aria-label={t('dtl.att.previewImage', { name: attachment.filename })}
       className="relative flex aspect-[4/3] w-full cursor-zoom-in items-center justify-center overflow-hidden border-0 bg-[var(--ws-surface)] p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ws-primary)]"
     >
       {failed ? (
         <span className="flex flex-col items-center gap-1 px-2 text-center text-xs text-[var(--ws-text-muted)]">
           <ImageOff className="size-5" aria-hidden="true" />
-          <span>图片无法加载</span>
+          <span>{t('dtl.att.imageFailed')}</span>
         </span>
       ) : (
         <img
@@ -89,6 +91,7 @@ export function AttachmentsSection({
   onAttachmentRemoved,
   onPreviewImage,
 }: Props) {
+  const { t } = useLocale();
   const headingId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadingRef = useRef(false);
@@ -114,10 +117,10 @@ export function AttachmentsSection({
     try {
       for (const file of files) {
         if (current.length >= ATTACHMENT_MAX_COUNT_PER_ITEM) {
-          errors.push(`单工作项最多上传 ${ATTACHMENT_MAX_COUNT_PER_ITEM} 个附件`);
+          errors.push(t('dtl.att.maxCount', { max: ATTACHMENT_MAX_COUNT_PER_ITEM }));
           break;
         }
-        const result = await uploadItemAttachment(projectId, itemId, file);
+        const result = await uploadItemAttachment(projectId, itemId, file, t);
         if (result.ok) {
           current = mergeUploadedAttachment(current, result.attachment);
           if (onAttachmentAdded) {
@@ -126,11 +129,11 @@ export function AttachmentsSection({
             onAttachmentsChange(current);
           }
         } else {
-          errors.push(files.length === 1 ? result.error : `${file.name}：${result.error}`);
+          errors.push(files.length === 1 ? result.error : t('dtl.fileError', { name: file.name, error: result.error }));
         }
       }
       if (errors.length > 0) {
-        setError(errors.join('；'));
+        setError(errors.join(t('dtl.errorSeparator')));
       }
     } finally {
       uploadingRef.current = false;
@@ -176,7 +179,7 @@ export function AttachmentsSection({
     event.preventDefault();
     setDragging(false);
     if (!canUpload) {
-      setError(`单工作项最多上传 ${ATTACHMENT_MAX_COUNT_PER_ITEM} 个附件`);
+      setError(t('dtl.att.maxCount', { max: ATTACHMENT_MAX_COUNT_PER_ITEM }));
       return;
     }
     if (uploading || uploadingRef.current) return;
@@ -200,9 +203,9 @@ export function AttachmentsSection({
         onAttachmentsChange(removeAttachmentById(attachments, target.id));
       }
       setConfirmTarget(null);
-      notifySuccess('已删除附件');
+      notifySuccess(t('dtl.att.deleted'));
     } catch {
-      setDeleteError('删除附件失败，请重试。');
+      setDeleteError(t('dtl.att.deleteFailed'));
     } finally {
       setDeleting(false);
     }
@@ -220,7 +223,7 @@ export function AttachmentsSection({
       <div className="app-card-header">
         <div className="flex min-w-0 items-center gap-2">
           <h2 id={headingId} className="app-card-title">
-            附件
+            {t('dtl.att.heading')}
           </h2>
           <span className="app-card-meta tabular-nums">
             {attachments.length} / {ATTACHMENT_MAX_COUNT_PER_ITEM}
@@ -233,7 +236,7 @@ export function AttachmentsSection({
               type="file"
               multiple
               className="hidden"
-              aria-label="选择上传附件文件"
+              aria-label={t('dtl.att.pickAria')}
               disabled={uploading}
               onChange={handleFileInputChange}
             />
@@ -245,13 +248,13 @@ export function AttachmentsSection({
               onClick={() => fileInputRef.current?.click()}
             >
               <Upload className="size-3.5" aria-hidden="true" />
-              上传附件
+              {t('dtl.att.upload')}
             </Button>
           </>
         ) : (
           !readOnly && (
             <span className="text-xs text-[var(--ws-text-muted)]">
-              已达附件上限（最多 {ATTACHMENT_MAX_COUNT_PER_ITEM} 个）
+              {t('dtl.att.limitReached', { max: ATTACHMENT_MAX_COUNT_PER_ITEM })}
             </span>
           )
         )}
@@ -260,13 +263,13 @@ export function AttachmentsSection({
       <div className="app-card-body flex min-w-0 flex-col gap-3">
         {dragging && canUpload && (
           <div className="rounded-[var(--ws-radius-sm)] border-2 border-dashed border-[var(--ws-primary)] bg-[var(--ws-primary-soft)] px-3 py-2 text-center text-xs font-medium text-[var(--ws-primary)]">
-            松开上传附件
+            {t('dtl.att.dropHint')}
           </div>
         )}
 
         {uploading && (
           <p aria-live="polite" className="m-0 text-xs font-medium text-[var(--ws-primary)]">
-            正在上传…
+            {t('dtl.att.uploading')}
           </p>
         )}
 
@@ -277,9 +280,7 @@ export function AttachmentsSection({
         )}
 
         {attachments.length === 0 ? (
-          <p className="item-collaboration-empty">
-            {readOnly ? '暂无附件' : '暂无附件，支持点击上传、拖拽文件到此处，或在描述/评论框直接粘贴截图'}
-          </p>
+          <p className="item-collaboration-empty">{readOnly ? t('dtl.att.emptyReadOnly') : t('dtl.att.empty')}</p>
         ) : (
           <>
             {imageAttachments.length > 0 && (
@@ -300,8 +301,8 @@ export function AttachmentsSection({
                           <a
                             href={`${att.url}?download=1`}
                             download={att.filename}
-                            aria-label={`下载 ${att.filename}`}
-                            title="下载"
+                            aria-label={t('dtl.att.downloadAria', { name: att.filename })}
+                            title={t('dtl.img.download')}
                             className="inline-flex size-6 items-center justify-center rounded-[var(--ws-radius-sm)] text-[var(--ws-text-secondary)] hover:bg-[var(--ws-surface-hover)] hover:text-[var(--ws-text)]"
                           >
                             <Download className="size-3.5" aria-hidden="true" />
@@ -309,8 +310,8 @@ export function AttachmentsSection({
                           {canDelete(att) && (
                             <button
                               type="button"
-                              aria-label={`删除 ${att.filename}`}
-                              title="删除"
+                              aria-label={t('dtl.att.deleteAria', { name: att.filename })}
+                              title={t('dtl.delete')}
                               disabled={deleting && confirmTarget?.id === att.id}
                               onClick={() => {
                                 setDeleteError('');
@@ -355,18 +356,18 @@ export function AttachmentsSection({
                       <a
                         href={`${att.url}?download=1`}
                         download={att.filename}
-                        aria-label={`下载 ${att.filename}`}
+                        aria-label={t('dtl.att.downloadAria', { name: att.filename })}
                         className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-7 px-2 text-xs')}
                       >
                         <Download className="size-3.5" aria-hidden="true" />
-                        下载
+                        {t('dtl.img.download')}
                       </a>
                       {canDelete(att) && (
                         <Button
                           type="button"
                           variant="outline"
                           size="sm"
-                          aria-label={`删除 ${att.filename}`}
+                          aria-label={t('dtl.att.deleteAria', { name: att.filename })}
                           disabled={deleting && confirmTarget?.id === att.id}
                           onClick={() => {
                             setDeleteError('');
@@ -375,7 +376,7 @@ export function AttachmentsSection({
                           className="h-7 border-[var(--ws-danger-border)] px-2 text-xs text-[var(--ws-danger-fg)] hover:border-destructive hover:bg-[var(--ws-danger-bg)] hover:text-[var(--ws-danger-fg)]"
                         >
                           <Trash2 className="size-3.5" aria-hidden="true" />
-                          删除
+                          {t('dtl.delete')}
                         </Button>
                       )}
                     </div>
@@ -401,11 +402,11 @@ export function AttachmentsSection({
           {confirmTarget && (
             <>
               <DialogHeader className="min-w-0">
-                <DialogTitle>确认删除附件</DialogTitle>
+                <DialogTitle>{t('dtl.att.confirmTitle')}</DialogTitle>
                 <button
                   type="button"
                   className="ws-btn shrink-0 px-2"
-                  aria-label="关闭弹窗"
+                  aria-label={t('dtl.att.closeDialog')}
                   disabled={deleting}
                   onClick={() => {
                     setDeleteError('');
@@ -417,11 +418,13 @@ export function AttachmentsSection({
               </DialogHeader>
               <div className="flex flex-col gap-3 px-4.5 py-4 text-sm text-[var(--ws-text)]">
                 <p className="m-0 break-all">
-                  确定要删除附件「<strong>{confirmTarget.filename}</strong>」吗？此操作不可恢复。
+                  {t('dtl.att.confirmBefore')}
+                  <strong>{confirmTarget.filename}</strong>
+                  {t('dtl.att.confirmAfter')}
                 </p>
                 {confirmTarget.isImage && (
                   <p className="m-0 rounded-[var(--ws-radius-sm)] border border-[var(--ws-warn-border)] bg-[var(--ws-warn-bg)] px-3 py-2 text-xs text-[var(--ws-warn-fg)]">
-                    如果描述或评论引用了此图片，删除后引用处将不再显示。
+                    {t('dtl.att.imageRefWarn')}
                   </p>
                 )}
                 {deleteError && (
@@ -441,7 +444,7 @@ export function AttachmentsSection({
                     setConfirmTarget(null);
                   }}
                 >
-                  取消
+                  {t('dtl.cancel')}
                 </Button>
                 <Button
                   type="button"
@@ -450,7 +453,7 @@ export function AttachmentsSection({
                   disabled={deleting}
                   onClick={() => void handleConfirmDelete()}
                 >
-                  {deleting ? '删除中…' : '确认删除'}
+                  {deleting ? t('dtl.att.deleting') : t('dtl.att.confirmDelete')}
                 </Button>
               </DialogFooter>
             </>

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import type { MouseEvent } from 'react';
 import type { DrilldownFilter, IterationAnalytics } from '@/server/reporting/analytics';
 import { formatDaysValue } from '@/ui/charts/chart-options';
+import { useLocale } from '@/ui/i18n/locale-context';
 
 export function isPlainLeftClick(event: MouseEvent): boolean {
   return !(
@@ -37,17 +38,18 @@ export function StatsAlertStrip({
   isFilterActive,
   onSelectFilter,
 }: StatsAlertStripProps) {
+  const { t } = useLocale();
   return (
-    <div className="report-alert-strip" role="region" aria-label="数据完整性提醒">
+    <div className="report-alert-strip" role="region" aria-label={t('ins.rep.alert.aria')}>
       <div className="report-alert-items">
-        <span className="report-alert-prefix">数据提醒：</span>
+        <span className="report-alert-prefix">{t('ins.rep.alert.prefix')}</span>
         {alerts.unestimatedCount > 0 && (
           <Link
             href={unestimatedHref}
             className="report-alert-link"
             onClick={(event) => onSelectFilter(event, isFilterActive('unestimated'))}
           >
-            未填预估人天 {alerts.unestimatedCount} 项
+            {t('ins.rep.alert.unestimated', { count: alerts.unestimatedCount })}
           </Link>
         )}
         {alerts.unestimatedCount > 0 && alerts.unscheduledCount > 0 && (
@@ -61,8 +63,10 @@ export function StatsAlertStrip({
             className="report-alert-link"
             onClick={(event) => onSelectFilter(event, isFilterActive('unscheduled'))}
           >
-            未排日期 {alerts.unscheduledCount} 项
-            {alerts.unscheduledDays > 0 ? `（共 ${formatDaysValue(alerts.unscheduledDays)} 人天）` : ''}
+            {t('ins.rep.alert.unscheduled', { count: alerts.unscheduledCount })}
+            {alerts.unscheduledDays > 0
+              ? t('ins.rep.alert.unscheduledDays', { days: formatDaysValue(alerts.unscheduledDays) })
+              : ''}
           </Link>
         )}
       </div>
@@ -71,7 +75,7 @@ export function StatsAlertStrip({
         className="report-alert-cta"
         onClick={(event) => onSelectFilter(event, isFilterActive(defaultAlertFilter))}
       >
-        {archived ? '查看明细 →' : '点击补填 →'}
+        {archived ? t('ins.rep.alert.ctaView') : t('ins.rep.alert.ctaFill')}
       </Link>
     </div>
   );

@@ -5,6 +5,8 @@ import { useMemo, useRef, useState } from 'react';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
+import { useLocale } from '@/ui/i18n/locale-context';
+import { useCalendarI18n } from './use-calendar-i18n';
 import { formatIsoDate, parseIsoDateStrict, quickDatePresets } from './date-utils';
 import { SchedulePopoverBody, type ScheduleDates, type ScheduleField } from './schedule-popover-body';
 
@@ -50,6 +52,8 @@ export function DatePicker({
   className,
   schedule,
 }: DatePickerProps) {
+  const { t } = useLocale();
+  const calendarI18n = useCalendarI18n();
   const shellRef = useRef<HTMLDivElement>(null);
   const isControlled = value !== undefined;
   const [internalValue, setInternalValue] = useState(defaultValue);
@@ -74,7 +78,7 @@ export function DatePicker({
   const selectedDate = useMemo(() => parseIsoDateStrict(committedValue) ?? undefined, [committedValue]);
   const [month, setMonth] = useState<Date>(() => selectedDate ?? new Date());
 
-  const presets = useMemo(() => (open && !schedule ? quickDatePresets() : []), [open, schedule]);
+  const presets = useMemo(() => (open && !schedule ? quickDatePresets(undefined, t) : []), [open, schedule, t]);
 
   function commitScheduleDiff(next: ScheduleDates) {
     if (!schedule) return;
@@ -236,7 +240,7 @@ export function DatePicker({
           <button
             type="button"
             disabled={disabled}
-            aria-label={schedule.field === 'startDate' ? '清除开始' : '清除截止'}
+            aria-label={schedule.field === 'startDate' ? t('date.clearStart') : t('date.clearDue')}
             onClick={() => {
               setDraftText(null);
               if (open && scheduleDates) {
@@ -262,7 +266,7 @@ export function DatePicker({
         <PopoverTrigger
           type="button"
           disabled={disabled}
-          aria-label="打开日历"
+          aria-label={t('date.openCalendar')}
           className={cn(
             'absolute right-0.5 inline-flex cursor-pointer items-center justify-center rounded-[var(--ws-radius-sm)] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-primary)] focus-visible:shadow-none disabled:pointer-events-none disabled:opacity-40',
             compact ? 'size-6' : 'size-7',
@@ -278,7 +282,13 @@ export function DatePicker({
           align="start"
           initialFocus={false}
           className="w-auto max-w-[calc(100vw-24px)] p-2.5"
-          aria-label={schedule ? '排期日历' : ariaLabel ? `${ariaLabel}日历` : '日期选择'}
+          aria-label={
+            schedule
+              ? t('date.scheduleCalendar')
+              : ariaLabel
+                ? t('date.calendarOf', { label: ariaLabel })
+                : t('date.pickDate')
+          }
         >
           {schedule && scheduleDates ? (
             <SchedulePopoverBody
@@ -314,6 +324,7 @@ export function DatePicker({
           ) : (
             <>
               <Calendar
+                {...calendarI18n}
                 mode="single"
                 required
                 selected={selectedDate}
@@ -360,7 +371,7 @@ export function DatePicker({
                     }}
                     className="cursor-pointer rounded-[var(--ws-radius-sm)] px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                   >
-                    清除
+                    {t('date.clear')}
                   </button>
                 )}
               </div>

@@ -4,9 +4,14 @@ import { Search, X } from 'lucide-react';
 import { useState } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
+import { translate, type MessageKey } from '@/shared/i18n';
+import { useLocale } from '../i18n/locale-context';
 import type { Id } from '@/shared/contracts';
 import type { CustomFieldDef, CustomFieldOption } from '@/shared/work-item-types';
 import { CustomFieldDot, CustomFieldTag } from '../workspace/custom-field-tag';
+
+type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
+const defaultT: Translate = (key, params) => translate('zh-CN', key, params);
 
 export type MultiSelectSaveResult = void | boolean | { ok: boolean; error?: string };
 
@@ -25,8 +30,11 @@ export type MultiSelectCellOption = CustomFieldOption & {
 };
 
 /** Formats an option label with the consistent `（已停用）` suffix when soft-disabled. */
-export function formatCustomFieldOptionLabel(opt: Pick<CustomFieldOption, 'label' | 'enabled'>): string {
-  return `${opt.label}${opt.enabled ? '' : '（已停用）'}`;
+export function formatCustomFieldOptionLabel(
+  opt: Pick<CustomFieldOption, 'label' | 'enabled'>,
+  t: Translate = defaultT,
+): string {
+  return `${opt.label}${opt.enabled ? '' : t('tbl.row.disabledSuffix')}`;
 }
 
 /** Normalizes selected IDs against defined field options while preserving order and uniqueness. */
@@ -67,9 +75,10 @@ export function toggleMultiSelectDraftOption(
 export function validateMultiSelectDraft(
   def: Pick<CustomFieldDef, 'required'>,
   draftIds: readonly Id[],
+  t: Translate = defaultT,
 ): string | null {
   if (def.required && draftIds.length === 0) {
-    return '该字段为必填项，至少保留一个选项';
+    return t('tbl.row.multiRequired');
   }
   return null;
 }
@@ -80,7 +89,9 @@ export function buildMultiSelectCellOptions({
   savedIds,
   draftIds,
   query = '',
+  t = defaultT,
 }: {
+  t?: Translate;
   def: Pick<CustomFieldDef, 'options'>;
   savedIds: readonly Id[];
   draftIds: readonly Id[];
@@ -99,7 +110,7 @@ export function buildMultiSelectCellOptions({
       const checked = draftSet.has(opt.id);
       return {
         ...opt,
-        displayLabel: formatCustomFieldOptionLabel(opt),
+        displayLabel: formatCustomFieldOptionLabel(opt, t),
         checked,
         disabled: !opt.enabled && !checked,
       };
@@ -109,6 +120,7 @@ export function buildMultiSelectCellOptions({
 
 /** Inline Base UI Popover editor for multi_select custom-field table cells. */
 export function MultiSelectCell({ def, selectedIds, ariaLabel, disabled = false, onSave }: MultiSelectCellProps) {
+  const { t } = useLocale();
   const savedIds = normalizeMultiSelectIds(def, selectedIds);
   const optionById = new Map(def.options.map((opt) => [opt.id, opt]));
   const selectedOptions = savedIds
@@ -127,9 +139,10 @@ export function MultiSelectCell({ def, selectedIds, ariaLabel, disabled = false,
     savedIds,
     draftIds,
     query,
+    t,
   });
   const showSearch = visibleCount > 8;
-  const requiredAlert = validateMultiSelectDraft(def, draftIds);
+  const requiredAlert = validateMultiSelectDraft(def, draftIds, t);
   const hasChanged = hasMultiSelectSelectionChanged(savedIds, draftIds);
 
   function handleOpenChange(nextOpen: boolean) {
@@ -145,11 +158,11 @@ export function MultiSelectCell({ def, selectedIds, ariaLabel, disabled = false,
 
   function applySaveResult(result: MultiSelectSaveResult) {
     if (result === false) {
-      setSubmitError('保存失败，请重试。');
+      setSubmitError(t('tbl.row.saveFailedRetry'));
       return;
     }
     if (result && typeof result === 'object' && !result.ok) {
-      setSubmitError(result.error ?? '保存失败，请重试。');
+      setSubmitError(result.error ?? t('tbl.row.saveFailedRetry'));
       return;
     }
     setOpen(false);
@@ -172,7 +185,7 @@ export function MultiSelectCell({ def, selectedIds, ariaLabel, disabled = false,
         applySaveResult(result as MultiSelectSaveResult);
       }
     } catch (error) {
-      setSubmitError(error instanceof Error && error.message ? error.message : '保存失败，请重试。');
+      setSubmitError(error instanceof Error && error.message ? error.message : t('tbl.row.saveFailedRetry'));
     } finally {
       setSaving(false);
     }
@@ -191,7 +204,7 @@ export function MultiSelectCell({ def, selectedIds, ariaLabel, disabled = false,
       >
         {selectedOptions.length > 0 ? (
           selectedOptions.map((opt) => (
-            <CustomFieldTag key={opt.id} label={formatCustomFieldOptionLabel(opt)} color={opt.color} />
+            <CustomFieldTag key={opt.id} label={formatCustomFieldOptionLabel(opt, t)} color={opt.color} />
           ))
         ) : (
           <span>—</span>
@@ -199,7 +212,7 @@ export function MultiSelectCell({ def, selectedIds, ariaLabel, disabled = false,
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        aria-label={`${ariaLabel} 编辑`}
+        aria-label={t('tbl.row.multiEditAria', { label: ariaLabel })}
         className="w-[min(17rem,calc(100vw-24px))] max-w-[calc(100vw-24px)] p-2.5"
       >
         <div className="flex flex-col gap-2">
@@ -215,15 +228,15 @@ export function MultiSelectCell({ def, selectedIds, ariaLabel, disabled = false,
                 type="text"
                 value={query}
                 disabled={isBusy}
-                aria-label="搜索选项"
-                placeholder="搜索选项..."
+                aria-label={t('tbl.row.searchOptions')}
+                placeholder={t('tbl.row.searchOptionsPlaceholder')}
                 onChange={(event) => setQuery(event.currentTarget.value)}
                 className="h-7 w-full rounded-sm border border-input bg-card pr-6 pl-7 text-xs text-foreground placeholder:text-muted-foreground"
               />
               {query.length > 0 && (
                 <button
                   type="button"
-                  aria-label="清空搜索"
+                  aria-label={t('tbl.row.clearSearch')}
                   disabled={isBusy}
                   onClick={() => setQuery('')}
                   className="absolute top-1/2 right-1 inline-flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -241,9 +254,9 @@ export function MultiSelectCell({ def, selectedIds, ariaLabel, disabled = false,
             tabIndex={0}
           >
             {visibleCount === 0 ? (
-              <p className="m-0 py-2 text-center text-xs text-muted-foreground">暂无可用选项</p>
+              <p className="m-0 py-2 text-center text-xs text-muted-foreground">{t('tbl.row.noOptions')}</p>
             ) : filteredOptions.length === 0 ? (
-              <p className="m-0 py-2 text-center text-xs text-muted-foreground">未找到匹配的选项</p>
+              <p className="m-0 py-2 text-center text-xs text-muted-foreground">{t('tbl.row.noMatchingOptions')}</p>
             ) : (
               filteredOptions.map((opt) => (
                 <label
@@ -296,14 +309,14 @@ export function MultiSelectCell({ def, selectedIds, ariaLabel, disabled = false,
               type="button"
               className="ws-btn h-[26px] px-2 text-xs"
               disabled={isBusy || def.required}
-              title={def.required ? '必填字段不可清空' : undefined}
+              title={def.required ? t('tbl.row.requiredNoClear') : undefined}
               onClick={() => {
                 if (def.required || isBusy) return;
                 setSubmitError(null);
                 setDraftIds([]);
               }}
             >
-              清空
+              {t('tbl.row.clear')}
             </button>
             <div className="flex items-center gap-1.5">
               <button
@@ -312,7 +325,7 @@ export function MultiSelectCell({ def, selectedIds, ariaLabel, disabled = false,
                 disabled={isBusy}
                 onClick={() => setOpen(false)}
               >
-                取消
+                {t('tbl.row.cancel')}
               </button>
               <button
                 type="button"
@@ -322,7 +335,7 @@ export function MultiSelectCell({ def, selectedIds, ariaLabel, disabled = false,
                   void handleSave();
                 }}
               >
-                保存
+                {t('tbl.row.save')}
               </button>
             </div>
           </div>

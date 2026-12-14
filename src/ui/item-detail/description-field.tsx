@@ -11,6 +11,7 @@ import {
   insertTextAtSelection,
   uploadItemAttachment,
 } from './attachment-upload';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { RequiredMark } from '@/ui/workspace/required-field-helpers';
 import { SafeMarkdown } from './safe-markdown';
 
@@ -48,6 +49,7 @@ export function DescriptionField({
   onAttachmentUploaded,
   onPreviewImage,
 }: Props) {
+  const { t } = useLocale();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const uploadQueueRef = useRef(Promise.resolve());
   const [activeUploads, setActiveUploads] = useState(0);
@@ -64,9 +66,11 @@ export function DescriptionField({
       const snippets: string[] = [];
       try {
         for (const file of files) {
-          const result = await uploadItemAttachment(projectId, itemId, file);
+          const result = await uploadItemAttachment(projectId, itemId, file, t);
           if (!result.ok) {
-            errors.push(files.length === 1 ? result.error : `${file.name}：${result.error}`);
+            errors.push(
+              files.length === 1 ? result.error : t('dtl.fileError', { name: file.name, error: result.error }),
+            );
             continue;
           }
           onAttachmentUploaded(result.attachment);
@@ -94,7 +98,7 @@ export function DescriptionField({
           });
         }
         if (errors.length > 0) {
-          setUploadError(errors.join('；'));
+          setUploadError(errors.join(t('dtl.errorSeparator')));
         }
       } finally {
         setActiveUploads((count) => Math.max(0, count - 1));
@@ -129,7 +133,7 @@ export function DescriptionField({
     }
     if (event.dataTransfer?.files && event.dataTransfer.files.length > 0) {
       event.preventDefault();
-      setUploadError('描述框仅支持拖入图片截图，其他文件请拖入下方「附件」区上传。');
+      setUploadError(t('dtl.desc.onlyImages'));
     }
   }
 
@@ -137,15 +141,15 @@ export function DescriptionField({
     <div className="app-field">
       <div className="item-description-header">
         <label id={`${descId}-label`} className="app-label" htmlFor={preview ? undefined : descId}>
-          详情描述
+          {t('dtl.desc.label')}
           {required && <RequiredMark />}
         </label>
-        <div className="item-description-toggle" role="group" aria-label="描述显示模式">
+        <div className="item-description-toggle" role="group" aria-label={t('dtl.desc.modeAria')}>
           <button type="button" aria-pressed={!preview} onClick={() => onPreviewChange(false)}>
-            编辑
+            {t('dtl.edit')}
           </button>
           <button type="button" aria-pressed={preview} onClick={() => onPreviewChange(true)}>
-            预览
+            {t('dtl.desc.preview')}
           </button>
         </div>
       </div>
@@ -160,7 +164,7 @@ export function DescriptionField({
               onPreviewImage={onPreviewImage}
             />
           ) : (
-            <p className="item-collaboration-empty">暂无详情描述</p>
+            <p className="item-collaboration-empty">{t('dtl.desc.empty')}</p>
           )}
         </div>
       ) : (
@@ -182,14 +186,14 @@ export function DescriptionField({
           rows={mode === 'drawer' ? 8 : 10}
           maxLength={50_000}
           aria-required={required || undefined}
-          placeholder="输入工作项详情描述、背景说明或验收标准（支持粘贴或拖入截图）..."
+          placeholder={t('dtl.desc.placeholder')}
           disabled={disabled}
         />
       )}
 
       {uploading && (
         <span aria-live="polite" className="text-xs font-medium text-[var(--ws-primary)]">
-          正在上传截图…
+          {t('dtl.desc.uploading')}
         </span>
       )}
       {uploadError && (

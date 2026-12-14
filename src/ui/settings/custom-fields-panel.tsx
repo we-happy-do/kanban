@@ -9,9 +9,11 @@ import {
 } from '@/actions/project-custom-fields';
 import type { Id, StatusColor } from '@/shared/contracts';
 import type { BuiltinRequiredFieldKey, CustomFieldDef, CustomFieldType } from '@/shared/work-item-types';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { SortableList } from '@/ui/workspace/sortable-list';
 import { statusColorOptions } from '@/ui/workspace/status-colors';
 import { notifySuccess } from '@/ui/workspace/toast';
+import { colorLabelKeys, fieldTypeLabelKeys } from './settings-labels';
 import {
   CustomFieldEditorRow,
   RequiredBuiltinFieldsStrip,
@@ -29,6 +31,7 @@ type Props = {
 };
 
 export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, readOnly = false }: Props) {
+  const { t } = useLocale();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -64,7 +67,7 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
           setError(result.error);
         }
       } catch {
-        setError('操作未完成，请刷新后重试。');
+        setError(t('set.cfp.actionFailed'));
       }
     });
   }
@@ -74,7 +77,7 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
     if (isDisabled) return;
     const trimmedName = newName.trim();
     if (!trimmedName) {
-      setError('请输入自定义字段名称。');
+      setError(t('set.cfp.nameRequired'));
       return;
     }
     const isSelect = newType !== 'number';
@@ -105,7 +108,7 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
         setNewShowInBoard(false);
         setNewRequired(false);
         setNewOptions([emptyOptionDraft()]);
-        notifySuccess('已创建自定义字段。');
+        notifySuccess(t('set.cfp.created'));
       },
     );
   }
@@ -113,9 +116,9 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
   return (
     <section className="app-card scroll-mt-20" id="project-custom-fields">
       <div className="app-card-header">
-        <h2 className="app-card-title">自定义字段</h2>
+        <h2 className="app-card-title">{t('set.cfp.title')}</h2>
         <span className="app-card-meta">
-          已启用 {enabledCount} / {MAX_ENABLED_FIELDS} · 共 {fields.length} 个字段
+          {t('set.cfp.meta', { enabled: enabledCount, max: MAX_ENABLED_FIELDS, total: fields.length })}
         </span>
       </div>
       <div className="app-card-body flex flex-col gap-4">
@@ -136,7 +139,7 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
         <form onSubmit={handleCreate} className="mgmt-create-strip mgmt-cf-form mb-0">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_160px]">
             <label className="app-field">
-              <span className="app-label">字段名称</span>
+              <span className="app-label">{t('set.cf.fieldName')}</span>
               <input
                 className="app-input"
                 name="name"
@@ -144,12 +147,12 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
                 onChange={(event) => setNewName(event.currentTarget.value)}
                 required
                 maxLength={60}
-                placeholder="例如：所属模块、故事点"
+                placeholder={t('set.cfp.namePh')}
                 disabled={isDisabled}
               />
             </label>
             <label className="app-field">
-              <span className="app-label">字段类型</span>
+              <span className="app-label">{t('set.cf.fieldType')}</span>
               <select
                 className="app-select"
                 name="fieldType"
@@ -157,9 +160,9 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
                 onChange={(event) => setNewType(event.currentTarget.value as CustomFieldType)}
                 disabled={isDisabled}
               >
-                <option value="single_select">单选</option>
-                <option value="multi_select">多选</option>
-                <option value="number">数值</option>
+                <option value="single_select">{t(fieldTypeLabelKeys.single_select)}</option>
+                <option value="multi_select">{t(fieldTypeLabelKeys.multi_select)}</option>
+                <option value="number">{t(fieldTypeLabelKeys.number)}</option>
               </select>
             </label>
           </div>
@@ -172,7 +175,7 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
                   onChange={(event) => setNewShowInTable(event.currentTarget.checked)}
                   disabled={isDisabled}
                 />
-                表格显示
+                {t('set.cf.showTable')}
               </label>
               <label className="mgmt-workflow-check">
                 <input
@@ -181,7 +184,7 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
                   onChange={(event) => setNewShowInBoard(event.currentTarget.checked)}
                   disabled={isDisabled}
                 />
-                看板显示
+                {t('set.cf.showBoard')}
               </label>
               <label className="mgmt-workflow-check">
                 <input
@@ -190,30 +193,30 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
                   onChange={(event) => setNewRequired(event.currentTarget.checked)}
                   disabled={isDisabled}
                 />
-                必填
+                {t('set.cf.required')}
               </label>
             </div>
             <button
               type="submit"
               className="ws-btn ws-btn-primary h-9"
               disabled={isDisabled || enabledCount >= MAX_ENABLED_FIELDS}
-              title={enabledCount >= MAX_ENABLED_FIELDS ? `已达到最多 ${MAX_ENABLED_FIELDS} 个启用字段上限` : undefined}
+              title={enabledCount >= MAX_ENABLED_FIELDS ? t('set.cfp.maxTip', { max: MAX_ENABLED_FIELDS }) : undefined}
             >
-              {pending ? '添加中...' : '添加字段'}
+              {pending ? t('set.cfp.adding') : t('set.cfp.add')}
             </button>
           </div>
 
           {newType !== 'number' && (
             <div className="mgmt-cf-options">
               <div className="mgmt-cf-options-head">
-                <span className="app-label">字段选项</span>
+                <span className="app-label">{t('set.cfp.options')}</span>
                 <button
                   type="button"
                   className="ws-btn"
                   disabled={isDisabled}
                   onClick={() => setNewOptions((prev) => [...prev, emptyOptionDraft()])}
                 >
-                  添加选项
+                  {t('set.cf.addOption')}
                 </button>
               </div>
               <div className="mgmt-cf-option-list">
@@ -221,10 +224,10 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
                   <div key={opt.key} className="mgmt-cf-option-row">
                     <input
                       className="app-input min-w-[160px] flex-1"
-                      aria-label={`新选项 ${index + 1} 名称`}
+                      aria-label={t('set.cfp.newOptName', { n: index + 1 })}
                       value={opt.label}
                       maxLength={60}
-                      placeholder={`选项 ${index + 1}`}
+                      placeholder={t('set.cfp.optPh', { n: index + 1 })}
                       disabled={isDisabled}
                       onChange={(event) => {
                         const value = event.currentTarget.value;
@@ -235,7 +238,7 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
                     />
                     <select
                       className="app-select w-full sm:w-[140px] sm:flex-none"
-                      aria-label={`新选项 ${index + 1} 颜色`}
+                      aria-label={t('set.cfp.newOptColor', { n: index + 1 })}
                       value={opt.color}
                       disabled={isDisabled}
                       onChange={(event) => {
@@ -245,10 +248,10 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
                         );
                       }}
                     >
-                      <option value="">默认颜色</option>
+                      <option value="">{t('set.cf.defaultColor')}</option>
                       {statusColorOptions.map((c) => (
                         <option key={c.value} value={c.value}>
-                          {c.label}
+                          {t(colorLabelKeys[c.value])}
                         </option>
                       ))}
                     </select>
@@ -258,7 +261,7 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
                       disabled={isDisabled || newOptions.length <= 1}
                       onClick={() => setNewOptions((prev) => prev.filter((row) => row.key !== opt.key))}
                     >
-                      移除
+                      {t('set.cf.remove')}
                     </button>
                   </div>
                 ))}
@@ -269,7 +272,7 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
 
         {fields.length === 0 ? (
           <ol className="mgmt-list">
-            <li className="mgmt-empty-row">暂无自定义字段，可在上方创建第一个自定义字段。</li>
+            <li className="mgmt-empty-row">{t('set.cfp.empty')}</li>
           </ol>
         ) : (
           <SortableList
@@ -281,7 +284,7 @@ export function CustomFieldsPanel({ projectId, fields, requiredBuiltinFields, re
             onReorder={(orderedIds) =>
               run(
                 () => reorderCustomFieldsAction(projectId, orderedIds),
-                () => notifySuccess('已更新自定义字段顺序。'),
+                () => notifySuccess(t('set.cfp.reordered')),
               )
             }
           >

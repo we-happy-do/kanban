@@ -3,6 +3,7 @@
 import { type ReactNode, useActionState, useRef, useState, useTransition } from 'react';
 import { administerWorkspace, type AdminState } from '@/actions/admin';
 import { ConfirmDialog } from '@/ui/settings/confirm-action-button';
+import { useLocale } from '@/ui/i18n/locale-context';
 
 export type AdminFormConfirm = {
   title: string;
@@ -22,6 +23,7 @@ export type AdminFormProps = {
 };
 
 function AdminFeedback({ state }: { state: AdminState }) {
+  const { t } = useLocale();
   return (
     <>
       {state.error && (
@@ -32,7 +34,7 @@ function AdminFeedback({ state }: { state: AdminState }) {
       {state.credential ? (
         <div role="status" className="app-secret-box mgmt-admin-form-feedback">
           <div className="app-secret-box-head">
-            <span>复制并安全交付，下次无法查看（24 小时内有效）：</span>
+            <span>{t('adm.form.credentialNotice')}</span>
           </div>
           <code className="app-secret-value" data-testid="temporary-credential">
             {state.credential}
@@ -41,7 +43,7 @@ function AdminFeedback({ state }: { state: AdminState }) {
       ) : (
         state.success && (
           <p role="status" className="app-status-banner mgmt-admin-form-feedback">
-            操作已完成。
+            {t('adm.form.done')}
           </p>
         )
       )}
@@ -52,12 +54,14 @@ function AdminFeedback({ state }: { state: AdminState }) {
 export function AdminForm({
   operation,
   label,
-  pendingLabel = '处理中...',
+  pendingLabel,
   children,
   className,
   variant = 'default',
   confirm,
 }: AdminFormProps) {
+  const { t } = useLocale();
+  const pendingText = pendingLabel ?? t('adm.form.processing');
   const formRef = useRef<HTMLFormElement | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [state, action, pending] = useActionState(administerWorkspace, {});
@@ -73,15 +77,15 @@ export function AdminForm({
       {confirm ? (
         <>
           <button type="button" className={btnClass} disabled={pending} onClick={() => setConfirmOpen(true)}>
-            {pending ? pendingLabel : label}
+            {pending ? pendingText : label}
           </button>
           <ConfirmDialog
             open={confirmOpen}
             onOpenChange={setConfirmOpen}
             title={confirm.title}
             description={confirm.description}
-            confirmLabel={confirm.confirmLabel ?? '确认'}
-            pendingLabel={pendingLabel}
+            confirmLabel={confirm.confirmLabel ?? t('adm.form.confirm')}
+            pendingLabel={pendingText}
             confirmVariant={confirm.confirmVariant ?? (variant === 'danger' ? 'danger' : 'primary')}
             pending={pending}
             onConfirm={() => {
@@ -92,7 +96,7 @@ export function AdminForm({
         </>
       ) : (
         <button type="submit" className={btnClass} disabled={pending}>
-          {pending ? pendingLabel : label}
+          {pending ? pendingText : label}
         </button>
       )}
       <AdminFeedback state={state} />
@@ -113,6 +117,7 @@ export function AdminAccountActions({
   login: string;
   workspaceAdmin: boolean;
 }) {
+  const { t } = useLocale();
   const [state, setState] = useState<AdminState>({});
   const [confirmOp, setConfirmOp] = useState<AccountConfirmOp | null>(null);
   const [activeOp, setActiveOp] = useState<string | null>(null);
@@ -129,7 +134,7 @@ export function AdminAccountActions({
         const next = await administerWorkspace({}, form);
         setState(next);
       } catch {
-        setState({ error: '操作未完成，请刷新后重试。' });
+        setState({ error: t('adm.form.opFailed') });
       } finally {
         setConfirmOp(null);
         setActiveOp(null);
@@ -137,30 +142,30 @@ export function AdminAccountActions({
     });
   }
 
-  const accountLabel = `${displayName}（${login}）`;
+  const accountLabel = t('app.qualifiedName', { name: displayName, detail: login });
   const confirmMeta: Record<
     AccountConfirmOp,
     { title: string; description: string; confirmLabel: string; pendingLabel: string; variant: 'primary' | 'danger' }
   > = {
     'reset-account': {
-      title: '确认重置临时凭据',
-      description: `将为账户 ${accountLabel} 生成新的 24 小时有效临时凭据，原密码与旧凭据将立即失效。`,
-      confirmLabel: '确认重置',
-      pendingLabel: '重置中...',
+      title: t('adm.form.resetTitle'),
+      description: t('adm.form.resetDesc', { account: accountLabel }),
+      confirmLabel: t('adm.form.resetConfirm'),
+      pendingLabel: t('adm.form.resetting'),
       variant: 'primary',
     },
     'disable-account': {
-      title: '确认停用账户',
-      description: `停用账户 ${accountLabel} 后，该成员将立即无法登录系统；历史工作项与评论记录会保留。`,
-      confirmLabel: '确认停用',
-      pendingLabel: '停用中...',
+      title: t('adm.form.disableTitle'),
+      description: t('adm.form.disableDesc', { account: accountLabel }),
+      confirmLabel: t('adm.form.disableConfirm'),
+      pendingLabel: t('adm.form.disabling'),
       variant: 'danger',
     },
     'revoke-workspace': {
-      title: '确认撤销工作区管理员',
-      description: `撤销 ${accountLabel} 的工作区管理员权限后，该成员将无法访问工作区管理页。`,
-      confirmLabel: '确认撤销',
-      pendingLabel: '撤销中...',
+      title: t('adm.form.revokeTitle'),
+      description: t('adm.form.revokeDesc', { account: accountLabel }),
+      confirmLabel: t('adm.form.revokeConfirm'),
+      pendingLabel: t('adm.form.revoking'),
       variant: 'danger',
     },
   };
@@ -171,14 +176,12 @@ export function AdminAccountActions({
     <div className="flex flex-col gap-4">
       <section className="flex flex-col gap-3 rounded-[var(--ws-radius-md)] border border-border bg-card p-4">
         <div className="flex flex-col gap-0.5">
-          <h3 className="m-0 text-sm font-semibold text-foreground">凭据与工作区权限</h3>
-          <p className="m-0 text-xs text-[var(--ws-text-secondary)]">
-            可重置成员密码为 24 小时临时凭据，或授予、撤销工作区管理员权限。
-          </p>
+          <h3 className="m-0 text-sm font-semibold text-foreground">{t('adm.form.credsTitle')}</h3>
+          <p className="m-0 text-xs text-[var(--ws-text-secondary)]">{t('adm.form.credsHint')}</p>
         </div>
         <div className="mgmt-actions">
           <button type="button" className="ws-btn" disabled={pending} onClick={() => setConfirmOp('reset-account')}>
-            {pending && activeOp === 'reset-account' ? '重置中...' : '重置临时凭据'}
+            {pending && activeOp === 'reset-account' ? t('adm.form.resetting') : t('adm.form.resetBtn')}
           </button>
           {workspaceAdmin ? (
             <button
@@ -187,11 +190,11 @@ export function AdminAccountActions({
               disabled={pending}
               onClick={() => setConfirmOp('revoke-workspace')}
             >
-              {pending && activeOp === 'revoke-workspace' ? '撤销中...' : '撤销工作区管理员'}
+              {pending && activeOp === 'revoke-workspace' ? t('adm.form.revoking') : t('adm.form.revokeBtn')}
             </button>
           ) : (
             <button type="button" className="ws-btn" disabled={pending} onClick={() => runOperation('grant-workspace')}>
-              {pending && activeOp === 'grant-workspace' ? '设置中...' : '设为工作区管理员'}
+              {pending && activeOp === 'grant-workspace' ? t('adm.form.granting') : t('adm.form.grantBtn')}
             </button>
           )}
         </div>
@@ -199,10 +202,8 @@ export function AdminAccountActions({
 
       <section className="flex flex-col gap-3 rounded-[var(--ws-radius-md)] border border-danger-border bg-danger-surface p-4">
         <div className="flex flex-col gap-0.5">
-          <h3 className="m-0 text-sm font-semibold text-destructive">危险操作</h3>
-          <p className="m-0 text-xs leading-relaxed text-destructive">
-            停用后该成员将立即无法登录系统；历史工作项与评论记录会保留。
-          </p>
+          <h3 className="m-0 text-sm font-semibold text-destructive">{t('adm.form.dangerTitle')}</h3>
+          <p className="m-0 text-xs leading-relaxed text-destructive">{t('adm.form.dangerHint')}</p>
         </div>
         <div className="mgmt-actions">
           <button
@@ -211,7 +212,7 @@ export function AdminAccountActions({
             disabled={pending}
             onClick={() => setConfirmOp('disable-account')}
           >
-            {pending && activeOp === 'disable-account' ? '停用中...' : '停用账户'}
+            {pending && activeOp === 'disable-account' ? t('adm.form.disabling') : t('adm.form.disableBtn')}
           </button>
         </div>
       </section>

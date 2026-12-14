@@ -6,6 +6,8 @@ import { useEffect, useState, useSyncExternalStore, useTransition, type FormEven
 import { Box, LayoutGrid, LogOut, PanelsTopLeft, Settings, UserRound, Users, type LucideIcon } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
 import type { Id } from '@/shared/contracts';
+import { useLocale } from '@/ui/i18n/locale-context';
+import { LocaleSwitcher } from '@/ui/i18n/locale-switcher';
 import { isPlainLeftClick, useDetailNavigation } from '@/ui/item-detail/detail-navigation';
 
 type WorkspaceRailProps = {
@@ -45,6 +47,7 @@ function useRecentProject(userId: Id, projectId?: Id) {
 }
 
 export function WorkspaceRail({ userId, projectId, visibleIds, canAdmin, signOut }: WorkspaceRailProps) {
+  const { t } = useLocale();
   const path = usePathname();
   const router = useRouter();
   const { requestLeave } = useDetailNavigation();
@@ -86,7 +89,7 @@ export function WorkspaceRail({ userId, projectId, visibleIds, canAdmin, signOut
   }
   return (
     <nav
-      aria-label="工作区导航"
+      aria-label={t('nav.ariaLabel')}
       // 开发服务器的浮动按钮占据左下角，给账户入口留出可点击空间。
       className={`sticky top-0 flex h-dvh flex-col items-center gap-2 overflow-y-auto border-r border-border bg-card pt-5 ${process.env.NODE_ENV === 'development' ? 'pb-16' : 'pb-5'}`}
     >
@@ -98,15 +101,16 @@ export function WorkspaceRail({ userId, projectId, visibleIds, canAdmin, signOut
         <span className="h-2 w-1 rounded-full bg-current" />
         <span className="h-3 w-1 rounded-full bg-current" />
       </div>
-      {entry(PanelsTopLeft, '工作台', '/my-tasks', '我的工作台')}
-      {entry(Box, '项目', current ? `/projects/${current}` : '/projects', '当前项目', !!projectId)}
-      {entry(LayoutGrid, '项目库', '/projects')}
-      {entry(Users, '人力', '/workload', '团队人力')}
+      {entry(PanelsTopLeft, t('nav.myTasks'), '/my-tasks', t('nav.myTasksAria'))}
+      {entry(Box, t('nav.project'), current ? `/projects/${current}` : '/projects', t('nav.projectAria'), !!projectId)}
+      {entry(LayoutGrid, t('nav.projects'), '/projects')}
+      {entry(Users, t('nav.workload'), '/workload', t('nav.workloadAria'))}
       <div className="mt-auto" />
-      {canAdmin && entry(Settings, '管理', '/admin', '工作区管理')}
+      <LocaleSwitcher compact />
+      {canAdmin && entry(Settings, t('nav.admin'), '/admin', t('nav.adminAria'))}
       <Popover open={accountMenuOpen} onOpenChange={setAccountMenuOpen}>
         <PopoverTrigger
-          aria-label="账户菜单"
+          aria-label={t('nav.accountMenu')}
           className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full hover:bg-muted"
         >
           <span className="grid size-8 place-items-center rounded-full bg-accent text-primary">
@@ -115,7 +119,7 @@ export function WorkspaceRail({ userId, projectId, visibleIds, canAdmin, signOut
         </PopoverTrigger>
         <PopoverContent side="right" align="end">
           <PopoverTitle className="border-b border-border px-2 py-2 text-sm font-medium">
-            {canAdmin ? '工作区管理员' : '工作区成员'}
+            {canAdmin ? t('nav.roleAdmin') : t('nav.roleMember')}
           </PopoverTitle>
           <form action={signOut} onSubmit={handleSignOutSubmit}>
             <button
@@ -123,7 +127,7 @@ export function WorkspaceRail({ userId, projectId, visibleIds, canAdmin, signOut
               type="submit"
             >
               <LogOut size={16} aria-hidden="true" />
-              退出登录
+              {t('nav.signOut')}
             </button>
           </form>
         </PopoverContent>

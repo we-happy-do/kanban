@@ -1,139 +1,24 @@
 'use client';
 
-import { FolderKanban, GanttChart, Kanban, LayoutGrid, List, Search, Star, Table2, Users, X } from 'lucide-react';
+import { FolderKanban, LayoutGrid, List, Search, Users, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState, useTransition } from 'react';
 import { toggleProjectFavoriteAction } from '@/actions/project-lifecycle';
 import type { ProjectCardSummary } from '@/server/projects/favorites';
-import type { ProjectColor } from '@/shared/contracts';
+import { useLocale } from '@/ui/i18n/locale-context';
+import { FavoriteButton, getProgressPercent, ProjectQuickTabs, resolveBannerTone } from './project-card-parts';
 import { resolveProjectColorBgClass } from './project-color-picker';
 
 type FilterTab = 'active' | 'favorites' | 'archived';
 type ViewMode = 'card' | 'list';
-
-type ProjectBannerTone = {
-  bg: string;
-  accentSoft: string;
-  accentStrong: string;
-};
-
-const projectBannerTones: Record<ProjectColor, ProjectBannerTone> = {
-  slate: {
-    bg: 'bg-[var(--ws-slate-bg)]',
-    accentSoft: 'bg-[var(--ws-slate-border)]',
-    accentStrong: 'bg-[var(--ws-slate-dot)]',
-  },
-  blue: {
-    bg: 'bg-[var(--ws-blue-bg)]',
-    accentSoft: 'bg-[var(--ws-blue-border)]',
-    accentStrong: 'bg-[var(--ws-blue-dot)]',
-  },
-  indigo: {
-    bg: 'bg-[var(--ws-indigo-bg)]',
-    accentSoft: 'bg-[var(--ws-indigo-border)]',
-    accentStrong: 'bg-[var(--ws-indigo-dot)]',
-  },
-  violet: {
-    bg: 'bg-[var(--ws-violet-bg)]',
-    accentSoft: 'bg-[var(--ws-violet-border)]',
-    accentStrong: 'bg-[var(--ws-violet-dot)]',
-  },
-  emerald: {
-    bg: 'bg-[var(--ws-emerald-bg)]',
-    accentSoft: 'bg-[var(--ws-emerald-border)]',
-    accentStrong: 'bg-[var(--ws-emerald-dot)]',
-  },
-  amber: {
-    bg: 'bg-[var(--ws-amber-bg)]',
-    accentSoft: 'bg-[var(--ws-amber-border)]',
-    accentStrong: 'bg-[var(--ws-amber-dot)]',
-  },
-  orange: {
-    bg: 'bg-[var(--ws-orange-bg)]',
-    accentSoft: 'bg-[var(--ws-orange-border)]',
-    accentStrong: 'bg-[var(--ws-orange-dot)]',
-  },
-  rose: {
-    bg: 'bg-[var(--ws-rose-bg)]',
-    accentSoft: 'bg-[var(--ws-rose-border)]',
-    accentStrong: 'bg-[var(--ws-rose-dot)]',
-  },
-};
-
-function resolveBannerTone(color: ProjectColor | null | undefined): ProjectBannerTone {
-  return color ? projectBannerTones[color] : projectBannerTones.blue;
-}
-
-function getProgressPercent(completed: number, total: number): number {
-  if (total <= 0) return 0;
-  return Math.min(100, Math.max(0, Math.round((completed / total) * 100)));
-}
-
-function ProjectQuickTabs({ projectId }: { projectId: string }) {
-  return (
-    <div className="inline-flex shrink-0 items-center gap-1" aria-label="快捷视图入口">
-      <Link
-        href={`/projects/${projectId}?tab=table`}
-        className="inline-flex items-center gap-1 rounded-[var(--ws-radius-sm)] px-2 py-1 text-xs text-[var(--ws-text-secondary)] no-underline transition-colors hover:bg-[var(--ws-surface-hover)] hover:text-foreground"
-      >
-        <Table2 size={13} strokeWidth={1.75} aria-hidden="true" />
-        <span>表格</span>
-      </Link>
-      <Link
-        href={`/projects/${projectId}?tab=board`}
-        className="inline-flex items-center gap-1 rounded-[var(--ws-radius-sm)] px-2 py-1 text-xs text-[var(--ws-text-secondary)] no-underline transition-colors hover:bg-[var(--ws-surface-hover)] hover:text-foreground"
-      >
-        <Kanban size={13} strokeWidth={1.75} aria-hidden="true" />
-        <span>看板</span>
-      </Link>
-      <Link
-        href={`/projects/${projectId}?tab=timeline`}
-        className="inline-flex items-center gap-1 rounded-[var(--ws-radius-sm)] px-2 py-1 text-xs text-[var(--ws-text-secondary)] no-underline transition-colors hover:bg-[var(--ws-surface-hover)] hover:text-foreground"
-      >
-        <GanttChart size={13} strokeWidth={1.75} aria-hidden="true" />
-        <span>时间线</span>
-      </Link>
-    </div>
-  );
-}
-
-function FavoriteButton({
-  project,
-  busy,
-  onToggle,
-}: {
-  project: ProjectCardSummary;
-  busy: boolean;
-  onToggle: (project: ProjectCardSummary) => void;
-}) {
-  return (
-    <button
-      type="button"
-      disabled={busy}
-      aria-pressed={project.isFavorite}
-      aria-label={project.isFavorite ? `取消收藏项目 ${project.name}` : `收藏项目 ${project.name}`}
-      title={project.isFavorite ? '取消收藏' : '收藏并置顶'}
-      onClick={() => onToggle(project)}
-      className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--ws-radius-sm)] border border-transparent transition-colors hover:border-[var(--ws-border)] hover:bg-[var(--ws-bg)] disabled:opacity-50 ${
-        project.isFavorite ? 'text-warning' : 'text-[var(--ws-text-secondary)] hover:text-warning'
-      }`}
-    >
-      <Star
-        size={16}
-        strokeWidth={1.75}
-        className={project.isFavorite ? 'fill-[var(--ws-amber-dot)] text-warning' : undefined}
-        aria-hidden="true"
-      />
-    </button>
-  );
-}
 
 export type ProjectsHomeProps = {
   projects: ProjectCardSummary[];
 };
 
 export function ProjectsHome({ projects }: ProjectsHomeProps) {
+  const { t } = useLocale();
   const router = useRouter();
   const [tab, setTab] = useState<FilterTab>('active');
   const [viewMode, setViewMode] = useState<ViewMode>('card');
@@ -204,7 +89,7 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
         router.refresh();
       } catch {
         setFavoriteOverrides((prev) => ({ ...prev, [project.id]: project.isFavorite }));
-        setError('更新收藏状态失败，请刷新后重试。');
+        setError(t('projects.favoriteError'));
       } finally {
         setTogglingId((current) => (current === project.id ? null : current));
       }
@@ -217,9 +102,9 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
   }
 
   const tabs: { id: FilterTab; label: string; count: number }[] = [
-    { id: 'active', label: '全部活跃', count: counts.active },
-    { id: 'favorites', label: '仅收藏', count: counts.favorites },
-    { id: 'archived', label: '已归档', count: counts.archived },
+    { id: 'active', label: t('projects.filterActive'), count: counts.active },
+    { id: 'favorites', label: t('projects.filterFavorites'), count: counts.favorites },
+    { id: 'archived', label: t('projects.filterArchived'), count: counts.archived },
   ];
 
   return (
@@ -228,7 +113,7 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
         <div
           className="inline-flex flex-wrap items-center gap-1 rounded-[var(--ws-radius-sm)] bg-[var(--ws-surface-hover)] p-1"
           role="group"
-          aria-label="项目分组筛选"
+          aria-label={t('projects.filterGroupAria')}
         >
           {tabs.map((item) => {
             const active = tab === item.id;
@@ -258,15 +143,15 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
             <input
               type="search"
               className="app-input w-full pr-8 pl-8 [&::-webkit-search-cancel-button]:hidden"
-              aria-label="搜索项目"
-              placeholder="搜索名称、代号或简介"
+              aria-label={t('projects.searchAria')}
+              placeholder={t('projects.searchPlaceholder')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
             {query && (
               <button
                 type="button"
-                aria-label="清除搜索关键词"
+                aria-label={t('projects.clearSearchAria')}
                 onClick={() => setQuery('')}
                 className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 text-[var(--ws-text-secondary)] hover:bg-[var(--ws-bg)] hover:text-[var(--ws-text)]"
               >
@@ -278,12 +163,12 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
           <div
             className="inline-flex items-center gap-0.5 rounded-[var(--ws-radius-sm)] bg-[var(--ws-surface-hover)] p-1"
             role="group"
-            aria-label="项目视图切换"
+            aria-label={t('projects.viewSwitchAria')}
           >
             <button
               type="button"
-              aria-label="卡片视图"
-              title="卡片视图"
+              aria-label={t('projects.viewCard')}
+              title={t('projects.viewCard')}
               aria-pressed={viewMode === 'card'}
               onClick={() => setViewMode('card')}
               className="inline-flex h-7 w-8 items-center justify-center rounded-[var(--ws-radius-sm)] text-[var(--ws-text-secondary)] transition-colors hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs"
@@ -292,8 +177,8 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
             </button>
             <button
               type="button"
-              aria-label="列表视图"
-              title="列表视图"
+              aria-label={t('projects.viewList')}
+              title={t('projects.viewList')}
               aria-pressed={viewMode === 'list'}
               onClick={() => setViewMode('list')}
               className="inline-flex h-7 w-8 items-center justify-center rounded-[var(--ws-radius-sm)] text-[var(--ws-text-secondary)] transition-colors hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs"
@@ -352,7 +237,9 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
                           </h2>
                           <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                             <span className="text-xs tracking-wide text-muted-foreground">{project.code}</span>
-                            {project.archivedAt && <span className="app-chip app-chip-warn">已归档</span>}
+                            {project.archivedAt && (
+                              <span className="app-chip app-chip-warn">{t('projects.archivedBadge')}</span>
+                            )}
                           </div>
                         </div>
                       </Link>
@@ -368,12 +255,16 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
                     <div className="mt-auto flex flex-col gap-1.5 pt-1">
                       <div className="flex items-center justify-between gap-2 text-xs tabular-nums text-[var(--ws-text-secondary)]">
                         <span className="min-w-0 truncate">
-                          {project.activeIterationName ?? '仅待办池'} · {project.openItemCount} 项待办
+                          {project.activeIterationName ?? t('projects.backlogOnly')} ·{' '}
+                          {t('projects.openCount', { count: project.openItemCount })}
                         </span>
                         <span className="shrink-0 text-muted-foreground">
                           {project.totalItemCount > 0
-                            ? `项目进度 ${project.completedItemCount}/${project.totalItemCount}`
-                            : '暂无任务'}
+                            ? t('projects.progressRatio', {
+                                completed: project.completedItemCount,
+                                total: project.totalItemCount,
+                              })
+                            : t('projects.noTasks')}
                         </span>
                       </div>
                       <div
@@ -388,9 +279,9 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
                   </div>
 
                   <div className="flex items-center justify-between gap-2 border-t border-[var(--ws-border)] px-4 py-2 text-xs text-muted-foreground">
-                    <span className="inline-flex items-center gap-1 tabular-nums">
+                    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums">
                       <Users size={13} strokeWidth={1.75} aria-hidden="true" />
-                      <span>{project.memberCount} 人</span>
+                      <span>{t('projects.membersCount', { count: project.memberCount })}</span>
                     </span>
                     <ProjectQuickTabs projectId={project.id} />
                   </div>
@@ -427,7 +318,9 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
                           {project.name}
                         </h2>
                         <span className="text-xs tracking-wide text-muted-foreground">{project.code}</span>
-                        {project.archivedAt && <span className="app-chip app-chip-warn">已归档</span>}
+                        {project.archivedAt && (
+                          <span className="app-chip app-chip-warn">{t('projects.archivedBadge')}</span>
+                        )}
                       </div>
                       {project.description && (
                         <p className="mt-1 mb-0 line-clamp-1 wrap-anywhere text-[13px] leading-relaxed text-[var(--ws-text-secondary)]">
@@ -438,16 +331,19 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
                   </Link>
 
                   <span className="w-32 shrink-0 truncate text-[13px] text-[var(--ws-text-secondary)]">
-                    {project.activeIterationName ?? '仅待办池'}
+                    {project.activeIterationName ?? t('projects.backlogOnly')}
                   </span>
 
                   <div className="flex w-44 shrink-0 flex-col gap-1 text-xs tabular-nums">
                     <div className="flex items-center justify-between gap-2 text-[var(--ws-text-secondary)]">
-                      <span>{project.openItemCount} 项待办</span>
+                      <span>{t('projects.openCount', { count: project.openItemCount })}</span>
                       <span className="text-muted-foreground">
                         {project.totalItemCount > 0
-                          ? `项目进度 ${project.completedItemCount}/${project.totalItemCount}`
-                          : '暂无任务'}
+                          ? t('projects.progressRatio', {
+                              completed: project.completedItemCount,
+                              total: project.totalItemCount,
+                            })
+                          : t('projects.noTasks')}
                       </span>
                     </div>
                     <div
@@ -460,8 +356,8 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
                     </div>
                   </div>
 
-                  <span className="w-14 shrink-0 text-right text-[13px] tabular-nums text-[var(--ws-text-secondary)]">
-                    {project.memberCount} 人
+                  <span className="w-20 shrink-0 text-right text-[13px] whitespace-nowrap tabular-nums text-[var(--ws-text-secondary)]">
+                    {t('projects.membersCount', { count: project.memberCount })}
                   </span>
 
                   <ProjectQuickTabs projectId={project.id} />
@@ -475,16 +371,16 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
         <div className="projects-empty flex flex-col items-center gap-3">
           <p className="projects-empty-text m-0">
             {query.trim()
-              ? `未找到匹配「${query.trim()}」的项目。`
+              ? t('projects.emptySearch', { query: query.trim() })
               : tab === 'favorites'
-                ? '点击项目右侧的星标，即可收藏并置顶。'
+                ? t('projects.emptyFavorites')
                 : tab === 'archived'
-                  ? '暂无已归档项目。'
-                  : '暂无活跃项目。'}
+                  ? t('projects.emptyArchived')
+                  : t('projects.emptyActive')}
           </p>
           {(query.trim() || tab !== 'active') && (
             <button type="button" className="ws-btn" onClick={resetFilters}>
-              清除筛选
+              {t('projects.clearFilters')}
             </button>
           )}
         </div>

@@ -3,9 +3,11 @@
 import { ChevronRight, FolderKanban } from 'lucide-react';
 import Link from 'next/link';
 import type { MouseEvent } from 'react';
+import type { MessageKey } from '@/shared/i18n';
 import type { ProjectCardSummary } from '@/server/projects/favorites';
 import type { MyTasksSummary } from '@/server/work-items/my-tasks';
 import { buildAgendaDays } from '@/shared/my-task-dates';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { resolveProjectColorBgClass } from '@/ui/projects/project-color-picker';
 
 type Props = {
@@ -19,6 +21,7 @@ type Props = {
 
 /** Right sidebar on /my-tasks displaying the 7-day due schedule and top 3 favorite-first active projects. */
 export function MyTasksSidebar({ today, selectedDueOn, summary, projectCards, onSelectDay, onGuardedNavigate }: Props) {
+  const { t } = useLocale();
   const days = buildAgendaDays(today, summary.dueByDay);
   const sevenDayTotal = summary.dueByDay.reduce((sum, count) => sum + count, 0);
   const year = today.slice(0, 4);
@@ -26,28 +29,29 @@ export function MyTasksSidebar({ today, selectedDueOn, summary, projectCards, on
   const topProjects = projectCards.filter((project) => !project.archivedAt).slice(0, 3);
 
   return (
-    <aside className="flex w-full shrink-0 flex-col gap-4 min-[960px]:w-[292px]" aria-label="日程与常用项目">
+    <aside className="flex w-full shrink-0 flex-col gap-4 min-[960px]:w-[292px]" aria-label={t('mt.side.aria')}>
       <section
-        aria-label="近期日程"
+        aria-label={t('mt.side.agenda')}
         className="rounded-[var(--ws-radius-md)] border border-[var(--ws-border)] bg-card p-4"
       >
         <div className="flex items-center justify-between gap-2">
-          <h2 className="m-0 text-sm font-semibold text-foreground">近期日程</h2>
-          <span className="text-xs tabular-nums text-muted-foreground">
-            {year} 年 {month} 月
-          </span>
+          <h2 className="m-0 text-sm font-semibold text-foreground">{t('mt.side.agenda')}</h2>
+          <span className="text-xs tabular-nums text-muted-foreground">{t('mt.side.yearMonth', { year, month })}</span>
         </div>
 
-        <div className="mt-3 grid grid-cols-7 gap-1" role="group" aria-label="七天到期日程">
+        <div className="mt-3 grid grid-cols-7 gap-1" role="group" aria-label={t('mt.side.weekAria')}>
           {days.map((day) => {
             const selected = selectedDueOn === day.date;
+            const weekday = day.isToday
+              ? t('mt.side.today')
+              : t(`mt.side.wd${new Date(`${day.date}T00:00:00Z`).getUTCDay()}` as MessageKey);
             return (
               <button
                 key={day.date}
                 type="button"
                 aria-pressed={selected}
-                aria-label={`${day.weekdayLabel} ${day.month}月${day.dayOfMonth}日（${day.count} 项到期）`}
-                title={`${day.date}：${day.count} 项到期`}
+                aria-label={t('mt.side.dayAria', { weekday, month: day.month, day: day.dayOfMonth, count: day.count })}
+                title={t('mt.side.dayTitle', { date: day.date, count: day.count })}
                 onClick={() => onSelectDay(selected ? '' : day.date)}
                 className={`flex flex-col items-center rounded-[var(--ws-radius-sm)] px-1 py-1.5 transition-colors ${
                   selected
@@ -62,7 +66,7 @@ export function MyTasksSidebar({ today, selectedDueOn, summary, projectCards, on
                     selected ? 'text-primary-foreground' : day.isToday ? 'text-primary' : 'text-muted-foreground'
                   }`}
                 >
-                  {day.weekdayLabel}
+                  {weekday}
                 </span>
                 <span className="mt-1 text-[13px] leading-tight font-semibold tabular-nums">{day.dayOfMonth}</span>
                 <span
@@ -78,45 +82,46 @@ export function MyTasksSidebar({ today, selectedDueOn, summary, projectCards, on
 
         <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--ws-border)] pt-3 text-xs">
           <span className="tabular-nums text-muted-foreground">
-            未来 7 天有 <strong className="font-semibold text-foreground">{sevenDayTotal}</strong> 项到期
+            {t('mt.side.next7Pre')} <strong className="font-semibold text-foreground">{sevenDayTotal}</strong>{' '}
+            {t('mt.side.next7Post')}
           </span>
           <button
             type="button"
             onClick={() => onSelectDay(selectedDueOn ? '' : today)}
             className="border-0 bg-transparent p-0 text-xs font-medium text-primary hover:underline"
           >
-            {selectedDueOn ? '查看全部' : '查看今天'}
+            {selectedDueOn ? t('mt.side.viewAll') : t('mt.side.viewToday')}
           </button>
         </div>
       </section>
 
       <section
-        aria-label="常用项目"
+        aria-label={t('mt.side.favAria')}
         className="rounded-[var(--ws-radius-md)] border border-[var(--ws-border)] bg-card p-4"
       >
         <div className="flex items-center justify-between gap-2">
-          <h2 className="m-0 text-sm font-semibold text-foreground">常用项目</h2>
+          <h2 className="m-0 text-sm font-semibold text-foreground">{t('mt.side.favTitle')}</h2>
           <Link
             href="/projects"
             data-detail-guarded="true"
             onClick={(event) => onGuardedNavigate(event, '/projects')}
             className="inline-flex items-center gap-0.5 text-xs font-medium text-primary no-underline hover:underline"
           >
-            <span>全部项目</span>
+            <span>{t('mt.side.allProjects')}</span>
             <ChevronRight size={13} strokeWidth={1.75} aria-hidden="true" />
           </Link>
         </div>
 
         {topProjects.length === 0 ? (
           <div className="mt-3">
-            <p className="m-0 text-xs text-muted-foreground">暂无活跃项目。</p>
+            <p className="m-0 text-xs text-muted-foreground">{t('mt.side.noProjects')}</p>
             <Link
               href="/projects"
               data-detail-guarded="true"
               onClick={(event) => onGuardedNavigate(event, '/projects')}
               className="ws-btn mt-3 inline-flex"
             >
-              前往项目库
+              {t('mt.list.toProjects')}
             </Link>
           </div>
         ) : (
@@ -151,14 +156,14 @@ export function MyTasksSidebar({ today, selectedDueOn, summary, projectCards, on
                           <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                             {project.totalItemCount > 0
                               ? `${project.completedItemCount}/${project.totalItemCount}`
-                              : '暂无任务'}
+                              : t('mt.side.noTasks')}
                           </span>
                         </div>
                         <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
                           <span className="truncate">
-                            {project.code} · {project.activeIterationName ?? '仅待办池'}
+                            {project.code} · {project.activeIterationName ?? t('mt.side.backlogOnly')}
                           </span>
-                          {project.totalItemCount > 0 && <span className="shrink-0">项目进度</span>}
+                          {project.totalItemCount > 0 && <span className="shrink-0">{t('mt.side.progress')}</span>}
                         </div>
                       </div>
                     </div>

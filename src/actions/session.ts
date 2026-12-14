@@ -1,3 +1,5 @@
+import { englishError } from '@/shared/i18n/errors';
+import { getRequestLocale } from './locale';
 import { cookies, headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import {
@@ -8,6 +10,19 @@ import {
   type UserSession,
 } from '@/server/accounts/auth';
 import { DomainError, type Actor, type ErrorCode } from '@/shared/contracts';
+
+export async function localizeFailure<T>(result: T): Promise<T> {
+  if (
+    result &&
+    typeof result === 'object' &&
+    'error' in result &&
+    typeof result.error === 'string' &&
+    (await getRequestLocale()) === 'en'
+  ) {
+    return { ...result, error: englishError(result.error) };
+  }
+  return result;
+}
 
 export type UserActor = Extract<Actor, { kind: 'user' }>;
 
@@ -39,10 +54,10 @@ export async function withProtectedAction<T, E = T>(
   const actor = await requirePageActor();
   try {
     await requireSameOrigin();
-    return await run(actor);
+    return localizeFailure(await run(actor));
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
-    return mapError(error);
+    return localizeFailure(mapError(error));
   }
 }
 

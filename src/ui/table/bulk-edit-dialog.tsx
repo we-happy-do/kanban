@@ -8,15 +8,16 @@ import type { ProjectMember } from '@/server/projects/access';
 import type { Id, ItemType, Priority } from '@/shared/contracts';
 import type { TableRow } from '@/shared/view-config';
 import type { BuiltinRequiredFieldKey, CustomFieldDef, Status } from '@/shared/work-item-types';
-import { columnLabels } from './config';
+import { buildBulkEditOperation, type BulkEditFieldKey } from './bulk-edit-operation';
 import { allowedStatusOptions } from '@/shared/workflow-helpers';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { DatePicker } from '@/ui/date/date-picker';
 import { ItemTypeSelect } from '@/ui/workspace/item-type-select';
 import { MemberCombobox } from '@/ui/workspace/member-combobox';
 import { PrioritySelect } from '@/ui/workspace/priority-select';
 import { StatusSelect } from '@/ui/workspace/status-select';
 
-type FieldChoice = 'type' | 'status' | 'assignee' | 'priority' | 'startDate' | 'dueDate' | 'estimateDays' | `cf:${Id}`;
+type FieldChoice = BulkEditFieldKey;
 export type BulkEditFieldChoice = FieldChoice;
 
 type Props = {
@@ -50,6 +51,7 @@ export function BulkEditDialog({
   initialType = 'task',
   onSubmit,
 }: Props) {
+  const { t } = useLocale();
   const [prevOpen, setPrevOpen] = useState(open);
   const [field, setField] = useState<FieldChoice>(initialField);
   const [error, setError] = useState<string | null>(null);
@@ -134,107 +136,37 @@ export function BulkEditDialog({
     if (pending) return;
     setError(null);
 
-    let operation: BulkUpdateOperation;
-    if (field === 'type') {
-      if (typeNeedsStatusRemap && !typeStatusId) {
-        setError('部分所选工作项的当前状态不适用于目标类型，请先选择目标状态。');
-        return;
-      }
-      operation = {
-        kind: 'type',
-        type: typeValue,
-        ...(typeNeedsStatusRemap && typeStatusId ? { statusId: typeStatusId } : {}),
-      };
-    } else if (field === 'status') {
-      if (!statusId) {
-        setError('请选择目标状态。');
-        return;
-      }
-      operation = { kind: 'status', statusId };
-    } else if (field === 'assignee') {
-      if (isAssigneeRequired && !assigneeId) {
-        setError('负责人为必填字段，请选择目标负责人。');
-        return;
-      }
-      operation = { kind: 'assignee', assigneeId };
-    } else if (field === 'priority') {
-      operation = { kind: 'priority', priority };
-    } else if (field === 'startDate') {
-      if ((isDateRequired || !clearValue) && !dateValue) {
-        setError(isDateRequired ? '开始日期为必填字段，请选择日期。' : '请选择开始日期，或勾选清空日期。');
-        return;
-      }
-      operation = { kind: 'startDate', startDate: !isDateRequired && clearValue ? null : dateValue };
-    } else if (field === 'dueDate') {
-      if ((isDateRequired || !clearValue) && !dateValue) {
-        setError(isDateRequired ? '截止日期为必填字段，请选择日期。' : '请选择截止日期，或勾选清空日期。');
-        return;
-      }
-      operation = { kind: 'dueDate', dueDate: !isDateRequired && clearValue ? null : dateValue };
-    } else if (field === 'estimateDays') {
-      if (!isEstimateRequired && clearValue) {
-        operation = { kind: 'estimateDays', estimateDays: null };
-      } else {
-        const parsed = Number(estimateText.trim());
-        if (
-          !estimateText.trim() ||
-          !Number.isFinite(parsed) ||
-          parsed < 0 ||
-          parsed > 999 ||
-          Math.round(parsed * 100) / 100 !== parsed
-        ) {
-          setError(
-            isEstimateRequired
-              ? '请输入 0 到 999 之间的有效数字（最多两位小数）。'
-              : '请输入 0 到 999 之间的有效数字（最多两位小数），或勾选清空。',
-          );
-          return;
-        }
-        operation = { kind: 'estimateDays', estimateDays: parsed };
-      }
-    } else if (activeCustomField) {
-      if (!isActiveCustomRequired && clearValue) {
-        operation = { kind: 'customField', fieldId: activeCustomField.id, value: null };
-      } else if (activeCustomField.fieldType === 'single_select') {
-        if (!singleOptionId) {
-          setError(
-            isActiveCustomRequired
-              ? `请选择「${activeCustomField.name}」的选项。`
-              : `请选择「${activeCustomField.name}」的选项，或勾选清空。`,
-          );
-          return;
-        }
-        operation = { kind: 'customField', fieldId: activeCustomField.id, value: singleOptionId };
-      } else if (activeCustomField.fieldType === 'multi_select') {
-        if (multiOptionIds.length === 0) {
-          setError(
-            isActiveCustomRequired
-              ? `请至少选择一个「${activeCustomField.name}」选项。`
-              : `请至少选择一个「${activeCustomField.name}」选项，或勾选清空。`,
-          );
-          return;
-        }
-        operation = { kind: 'customField', fieldId: activeCustomField.id, value: multiOptionIds };
-      } else {
-        const parsed = Number(numberText.trim());
-        if (!numberText.trim() || !Number.isFinite(parsed)) {
-          setError(
-            isActiveCustomRequired
-              ? `请输入「${activeCustomField.name}」的有效数字。`
-              : `请输入「${activeCustomField.name}」的有效数字，或勾选清空。`,
-          );
-          return;
-        }
-        operation = { kind: 'customField', fieldId: activeCustomField.id, value: parsed };
-      }
-    } else {
-      setError('请选择要批量修改的字段。');
+    const built = buildBulkEditOperation(
+      {
+        field,
+        typeValue,
+        typeStatusId,
+        typeNeedsStatusRemap,
+        statusId,
+        assigneeId,
+        priority,
+        dateValue,
+        clearValue,
+        estimateText,
+        singleOptionId,
+        multiOptionIds,
+        numberText,
+        isAssigneeRequired,
+        isDateRequired,
+        isEstimateRequired,
+        isActiveCustomRequired,
+        activeCustomField,
+      },
+      t,
+    );
+    if ('error' in built) {
+      setError(built.error);
       return;
     }
-
+    const operation = built.operation;
     const res = await onSubmit(operation);
     if (!res.ok) {
-      setError(res.error ?? '批量修改失败，请重试。');
+      setError(res.error ?? t('tbl.bulk.errFailed'));
       return;
     }
     onOpenChange(false);
@@ -257,11 +189,11 @@ export function BulkEditDialog({
       <DialogContent>
         <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle>批量编辑（已选 {pickedRows.length} 项）</DialogTitle>
+            <DialogTitle>{t('tbl.bulk.editTitle', { n: pickedRows.length })}</DialogTitle>
             <button
               type="button"
               className="ws-btn h-7 px-2"
-              aria-label="关闭"
+              aria-label={t('tbl.bulk.close')}
               disabled={pending}
               onClick={() => onOpenChange(false)}
             >
@@ -276,25 +208,25 @@ export function BulkEditDialog({
             )}
 
             <label className={fieldClass}>
-              要修改的列
+              {t('tbl.bulk.fieldToEdit')}
               <select
-                aria-label="要修改的列"
+                aria-label={t('tbl.bulk.fieldToEdit')}
                 className={controlClass}
                 value={field}
                 disabled={pending}
                 onChange={(event) => resetValueState(event.currentTarget.value as FieldChoice)}
               >
-                <optgroup label="内置字段">
-                  <option value="status">状态</option>
-                  <option value="assignee">负责人</option>
-                  <option value="priority">优先级</option>
-                  <option value="type">类型</option>
-                  <option value="startDate">{columnLabels.startDate}</option>
-                  <option value="dueDate">{columnLabels.dueDate}</option>
-                  <option value="estimateDays">预估人天</option>
+                <optgroup label={t('tbl.bulk.builtinFields')}>
+                  <option value="status">{t('tbl.bulk.fStatus')}</option>
+                  <option value="assignee">{t('tbl.bulk.fAssignee')}</option>
+                  <option value="priority">{t('tbl.bulk.fPriority')}</option>
+                  <option value="type">{t('tbl.bulk.fType')}</option>
+                  <option value="startDate">{t('tbl.bulk.fStartDate')}</option>
+                  <option value="dueDate">{t('tbl.bulk.fDueDate')}</option>
+                  <option value="estimateDays">{t('tbl.bulk.fEstimate')}</option>
                 </optgroup>
                 {enabledCustomFields.length > 0 && (
-                  <optgroup label="自定义字段">
+                  <optgroup label={t('tbl.bulk.customFields')}>
                     {enabledCustomFields.map((cf) => (
                       <option key={cf.id} value={`cf:${cf.id}`}>
                         {cf.name}
@@ -308,10 +240,10 @@ export function BulkEditDialog({
             {field === 'type' && (
               <div className="flex flex-col gap-3">
                 <div className={fieldClass}>
-                  <span>目标类型</span>
+                  <span>{t('tbl.bulk.targetType')}</span>
                   <ItemTypeSelect
                     value={typeValue}
-                    ariaLabel="目标类型"
+                    ariaLabel={t('tbl.bulk.targetType')}
                     disabled={pending}
                     onValueChange={(next) => {
                       setTypeValue(next);
@@ -321,18 +253,16 @@ export function BulkEditDialog({
                 </div>
                 {typeNeedsStatusRemap && (
                   <div className={fieldClass}>
-                    <span>不兼容项的目标状态</span>
+                    <span>{t('tbl.bulk.incompatStatus')}</span>
                     <StatusSelect
                       statuses={typeAllowedStatuses}
                       value={typeStatusId}
-                      ariaLabel="不兼容项的目标状态"
-                      placeholder="选择目标状态"
+                      ariaLabel={t('tbl.bulk.incompatStatus')}
+                      placeholder={t('tbl.bulk.pickTargetStatus')}
                       disabled={pending}
                       onValueChange={setTypeStatusId}
                     />
-                    <span className="text-xs font-normal text-muted-foreground">
-                      仅当前状态不适用于目标类型的项会切换到此状态，其余兼容项保持原状态不变。
-                    </span>
+                    <span className="text-xs font-normal text-muted-foreground">{t('tbl.bulk.incompatHint')}</span>
                   </div>
                 )}
               </div>
@@ -340,12 +270,12 @@ export function BulkEditDialog({
 
             {field === 'status' && (
               <div className={fieldClass}>
-                <span>目标状态</span>
+                <span>{t('tbl.bulk.targetStatus')}</span>
                 <StatusSelect
                   statuses={enabledStatuses}
                   value={statusId}
-                  ariaLabel="批量目标状态"
-                  placeholder="选择目标状态"
+                  ariaLabel={t('tbl.bulk.ariaTargetStatus')}
+                  placeholder={t('tbl.bulk.pickTargetStatus')}
                   disabled={pending}
                   onValueChange={setStatusId}
                 />
@@ -354,12 +284,12 @@ export function BulkEditDialog({
 
             {field === 'assignee' && (
               <div className={fieldClass}>
-                <span>目标负责人</span>
+                <span>{t('tbl.bulk.targetAssignee')}</span>
                 <MemberCombobox
                   members={activeMembers}
                   value={assigneeId}
-                  ariaLabel="批量目标负责人"
-                  placeholder={isAssigneeRequired ? '请选择负责人' : '未分配'}
+                  ariaLabel={t('tbl.bulk.ariaTargetAssignee')}
+                  placeholder={isAssigneeRequired ? t('tbl.bulk.pickAssignee') : t('tbl.bulk.unassigned')}
                   includeUnassigned={!isAssigneeRequired}
                   disabled={pending}
                   onValueChange={setAssigneeId}
@@ -369,10 +299,10 @@ export function BulkEditDialog({
 
             {field === 'priority' && (
               <div className={fieldClass}>
-                <span>目标优先级</span>
+                <span>{t('tbl.bulk.targetPriority')}</span>
                 <PrioritySelect
                   value={priority}
-                  ariaLabel="批量目标优先级"
+                  ariaLabel={t('tbl.bulk.ariaTargetPriority')}
                   disabled={pending}
                   onValueChange={(next) => setPriority(next)}
                 />
@@ -381,13 +311,13 @@ export function BulkEditDialog({
 
             {(field === 'startDate' || field === 'dueDate') && (
               <div className="flex flex-col gap-2">
-                {!isDateRequired && renderClearToggle('清空该日期')}
+                {!isDateRequired && renderClearToggle(t('tbl.bulk.clearDate'))}
                 {(isDateRequired || !clearValue) && (
                   <DatePicker
                     value={dateValue}
                     onChange={setDateValue}
-                    ariaLabel={field === 'startDate' ? '批量开始日期' : '批量截止日期'}
-                    placeholder="选择日期"
+                    ariaLabel={field === 'startDate' ? t('tbl.bulk.ariaStartDate') : t('tbl.bulk.ariaDueDate')}
+                    placeholder={t('tbl.bulk.pickDate')}
                     required={isDateRequired}
                     disabled={pending}
                   />
@@ -399,18 +329,18 @@ export function BulkEditDialog({
               <div className="flex flex-col gap-2">
                 {hasRolledUpParent && (
                   <p className="m-0 rounded-[var(--ws-radius-sm)] border border-[var(--ws-warn-border)] bg-[var(--ws-warn-bg)] px-3 py-2 text-xs text-[var(--ws-warn-fg)]">
-                    所选包含存在未归档子任务的父工作项，其预估人天由子任务自动汇总，提交修改将被拒绝。请先取消勾选这些父工作项。
+                    {t('tbl.bulk.rolledUpWarn')}
                   </p>
                 )}
-                {!isEstimateRequired && renderClearToggle('清空预估人天')}
+                {!isEstimateRequired && renderClearToggle(t('tbl.bulk.clearEstimate'))}
                 {(isEstimateRequired || !clearValue) && (
                   <input
                     type="number"
                     min={0}
                     max={999}
                     step="0.01"
-                    aria-label="批量预估人天"
-                    placeholder="例如 2.5"
+                    aria-label={t('tbl.bulk.ariaEstimate')}
+                    placeholder={t('tbl.bulk.estimatePlaceholder')}
                     className={controlClass}
                     value={estimateText}
                     disabled={pending}
@@ -422,16 +352,17 @@ export function BulkEditDialog({
 
             {activeCustomField && (
               <div className="flex flex-col gap-2">
-                {!isActiveCustomRequired && renderClearToggle(`清空「${activeCustomField.name}」`)}
+                {!isActiveCustomRequired &&
+                  renderClearToggle(t('tbl.bulk.clearField', { name: activeCustomField.name }))}
                 {(isActiveCustomRequired || !clearValue) && activeCustomField.fieldType === 'single_select' && (
                   <select
-                    aria-label={`批量设置${activeCustomField.name}`}
+                    aria-label={t('tbl.bulk.ariaSetField', { name: activeCustomField.name })}
                     className={controlClass}
                     value={singleOptionId}
                     disabled={pending}
                     onChange={(event) => setSingleOptionId(event.currentTarget.value)}
                   >
-                    <option value="">请选择选项</option>
+                    <option value="">{t('tbl.bulk.pickOption')}</option>
                     {activeCustomField.options
                       .filter((opt) => opt.enabled)
                       .map((opt) => (
@@ -444,7 +375,7 @@ export function BulkEditDialog({
                 {(isActiveCustomRequired || !clearValue) && activeCustomField.fieldType === 'multi_select' && (
                   <div className="flex flex-col gap-1.5 rounded-[var(--ws-radius-sm)] border border-border p-2.5">
                     {enabledMultiOptions.length === 0 ? (
-                      <span className="text-xs text-muted-foreground">暂无可用选项</span>
+                      <span className="text-xs text-muted-foreground">{t('tbl.bulk.noOptions')}</span>
                     ) : (
                       enabledMultiOptions.map((opt) => {
                         const checked = multiOptionIds.includes(opt.id);
@@ -474,8 +405,8 @@ export function BulkEditDialog({
                   <input
                     type="number"
                     step="any"
-                    aria-label={`批量设置${activeCustomField.name}`}
-                    placeholder="输入数值"
+                    aria-label={t('tbl.bulk.ariaSetField', { name: activeCustomField.name })}
+                    placeholder={t('tbl.bulk.enterNumber')}
                     className={controlClass}
                     value={numberText}
                     disabled={pending}
@@ -487,10 +418,10 @@ export function BulkEditDialog({
           </div>
           <DialogFooter>
             <button type="button" className="ws-btn" disabled={pending} onClick={() => onOpenChange(false)}>
-              取消
+              {t('tbl.bulk.cancel')}
             </button>
             <button type="submit" className="ws-btn ws-btn-primary" disabled={pending}>
-              应用到 {pickedRows.length} 项
+              {t('tbl.bulk.applyTo', { n: pickedRows.length })}
             </button>
           </DialogFooter>
         </form>

@@ -8,7 +8,8 @@ import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import { buildAttachmentUrl, type WorkItemAttachment } from '@/shared/attachments';
 import { isBlockedStatusTransition, type WorkItemLinkItem } from '@/shared/work-item-links';
 import type { BuiltinRequiredFieldKey, CustomFieldValue, WorkItem, WorkItemEditPatch } from '@/shared/work-item-types';
-import { columnLabels, priorityLabels, typeLabels } from '@/ui/table/config';
+import { statusLabel } from '@/shared/i18n/status';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { SchedulePicker } from '@/ui/date/schedule-picker';
 import { ItemTypeSelect } from '@/ui/workspace/item-type-select';
 import { MemberCombobox } from '@/ui/workspace/member-combobox';
@@ -33,6 +34,7 @@ import { CustomFieldsSection } from './custom-fields-section';
 import { DescriptionField } from './description-field';
 import { detailFieldsSource, isItemDetailFieldsDirty, useDetailEditState } from './detail-navigation';
 import { HierarchySection } from './hierarchy-section';
+import { ReadonlyRailFields } from './readonly-rail-fields';
 import { ItemDetailTabBar, type DetailTabKey } from './item-detail-tabs';
 import { LinksSection } from './links-section';
 import { DeletedAttachmentUrlsProvider, SafeMarkdown } from './safe-markdown';
@@ -73,6 +75,7 @@ export function ItemDetailEditor({
   onDetailMutated,
 }: Props) {
   const router = useRouter();
+  const { t } = useLocale();
   const baseId = useId();
   const editFormRef = useRef<HTMLFormElement>(null);
   const [overrideItem, setOverrideItem] = useState<WorkItem | null>(null);
@@ -229,11 +232,12 @@ export function ItemDetailEditor({
   const statusColor = stage ? resolveStatusColor(stage.color, stage.category) : undefined;
   const scopeValue = item.scope.kind === 'iteration' ? item.scope.iterationId : 'backlog';
   const currentIteration = scopeValue === 'backlog' ? undefined : iterations.find((i) => i.id === scopeValue);
-  const scopeLabel = scopeValue === 'backlog' ? '待办池' : (currentIteration?.name ?? '迭代');
+  const scopeLabel =
+    scopeValue === 'backlog' ? t('dtl.scope.backlog') : (currentIteration?.name ?? t('dtl.scope.iteration'));
   const currentAssignee = members.find((m) => m.id === item.assigneeId);
   const assigneeLabel = currentAssignee
-    ? `${currentAssignee.displayName}${currentAssignee.active ? '' : '（已退出）'}`
-    : '未分配';
+    ? `${currentAssignee.displayName}${currentAssignee.active ? '' : t('dtl.ed.formerSuffix')}`
+    : t('dtl.act.unassigned');
 
   const fieldId = (suffix: string) => `${baseId}-${suffix}`;
   const editFormId = fieldId('edit-form');
@@ -268,18 +272,18 @@ export function ItemDetailEditor({
       setDraft(null);
       setFieldDrafts(undefined);
       setError(null);
-      setSavedNotice('已保存工作项');
+      setSavedNotice(t('dtl.ed.saved'));
       if (blockedWarningCount > 0) {
-        notifyWarning(`状态已更新，但仍有 ${blockedWarningCount} 个前置依赖未完成`);
+        notifyWarning(t('dtl.ed.blockedWarn', { count: blockedWarningCount }));
       } else {
-        notifySuccess(`已保存 ${project.code}-${res.item.number}`);
+        notifySuccess(t('dtl.ed.savedToast', { key: `${project.code}-${res.item.number}` }));
       }
       onItemChange?.(res.item);
       setSavingState({ saving: false, failed: false });
       startTransition(() => router.refresh());
       return true;
     } catch {
-      setError('保存失败，请刷新后重试。');
+      setError(t('dtl.ed.saveFailed'));
       setSavedNotice(null);
       setSavingState({ saving: false, failed: true });
       return false;
@@ -291,11 +295,11 @@ export function ItemDetailEditor({
     const form = new FormData(formEl);
     const title = String(form.get('title') ?? '');
     if (!title.trim()) {
-      setError('标题不能为空。');
+      setError(t('dtl.ed.titleRequired'));
       setSavedNotice(null);
       return false;
     }
-    const customResult = buildCustomFieldPatch(customFields, customDrafts, savedCustomValues);
+    const customResult = buildCustomFieldPatch(customFields, customDrafts, savedCustomValues, t);
     if (!customResult.ok) {
       setError(customResult.error);
       setSavedNotice(null);
@@ -305,7 +309,7 @@ export function ItemDetailEditor({
     let estimateValue: number | null = item.estimateDays;
     if (!initialDetail.estimateRolledUp) {
       const el = formEl.elements.namedItem('estimateDays') as HTMLInputElement | null;
-      const res = parseEstimateDaysValue(String(form.get('estimateDays') ?? ''), el?.validity.badInput);
+      const res = parseEstimateDaysValue(String(form.get('estimateDays') ?? ''), el?.validity.badInput, t);
       if (!res.ok) {
         setError(res.error);
         setSavedNotice(null);
@@ -316,6 +320,7 @@ export function ItemDetailEditor({
     const startDate = String(form.get('startDate') ?? '') || null;
     const dueDate = String(form.get('dueDate') ?? '') || null;
     const missing = findMissingRequiredFieldLabels({
+      t,
       requiredBuiltinFields: project.requiredBuiltinFields,
       builtinValues: {
         assigneeId: selectedAssigneeId,
@@ -329,7 +334,7 @@ export function ItemDetailEditor({
         Object.hasOwn(customPatch, field.id) ? customPatch[field.id] : savedCustomValues[field.id],
     });
     if (missing.length > 0) {
-      setError(`请填写必填字段：${missing.join('、')}`);
+      setError(t('dtl.ed.missingRequired', { fields: missing.join(t('dtl.cf.listSeparator')) }));
       setSavedNotice(null);
       return false;
     }
@@ -375,12 +380,12 @@ export function ItemDetailEditor({
       }
       setOverrideItem(res.item);
       setError(null);
-      setSavedNotice(restore ? '已恢复工作项' : null);
-      if (restore) notifySuccess(`已恢复 ${project.code}-${res.item.number}`);
+      setSavedNotice(restore ? t('dtl.ed.restored') : null);
+      if (restore) notifySuccess(t('dtl.ed.restoredToast', { key: `${project.code}-${res.item.number}` }));
       onItemChange?.(res.item);
       startTransition(() => router.refresh());
     } catch {
-      setError(restore ? '恢复失败，请刷新后重试。' : '归档失败，请刷新后重试。');
+      setError(restore ? t('dtl.ed.restoreFailed') : t('dtl.ed.archiveFailed'));
       setSavedNotice(null);
     } finally {
       setArchiving(false);
@@ -398,7 +403,7 @@ export function ItemDetailEditor({
     const nextStatusId = String(form.get('statusId') ?? '').trim() || undefined;
     const needsRestoreStatus = !stage?.enabled || !stage.applicableTypes.includes(item.type);
     if (needsRestoreStatus && !nextStatusId) {
-      setError('请选择启用的状态。');
+      setError(t('dtl.ed.pickEnabledStatus'));
       setSavedNotice(null);
       return;
     }
@@ -408,7 +413,7 @@ export function ItemDetailEditor({
   const statusPill = stage ? (
     <span className="ws-status-pill" data-category={stage.category} data-status-color={statusColor}>
       <span className="ws-status-dot" data-status-color={statusColor} aria-hidden="true" />
-      {stage.name}
+      {statusLabel(stage.name, t)}
     </span>
   ) : null;
 
@@ -529,12 +534,12 @@ export function ItemDetailEditor({
           <>
             <div className="app-status-banner app-status-banner-warn item-archived-banner" role="status">
               <div className="item-archived-banner-text">
-                <strong>{projectArchived ? '项目已归档' : '工作项已归档'}</strong>
+                <strong>{projectArchived ? t('dtl.ed.projectArchivedBanner') : t('dtl.ed.itemArchivedBanner')}</strong>
                 <span>
-                  · {stage?.name ?? '未知状态'} · {assigneeLabel}
+                  · {stage ? statusLabel(stage.name, t) : t('dtl.ed.unknownStatus')} · {assigneeLabel}
                 </span>
               </div>
-              <span className="ws-badge ws-badge-archived">只读模式</span>
+              <span className="ws-badge ws-badge-archived">{t('dtl.ed.readOnly')}</span>
             </div>
 
             <div className={gridClass} data-readonly="true">
@@ -545,7 +550,7 @@ export function ItemDetailEditor({
                   </h1>
                   <div className="item-detail-badges">
                     {statusPill}
-                    {item.archivedAt && <span className="ws-badge ws-badge-archived">已归档</span>}
+                    {item.archivedAt && <span className="ws-badge ws-badge-archived">{t('dtl.archived')}</span>}
                   </div>
                 </div>
                 <ItemDetailTabBar activeTab={activeTab} onSelect={setActiveTab} counts={tabCounts} />
@@ -562,7 +567,7 @@ export function ItemDetailEditor({
                         onPreviewImage={setPreviewImage}
                       />
                     ) : (
-                      <p className="item-readonly-desc item-readonly-desc-empty">暂无详情描述</p>
+                      <p className="item-readonly-desc item-readonly-desc-empty">{t('dtl.desc.empty')}</p>
                     )}
                     {descriptionExtras}
                   </div>
@@ -573,43 +578,29 @@ export function ItemDetailEditor({
               <div className="item-detail-rail max-[900px]:contents">
                 <aside className="item-detail-props max-[900px]:-order-2">
                   <div className="grid grid-cols-2 gap-x-3 gap-y-4">
-                    {[
-                      ['状态', stage?.name ?? '未知状态'],
-                      ['优先级', priorityLabels[item.priority]],
-                      ['负责人', assigneeLabel],
-                      ['类型', typeLabels[item.type]],
-                      [columnLabels.startDate, item.startDate ?? '未设置'],
-                      [columnLabels.dueDate, item.dueDate ?? '未设置'],
-                      [
-                        `预估人天${initialDetail.estimateRolledUp ? '（由子任务汇总）' : ''}`,
-                        item.estimateDays !== null ? `${item.estimateDays} 天` : '未设置',
-                      ],
-                      [
-                        '所属范围',
-                        scopeLabel,
-                        currentIteration ? `${currentIteration.startsOn} ~ ${currentIteration.endsOn}` : undefined,
-                      ],
-                    ].map(([label, value, title]) => (
-                      <div key={label} className="app-field">
-                        <span className="item-rail-label">{label}</span>
-                        <div className="item-readonly-value" title={title}>
-                          {label === '所属范围' ? <span className="truncate">{value}</span> : value}
-                        </div>
-                      </div>
-                    ))}
+                    <ReadonlyRailFields
+                      item={item}
+                      stageName={stage ? statusLabel(stage.name, t) : undefined}
+                      assigneeLabel={assigneeLabel}
+                      estimateRolledUp={initialDetail.estimateRolledUp}
+                      scopeLabel={scopeLabel}
+                      scopeRange={
+                        currentIteration ? `${currentIteration.startsOn} ~ ${currentIteration.endsOn}` : undefined
+                      }
+                    />
                   </div>
                   {visibleCustomFields.length > 0 && (
                     <div className="item-cf-section">
-                      <h3 className="item-cf-heading">自定义字段</h3>
+                      <h3 className="item-cf-heading">{t('dtl.cf.heading')}</h3>
                       <div className="grid grid-cols-2 gap-x-3 gap-y-4">
                         {visibleCustomFields.map((field) => (
                           <div key={field.id} className="app-field">
                             <span className="item-rail-label">
                               {field.name}
-                              {field.enabled ? '' : '（已停用）'}
+                              {field.enabled ? '' : t('dtl.cf.disabledSuffix')}
                             </span>
                             <div className="item-readonly-value">
-                              {formatCustomFieldReadonly(field, savedCustomValues[field.id])}
+                              {formatCustomFieldReadonly(field, savedCustomValues[field.id], t)}
                             </div>
                           </div>
                         ))}
@@ -620,7 +611,7 @@ export function ItemDetailEditor({
 
                 {projectArchived ? (
                   <section className="item-detail-archive max-[900px]:-order-1">
-                    <p className="item-archive-note">所属项目已归档，当前仅支持只读查看。</p>
+                    <p className="item-archive-note">{t('dtl.ed.projectArchivedNote')}</p>
                   </section>
                 ) : (
                   <form
@@ -631,15 +622,15 @@ export function ItemDetailEditor({
                     {(!stage?.enabled || !stage.applicableTypes.includes(item.type)) && (
                       <div className="app-field mb-2">
                         <label className="item-rail-label" htmlFor={fieldId('restore-status')}>
-                          恢复后状态（原状态不可用）
+                          {t('dtl.ed.restoreStatusLabel')}
                         </label>
                         <StatusSelect
                           id={fieldId('restore-status')}
                           name="statusId"
                           statuses={allowedStatusOptions(statuses, undefined, item.type)}
                           value={selectedRestoreStatus}
-                          ariaLabel="恢复后状态"
-                          placeholder="请选择启用的状态"
+                          ariaLabel={t('dtl.ed.restoreStatusAria')}
+                          placeholder={t('dtl.ed.restoreStatusPlaceholder')}
                           required
                           disabled={pending}
                           onValueChange={(value) => setRestoreStatusDraft({ version: item.version, value })}
@@ -647,7 +638,7 @@ export function ItemDetailEditor({
                       </div>
                     )}
                     <button type="submit" className="ws-btn ws-btn-primary h-8 w-full text-[12px]" disabled={pending}>
-                      恢复工作项
+                      {t('dtl.ed.restore')}
                     </button>
                   </form>
                 )}
@@ -672,7 +663,7 @@ export function ItemDetailEditor({
               )}
               <div className="flex shrink-0 items-center gap-2 px-4 pt-3 pb-2">
                 <label className="sr-only" htmlFor={fieldId('title')}>
-                  标题
+                  {t('dtl.ed.titleLabel')}
                 </label>
                 <input
                   id={fieldId('title')}
@@ -721,7 +712,7 @@ export function ItemDetailEditor({
                     {savedNotice}
                   </span>
                 ) : (
-                  <span className="item-detail-hint">修改属性或描述后点击保存</span>
+                  <span className="item-detail-hint">{t('dtl.ed.saveHint')}</span>
                 )}
                 <button
                   type="submit"
@@ -729,7 +720,7 @@ export function ItemDetailEditor({
                   className="ws-btn ws-btn-primary h-8 px-3.5 text-[13px]"
                   disabled={pending}
                 >
-                  保存工作项
+                  {t('dtl.ed.save')}
                 </button>
               </div>
             </div>
@@ -739,13 +730,13 @@ export function ItemDetailEditor({
                 <div className="grid grid-cols-2 gap-x-3 gap-y-4">
                   <div className="app-field">
                     <label className="item-rail-label" htmlFor={fieldId('status')}>
-                      状态
+                      {t('dtl.ed.status')}
                     </label>
                     <StatusSelect
                       id={fieldId('status')}
                       statuses={statusOptions}
                       value={selected.statusId}
-                      ariaLabel="状态"
+                      ariaLabel={t('dtl.ed.status')}
                       disabled={pending}
                       onValueChange={(nextStatusId) =>
                         setSelection({ version: item.version, type: selected.type, statusId: nextStatusId })
@@ -754,19 +745,19 @@ export function ItemDetailEditor({
                   </div>
                   <div className="app-field">
                     <label className="item-rail-label" htmlFor={fieldId('priority')}>
-                      优先级
+                      {t('dtl.ed.priority')}
                     </label>
                     <PrioritySelect
                       id={fieldId('priority')}
                       value={selectedPriority}
-                      ariaLabel="优先级"
+                      ariaLabel={t('dtl.ed.priority')}
                       disabled={pending}
                       onValueChange={(value) => setPriorityDraft({ version: item.version, value })}
                     />
                   </div>
                   <div className="app-field">
                     <label className="item-rail-label" htmlFor={fieldId('assignee')}>
-                      负责人
+                      {t('dtl.ed.assignee')}
                       {isRequiredBuiltin('assignee') && <RequiredMark />}
                     </label>
                     <MemberCombobox
@@ -778,7 +769,7 @@ export function ItemDetailEditor({
                           ? { id: currentAssignee.id, displayName: currentAssignee.displayName }
                           : null
                       }
-                      ariaLabel="负责人"
+                      ariaLabel={t('dtl.ed.assignee')}
                       includeUnassigned={!isRequiredBuiltin('assignee')}
                       disabled={pending}
                       onValueChange={(value) => setAssigneeDraft({ version: item.version, value })}
@@ -786,12 +777,12 @@ export function ItemDetailEditor({
                   </div>
                   <div className="app-field">
                     <label className="item-rail-label" htmlFor={fieldId('type')}>
-                      类型
+                      {t('dtl.ed.type')}
                     </label>
                     <ItemTypeSelect
                       id={fieldId('type')}
                       value={selected.type}
-                      ariaLabel="类型"
+                      ariaLabel={t('dtl.ed.type')}
                       disabled={pending}
                       onValueChange={selectType}
                     />
@@ -808,7 +799,8 @@ export function ItemDetailEditor({
                   />
                   <div className="app-field">
                     <label className="item-rail-label" htmlFor={fieldId('estimate-days')}>
-                      预估人天{initialDetail.estimateRolledUp ? '（由子任务汇总）' : ''}
+                      {t('dtl.ed.estimate')}
+                      {initialDetail.estimateRolledUp ? t('dtl.ed.rolledUpSuffix') : ''}
                       {!initialDetail.estimateRolledUp && isRequiredBuiltin('estimateDays') && <RequiredMark />}
                     </label>
                     <input
@@ -821,7 +813,11 @@ export function ItemDetailEditor({
                       min="0"
                       max="999"
                       step="0.01"
-                      placeholder={initialDetail.estimateRolledUp ? '由子任务自动汇总' : '如 1.5'}
+                      placeholder={
+                        initialDetail.estimateRolledUp
+                          ? t('dtl.ed.estimateRolledPlaceholder')
+                          : t('dtl.ed.estimatePlaceholder')
+                      }
                       aria-required={
                         (!initialDetail.estimateRolledUp && isRequiredBuiltin('estimateDays')) || undefined
                       }
@@ -838,7 +834,7 @@ export function ItemDetailEditor({
                     />
                   </div>
                   <div className="app-field">
-                    <span className="item-rail-label">所属范围</span>
+                    <span className="item-rail-label">{t('dtl.ed.scope')}</span>
                     <div
                       className="item-readonly-value"
                       title={currentIteration ? `${currentIteration.startsOn} ~ ${currentIteration.endsOn}` : undefined}
@@ -864,17 +860,17 @@ export function ItemDetailEditor({
               >
                 {initialDetail.childProgress && initialDetail.childProgress.total > 0 && (
                   <p className="item-archive-warning mb-2" role="note">
-                    含 {initialDetail.childProgress.total} 个活跃子工作项，归档父项不会自动归档子项。
+                    {t('dtl.ed.archiveChildNote', { count: initialDetail.childProgress.total })}
                   </p>
                 )}
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-muted-foreground">移出默认列表，可随时恢复</span>
+                  <span className="text-[11px] text-muted-foreground">{t('dtl.ed.archiveHint')}</span>
                   <button
                     type="submit"
                     className="ws-btn app-btn-danger h-7 shrink-0 px-2.5 text-[12px]"
                     disabled={pending}
                   >
-                    归档工作项
+                    {t('dtl.ed.archive')}
                   </button>
                 </div>
               </form>

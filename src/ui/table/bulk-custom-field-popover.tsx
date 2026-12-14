@@ -6,7 +6,9 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { cn } from '@/lib/utils';
 import type { Id } from '@/shared/contracts';
 import type { BulkCustomFieldOperation } from '@/shared/custom-field-bulk';
+import { translate, type MessageKey } from '@/shared/i18n';
 import type { CustomFieldDef } from '@/shared/work-item-types';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { CustomFieldDot } from '../workspace/custom-field-tag';
 
 export type BulkCustomFieldMode = BulkCustomFieldOperation['mode'];
@@ -39,17 +41,20 @@ export function getDefaultBulkMode(field: Pick<CustomFieldDef, 'fieldType'> | un
 }
 
 /** Returns segmented mode choices for single_select/multi_select, disabling `清空` on required fields. */
-export function getBulkModeOptions(field: Pick<CustomFieldDef, 'fieldType' | 'required'>): BulkModeOption[] {
+export function getBulkModeOptions(
+  field: Pick<CustomFieldDef, 'fieldType' | 'required'>,
+  t: (key: MessageKey) => string = (key) => translate('zh-CN', key),
+): BulkModeOption[] {
   if (field.fieldType === 'single_select') {
     return [
-      { mode: 'set', label: '设为', disabled: false },
-      { mode: 'clear', label: '清空', disabled: field.required },
+      { mode: 'set', label: t('tbl.bulk.modeSet'), disabled: false },
+      { mode: 'clear', label: t('tbl.bulk.modeClear'), disabled: field.required },
     ];
   }
   return [
-    { mode: 'add', label: '追加标签', disabled: false },
-    { mode: 'set', label: '覆盖为', disabled: false },
-    { mode: 'clear', label: '清空', disabled: field.required },
+    { mode: 'add', label: t('tbl.bulk.modeAdd'), disabled: false },
+    { mode: 'set', label: t('tbl.bulk.modeOverwrite'), disabled: false },
+    { mode: 'clear', label: t('tbl.bulk.modeClear'), disabled: field.required },
   ];
 }
 
@@ -94,6 +99,7 @@ export function BulkCustomFieldPopover({
   onApply,
   triggerClassName = 'ws-btn ws-btn-sm',
 }: BulkCustomFieldPopoverProps) {
+  const { t } = useLocale();
   const selectableFields = getBulkSelectableCustomFields(customFields);
 
   const [open, setOpen] = useState(false);
@@ -107,7 +113,7 @@ export function BulkCustomFieldPopover({
   }
 
   const activeField = selectableFields.find((field) => field.id === selectedFieldId) ?? selectableFields[0];
-  const modeOptions = getBulkModeOptions(activeField);
+  const modeOptions = getBulkModeOptions(activeField, t);
   const enabledModeSet = new Set(modeOptions.filter((opt) => !opt.disabled).map((opt) => opt.mode));
   const effectiveMode = enabledModeSet.has(mode) ? mode : getDefaultBulkMode(activeField);
   const enabledOptions = activeField.options.filter((opt) => opt.enabled);
@@ -137,16 +143,18 @@ export function BulkCustomFieldPopover({
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger type="button" className={triggerClassName} disabled={disabled || selectedCount === 0}>
         <Tag size={13} strokeWidth={1.75} aria-hidden="true" />
-        <span>批量改标签</span>
+        <span>{t('tbl.bulk.tagTitle')}</span>
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        aria-label="批量改标签"
+        aria-label={t('tbl.bulk.tagTitle')}
         className="w-[min(21rem,calc(100vw-24px))] max-w-[calc(100vw-24px)] p-3"
       >
         <div className="flex flex-col gap-3">
           <fieldset className="m-0 flex flex-col gap-1 border-0 p-0">
-            <legend className="mb-1 text-xs font-semibold text-[var(--ws-text-secondary)]">1. 选择标签字段</legend>
+            <legend className="mb-1 text-xs font-semibold text-[var(--ws-text-secondary)]">
+              {t('tbl.bulk.step1')}
+            </legend>
             <div className="flex max-h-32 flex-col gap-1 overflow-y-auto pr-0.5">
               {selectableFields.map((field) => {
                 const selected = field.id === activeField.id;
@@ -173,8 +181,10 @@ export function BulkCustomFieldPopover({
                       <span className="min-w-0 truncate font-medium">{field.name}</span>
                     </span>
                     <span className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
-                      <span>{field.fieldType === 'single_select' ? '单选' : '多选'}</span>
-                      {field.required && <span className="font-medium text-destructive">* 必填</span>}
+                      <span>{field.fieldType === 'single_select' ? t('tbl.bulk.single') : t('tbl.bulk.multi')}</span>
+                      {field.required && (
+                        <span className="font-medium text-destructive">{t('tbl.bulk.requiredMark')}</span>
+                      )}
                     </span>
                   </label>
                 );
@@ -183,10 +193,10 @@ export function BulkCustomFieldPopover({
           </fieldset>
 
           <div className="flex flex-col gap-1">
-            <span className="text-xs font-semibold text-[var(--ws-text-secondary)]">2. 选择操作模式</span>
+            <span className="text-xs font-semibold text-[var(--ws-text-secondary)]">{t('tbl.bulk.step2')}</span>
             <div
               role="group"
-              aria-label="操作模式"
+              aria-label={t('tbl.bulk.modeGroup')}
               className="grid auto-cols-fr grid-flow-col gap-1 rounded-sm bg-secondary p-0.5"
             >
               {modeOptions.map((opt) => {
@@ -197,7 +207,7 @@ export function BulkCustomFieldPopover({
                     type="button"
                     aria-pressed={active}
                     disabled={disabled || opt.disabled}
-                    title={opt.disabled ? '必填字段不可清空' : undefined}
+                    title={opt.disabled ? t('tbl.bulk.requiredNoClear') : undefined}
                     onClick={() => {
                       if (opt.disabled) return;
                       setMode(opt.mode);
@@ -218,9 +228,11 @@ export function BulkCustomFieldPopover({
 
           {effectiveMode !== 'clear' ? (
             <fieldset className="m-0 flex flex-col gap-1 border-0 p-0">
-              <legend className="mb-1 text-xs font-semibold text-[var(--ws-text-secondary)]">3. 选择选项</legend>
+              <legend className="mb-1 text-xs font-semibold text-[var(--ws-text-secondary)]">
+                {t('tbl.bulk.step3')}
+              </legend>
               {enabledOptions.length === 0 ? (
-                <p className="m-0 py-2 text-center text-xs text-muted-foreground">暂无可用选项</p>
+                <p className="m-0 py-2 text-center text-xs text-muted-foreground">{t('tbl.bulk.noOptions')}</p>
               ) : (
                 <div className="flex max-h-40 flex-col gap-1 overflow-y-auto pr-0.5" tabIndex={0}>
                   {enabledOptions.map((opt) => {
@@ -263,13 +275,13 @@ export function BulkCustomFieldPopover({
             </fieldset>
           ) : (
             <p className="m-0 rounded-sm border border-[var(--ws-warn-border)] bg-[var(--ws-warn-bg)] px-2 py-1.5 text-xs text-[var(--ws-warn-fg)]">
-              将清空所选 {selectedCount} 项的「{activeField.name}」字段值。
+              {t('tbl.bulk.clearWarn', { n: selectedCount, name: activeField.name })}
             </p>
           )}
 
           <div className="flex items-center justify-end gap-1.5 border-t border-border pt-2">
             <button type="button" className="ws-btn h-[26px] px-2 text-xs" onClick={() => setOpen(false)}>
-              取消
+              {t('tbl.bulk.cancel')}
             </button>
             <button
               type="button"
@@ -281,7 +293,7 @@ export function BulkCustomFieldPopover({
                 setOpen(false);
               }}
             >
-              应用到已选 {selectedCount} 项
+              {t('tbl.bulk.applySelected', { n: selectedCount })}
             </button>
           </div>
         </div>

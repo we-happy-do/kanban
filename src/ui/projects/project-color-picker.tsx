@@ -1,7 +1,8 @@
 'use client';
 
 import type { ProjectColor } from '@/shared/contracts';
-import { statusColorOptions } from '@/ui/workspace/status-colors';
+import { useLocale } from '@/ui/i18n/locale-context';
+import { statusColorLabelKeys, statusColorOptions } from '@/ui/workspace/status-colors';
 
 const projectColorBgClasses: Record<ProjectColor, string> = {
   slate: 'bg-[var(--ws-slate-dot)]',
@@ -25,11 +26,13 @@ export type ProjectColorPickerProps = {
   label?: string;
 };
 
-export function ProjectColorPicker({ value, onChange, disabled = false, label = '主题色' }: ProjectColorPickerProps) {
+export function ProjectColorPicker({ value, onChange, disabled = false, label }: ProjectColorPickerProps) {
+  const { t } = useLocale();
+  const groupLabel = label ?? t('shl.pj.themeColor');
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="app-label">{label}</span>
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={label}>
+      <span className="app-label">{groupLabel}</span>
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={groupLabel}>
         <button
           type="button"
           disabled={disabled}
@@ -42,7 +45,7 @@ export function ProjectColorPicker({ value, onChange, disabled = false, label = 
           } disabled:cursor-not-allowed disabled:opacity-50`}
         >
           <span className="h-2.5 w-2.5 rounded-full bg-[var(--ws-primary)]" aria-hidden="true" />
-          默认蓝
+          {t('shl.pj.defaultBlue')}
         </button>
         {statusColorOptions.map((option) => {
           const selected = value === option.value;
@@ -60,7 +63,7 @@ export function ProjectColorPicker({ value, onChange, disabled = false, label = 
               } disabled:cursor-not-allowed disabled:opacity-50`}
             >
               <span className={`h-2.5 w-2.5 rounded-full ${projectColorBgClasses[option.value]}`} aria-hidden="true" />
-              {option.label}
+              {t(statusColorLabelKeys[option.value])}
             </button>
           );
         })}

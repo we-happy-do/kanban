@@ -1,12 +1,15 @@
 'use client';
 
+import { statusLabel } from '@/shared/i18n/status';
 import { useEffect, useId, useState, useTransition } from 'react';
 import type { WorkItemAttachment } from '@/shared/attachments';
 import type { Id, Page } from '@/shared/contracts';
 import type { ProjectMember } from '@/server/projects/access';
 import type { RichItemEvent, WorkItemComment } from '@/server/work-items/comments';
 import { LocalTime } from '@/ui/reporting/local-time';
-import { typeLabels } from '@/ui/table/config';
+import { useLocale } from '@/ui/i18n/locale-context';
+import { getTypeLabelsT } from '@/ui/table/config';
+import type { DetailT } from './detail-i18n';
 import {
   createCommentAction,
   deleteCommentAction,
@@ -18,25 +21,38 @@ import type { LightboxImage } from './attachment-lightbox';
 import { CommentBody } from './comment-body';
 import { CommentForm } from './comment-form';
 
-function describeEvent(event: RichItemEvent) {
-  const assignee = '未分配';
+function describeEvent(event: RichItemEvent, t: DetailT) {
+  const typeLabels = getTypeLabelsT(t);
+  const assignee = t('dtl.act.unassigned');
   const scopeName = (kind: 'backlog' | 'iteration' | undefined, name: string | null) =>
-    kind === 'backlog' ? '待办池' : (name ?? '未知迭代');
+    kind === 'backlog' ? t('dtl.scope.backlog') : (name ?? t('dtl.act.unknownIteration'));
   switch (event.kind) {
     case 'created':
-      return '创建了工作项';
+      return t('dtl.act.created');
     case 'status':
-      return `将状态从「${event.beforeStatusName ?? '未知状态'}」改为「${event.afterStatusName}」`;
+      return t('dtl.act.status', {
+        from: event.beforeStatusName ? statusLabel(event.beforeStatusName, t) : t('dtl.act.unknownStatus'),
+        to: statusLabel(event.afterStatusName, t),
+      });
     case 'assignee':
-      return `将负责人从「${event.beforeAssigneeName ?? assignee}」改为「${event.afterAssigneeName ?? assignee}」`;
+      return t('dtl.act.assignee', {
+        from: event.beforeAssigneeName ?? assignee,
+        to: event.afterAssigneeName ?? assignee,
+      });
     case 'type':
-      return `将类型从「${event.before ? typeLabels[event.before.type] : '未知类型'}」改为「${typeLabels[event.after.type]}」`;
+      return t('dtl.act.type', {
+        from: event.before ? typeLabels[event.before.type] : t('dtl.act.unknownType'),
+        to: typeLabels[event.after.type],
+      });
     case 'moved':
-      return `将工作项从「${scopeName(event.before?.scope.kind, event.beforeIterationName)}」移到「${scopeName(event.after.scope.kind, event.afterIterationName)}」`;
+      return t('dtl.act.moved', {
+        from: scopeName(event.before?.scope.kind, event.beforeIterationName),
+        to: scopeName(event.after.scope.kind, event.afterIterationName),
+      });
     case 'archived':
-      return '归档了工作项';
+      return t('dtl.act.archived');
     case 'restored':
-      return `恢复了工作项，当前状态为「${event.afterStatusName}」`;
+      return t('dtl.act.restored', { status: statusLabel(event.afterStatusName, t) });
   }
 }
 
@@ -82,6 +98,7 @@ export function ActivitySection({
   onPreviewImage,
   onCommentCountDelta,
 }: Props) {
+  const { t } = useLocale();
   const headingId = useId();
   const [filter, setFilter] = useState<Filter>('all');
   const [more, setMore] = useState<LoadedCommentPages>();
@@ -126,7 +143,7 @@ export function ActivitySection({
       } catch {
         if (cancelled) return;
         setMore({ ...previous, firstPage: comments });
-        setError('未能刷新已加载评论，请刷新页面后重试。');
+        setError(t('dtl.act.refreshFailed'));
       }
     }
 
@@ -134,7 +151,7 @@ export function ActivitySection({
     return () => {
       cancelled = true;
     };
-  }, [comments, commentsNextCursor, itemId, more, projectId]);
+  }, [comments, commentsNextCursor, itemId, more, projectId, t]);
 
   let removedIds = firstPage.removedIds;
   if (firstPage.comments !== comments) {
@@ -187,26 +204,26 @@ export function ActivitySection({
         }
         onSuccess(result.data);
       } catch {
-        setError('操作失败，请重试。');
+        setError(t('dtl.act.actionFailed'));
       }
     });
   }
 
   const filters: [Filter, string][] = [
-    ['all', '全部'],
-    ['comments', `评论 (${byId.size}${nextCursor ? '+' : ''})`],
-    ['events', `操作记录 (${activities.length})`],
+    ['all', t('dtl.act.filterAll')],
+    ['comments', t('dtl.act.filterComments', { count: byId.size, more: nextCursor ? '+' : '' })],
+    ['events', t('dtl.act.filterEvents', { count: activities.length })],
   ];
 
   return (
     <section className="app-card item-collaboration-card" aria-labelledby={headingId}>
       <div className="app-card-header">
         <h2 id={headingId} className="app-card-title">
-          工作项动态
+          {t('dtl.act.heading')}
         </h2>
       </div>
       <div className="app-card-body item-collaboration-body">
-        <div role="group" aria-label="动态筛选" className="item-activity-tabs">
+        <div role="group" aria-label={t('dtl.act.filterAria')} className="item-activity-tabs">
           {filters.map(([value, label]) => (
             <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>
               {label}
@@ -227,7 +244,7 @@ export function ActivitySection({
                 return (
                   <li key={`event-${event.id}`} className="item-timeline-event">
                     <p>
-                      <strong>{event.actorName}</strong> {describeEvent(event)}
+                      <strong>{event.actorName}</strong> {describeEvent(event, t)}
                     </p>
                     <LocalTime value={event.occurredAt} mode="relative" />
                   </li>
@@ -274,10 +291,10 @@ export function ActivitySection({
                             type="button"
                             className="ws-btn"
                             disabled={pending || activeEdit !== null}
-                            title={activeEdit ? '请先保存或取消正在编辑的评论' : undefined}
+                            title={activeEdit ? t('dtl.act.editBlocked') : undefined}
                             onClick={() => setEditing(comment.id)}
                           >
-                            编辑
+                            {t('dtl.edit')}
                           </button>
                           <button
                             type="button"
@@ -293,7 +310,7 @@ export function ActivitySection({
                               )
                             }
                           >
-                            删除
+                            {t('dtl.delete')}
                           </button>
                         </div>
                       )}
@@ -305,7 +322,9 @@ export function ActivitySection({
           </ol>
         ) : null}
         {!hasVisibleEntries && (
-          <p className="item-collaboration-empty">{filter === 'comments' ? '暂无评论' : '暂无操作记录'}</p>
+          <p className="item-collaboration-empty">
+            {filter === 'comments' ? t('dtl.act.noComments') : t('dtl.act.noEvents')}
+          </p>
         )}
         {nextCursor && filter !== 'events' && (
           <button
@@ -325,7 +344,7 @@ export function ActivitySection({
               )
             }
           >
-            加载更多评论
+            {t('dtl.act.loadMore')}
           </button>
         )}
         {!readOnly && (

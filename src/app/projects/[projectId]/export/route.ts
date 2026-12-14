@@ -1,3 +1,4 @@
+import { getRequestLocale } from '@/app/locale';
 import { requireBusinessActor } from '@/server/accounts/auth';
 import { DomainError } from '@/shared/contracts';
 import { exportTableCsv } from '@/server/views/csv';
@@ -22,6 +23,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ proj
     if (override && !custom) throw new DomainError('invalid');
     const quickFilters = parseQuickFilters(q.get('qf') ?? undefined);
     return await exportTableCsv(actor, projectId, scope, {
+      locale: await getRequestLocale(),
       config,
       search: q.get('q') ?? undefined,
       archived: q.get('archived') === '1',

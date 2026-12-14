@@ -6,6 +6,7 @@ import { useState, useTransition } from 'react';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/project';
 import { cn } from '@/lib/utils';
 import type { ProjectMember, ProjectRef } from '@/server/projects/access';
+import type { MessageKey } from '@/shared/i18n';
 import type { ProjectItemTemplatesMap } from '@/shared/item-templates';
 import type { QuickFilterKey } from '@/shared/quick-filters';
 import type { TimelineGroupBy, TimelineScale } from '@/shared/timeline-model';
@@ -13,7 +14,9 @@ import { serializeFiltersKey, type Filters, type ViewConfig } from '@/shared/vie
 import type { CustomFieldDef, Status } from '@/shared/work-item-types';
 import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 import { countActiveFilters } from '@/shared/workspace-model';
-import { priorityLabels, typeLabels } from '@/ui/table/config';
+import { statusLabel } from '@/shared/i18n/status';
+import { useLocale } from '@/ui/i18n/locale-context';
+import { getPriorityLabelsT, getTypeLabelsT } from '@/ui/table/config';
 import { cloneFilters, packFilters, toggleValue, withQueryParams, type FilterDraft } from '@/ui/table/toolbar-filters';
 import { ActiveFilterBar } from '@/ui/workspace/active-filter-bar';
 import { CreateItemDialog } from '@/ui/workspace/create-item-dialog';
@@ -43,14 +46,14 @@ type Props = {
   onToggleConnectors: (next: boolean) => void;
 };
 
-const scaleOptions: readonly { value: TimelineScale; label: string }[] = [
-  { value: 'day', label: '日' },
-  { value: 'week', label: '周' },
+const scaleOptions: readonly { value: TimelineScale; labelKey: MessageKey }[] = [
+  { value: 'day', labelKey: 'ins.tl.scaleDay' },
+  { value: 'week', labelKey: 'ins.tl.scaleWeek' },
 ];
 
-const groupOptions: readonly { value: TimelineGroupBy; label: string }[] = [
-  { value: 'hierarchy', label: '层级树' },
-  { value: 'assignee', label: '按负责人' },
+const groupOptions: readonly { value: TimelineGroupBy; labelKey: MessageKey }[] = [
+  { value: 'hierarchy', labelKey: 'ins.tl.groupHierarchy' },
+  { value: 'assignee', labelKey: 'ins.tl.groupAssignee' },
 ];
 
 const smallBtnClass = 'ws-btn h-6.5 px-2 text-xs';
@@ -82,6 +85,7 @@ export function TimelineToolbar({
   onScrollToday,
   onToggleConnectors,
 }: Props) {
+  const { t } = useLocale();
   const [, startTransition] = useTransition();
   const [workspaceQuery, setWorkspaceQuery] = useQueryStates(workspaceQueryParsers, {
     ...SERVER_QUERY_OPTIONS,
@@ -117,10 +121,10 @@ export function TimelineToolbar({
     (field) => field.enabled && (field.fieldType === 'single_select' || field.fieldType === 'multi_select'),
   );
   const assigneeOptions: [string, string][] = [
-    ['unassigned', '未分配'],
+    ['unassigned', t('ins.tl.unassigned')],
     ...members
       .filter((m) => m.assignable)
-      .map((m): [string, string] => [m.id, m.displayName + (m.active ? '' : '（已退出）')]),
+      .map((m): [string, string] => [m.id, m.displayName + (m.active ? '' : t('ins.tl.inactiveSuffix'))]),
   ];
 
   function applyFilters(nextFilters: Filters) {
@@ -129,7 +133,11 @@ export function TimelineToolbar({
 
   return (
     <>
-      <div role="toolbar" aria-label="时间线工具栏" className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div
+        role="toolbar"
+        aria-label={t('ins.tl.toolbarAria')}
+        className="mb-3 flex flex-wrap items-center justify-between gap-2"
+      >
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <form role="search" onSubmit={submitSearch} className="inline-flex max-w-full items-center gap-1">
             <span className="relative inline-flex max-w-full items-center">
@@ -140,10 +148,10 @@ export function TimelineToolbar({
                 className="pointer-events-none absolute left-2.5 text-muted-foreground"
               />
               <input
-                aria-label="搜索标题或编号"
+                aria-label={t('ins.tl.searchPlaceholder')}
                 name="q"
                 type="search"
-                placeholder="搜索标题或编号"
+                placeholder={t('workspace.searchPlaceholder')}
                 value={searchInput}
                 maxLength={240}
                 onChange={handleSearchChange}
@@ -154,7 +162,7 @@ export function TimelineToolbar({
               {searchInput.length > 0 && (
                 <button
                   type="button"
-                  aria-label="清空搜索"
+                  aria-label={t('ins.tl.clearSearch')}
                   onClick={clearSearch}
                   className="absolute right-1.5 inline-flex h-5 w-5 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 >
@@ -163,14 +171,14 @@ export function TimelineToolbar({
               )}
             </span>
             <button type="submit" className="ws-btn">
-              搜索
+              {t('ins.tl.search')}
             </button>
           </form>
 
           <QuickFilterBar active={quickFilters} href={effectiveHref} includeOpen />
 
           <WorkspacePopover
-            label="筛选"
+            label={t('ins.tl.filter')}
             icon={<SlidersHorizontal size={14} strokeWidth={1.75} aria-hidden="true" />}
             badge={activeFilterCount}
             onDismiss={() => setFilterDraft(cloneFilters(config.filters))}
@@ -182,7 +190,7 @@ export function TimelineToolbar({
                   tabIndex={0}
                 >
                   <fieldset className={fieldsetClass}>
-                    <legend className={legendClass}>状态</legend>
+                    <legend className={legendClass}>{t('ins.tl.fStatus')}</legend>
                     <div className="mt-1 flex flex-col gap-1">
                       {statuses.map((status) => (
                         <label key={status.id} className={checkLabelClass}>
@@ -196,14 +204,14 @@ export function TimelineToolbar({
                               }))
                             }
                           />
-                          {status.name}
+                          {statusLabel(status.name, t)}
                         </label>
                       ))}
                     </div>
                   </fieldset>
 
                   <fieldset className={fieldsetClass}>
-                    <legend className={legendClass}>负责人</legend>
+                    <legend className={legendClass}>{t('ins.tl.fAssignee')}</legend>
                     <div className="mt-1 flex flex-col gap-1">
                       {assigneeOptions.map(([value, label]) => (
                         <label key={value} className={checkLabelClass}>
@@ -224,9 +232,9 @@ export function TimelineToolbar({
                   </fieldset>
 
                   <fieldset className={fieldsetClass}>
-                    <legend className={legendClass}>类型</legend>
+                    <legend className={legendClass}>{t('ins.tl.fType')}</legend>
                     <div className="mt-1 flex flex-col gap-1">
-                      {(Object.entries(typeLabels) as [NonNullable<Filters['types']>[number], string][]).map(
+                      {(Object.entries(getTypeLabelsT(t)) as [NonNullable<Filters['types']>[number], string][]).map(
                         ([value, label]) => (
                           <label key={value} className={checkLabelClass}>
                             <input
@@ -247,25 +255,25 @@ export function TimelineToolbar({
                   </fieldset>
 
                   <fieldset className={fieldsetClass}>
-                    <legend className={legendClass}>优先级</legend>
+                    <legend className={legendClass}>{t('ins.tl.fPriority')}</legend>
                     <div className="mt-1 flex flex-col gap-1">
-                      {(Object.entries(priorityLabels) as [NonNullable<Filters['priorities']>[number], string][]).map(
-                        ([value, label]) => (
-                          <label key={value} className={checkLabelClass}>
-                            <input
-                              type="checkbox"
-                              checked={filterDraft.priorities.includes(value)}
-                              onChange={(event) =>
-                                setFilterDraft((draft) => ({
-                                  ...draft,
-                                  priorities: toggleValue(draft.priorities, value, event.target.checked),
-                                }))
-                              }
-                            />
-                            {label}
-                          </label>
-                        ),
-                      )}
+                      {(
+                        Object.entries(getPriorityLabelsT(t)) as [NonNullable<Filters['priorities']>[number], string][]
+                      ).map(([value, label]) => (
+                        <label key={value} className={checkLabelClass}>
+                          <input
+                            type="checkbox"
+                            checked={filterDraft.priorities.includes(value)}
+                            onChange={(event) =>
+                              setFilterDraft((draft) => ({
+                                ...draft,
+                                priorities: toggleValue(draft.priorities, value, event.target.checked),
+                              }))
+                            }
+                          />
+                          {label}
+                        </label>
+                      ))}
                     </div>
                   </fieldset>
 
@@ -294,7 +302,7 @@ export function TimelineToolbar({
                                 }
                               />
                               {opt.label}
-                              {!opt.enabled ? '（已停用）' : ''}
+                              {!opt.enabled ? t('ins.tl.disabledSuffix') : ''}
                             </label>
                           ))}
                         </div>
@@ -311,7 +319,7 @@ export function TimelineToolbar({
                       setFilterDraft({ statusIds: [], assignees: [], types: [], priorities: [], customFields: {} })
                     }
                   >
-                    清空
+                    {t('ins.tl.clear')}
                   </button>
                   <button
                     type="button"
@@ -321,7 +329,7 @@ export function TimelineToolbar({
                       close();
                     }}
                   >
-                    取消
+                    {t('ins.tl.cancel')}
                   </button>
                   <button
                     type="button"
@@ -331,16 +339,17 @@ export function TimelineToolbar({
                       close();
                     }}
                   >
-                    应用
+                    {t('ins.tl.apply')}
                   </button>
                 </div>
               </div>
             )}
           </WorkspacePopover>
-
+        </div>
+        <div className="flex min-w-0 flex-auto flex-wrap items-center gap-1.5">
           <div
             role="group"
-            aria-label="分组方式"
+            aria-label={t('ins.tl.groupAria')}
             className="inline-flex h-8 items-center rounded-md border border-border bg-secondary p-0.5"
           >
             {groupOptions.map((option) => {
@@ -363,7 +372,7 @@ export function TimelineToolbar({
                   ) : (
                     <Users size={13} strokeWidth={1.75} aria-hidden="true" />
                   )}
-                  <span>{option.label}</span>
+                  <span>{t(option.labelKey)}</span>
                 </button>
               );
             })}
@@ -371,7 +380,7 @@ export function TimelineToolbar({
 
           <div
             role="group"
-            aria-label="时间刻度"
+            aria-label={t('ins.tl.scaleAria')}
             className="inline-flex h-8 items-center rounded-md border border-border bg-secondary p-0.5"
           >
             {scaleOptions.map((option) => {
@@ -389,7 +398,7 @@ export function TimelineToolbar({
                       : 'font-medium text-[var(--ws-text-secondary)] hover:text-foreground',
                   )}
                 >
-                  {option.label}
+                  {t(option.labelKey)}
                 </button>
               );
             })}
@@ -399,11 +408,11 @@ export function TimelineToolbar({
             type="button"
             className="ws-btn"
             disabled={!hasTodayInViewport}
-            title={hasTodayInViewport ? '定位到今日线' : '当前时间轴范围不包含今天'}
+            title={hasTodayInViewport ? t('ins.tl.scrollToday') : t('ins.tl.noTodayInRange')}
             onClick={onScrollToday}
           >
             <Crosshair size={14} strokeWidth={1.75} aria-hidden="true" />
-            <span>今天</span>
+            <span>{t('ins.tl.today')}</span>
           </button>
 
           <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-sm border border-transparent px-2.5 text-[13px] font-medium whitespace-nowrap text-foreground hover:border-[var(--ws-border-strong)] hover:bg-[var(--ws-surface-subtle)]">
@@ -413,25 +422,25 @@ export function TimelineToolbar({
               onChange={(event) => onToggleConnectors(event.target.checked)}
               className="size-3.5 accent-[var(--ws-primary)]"
             />
-            <span>依赖连线</span>
+            <span>{t('ins.tl.connectors')}</span>
           </label>
+          {canCreate && createItem && (
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              <CreateItemDialog
+                project={project}
+                statuses={statuses}
+                workflow={workflow}
+                members={members}
+                customFields={customFields}
+                itemTemplates={itemTemplates}
+                createAction={createItem}
+              />
+            </div>
+          )}
         </div>
-
-        {canCreate && createItem && (
-          <div className="flex shrink-0 items-center gap-2">
-            <CreateItemDialog
-              project={project}
-              statuses={statuses}
-              workflow={workflow}
-              members={members}
-              customFields={customFields}
-              itemTemplates={itemTemplates}
-              createAction={createItem}
-            />
-          </div>
-        )}
       </div>
       <ActiveFilterBar
+        t={t}
         filters={config.filters}
         statuses={statuses}
         members={members}

@@ -4,6 +4,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/u
 import type { ProjectMember } from '@/server/projects/access';
 import type { BulkUpdateOperation } from '@/server/work-items/commands';
 import type { CustomFieldDef, Status } from '@/shared/work-item-types';
+import { useLocale } from '@/ui/i18n/locale-context';
 import { MemberCombobox } from '@/ui/workspace/member-combobox';
 import { PrioritySelect } from '@/ui/workspace/priority-select';
 import { StatusSelect } from '@/ui/workspace/status-select';
@@ -39,15 +40,16 @@ export function TableBulkBar({
   onMove,
   onClearSelection,
 }: Props) {
+  const { t } = useLocale();
   return (
-    <div role="region" aria-label="批量操作" className="ws-bulk-bar">
-      <span className="ws-bulk-count">已选 {pickedCount} 项</span>
+    <div role="region" aria-label={t('tbl.bulk.region')} className="ws-bulk-bar">
+      <span className="ws-bulk-count">{t('tbl.bulk.selected', { n: pickedCount })}</span>
       <StatusSelect
         compact
         statuses={statuses.filter((s) => s.enabled)}
         value=""
-        ariaLabel="批量改状态"
-        placeholder="批量改状态"
+        ariaLabel={t('tbl.bulk.quickStatus')}
+        placeholder={t('tbl.bulk.quickStatus')}
         disabled={pending}
         className="w-auto min-w-[7.5rem]"
         onValueChange={(statusId) => {
@@ -59,8 +61,8 @@ export function TableBulkBar({
         compact
         members={activeMembers}
         value={null}
-        ariaLabel="批量改负责人"
-        placeholder="批量改负责人"
+        ariaLabel={t('tbl.bulk.quickAssignee')}
+        placeholder={t('tbl.bulk.quickAssignee')}
         includeUnassigned={includeUnassigned}
         disabled={pending}
         className="w-auto min-w-[8rem]"
@@ -69,8 +71,8 @@ export function TableBulkBar({
       <PrioritySelect
         compact
         value=""
-        ariaLabel="批量改优先级"
-        placeholder="批量改优先级"
+        ariaLabel={t('tbl.bulk.quickPriority')}
+        placeholder={t('tbl.bulk.quickPriority')}
         disabled={pending}
         className="w-auto min-w-[7.5rem]"
         onValueChange={(priority) => onBulkUpdate({ kind: 'priority', priority })}
@@ -84,7 +86,7 @@ export function TableBulkBar({
       {scopeOptions.length > 0 && (
         <span className="ws-bulk-move">
           <span className="ws-bulk-target">
-            <span>迁移到</span>
+            <span>{t('tbl.bulk.moveTo')}</span>
             <Select
               value={target || null}
               disabled={pending}
@@ -93,8 +95,10 @@ export function TableBulkBar({
                 onTargetChange(next);
               }}
             >
-              <SelectTrigger aria-label="迁移到" className="h-7 w-auto min-w-[7.5rem] px-2 text-xs">
-                {target ? (scopeOptions.find((i) => i.id === target)?.name ?? '选择范围') : '选择范围'}
+              <SelectTrigger aria-label={t('tbl.bulk.moveTo')} className="h-7 w-auto min-w-[7.5rem] px-2 text-xs">
+                {target
+                  ? (scopeOptions.find((i) => i.id === target)?.name ?? t('tbl.bulk.pickScope'))
+                  : t('tbl.bulk.pickScope')}
               </SelectTrigger>
               <SelectContent>
                 {scopeOptions.map((i) => (
@@ -111,7 +115,7 @@ export function TableBulkBar({
             disabled={pending || !target || pickedCount === 0}
             onClick={onMove}
           >
-            迁移选中项
+            {t('tbl.bulk.moveSelected')}
           </button>
         </span>
       )}
@@ -121,10 +125,10 @@ export function TableBulkBar({
         disabled={pending || pickedCount === 0}
         onClick={() => onBulkUpdate({ kind: 'archive' })}
       >
-        批量归档
+        {t('tbl.bulk.archive')}
       </button>
       <button type="button" className="ws-btn ws-btn-sm ws-bulk-clear" disabled={pending} onClick={onClearSelection}>
-        取消选择
+        {t('tbl.bulk.clearSelection')}
       </button>
     </div>
   );
