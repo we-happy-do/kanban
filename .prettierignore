@@ -24,3 +24,7 @@
 /db/migrations/
 
 /.sc/
+
+# 本地私有文件目录（除占位说明外全部忽略）
+/private/*
+!/private/README.md
