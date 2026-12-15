@@ -40,9 +40,13 @@ export function BulkActionBar({
 }: Props) {
   const { t } = useLocale();
   if (pickedCount <= 0) return null;
-  // Inline (toolbar) variant matches the 36px toolbar controls; floating variant stays compact.
-  const control = slot ? 'h-9 px-2.5 text-[13px]' : undefined;
-  const button = slot ? 'ws-btn h-9 px-2.5' : 'ws-btn ws-btn-sm';
+  // Inline (toolbar) variant matches 36px controls on wide toolbars and stays 32px when wrapped so row height never exceeds the regular toolbar.
+  const control = slot
+    ? 'h-8 px-2 text-xs @min-[1000px]:h-9 @min-[1000px]:px-2.5 @min-[1000px]:text-[13px]'
+    : undefined;
+  const button = slot
+    ? 'ws-btn h-8 px-2 text-xs @min-[1000px]:h-9 @min-[1000px]:px-2.5 @min-[1000px]:text-[13px]'
+    : 'ws-btn ws-btn-sm';
 
   const bar = (
     <div
@@ -51,7 +55,7 @@ export function BulkActionBar({
       className={cn(
         'flex min-w-0 max-w-full items-center',
         slot
-          ? 'w-full flex-wrap justify-between gap-2 @min-[1000px]:flex-nowrap'
+          ? 'w-full flex-wrap justify-between gap-1.5 @min-[1000px]:flex-nowrap @min-[1000px]:gap-2'
           : 'fixed bottom-5 left-1/2 z-40 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap gap-2 rounded-[var(--ws-radius-md)] border border-[var(--ws-status-started-border)] bg-card px-3 py-2 shadow-md',
       )}
     >

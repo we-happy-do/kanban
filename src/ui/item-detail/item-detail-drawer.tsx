@@ -4,7 +4,7 @@ import { ExternalLink } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQueryStates } from 'nuqs';
-import { startTransition, useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { startTransition, useCallback, useEffect, useId, useRef, useState, type MouseEvent } from 'react';
 import type { ItemDetailDynamicPayload, ItemDetailSharedContext } from '@/actions/item-detail';
 import type { ItemDetailPayload } from '@/actions/project';
 import type { ErrorCode, Id } from '@/shared/contracts';
@@ -29,10 +29,13 @@ import {
 import { ItemDetailEditor, type ArchiveItemAction, type SaveItemAction } from './item-detail-editor';
 import {
   collectNeighborIds,
+  DetailPanelErrorBody,
+  DetailPanelLoadingBody,
   DetailPanelSurface,
   INLINE_PANEL_SELECTOR,
   OVERLAY_ESCAPE_SELECTOR,
   queryDetailTrigger,
+  resolveDrawerErrorMessage,
   restoreInlineFocus,
   type ItemDetailPlacement,
 } from './item-detail-panel-surface';
@@ -249,7 +252,7 @@ export function ItemDetailDrawer({
 
   return (
     <ItemDetailDrawerPanel
-      key={`${activeProjectId}:${urlItemId}`}
+      key={activeProjectId}
       projectId={activeProjectId}
       itemId={urlItemId}
       initialItemId={effectiveInitialItemId}
@@ -278,12 +281,6 @@ type PanelProps = Omit<Props, 'projectId'> & {
   onClose: () => void;
 };
 
-function resolveDrawerErrorMessage(code?: ErrorCode): MessageKey {
-  if (code === 'not_found') return 'dtl.drawer.notFound';
-  if (code === 'forbidden') return 'dtl.drawer.forbidden';
-  return 'dtl.drawer.loadFailed';
-}
-
 function ItemDetailDrawerPanel({
   projectId,
   itemId,
@@ -302,8 +299,11 @@ function ItemDetailDrawerPanel({
   const typeLabels = getTypeLabelsT(t);
   const headingId = useId();
   const refreshSeqRef = useRef(0);
+  const activeItemIdRef = useRef(itemId);
   const isMountedRef = useRef(true);
   const [retrySeq, setRetrySeq] = useState(0);
+  const [editorSession, setEditorSession] = useState(0);
+  const [prevItemId, setPrevItemId] = useState(itemId);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -311,6 +311,11 @@ function ItemDetailDrawerPanel({
       isMountedRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    activeItemIdRef.current = itemId;
+    refreshSeqRef.current += 1;
+  }, [itemId]);
   const [fetched, setFetched] = useState<{
     itemId: Id;
     detail: ItemDetailPayload | null;
@@ -320,17 +325,31 @@ function ItemDetailDrawerPanel({
     const cached = getCachedItemDetail(projectId, itemId);
     return cached ? { itemId, detail: cached, error: null } : null;
   });
+  const [lastDetail, setLastDetail] = useState<ItemDetailPayload | null>(null);
   const [headerOverride, setHeaderOverride] = useState<WorkItem | null>(null);
 
+  if (prevItemId !== itemId) {
+    setPrevItemId(itemId);
+    setEditorSession((n) => n + 1);
+    setRetrySeq(0);
+    setHeaderOverride(null);
+    const cached =
+      itemId === initialItemId || initialDetail?.item.id === itemId ? null : getCachedItemDetail(projectId, itemId);
+    setFetched(cached ? { itemId, detail: cached, error: null } : null);
+  }
+
   const ssrResolved = itemId === initialItemId && retrySeq === 0;
-  const detail = useMemo(() => {
-    if (fetched && fetched.itemId === itemId && fetched.detail) return fetched.detail;
-    if (initialDetail && initialDetail.item.id === itemId) return initialDetail;
-    return null;
-  }, [itemId, initialDetail, fetched]);
+  const currentDetail =
+    (fetched?.itemId === itemId ? fetched.detail : null) ?? (initialDetail?.item.id === itemId ? initialDetail : null);
+
+  if (currentDetail && lastDetail !== currentDetail) {
+    setLastDetail(currentDetail);
+  }
 
   const needsClientFetch = !ssrResolved && initialDetail?.item.id !== itemId && fetched?.itemId !== itemId;
   const loadError = fetched && fetched.itemId === itemId && !fetched.detail ? fetched.error : null;
+  const isSwitching = needsClientFetch && !currentDetail && lastDetail !== null;
+  const detail = currentDetail ?? (needsClientFetch ? lastDetail : null);
 
   useEffect(() => {
     if (!needsClientFetch) return;
@@ -344,14 +363,17 @@ function ItemDetailDrawerPanel({
           return;
         }
         if (res.code === 'not_found' || res.code === 'invalid') {
+          setLastDetail(null);
           setFetched({ itemId, detail: null, error: null });
           onClose();
           return;
         }
+        setLastDetail(null);
         setFetched({ itemId, detail: null, error: resolveDrawerErrorMessage(res.code) });
       })
       .catch(() => {
         if (cancelled || seq !== refreshSeqRef.current) return;
+        setLastDetail(null);
         setFetched({ itemId, detail: null, error: 'dtl.drawer.networkFailed' });
       });
     return () => {
@@ -361,19 +383,26 @@ function ItemDetailDrawerPanel({
 
   const refreshDetail = useCallback(() => {
     onMutated();
+    if (!isMountedRef.current || activeItemIdRef.current !== itemId || isSwitching) {
+      invalidateItemDetailCache(projectId, detail?.item.id);
+      return;
+    }
     const seq = ++refreshSeqRef.current;
     void refreshItemDetail(projectId, itemId, resolveDetailLoader, { invalidateProject: true })
       .then(({ res, stale }) => {
-        if (!isMountedRef.current || stale || seq !== refreshSeqRef.current || !res.ok) return;
+        const outdated =
+          !isMountedRef.current || stale || seq !== refreshSeqRef.current || activeItemIdRef.current !== itemId;
+        if (outdated || !res.ok) return;
         setFetched({ itemId, detail: res.data, error: null });
         setHeaderOverride(res.data.item);
       })
       .catch(() => {});
-  }, [projectId, itemId, resolveDetailLoader, onMutated]);
+  }, [projectId, itemId, resolveDetailLoader, onMutated, isSwitching, detail?.item.id]);
 
   const handleRetry = useCallback(() => {
     invalidateItemDetailCache(projectId);
     setFetched(null);
+    setLastDetail(null);
     setRetrySeq((n) => n + 1);
   }, [projectId]);
 
@@ -391,21 +420,11 @@ function ItemDetailDrawerPanel({
           </span>
         }
       >
-        <div className="item-drawer-body items-center justify-center p-6">
-          <div className="flex max-w-sm flex-col items-center gap-3 text-center">
-            <p role="alert" className="ws-alert m-0 w-full">
-              {t(loadError ?? resolveDrawerErrorMessage())}
-            </p>
-            <div className="flex items-center gap-2">
-              <button type="button" className="ws-btn ws-btn-primary" onClick={handleRetry}>
-                {t('dtl.retry')}
-              </button>
-              <button type="button" className="ws-btn" onClick={onClose}>
-                {t('dtl.close')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <DetailPanelErrorBody
+          message={t(loadError ?? resolveDrawerErrorMessage())}
+          onRetry={handleRetry}
+          onClose={onClose}
+        />
       </DetailPanelSurface>
     );
   }
@@ -428,19 +447,7 @@ function ItemDetailDrawerPanel({
           </>
         }
       >
-        <div className="item-drawer-body">
-          <div className="flex flex-col gap-4 p-6" aria-hidden="true">
-            <div className="h-7 w-3/4 animate-pulse rounded bg-muted" />
-            <div className="grid grid-cols-2 gap-3">
-              <div className="h-9 animate-pulse rounded bg-muted" />
-              <div className="h-9 animate-pulse rounded bg-muted" />
-              <div className="h-9 animate-pulse rounded bg-muted" />
-              <div className="h-9 animate-pulse rounded bg-muted" />
-            </div>
-            <div className="h-32 animate-pulse rounded bg-muted" />
-            <div className="h-24 animate-pulse rounded bg-muted" />
-          </div>
-        </div>
+        <DetailPanelLoadingBody />
       </DetailPanelSurface>
     );
   }
@@ -454,6 +461,7 @@ function ItemDetailDrawerPanel({
     <DetailPanelSurface
       placement={placement}
       headingId={headingId}
+      busy={isSwitching}
       className={className}
       onClose={onClose}
       headerLeft={
@@ -467,15 +475,15 @@ function ItemDetailDrawerPanel({
         </>
       }
       headerActions={
-        <Link href={`/projects/${projectId}/items/${displayItem.id}`} className="item-drawer-open-link">
+        <Link href={`/projects/${projectId}/items/${itemId}`} className="item-drawer-open-link">
           {t('dtl.drawer.openPage')}
           <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
         </Link>
       }
     >
-      <div className="item-drawer-body">
+      <div className="item-drawer-body" inert={isSwitching || undefined}>
         <ItemDetailEditor
-          key={`${projectId}:${detail.item.id}`}
+          key={`${projectId}:${detail.item.id}:${editorSession}`}
           mode="drawer"
           initialDetail={detail}
           itemTemplates={itemTemplates}

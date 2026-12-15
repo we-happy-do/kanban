@@ -262,16 +262,58 @@
     font-weight: 500;
   }
 
+  [data-density] .work-table [data-slot='multiselect-trigger'] {
+    min-height: var(--ws-density-control-h);
+    border: 1px solid var(--ws-border-strong);
+    border-radius: var(--ws-radius-sm);
+    background-color: var(--ws-surface);
+    font-size: var(--ws-density-control-font);
+  }
+
   [data-density]
     .work-table
-    tr:not(:hover, :focus-within, :has([aria-haspopup][aria-expanded='true']))
-    :is([data-slot='select-trigger'], [data-slot='combobox-trigger'], .ws-date-trigger, .work-cell-number-input):not(
+    tr:not(:hover)
+    :is(
+      [data-slot='select-trigger'],
+      [data-slot='combobox-trigger'],
+      [data-slot='multiselect-trigger'],
+      .ws-date-trigger,
+      .work-cell-number-input
+    ):not(
       :disabled,
-      [aria-invalid='true']
+      [aria-invalid='true'],
+      [aria-expanded='true'],
+      [data-popup-open],
+      :focus-visible,
+      :has([aria-expanded='true'], [data-popup-open], :focus-visible)
     ) {
     border-color: transparent;
     background-color: transparent;
     box-shadow: none;
+  }
+
+  [data-density]
+    .work-table
+    :is(
+      [data-slot='select-trigger'],
+      [data-slot='combobox-trigger'],
+      [data-slot='multiselect-trigger'],
+      .work-row-action
+    ):not(:disabled, [aria-expanded='true'], [data-popup-open]):hover {
+    background-color: var(--ws-surface-subtle);
+  }
+
+  [data-density]
+    .work-table
+    :is(
+      [data-slot='select-trigger'],
+      [data-slot='combobox-trigger'],
+      [data-slot='multiselect-trigger'],
+      .ws-date-trigger
+    ):is([aria-expanded='true'], [data-popup-open], :has([aria-expanded='true'], [data-popup-open])),
+  [data-density] .work-table :is(.work-cell-number-input:focus, .ws-date-trigger:focus-within) {
+    border-color: var(--ws-primary);
+    background-color: var(--ws-surface);
   }
 
   [data-density] .work-quick-create-input,

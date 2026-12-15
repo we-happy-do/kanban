@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { pickOption } from '../support/ui-helpers';
 import { startTestWeb } from '../support/fixtures';
 import { withTestDatabase } from '../support/setup-db';
 import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
@@ -53,7 +54,7 @@ test('isolates personal views, restricts team edits, falls back after deletion, 
     const privateExportHref = (await page.getByRole('link', { name: '导出 CSV' }).getAttribute('href'))!;
     await adminViewsBtn.click();
     await page.getByLabel('视图名称', { exact: true }).fill('全组例会');
-    await page.getByLabel('视图可见性').selectOption('team');
+    await pickOption(page, '视图可见性', '团队视图', true);
     await page.getByRole('button', { name: '保存新视图' }).click();
     await page.waitForURL((url) => {
       const viewId = url.searchParams.get('view');
@@ -62,7 +63,7 @@ test('isolates personal views, restricts team edits, falls back after deletion, 
     const teamUrl = page.url();
     await expect(adminViewsBtn).toHaveAttribute('aria-expanded', 'false');
     await adminViewsBtn.click();
-    await expect(page.getByLabel('已保存视图').locator('option:checked')).toHaveText('团队 · 全组例会');
+    await expect(page.getByRole('combobox', { name: '已保存视图', exact: true })).toHaveText('团队 · 全组例会');
     await page.getByLabel('当前视图名称').fill('全组例会更新');
     const updateResp = page.waitForResponse((res) => res.request().method() === 'POST');
     await page.getByRole('button', { name: '更新当前视图' }).click();
@@ -73,7 +74,7 @@ test('isolates personal views, restricts team edits, falls back after deletion, 
         if ((await adminViewsBtn.getAttribute('aria-expanded')) !== 'true') {
           await adminViewsBtn.click();
         }
-        return page.getByLabel('已保存视图').locator('option:checked').textContent();
+        return (await page.getByRole('combobox', { name: '已保存视图', exact: true }).textContent())?.trim();
       })
       .toBe('团队 · 全组例会更新');
     // Updating current view without renaming still closes the popover
@@ -84,19 +85,19 @@ test('isolates personal views, restricts team edits, falls back after deletion, 
     await page.getByRole('button', { name: '打开视图' }).click();
     await expect(adminViewsBtn).toHaveAttribute('aria-expanded', 'false');
     await adminViewsBtn.click();
-    await page.getByLabel('已保存视图').selectOption({ label: '个人 · 管理员个人' });
+    await pickOption(page, '已保存视图', '个人 · 管理员个人', true);
     await page.getByRole('button', { name: '打开视图' }).click();
     await page.waitForURL((url) => url.searchParams.get('view') === privateViewId);
     await expect(adminViewsBtn).toHaveAttribute('aria-expanded', 'false');
     await adminViewsBtn.click();
-    await expect(page.getByLabel('已保存视图').locator('option:checked')).toHaveText('个人 · 管理员个人');
+    await expect(page.getByRole('combobox', { name: '已保存视图', exact: true })).toHaveText('个人 · 管理员个人');
     const teamViewId = new URL(teamUrl).searchParams.get('view');
-    await page.getByLabel('已保存视图').selectOption({ label: '团队 · 全组例会更新' });
+    await pickOption(page, '已保存视图', '团队 · 全组例会更新', true);
     await page.getByRole('button', { name: '打开视图' }).click();
     await page.waitForURL((url) => url.searchParams.get('view') === teamViewId);
     await expect(adminViewsBtn).toHaveAttribute('aria-expanded', 'false');
     await adminViewsBtn.click();
-    await expect(page.getByLabel('已保存视图').locator('option:checked')).toHaveText('团队 · 全组例会更新');
+    await expect(page.getByRole('combobox', { name: '已保存视图', exact: true })).toHaveText('团队 · 全组例会更新');
     const other = await browser.newContext();
     try {
       const temporary = await login('member', member.credential);
@@ -108,13 +109,17 @@ test('isolates personal views, restricts team edits, falls back after deletion, 
       await memberPage.goto(privateUrl);
       await expect(memberPage.getByRole('alert').filter({ hasText: '已删除或不可见' })).toBeVisible();
       await memberPage.getByRole('button', { name: '视图', exact: true }).click();
+      await memberPage.getByRole('combobox', { name: '已保存视图', exact: true }).click();
       await expect(memberPage.getByRole('option', { name: '个人 · 管理员个人' })).toHaveCount(0);
+      await memberPage.keyboard.press('Escape');
       const privateExport = await other.request.get(new URL(privateExportHref, web.url).href);
       expect(privateExport.status()).toBe(404);
       expect(await privateExport.json()).toEqual({ error: 'not_found' });
       await memberPage.goto(teamUrl);
       await memberPage.getByRole('button', { name: '视图', exact: true }).click();
-      await expect(memberPage.getByLabel('已保存视图').locator('option:checked')).toHaveText('团队 · 全组例会更新');
+      await expect(memberPage.getByRole('combobox', { name: '已保存视图', exact: true })).toHaveText(
+        '团队 · 全组例会更新',
+      );
       await expect(memberPage.getByRole('button', { name: '更新当前视图' })).toHaveCount(0);
       await expect(memberPage.getByRole('button', { name: '删除当前视图' })).toHaveCount(0);
       await memberPage.getByRole('button', { name: '更多', exact: true }).click();

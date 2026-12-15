@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, startTransition, type ReactNode } from 'react';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/project';
 import { invalidateItemDetailCache } from '@/ui/item-detail/detail-prefetch';
 import { useOpenItemDrawer } from '@/ui/item-detail/item-detail-drawer';
@@ -131,20 +131,29 @@ export function WorkTable({
   const lastAnchorRef = useRef<Id | null>(null);
   const lastShiftRef = useRef(false);
 
-  const toggleParent = useCallback((parentId: Id) => {
-    setCollapsedParents((prev) => {
-      const next = new Set(prev);
-      if (next.has(parentId)) next.delete(parentId);
-      else next.add(parentId);
+  const collapsedParentsRef = useRef(collapsedParents);
+  useEffect(() => {
+    collapsedParentsRef.current = collapsedParents;
+  }, [collapsedParents]);
+
+  const [error, setError] = useState<{ text: string; id?: Id } | null>(null);
+  const [pendingRowCounts, setPendingRowCounts] = useState<ReadonlyMap<Id, number>>(() => new Map());
+  const [bulkPendingCount, setBulkPendingCount] = useState(0);
+  const [quickCreatePending, setQuickCreatePending] = useState(false);
+  const bulkPending = bulkPendingCount > 0;
+  const adjustPendingRow = useCallback((rowId: Id, delta: 1 | -1) => {
+    setPendingRowCounts((prev) => {
+      const nextCount = (prev.get(rowId) ?? 0) + delta;
+      const next = new Map(prev);
+      if (nextCount <= 0) next.delete(rowId);
+      else next.set(rowId, nextCount);
       return next;
     });
   }, []);
-  const [error, setError] = useState<{ text: string; id?: Id } | null>(null);
-  const [pending, start] = useTransition();
   const [remap, setRemap] = useState<RemapDialogState>();
   const [remapError, setRemapError] = useState<string | null>(null);
   function closeRemap() {
-    if (pending) return;
+    if (bulkPending || (remap && pendingRowCounts.has(remap.row.id))) return;
     setRemapError(null);
     setRemap(undefined);
   }
@@ -161,8 +170,12 @@ export function WorkTable({
       warning?: string;
       selectionUpdate?: 'clear' | 'none' | { removeId: Id };
     },
-  ) =>
-    start(async () => {
+  ) => {
+    const targetRowId = row?.id;
+    if (targetRowId) adjustPendingRow(targetRowId, 1);
+    else setBulkPendingCount((c) => c + 1);
+    void (async () => {
+      let refresh = false;
       try {
         const res = await mutate(operation);
         if (!res.ok) {
@@ -206,19 +219,32 @@ export function WorkTable({
                   : operation.kind === 'archive'
                     ? t('tbl.row.archivedDone')
                     : t('tbl.row.restoredDone');
-        setError(null);
+        setError((current) => (current?.id === targetRowId ? null : current));
         invalidateItemDetailCache(project.id);
         if (callbacks?.warning) notifyWarning(callbacks.warning);
         else if (text)
           notifySuccess(text, row ? { actionLabel: t('tbl.row.viewDetail'), href: detail(row.id) } : undefined);
-        router.refresh();
+        refresh = true;
       } catch {
         callbacks?.reset?.();
         const fallback = t('tbl.row.saveFailedRefresh');
         if (callbacks?.onError) callbacks.onError(fallback);
         else setError({ text: fallback, id: row?.id });
+      } finally {
+        const finish = () => {
+          if (targetRowId) adjustPendingRow(targetRowId, -1);
+          else setBulkPendingCount((c) => Math.max(0, c - 1));
+        };
+        // 等新版本随刷新一起提交，再允许同一行继续写入。
+        if (refresh)
+          startTransition(() => {
+            router.refresh();
+            finish();
+          });
+        else finish();
       }
-    });
+    })();
+  };
 
   const columns = useMemo(
     () => (config.titlePinned ? ['title' as const, ...config.columns.filter((c) => c !== 'title')] : config.columns),
@@ -228,21 +254,58 @@ export function WorkTable({
     () => (result.kind === 'flat' ? result.items : result.kind === 'grouped' ? flatten(result.groups) : []),
     [result],
   );
-  const visibleIds = useMemo(() => new Set(visible.map((row) => row.id)), [visible]);
+  const visibleRef = useRef(visible);
+  useEffect(() => {
+    visibleRef.current = visible;
+  }, [visible]);
+  const toggleParent = useCallback(
+    (parentId: Id) => {
+      const next = new Set(collapsedParentsRef.current);
+      const isCollapsing = !next.has(parentId);
+      if (isCollapsing) next.add(parentId);
+      else next.delete(parentId);
+      collapsedParentsRef.current = next;
+      setCollapsedParents(next);
+      if (isCollapsing) {
+        const hiddenChildIds = new Set(
+          visibleRef.current.filter((w) => w.depth === 1 && w.parentId === parentId).map((w) => w.id),
+        );
+        if (hiddenChildIds.size > 0) {
+          select((prev) => {
+            const filtered = prev.filter((id) => !hiddenChildIds.has(id));
+            return filtered.length === prev.length ? prev : filtered;
+          });
+          setEditingId((cur) => (cur && hiddenChildIds.has(cur) ? null : cur));
+        }
+      }
+    },
+    [select],
+  );
+  const displayedOrder = useMemo(
+    () => visible.filter((w) => !(w.depth === 1 && w.parentId && collapsedParents.has(w.parentId))).map((w) => w.id),
+    [collapsedParents, visible],
+  );
+  const displayedIds = useMemo(() => new Set(displayedOrder), [displayedOrder]);
   const selectedIds = useMemo(() => new Set(selected), [selected]);
-  const picked = selected.filter((id) => visibleIds.has(id));
+  const picked = selected.filter((id) => displayedIds.has(id));
   const pickedIds = useMemo(() => {
     const ids = new Set<Id>();
     for (const id of selected) {
-      if (visibleIds.has(id)) ids.add(id);
+      if (displayedIds.has(id)) ids.add(id);
     }
     return ids;
-  }, [selected, visibleIds]);
+  }, [selected, displayedIds]);
   const contextMenu = useRowContextMenu({ selectedIds: pickedIds, locked });
+  const { openFromContextMenu, openFromButton } = contextMenu;
   const rowById = useMemo(() => new Map(visible.map((row) => [row.id, row])), [visible]);
   const pickedRows = picked.map((id) => rowById.get(id)).filter((row): row is TableRow => Boolean(row));
   const menuRow = contextMenu.menuState ? (rowById.get(contextMenu.menuState.rowId) ?? null) : null;
   const isMenuOpen = Boolean(contextMenu.menuState && menuRow);
+  const overlaysPending =
+    bulkPending ||
+    (remap ? pendingRowCounts.has(remap.row.id) : false) ||
+    (menuRow ? pendingRowCounts.has(menuRow.id) : false) ||
+    picked.some((id) => pendingRowCounts.has(id));
   const parentsWithChildren = useMemo(() => {
     const set = new Set<Id>();
     for (const item of visible) {
@@ -250,10 +313,6 @@ export function WorkTable({
     }
     return set;
   }, [visible]);
-  const displayedOrder = useMemo(
-    () => visible.filter((w) => !(w.depth === 1 && w.parentId && collapsedParents.has(w.parentId))).map((w) => w.id),
-    [collapsedParents, visible],
-  );
   const runBulkUpdate = (operation: BulkUpdateOperation) => {
     const versions = Object.fromEntries(pickedRows.map((row) => [row.id, row.version]));
     run({ kind: 'bulk-update', ids: picked, versions, operation }, undefined, {
@@ -343,7 +402,8 @@ export function WorkTable({
       });
       return;
     }
-    start(async () => {
+    setQuickCreatePending(true);
+    void (async () => {
       try {
         const res = await createItem({
           title: trimmed,
@@ -355,7 +415,7 @@ export function WorkTable({
           return;
         }
         clear();
-        setError(null);
+        setError((current) => (current?.id ? current : null));
         notifySuccess(t('tbl.row.createdToast', { key: `${project.code}-${res.item.number}`, title: res.item.title }), {
           actionLabel: t('tbl.row.viewDetail'),
           href: detail(res.item.id),
@@ -363,8 +423,10 @@ export function WorkTable({
         router.refresh();
       } catch {
         setError({ text: t('tbl.row.createFailedRefresh') });
+      } finally {
+        setQuickCreatePending(false);
       }
-    });
+    })();
   }
   const runRef = useRef(run);
   useEffect(() => {
@@ -411,7 +473,10 @@ export function WorkTable({
     [archived],
   );
 
-  const handleCancelEditTitle = useCallback(() => setEditingId(null), []);
+  const handleCancelEditTitle = useCallback(
+    (id: Id) => setEditingId((current) => (current === id ? null : current)),
+    [],
+  );
   const handleCommitEdit = useCallback(
     (
       row: TableRow,
@@ -475,7 +540,7 @@ export function WorkTable({
           <div className="min-w-0 flex-1">
             <QuickCreateRow
               parentLabel={quickCreateParentLabel}
-              disabled={pending}
+              disabled={bulkPending || quickCreatePending}
               onSubmit={(title, clear) => submitQuickCreate(title, undefined, clear)}
             />
           </div>
@@ -498,7 +563,7 @@ export function WorkTable({
                   <TriCheckbox
                     state={getSelectionTriState(selectedIds, sectionIds)}
                     ariaLabel={t('tbl.row.selectAllList')}
-                    disabled={pending || sectionIds.length === 0}
+                    disabled={bulkPending || sectionIds.length === 0}
                     onToggle={() => select(toggleGroupSelection(selected, sectionIds))}
                   />
                 </th>
@@ -530,7 +595,7 @@ export function WorkTable({
                 archived={archived}
                 readOnly={readOnly}
                 locked={locked}
-                pending={pending}
+                pending={bulkPending || pendingRowCounts.has(w.id)}
                 isSelected={selectedIds.has(w.id)}
                 isDetailOpen={activeDetailItemId === w.id}
                 isEditingTitle={editingId === w.id}
@@ -543,11 +608,11 @@ export function WorkTable({
                 onRowCheckboxClick={handleRowCheckboxClick}
                 onRowCheckboxChange={handleRowCheckboxChange}
                 onRowCellToggleSelect={handleRowCellToggleSelect}
-                onContextMenu={contextMenu.openFromContextMenu}
+                onContextMenu={openFromContextMenu}
                 onToggleParent={toggleParent}
                 onStartEditTitle={setEditingId}
                 onCancelEditTitle={handleCancelEditTitle}
-                onOpenMenuButton={contextMenu.openFromButton}
+                onOpenMenuButton={openFromButton}
                 onCommitEdit={handleCommitEdit}
                 onStatusChange={handleStatusChange}
                 onTypeChange={handleTypeChange}
@@ -581,7 +646,7 @@ export function WorkTable({
                 <TriCheckbox
                   state={getSelectionTriState(selectedIds, groupVisibleIds)}
                   ariaLabel={t('tbl.row.selectGroup', { label: groupName })}
-                  disabled={pending || groupVisibleIds.length === 0}
+                  disabled={bulkPending || groupVisibleIds.length === 0}
                   onToggle={() => select(toggleGroupSelection(selected, groupVisibleIds))}
                 />
               </span>
@@ -594,7 +659,7 @@ export function WorkTable({
             <QuickCreateRow
               groupLabel={groupName}
               parentLabel={quickCreateParentLabel}
-              disabled={pending}
+              disabled={bulkPending || quickCreatePending}
               onSubmit={(title, clear) => submitQuickCreate(title, enabledStatuses.get(g.key), clear)}
             />
           )}
@@ -629,7 +694,7 @@ export function WorkTable({
         locked={locked}
         allowQuickCreate={allowQuickCreate}
         createItem={createItem}
-        pending={pending}
+        pending={overlaysPending}
         bulkSlot={bulkSlot}
         picked={picked}
         pickedRows={pickedRows}
@@ -755,7 +820,7 @@ export function WorkTable({
           {allowQuickCreate && (
             <QuickCreateRow
               parentLabel={quickCreateParentLabel}
-              disabled={pending}
+              disabled={bulkPending || quickCreatePending}
               onSubmit={(title, clear) => submitQuickCreate(title, undefined, clear)}
             />
           )}

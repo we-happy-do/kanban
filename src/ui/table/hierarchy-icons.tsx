@@ -7,8 +7,8 @@ const BUILTIN_COLUMN_WIDTH_CLASSES: Record<string, string> = {
   assignee: 'w-[140px]',
   type: 'w-[116px]',
   priority: 'w-[116px]',
-  startDate: 'w-[164px]',
-  dueDate: 'w-[164px]',
+  startDate: 'w-[176px]',
+  dueDate: 'w-[176px]',
   estimateDays: 'w-[104px]',
 };
 
