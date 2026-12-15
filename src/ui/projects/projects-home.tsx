@@ -3,7 +3,7 @@
 import { FolderKanban, LayoutGrid, List, Search, Users, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useState, useTransition } from 'react';
 import { toggleProjectFavoriteAction } from '@/actions/project-lifecycle';
 import type { ProjectCardSummary } from '@/server/projects/favorites';
 import { useLocale } from '@/ui/i18n/locale-context';
@@ -27,6 +27,20 @@ export function ProjectsHome({ projects }: ProjectsHomeProps) {
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
+
+  useEffect(() => {
+    const activeIds = projects
+      .filter((p) => !p.archivedAt)
+      .slice(0, 3)
+      .map((p) => p.id);
+    if (activeIds.length === 0) return;
+    const timer = window.setTimeout(() => {
+      for (const id of activeIds) {
+        router.prefetch(`/projects/${id}`);
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [projects, router]);
 
   const resolvedProjects = useMemo(() => {
     return projects

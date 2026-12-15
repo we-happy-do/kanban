@@ -9,6 +9,11 @@ import { formatItemDateRange } from '@/ui/date/date-utils';
 import { statusLabel } from '@/shared/i18n/status';
 import { useLocale } from '@/ui/i18n/locale-context';
 import { resolveStatusColor } from '@/ui/workspace/status-colors';
+import {
+  cancelItemDetailPrefetch,
+  prefetchItemDetailNow,
+  scheduleItemDetailPrefetch,
+} from '@/ui/item-detail/detail-prefetch';
 import { ITEM_TYPE_KEYS, type WorkloadNavigate, type WorkloadQueryState } from './workload-dashboard-shared';
 
 type Props = {
@@ -158,7 +163,14 @@ export function WorkloadDrilldownPanel({
                 <div className="wl-task-top">
                   <div className="wl-task-title-group">
                     <span className="ws-project-code">{item.projectCode}</span>
-                    <button type="button" className="wl-task-title-btn" onClick={() => onOpenItem(item)}>
+                    <button
+                      type="button"
+                      className="wl-task-title-btn"
+                      onMouseEnter={() => scheduleItemDetailPrefetch(item.projectId, item.id)}
+                      onMouseLeave={() => cancelItemDetailPrefetch(item.projectId, item.id)}
+                      onPointerDown={() => prefetchItemDetailNow(item.projectId, item.id)}
+                      onClick={() => onOpenItem(item)}
+                    >
                       {item.projectCode}-{item.number} · {item.title}
                     </button>
                   </div>

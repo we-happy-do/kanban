@@ -47,6 +47,8 @@ export const zh = {
   'ins.ch.standardCompact': '{v}天标准',
   'ins.ch.exportFailed': '导出图表图片失败，请稍后重试。',
   'ins.ch.exportImage': '导出图片',
+  'ins.ch.loadFailed': '图表加载失败，请重试。',
+  'ins.ch.retry': '重试',
 } as const;
 
 export const en: Record<keyof typeof zh, string> = {
@@ -98,4 +100,6 @@ export const en: Record<keyof typeof zh, string> = {
   'ins.ch.standardCompact': '{v}d std',
   'ins.ch.exportFailed': 'Failed to export chart image. Please try again later.',
   'ins.ch.exportImage': 'Export image',
+  'ins.ch.loadFailed': 'Failed to load chart. Please try again.',
+  'ins.ch.retry': 'Retry',
 };

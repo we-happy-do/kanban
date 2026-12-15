@@ -10,6 +10,7 @@ import { LocalTime } from '@/ui/reporting/local-time';
 import { useLocale } from '@/ui/i18n/locale-context';
 import { getTypeLabelsT } from '@/ui/table/config';
 import type { DetailT } from './detail-i18n';
+import { invalidateItemDetailCache } from './detail-prefetch';
 import {
   createCommentAction,
   deleteCommentAction,
@@ -202,6 +203,7 @@ export function ActivitySection({
           setError(result.error);
           return;
         }
+        invalidateItemDetailCache(projectId, itemId);
         onSuccess(result.data);
       } catch {
         setError(t('dtl.act.actionFailed'));

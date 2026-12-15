@@ -6,6 +6,7 @@ import type { Id } from '@/shared/contracts';
 import type { WorkItemChecklistItem } from '@/server/work-items/comments';
 import { useLocale } from '@/ui/i18n/locale-context';
 import { SortableList, SortableRow } from '@/ui/workspace/sortable-list';
+import { invalidateItemDetailCache } from './detail-prefetch';
 import {
   addChecklistAction,
   deleteChecklistAction,
@@ -52,6 +53,7 @@ export function ChecklistSection({ projectId, itemId, checklists, readOnly }: Pr
           return;
         }
         setUpdated({ previous: checklists, items: result.data });
+        invalidateItemDetailCache(projectId, itemId);
         afterSave?.();
       } catch {
         setError(t('dtl.checklist.updateFailed'));

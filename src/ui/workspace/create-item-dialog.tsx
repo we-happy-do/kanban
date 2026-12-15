@@ -271,227 +271,229 @@ export function CreateItemDialog({
           {defaultParent ? t('shl.wk.newSub') : t('workspace.createItem')}
         </button>
       )}
-      <Dialog open={open} preventClose={pending} onOpenChange={handleOpenChange}>
-        <DialogContent className="w-[min(42rem,calc(100vw-2rem))]">
-          <form
-            key={sessionKey}
-            ref={formRef}
-            noValidate
-            className="flex min-h-0 flex-1 flex-col"
-            onSubmit={handleSubmit}
-          >
-            <DialogHeader>
-              <DialogTitle>{activeParent ? t('shl.wk.newSub') : t('shl.wk.newItem')}</DialogTitle>
-              <button
-                type="button"
-                className="ws-btn h-7 border-transparent px-2"
-                aria-label={t('shl.wk.close')}
-                disabled={pending}
-                onClick={closeDialog}
-              >
-                <X size={15} strokeWidth={1.75} aria-hidden="true" />
-              </button>
-            </DialogHeader>
-            <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4.5 py-4" tabIndex={0}>
-              {topContent}
-              {initialPrefill?.notice && (
-                <p
-                  role="note"
-                  className="m-0 rounded-[var(--ws-radius-md)] border border-[var(--ws-blue-border)] bg-[var(--ws-primary-soft)] px-3 py-2 text-[13px] font-medium text-[var(--ws-primary-hover)]"
+      {open && (
+        <Dialog open={open} preventClose={pending} onOpenChange={handleOpenChange}>
+          <DialogContent className="w-[min(42rem,calc(100vw-2rem))]">
+            <form
+              key={sessionKey}
+              ref={formRef}
+              noValidate
+              className="flex min-h-0 flex-1 flex-col"
+              onSubmit={handleSubmit}
+            >
+              <DialogHeader>
+                <DialogTitle>{activeParent ? t('shl.wk.newSub') : t('shl.wk.newItem')}</DialogTitle>
+                <button
+                  type="button"
+                  className="ws-btn h-7 border-transparent px-2"
+                  aria-label={t('shl.wk.close')}
+                  disabled={pending}
+                  onClick={closeDialog}
                 >
-                  {initialPrefill.notice === QUICK_CREATE_REQUIRED_NOTICE
-                    ? t('shl.wk.quickCreateRequiredNotice')
-                    : initialPrefill.notice}
-                </p>
-              )}
-              {submitError && (
-                <p role="alert" className="ws-alert m-0">
-                  {submitError}
-                </p>
-              )}
-              {activeParent && (
-                <SelectedParentBanner
-                  projectCode={project.code}
-                  parent={activeParent}
-                  pending={pending}
-                  onClear={() => setActiveParent(null)}
-                />
-              )}
-              <label className={fieldClass}>
-                {t('shl.wk.newTitle')}
-                <input
-                  ref={titleInputRef}
-                  name="title"
-                  required
-                  maxLength={240}
-                  value={title}
-                  disabled={pending}
-                  className={`${controlClass} font-medium`}
-                  onChange={(event) => {
-                    updateForm({ title: event.currentTarget.value });
-                    event.currentTarget.setCustomValidity('');
-                  }}
-                />
-              </label>
-              <div className="grid grid-cols-4 gap-3">
-                <div className={fieldClass}>
-                  <label htmlFor={`${baseId}-status`}>{t('shl.wk.initialStatus')}</label>
-                  <StatusSelect
-                    id={`${baseId}-status`}
-                    name="statusId"
-                    statuses={enabledStatuses}
-                    value={explicitStatus}
-                    onValueChange={(nextStatus) => updateForm({ explicitStatus: nextStatus })}
-                    ariaLabel={t('shl.wk.initialStatus')}
-                    allowEmpty={{
-                      label: defaultStatus
-                        ? t('shl.wk.defaultWithStatus', { name: defaultStatus.name })
-                        : t('shl.wk.defaultOpt'),
-                    }}
-                    disabled={pending}
+                  <X size={15} strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              </DialogHeader>
+              <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4.5 py-4" tabIndex={0}>
+                {topContent}
+                {initialPrefill?.notice && (
+                  <p
+                    role="note"
+                    className="m-0 rounded-[var(--ws-radius-md)] border border-[var(--ws-blue-border)] bg-[var(--ws-primary-soft)] px-3 py-2 text-[13px] font-medium text-[var(--ws-primary-hover)]"
+                  >
+                    {initialPrefill.notice === QUICK_CREATE_REQUIRED_NOTICE
+                      ? t('shl.wk.quickCreateRequiredNotice')
+                      : initialPrefill.notice}
+                  </p>
+                )}
+                {submitError && (
+                  <p role="alert" className="ws-alert m-0">
+                    {submitError}
+                  </p>
+                )}
+                {activeParent && (
+                  <SelectedParentBanner
+                    projectCode={project.code}
+                    parent={activeParent}
+                    pending={pending}
+                    onClear={() => setActiveParent(null)}
                   />
-                </div>
-                <div className={fieldClass}>
-                  <label htmlFor={`${baseId}-type`}>{t('shl.wk.type')}</label>
-                  <ItemTypeSelect
-                    id={`${baseId}-type`}
-                    name="type"
-                    value={type}
-                    ariaLabel={t('shl.wk.type')}
-                    disabled={pending}
-                    onValueChange={(next) => {
-                      const nextStatus = allowedStatusOptions(statuses, undefined, next).some(
-                        (s) => s.id === explicitStatus,
-                      )
-                        ? explicitStatus
-                        : '';
-                      const nextTemplate = itemTemplates?.[next] ?? '';
-                      const shouldApplyTemplate = description === '' || description === lastAppliedTemplate;
-                      updateForm({
-                        type: next,
-                        explicitStatus: nextStatus,
-                        ...(shouldApplyTemplate
-                          ? { description: nextTemplate, lastAppliedTemplate: nextTemplate }
-                          : {}),
-                      });
-                    }}
-                  />
-                </div>
-                <div className={fieldClass}>
-                  <label htmlFor={`${baseId}-assignee`}>
-                    {t('shl.wk.assignee')}
-                    {requireAssignee && <RequiredMark />}
-                  </label>
-                  <MemberCombobox
-                    id={`${baseId}-assignee`}
-                    name="assigneeId"
-                    members={activeMembers}
-                    value={assigneeId}
-                    onValueChange={(nextAssignee) => updateForm({ assigneeId: nextAssignee })}
-                    ariaLabel={t('shl.wk.assignee')}
-                    includeUnassigned={!requireAssignee}
-                    placeholder={requireAssignee ? t('shl.wk.selectAssignee') : undefined}
-                    disabled={pending}
-                  />
-                </div>
-                <div className={fieldClass}>
-                  <label htmlFor={`${baseId}-priority`}>{t('shl.wk.priority')}</label>
-                  <PrioritySelect
-                    id={`${baseId}-priority`}
-                    name="priority"
-                    value={priority}
-                    onValueChange={(nextPriority) => updateForm({ priority: nextPriority })}
-                    ariaLabel={t('shl.wk.priority')}
-                    disabled={pending}
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-3 gap-3">
-                <SchedulePicker
-                  baseId={baseId}
-                  value={{ startDate, dueDate }}
-                  onChange={updateForm}
-                  requireStartDate={requireStartDate}
-                  requireDueDate={requireDueDate}
-                  disabled={pending}
-                />
+                )}
                 <label className={fieldClass}>
-                  <span>
-                    {t('shl.wk.estimateDays')}
-                    {requireEstimateDays && <RequiredMark />}
-                  </span>
+                  {t('shl.wk.newTitle')}
                   <input
-                    ref={estimateInputRef}
-                    name="estimateDays"
-                    type="number"
-                    min="0"
-                    max="999"
-                    step="0.01"
-                    placeholder={t('shl.wk.estimatePlaceholder')}
-                    aria-required={requireEstimateDays || undefined}
-                    value={estimateDays}
+                    ref={titleInputRef}
+                    name="title"
+                    required
+                    maxLength={240}
+                    value={title}
                     disabled={pending}
-                    className={controlClass}
-                    onChange={(event) => updateForm({ estimateDays: event.currentTarget.value })}
+                    className={`${controlClass} font-medium`}
+                    onChange={(event) => {
+                      updateForm({ title: event.currentTarget.value });
+                      event.currentTarget.setCustomValidity('');
+                    }}
                   />
                 </label>
-              </div>
-              {enabledCustomFields.length > 0 && (
-                <CreateItemCustomFields
-                  baseId={baseId}
-                  fields={enabledCustomFields}
-                  values={customValues}
-                  disabled={pending}
-                  onChange={(fieldId, nextVal) =>
-                    setFormState((prev) => ({
-                      ...prev,
-                      customValues: { ...prev.customValues, [fieldId]: nextVal },
-                    }))
-                  }
-                />
-              )}
-              <div className={fieldClass}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label htmlFor={`${baseId}-description`}>
-                    {requireDescription ? t('shl.wk.descRequired') : t('shl.wk.descOptional')}
-                    {requireDescription && <RequiredMark />}
-                  </label>
-                  {showApplyTemplateButton && (
-                    <button
-                      type="button"
-                      className="ws-btn h-6 px-2 text-xs"
+                <div className="grid grid-cols-4 gap-3">
+                  <div className={fieldClass}>
+                    <label htmlFor={`${baseId}-status`}>{t('shl.wk.initialStatus')}</label>
+                    <StatusSelect
+                      id={`${baseId}-status`}
+                      name="statusId"
+                      statuses={enabledStatuses}
+                      value={explicitStatus}
+                      onValueChange={(nextStatus) => updateForm({ explicitStatus: nextStatus })}
+                      ariaLabel={t('shl.wk.initialStatus')}
+                      allowEmpty={{
+                        label: defaultStatus
+                          ? t('shl.wk.defaultWithStatus', { name: defaultStatus.name })
+                          : t('shl.wk.defaultOpt'),
+                      }}
                       disabled={pending}
-                      onClick={() => updateForm({ description: targetTemplate, lastAppliedTemplate: targetTemplate })}
-                    >
-                      {t('shl.wk.applyTemplate', { type: getTypeLabelsT(t)[type] })}
-                    </button>
-                  )}
+                    />
+                  </div>
+                  <div className={fieldClass}>
+                    <label htmlFor={`${baseId}-type`}>{t('shl.wk.type')}</label>
+                    <ItemTypeSelect
+                      id={`${baseId}-type`}
+                      name="type"
+                      value={type}
+                      ariaLabel={t('shl.wk.type')}
+                      disabled={pending}
+                      onValueChange={(next) => {
+                        const nextStatus = allowedStatusOptions(statuses, undefined, next).some(
+                          (s) => s.id === explicitStatus,
+                        )
+                          ? explicitStatus
+                          : '';
+                        const nextTemplate = itemTemplates?.[next] ?? '';
+                        const shouldApplyTemplate = description === '' || description === lastAppliedTemplate;
+                        updateForm({
+                          type: next,
+                          explicitStatus: nextStatus,
+                          ...(shouldApplyTemplate
+                            ? { description: nextTemplate, lastAppliedTemplate: nextTemplate }
+                            : {}),
+                        });
+                      }}
+                    />
+                  </div>
+                  <div className={fieldClass}>
+                    <label htmlFor={`${baseId}-assignee`}>
+                      {t('shl.wk.assignee')}
+                      {requireAssignee && <RequiredMark />}
+                    </label>
+                    <MemberCombobox
+                      id={`${baseId}-assignee`}
+                      name="assigneeId"
+                      members={activeMembers}
+                      value={assigneeId}
+                      onValueChange={(nextAssignee) => updateForm({ assigneeId: nextAssignee })}
+                      ariaLabel={t('shl.wk.assignee')}
+                      includeUnassigned={!requireAssignee}
+                      placeholder={requireAssignee ? t('shl.wk.selectAssignee') : undefined}
+                      disabled={pending}
+                    />
+                  </div>
+                  <div className={fieldClass}>
+                    <label htmlFor={`${baseId}-priority`}>{t('shl.wk.priority')}</label>
+                    <PrioritySelect
+                      id={`${baseId}-priority`}
+                      name="priority"
+                      value={priority}
+                      onValueChange={(nextPriority) => updateForm({ priority: nextPriority })}
+                      ariaLabel={t('shl.wk.priority')}
+                      disabled={pending}
+                    />
+                  </div>
                 </div>
-                <textarea
-                  id={`${baseId}-description`}
-                  name="description"
-                  rows={5}
-                  maxLength={20000}
-                  aria-required={requireDescription || undefined}
-                  disabled={pending}
-                  value={description}
-                  onChange={(event) => updateForm({ description: event.currentTarget.value })}
-                  placeholder={t('shl.wk.descPlaceholder')}
-                  className="min-h-[112px] w-full rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card px-2.5 py-2 text-sm leading-relaxed text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-60"
-                />
+                <div className="grid grid-cols-3 gap-3">
+                  <SchedulePicker
+                    baseId={baseId}
+                    value={{ startDate, dueDate }}
+                    onChange={updateForm}
+                    requireStartDate={requireStartDate}
+                    requireDueDate={requireDueDate}
+                    disabled={pending}
+                  />
+                  <label className={fieldClass}>
+                    <span>
+                      {t('shl.wk.estimateDays')}
+                      {requireEstimateDays && <RequiredMark />}
+                    </span>
+                    <input
+                      ref={estimateInputRef}
+                      name="estimateDays"
+                      type="number"
+                      min="0"
+                      max="999"
+                      step="0.01"
+                      placeholder={t('shl.wk.estimatePlaceholder')}
+                      aria-required={requireEstimateDays || undefined}
+                      value={estimateDays}
+                      disabled={pending}
+                      className={controlClass}
+                      onChange={(event) => updateForm({ estimateDays: event.currentTarget.value })}
+                    />
+                  </label>
+                </div>
+                {enabledCustomFields.length > 0 && (
+                  <CreateItemCustomFields
+                    baseId={baseId}
+                    fields={enabledCustomFields}
+                    values={customValues}
+                    disabled={pending}
+                    onChange={(fieldId, nextVal) =>
+                      setFormState((prev) => ({
+                        ...prev,
+                        customValues: { ...prev.customValues, [fieldId]: nextVal },
+                      }))
+                    }
+                  />
+                )}
+                <div className={fieldClass}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label htmlFor={`${baseId}-description`}>
+                      {requireDescription ? t('shl.wk.descRequired') : t('shl.wk.descOptional')}
+                      {requireDescription && <RequiredMark />}
+                    </label>
+                    {showApplyTemplateButton && (
+                      <button
+                        type="button"
+                        className="ws-btn h-6 px-2 text-xs"
+                        disabled={pending}
+                        onClick={() => updateForm({ description: targetTemplate, lastAppliedTemplate: targetTemplate })}
+                      >
+                        {t('shl.wk.applyTemplate', { type: getTypeLabelsT(t)[type] })}
+                      </button>
+                    )}
+                  </div>
+                  <textarea
+                    id={`${baseId}-description`}
+                    name="description"
+                    rows={5}
+                    maxLength={20000}
+                    aria-required={requireDescription || undefined}
+                    disabled={pending}
+                    value={description}
+                    onChange={(event) => updateForm({ description: event.currentTarget.value })}
+                    placeholder={t('shl.wk.descPlaceholder')}
+                    className="min-h-[112px] w-full rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card px-2.5 py-2 text-sm leading-relaxed text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-60"
+                  />
+                </div>
               </div>
-            </div>
-            <DialogFooter>
-              <button type="button" className="ws-btn" disabled={pending} onClick={closeDialog}>
-                {t('shl.wk.cancel')}
-              </button>
-              <button type="submit" className="ws-btn ws-btn-primary" disabled={pending}>
-                {pending ? t('shl.wk.creating') : t('shl.wk.create')}
-              </button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+              <DialogFooter>
+                <button type="button" className="ws-btn" disabled={pending} onClick={closeDialog}>
+                  {t('shl.wk.cancel')}
+                </button>
+                <button type="submit" className="ws-btn ws-btn-primary" disabled={pending}>
+                  {pending ? t('shl.wk.creating') : t('shl.wk.create')}
+                </button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      )}
     </>
   );
 }
