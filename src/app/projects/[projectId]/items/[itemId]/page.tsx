@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import { DomainError } from '@/shared/contracts';
 import { loadItemDetailPayload } from '@/server/work-items/detail';
 import { ItemDetailEditor } from '@/ui/item-detail/item-detail-editor';
-import { requirePageActor } from '@/actions/session';
+import { getPageWorkspaceAdmin, requirePageActor } from '@/actions/session';
 import { getRequestLocale } from '@/app/locale';
 import { translate } from '@/shared/i18n';
 import { changeArchiveInlineAction, saveItemInlineAction } from '@/actions/project';
@@ -16,10 +16,13 @@ export default async function ItemPage({
   params: Promise<{ projectId: string; itemId: string }>;
   searchParams: Promise<{ error?: string }>;
 }) {
-  const actor = await requirePageActor();
-  const locale = await getRequestLocale();
-  const { projectId, itemId } = await params;
-  const { error } = await searchParams;
+  const [actor, workspaceAdmin, locale, { projectId, itemId }, { error }] = await Promise.all([
+    requirePageActor(),
+    getPageWorkspaceAdmin(),
+    getRequestLocale(),
+    params,
+    searchParams,
+  ]);
   const initialDetail = await loadItemDetailPayload(actor, projectId, itemId).catch((problem) => {
     if (problem instanceof DomainError && problem.code === 'not_found') notFound();
     throw problem;
@@ -39,7 +42,12 @@ export default async function ItemPage({
     : null;
 
   return (
-    <WorkspaceFrame actor={actor} projectId={projectId} className="flex h-dvh flex-col overflow-hidden">
+    <WorkspaceFrame
+      actor={actor}
+      projectId={projectId}
+      canAdmin={workspaceAdmin}
+      className="flex h-dvh flex-col overflow-hidden"
+    >
       <header className="app-subbar z-40 min-h-14 shrink-0">
         <div className="app-subbar-inner min-h-full py-2">
           <div className="app-subbar-left min-w-0">

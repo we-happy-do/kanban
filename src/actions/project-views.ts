@@ -1,5 +1,6 @@
 'use server';
 
+import { revalidatePath } from 'next/cache';
 import { DomainError, type Id } from '@/shared/contracts';
 import { deleteView, rememberScope, saveView, urlScope, type SavedView } from '@/server/views/preferences';
 import type { ViewConfig } from '@/server/views/queries';
@@ -57,6 +58,7 @@ export async function setScopeAction(projectId: Id, at: Location, form: FormData
       const scope = urlScope(value);
       if (!scope) throw new DomainError('not_found');
       await rememberScope(actor, projectId, scope);
+      revalidatePath(`/projects/${projectId}`, 'layout');
       return resolveScopeRedirect(at.tab ?? 'table', projectId, value, at);
     },
     {
@@ -92,6 +94,7 @@ export async function changeSavedView(
           })
         ).id;
       else throw new DomainError('invalid');
+      revalidatePath(`/projects/${projectId}`, 'layout');
       return location(projectId, { ...at, view, override: undefined });
     },
     {

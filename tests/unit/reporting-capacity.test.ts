@@ -9,6 +9,7 @@ import {
 } from '../../src/server/reporting/capacity-math';
 import { countWeekdays, interpolateEstimateDays, round2 } from '../../src/server/reporting/interpolation';
 import { dateRangeToUtcBounds, timestampToLocalDate } from '../../src/server/reporting/timezone';
+import { buildIterationWaveQueryPlan } from '../../src/server/reporting/workload-cache';
 
 describe('reporting capacity math', () => {
   test('computes_iteration_and_week_capacities_with_and_without_overrides', () => {
@@ -123,5 +124,45 @@ describe('reporting capacity math', () => {
     // Fall-back at midnight: America/Sao_Paulo 2019-02-17 00:00 (-02:00 -> -03:00)
     const fallBack = dateRangeToUtcBounds('2019-02-16', '2019-02-16', 'America/Sao_Paulo');
     expect(fallBack.toUtc.toISOString()).toBe('2019-02-17T03:00:00.000Z');
+  });
+
+  test('builds_tight_wave1_sql_bounds_for_historical_and_explicit_periods', () => {
+    const iterPlan = buildIterationWaveQueryPlan('p1', 'i1', 'iteration', '2026-12-15');
+    expect(iterPlan.eventsUpperDateSql).toBe('i.ends_on');
+    expect(iterPlan.eventsParams).toEqual(['p1', 'i1']);
+    expect(iterPlan.capacityScope).toEqual({ period: 'iteration' });
+
+    // Default month (including whitespace-only month) clamps anchor via least(i.ends_on, $3::date) in SQL
+    const defaultMonthPlan = buildIterationWaveQueryPlan('p1', 'i1', 'month', '2026-12-15', '   ');
+    expect(defaultMonthPlan.eventsUpperDateSql).toContain("date_trunc('month', least(i.ends_on, $3::date))");
+    expect(defaultMonthPlan.eventsParams).toEqual(['p1', 'i1', '2026-12-15']);
+    expect(defaultMonthPlan.capacityScope).toEqual({ period: 'month', today: '2026-12-15' });
+
+    // Explicit month uses exact monthEnd & single-month capacity scope
+    const explicitMonthPlan = buildIterationWaveQueryPlan('p1', 'i1', 'month', '2026-12-15', '2026-09');
+    expect(explicitMonthPlan.eventsUpperDateSql).toBe('greatest(i.ends_on, $3::date)');
+    expect(explicitMonthPlan.eventsParams).toEqual(['p1', 'i1', '2026-09-30']);
+    expect(explicitMonthPlan.capacityScope).toEqual({
+      period: 'month',
+      today: '2026-12-15',
+      explicitMonth: '2026-09',
+    });
+
+    // Default week (including whitespace-only week) clamps anchor via least(i.ends_on, $3::date) in SQL
+    const defaultWeekPlan = buildIterationWaveQueryPlan('p1', 'i1', 'week', '2026-12-15', undefined, ' ');
+    expect(defaultWeekPlan.eventsUpperDateSql).toContain("date_trunc('week', least(i.ends_on, $3::date))");
+    expect(defaultWeekPlan.eventsParams).toEqual(['p1', 'i1', '2026-12-15']);
+    expect(defaultWeekPlan.capacityScope).toEqual({ period: 'week', today: '2026-12-15' });
+
+    // Explicit cross-month week uses exact weekStart..weekEnd bounds
+    const explicitWeekPlan = buildIterationWaveQueryPlan('p1', 'i1', 'week', '2026-12-15', undefined, '2026-09-02');
+    expect(explicitWeekPlan.eventsUpperDateSql).toBe('greatest(i.ends_on, $3::date)');
+    expect(explicitWeekPlan.eventsParams).toEqual(['p1', 'i1', '2026-09-06']);
+    expect(explicitWeekPlan.capacityScope).toEqual({
+      period: 'week',
+      today: '2026-12-15',
+      explicitWeekStart: '2026-08-31',
+      explicitWeekEnd: '2026-09-06',
+    });
   });
 });

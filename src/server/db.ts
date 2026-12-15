@@ -42,7 +42,7 @@ function connectionPool(): Pool {
   if (!pool) {
     const connectionString = process.env.DATABASE_URL;
     if (!connectionString) throw new Error('DATABASE_URL is required');
-    pool = new Pool({ connectionString, connectionTimeoutMillis: 3_000, max: 10 });
+    pool = new Pool({ connectionString, connectionTimeoutMillis: 3_000, max: 20 });
     pool.on('error', () => {
       console.error('Idle database connection failed');
     });

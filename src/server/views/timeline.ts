@@ -2,8 +2,6 @@ import type { Actor, Id, Scope } from '@/shared/contracts';
 import { TIMELINE_MAX_ITEMS, type TimelineEdge, type TimelineItem } from '@/shared/timeline-model';
 import { db } from '../db';
 import { resolveTimezone, todayInTimezone } from '../reporting/timezone';
-import { loadHierarchySummaries } from '../work-items/hierarchy';
-import { listBlocksEdgesAmongItems } from '../work-items/links';
 import { toWorkItem, type WorkItemRow } from '../work-items/types';
 import { matchingSql, tableRowFrom, tableRowSelect, type Filters } from './queries';
 import type { QuickFilterKey } from './quick-filters';
@@ -23,6 +21,12 @@ type TimelineDbRow = WorkItemRow &
   > & {
     statusPosition: number;
     totalCount: number;
+    _parentNumber: number | null;
+    _parentArchived: boolean;
+    _childCompleted: number;
+    _childTotal: number;
+    _truncated: boolean;
+    _edges: TimelineEdge[] | null;
   };
 
 const timelineSelect = `${tableRowSelect},
@@ -57,31 +61,65 @@ export async function queryTimeline(
   const todayIso = todayInTimezone(resolveTimezone());
 
   const { rows } = await db.query<TimelineDbRow>(
-    `select ${timelineSelect}
-     from ${tableRowFrom}
-     where ${query.where.join(' and ')}
-     order by coalesce(w.start_date, w.due_date, '9999-12-31'::date) asc, w.number asc, w.id asc
-     limit ${TIMELINE_MAX_ITEMS + 1}`,
+    `with page as (
+       select ${timelineSelect}
+       from ${tableRowFrom}
+       where ${query.where.join(' and ')}
+       order by coalesce(w.start_date, w.due_date, '9999-12-31'::date) asc, w.number asc, w.id asc
+       limit ${TIMELINE_MAX_ITEMS + 1}
+     ),
+     capped as (
+       select p.*, row_number() over () as "_rn" from page p
+     ),
+     limited as (
+       select * from capped where "_rn" <= ${TIMELINE_MAX_ITEMS}
+     ),
+     child_stats as (
+       select c.parent_id as id,
+              count(*) filter (where cs.category='completed')::int as completed,
+              count(*)::int as total
+       from work_items c
+       join statuses cs on cs.project_id=c.project_id and cs.id=c.status_id
+       where c.project_id=$1 and c.parent_id in (select id from limited) and c.archived_at is null
+       group by c.parent_id
+     ),
+     edges as (
+       select coalesce(json_agg(json_build_object(
+         'id', l.id,
+         'sourceId', l.source_id,
+         'targetId', l.target_id
+       ) order by l.created_at asc, l.id asc), '[]'::json) as list
+       from work_item_links l
+       where l.project_id=$1
+         and l.link_type='blocks'
+         and l.source_id in (select id from limited)
+         and l.target_id in (select id from limited)
+     )
+     select l.*,
+            pw.number as "_parentNumber",
+            (pw.archived_at is not null) as "_parentArchived",
+            coalesce(cs.completed, 0) as "_childCompleted",
+            coalesce(cs.total, 0) as "_childTotal",
+            (select count(*)::int > ${TIMELINE_MAX_ITEMS} from page) as "_truncated",
+            case when l."_rn" = 1 then (select list from edges) else null end as "_edges"
+     from limited l
+     left join work_items pw on pw.project_id=$1 and pw.id=l."parentId"
+     left join child_stats cs on cs.id=l.id
+     order by l."_rn" asc`,
     query.params,
   );
 
-  const truncated = rows.length > TIMELINE_MAX_ITEMS;
-  const pageRows = truncated ? rows.slice(0, TIMELINE_MAX_ITEMS) : rows;
-  const totalCount = rows[0]?.totalCount ?? 0;
-
-  if (pageRows.length === 0) {
+  if (rows.length === 0) {
     return { items: [], edges: [], totalCount: 0, truncated: false, todayIso };
   }
 
-  const pageIds = pageRows.map((row) => row.id);
-  const [summaries, edges] = await Promise.all([
-    loadHierarchySummaries(actor, projectId, pageIds),
-    listBlocksEdgesAmongItems(actor, projectId, pageIds),
-  ]);
+  const truncated = Boolean(rows[0]?._truncated);
+  const totalCount = rows[0]?.totalCount ?? 0;
+  const edges = rows[0]?._edges ?? [];
 
-  const items: TimelineItem[] = pageRows.map((row) => {
+  const items: TimelineItem[] = rows.map((row) => {
     const workItem = toWorkItem(row);
-    const summary = summaries.get(workItem.id);
+    const hasChildren = row._childTotal > 0;
     return {
       id: workItem.id,
       projectId: workItem.projectId,
@@ -101,9 +139,9 @@ export async function queryTimeline(
       estimateDays: workItem.estimateDays,
       scope: workItem.scope,
       parentId: workItem.parentId,
-      parentNumber: summary?.parentNumber ?? null,
-      parentArchived: summary?.parentArchived ?? false,
-      childProgress: summary?.childProgress ?? null,
+      parentNumber: row._parentNumber ?? null,
+      parentArchived: Boolean(row._parentArchived),
+      childProgress: hasChildren ? { completed: row._childCompleted, total: row._childTotal } : null,
       hasActiveChildInScope: Boolean(row.hasActiveChildInScope),
       blockedByCount: Number(row.blockedByCount),
       version: workItem.version,

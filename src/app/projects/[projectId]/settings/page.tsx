@@ -5,11 +5,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { DomainError, itemTypeSchema, statusCategorySchema } from '@/shared/contracts';
 import { translate, type MessageKey } from '@/shared/i18n';
-import { canAdministerWorkspace } from '@/server/accounts/admin';
 import { listProjectAuditEvents, listWorkflowTemplates } from '@/server/work-items/templates';
-import { getProjectWorkflowConfig } from '@/server/work-items/workflows';
-import { listCustomFields } from '@/server/work-items/custom-fields';
-import { listProjectItemTemplates } from '@/server/projects/item-templates';
 import { CustomFieldsPanel } from '@/ui/settings/custom-fields-panel';
 import { ItemTemplatesPanel } from '@/ui/settings/item-templates-panel';
 import { IterationFields } from '@/ui/settings/iteration-fields';
@@ -22,8 +18,8 @@ import { WorkflowSettingsPanel } from '@/ui/settings/workflow-settings-panel';
 import { colorLabelKeys } from '@/ui/settings/settings-labels';
 import { StatusTypeFields } from '@/ui/workspace/status-type-fields';
 import { getTypeLabels } from '@/ui/table/config';
-import { getProject, listProjectMembers, requireProject } from '@/server/projects/access';
-import { listIterations, listStatuses } from '@/server/work-items/settings';
+import { withProjectAccessScope } from '@/server/projects/access';
+import { loadProjectWorkspaceMeta } from '@/server/projects/workspace-meta';
 import type { Iteration } from '@/server/work-items/types';
 import { resolveStatusColor, statusColorOptions } from '@/ui/workspace/status-colors';
 import { requirePageActor } from '@/actions/session';
@@ -42,41 +38,34 @@ export default async function SettingsPage({
   params: Promise<{ projectId: string }>;
   searchParams: Promise<{ error?: string; statusType?: string }>;
 }) {
-  const actor = await requirePageActor();
-  const { projectId } = await params;
-  try {
-    await requireProject(actor, projectId, 'admin');
-  } catch (error) {
-    if (error instanceof DomainError) notFound();
-    throw error;
-  }
-  const [
+  const [actor, { projectId }, { error, statusType }, locale] = await Promise.all([
+    requirePageActor(),
+    params,
+    searchParams,
+    getRequestLocale(),
+  ]);
+  const [meta, templates, audits] = await withProjectAccessScope(async () => {
+    const results = await Promise.all([
+      loadProjectWorkspaceMeta(actor, projectId, { includeItemTemplates: true }),
+      listWorkflowTemplates(actor, projectId),
+      listProjectAuditEvents(actor, projectId),
+    ]);
+    if (!results[0].isProjectAdmin) throw new DomainError('forbidden');
+    return results;
+  }).catch((problem) => {
+    if (problem instanceof DomainError) notFound();
+    throw problem;
+  });
+  const {
     project,
     iterations,
     statuses,
     members,
-    { error, statusType },
     workflow,
-    templates,
-    audits,
-    workspaceAdmin,
     customFields,
     itemTemplates,
-    locale,
-  ] = await Promise.all([
-    getProject(actor, projectId),
-    listIterations(actor, projectId),
-    listStatuses(actor, projectId),
-    listProjectMembers(actor, projectId),
-    searchParams,
-    getProjectWorkflowConfig(actor, projectId),
-    listWorkflowTemplates(actor, projectId),
-    listProjectAuditEvents(actor, projectId),
-    canAdministerWorkspace(actor),
-    listCustomFields(actor, projectId),
-    listProjectItemTemplates(actor, projectId),
-    getRequestLocale(),
-  ]);
+    isWorkspaceAdmin: workspaceAdmin,
+  } = meta;
   const t = (key: MessageKey, params?: Record<string, string | number>) => translate(locale, key, params);
   const typeLabels = getTypeLabels(locale);
   const selectedType = itemTypeSchema.safeParse(statusType).data;

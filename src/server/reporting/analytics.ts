@@ -13,7 +13,7 @@ import {
 } from '@/shared/contracts';
 import { digestScope, makeCursor, parseCursor } from '../cursor';
 import { db } from '../db';
-import { LOCAL_ADMIN_LOGIN } from '../projects/access';
+import { LOCAL_ADMIN_LOGIN, requireProject } from '../projects/access';
 import { eventSelect, type EventRow, type ItemSnapshot } from '../work-items/events';
 import { toWorkItem, workItemFrom, workItemSelect, type WorkItem, type WorkItemRow } from '../work-items/types';
 import {
@@ -30,7 +30,7 @@ import {
   type LoadStatus,
   type MonthCapacityLookup,
 } from './capacity-math';
-import { loadCapacityResolver } from './capacity';
+import { buildIterationWaveQueryPlan, loadProjectCapacityResolver } from './workload-cache';
 import { computeSuppressedParentIds, countWeekdays, interpolateEstimateDays, round2 } from './interpolation';
 import { reportingPageSize, requireReportScope } from './queries';
 import {
@@ -276,28 +276,6 @@ function resolvePeriodRange(
   };
 }
 
-function coveredMonthsForPeriod(period: AnalyticsPeriod, range: AnalyticsRange, iteration: IterationMetaRow): string[] {
-  if (period === 'month' && range.month) {
-    return [range.month];
-  }
-  const startMonth = (period === 'week' ? range.startDate : iteration.startsOn).slice(0, 7);
-  const endMonth = (period === 'week' ? range.endDate : iteration.endsOn).slice(0, 7);
-  const [startYear, startM] = startMonth.split('-').map(Number);
-  const [endYear, endM] = endMonth.split('-').map(Number);
-  const months: string[] = [];
-  let year = startYear;
-  let month = startM;
-  while (year < endYear || (year === endYear && month <= endM)) {
-    months.push(`${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`);
-    month += 1;
-    if (month > 12) {
-      month = 1;
-      year += 1;
-    }
-  }
-  return months;
-}
-
 function computeCapacityForPeriod(
   period: AnalyticsPeriod,
   range: AnalyticsRange,
@@ -380,6 +358,20 @@ function evaluateIterationItems(
   return { suppressedParentIds, evaluated };
 }
 
+function queryIterationMeta(projectId: Id, iterationId: Id) {
+  return db.query<IterationMetaRow>(
+    `select id, name, starts_on::text as "startsOn", ends_on::text as "endsOn" from iterations where project_id=$1 and id=$2`,
+    [projectId, iterationId],
+  );
+}
+
+function queryIterationItems(projectId: Id, iterationId: Id, type: TypeFilter) {
+  return db.query<WorkItemRow>(
+    `select ${workItemSelect} from ${workItemFrom} where w.project_id=$1 and w.iteration_id=$2 and w.archived_at is null and ($3='all' or w.type=$3) order by w.number asc, w.id asc`,
+    [projectId, iterationId, type],
+  );
+}
+
 async function loadIterationAndItems(
   actor: Actor,
   projectId: Id,
@@ -387,28 +379,13 @@ async function loadIterationAndItems(
   type: TypeFilter,
 ): Promise<{ iteration: IterationMetaRow; items: WorkItem[] }> {
   await requireReportScope(actor, projectId, { kind: 'iteration', iterationId });
-
   const [iterRes, itemsRes] = await Promise.all([
-    db.query<IterationMetaRow>(
-      `select id, name, starts_on::text as "startsOn", ends_on::text as "endsOn"
-       from iterations where project_id=$1 and id=$2`,
-      [projectId, iterationId],
-    ),
-    db.query<WorkItemRow>(
-      `select ${workItemSelect} from ${workItemFrom}
-       where w.project_id=$1 and w.iteration_id=$2 and w.archived_at is null and ($3='all' or w.type=$3)
-       order by w.number asc, w.id asc`,
-      [projectId, iterationId, type],
-    ),
+    queryIterationMeta(projectId, iterationId),
+    queryIterationItems(projectId, iterationId, type),
   ]);
-
   const iteration = iterRes.rows[0];
   if (!iteration) throw new DomainError('not_found');
-
-  return {
-    iteration,
-    items: itemsRes.rows.map(toWorkItem),
-  };
+  return { iteration, items: itemsRes.rows.map(toWorkItem) };
 }
 
 export async function getIterationAnalytics(
@@ -426,52 +403,50 @@ export async function getIterationAnalytics(
     capacityResolver?: CapacityResolver;
   },
 ): Promise<IterationAnalytics> {
-  const input = parse(analyticsInputSchema, {
-    period: raw?.period,
-    month: raw?.month,
-    week: raw?.week,
-    type: raw?.type,
-    unit: raw?.unit,
-    tz: raw?.tz,
-  });
-
+  const input = parse(analyticsInputSchema, raw ?? {});
   const period: AnalyticsPeriod = input.period ?? 'iteration';
   const type: TypeFilter = input.type ?? 'task';
   const tz = resolveTimezone(input.tz);
   const today = todayInTimezone(tz, raw?.now ?? new Date());
 
-  const { iteration, items } = await loadIterationAndItems(actor, projectId, iterationId, type);
-  const range = resolvePeriodRange(period, iteration, today, input.month, input.week);
+  await requireProject(actor, projectId, 'read');
+  if (!idSchema.safeParse(iterationId).success) throw new DomainError('not_found');
 
-  const maxEndDate = iteration.endsOn > range.endDate ? iteration.endsOn : range.endDate;
-  const { toUtc } = dateRangeToUtcBounds(maxEndDate, maxEndDate, tz);
+  const wavePlan = buildIterationWaveQueryPlan(projectId, iterationId, period, today, input.month, input.week);
 
-  const [membersRes, metaRes, eventsRes] = await Promise.all([
+  const [iterRes, itemsRes, membersRes, metaRes, allEventsRes, resolver] = await Promise.all([
+    queryIterationMeta(projectId, iterationId),
+    queryIterationItems(projectId, iterationId, type),
     db.query<ProjectMemberRow>(
-      `select a.id as "userId", a.display_name as "displayName",
-              (m.exited_at is null and a.disabled_at is null) as active, (a.login <> $2) as assignable
-       from project_members m join accounts a on a.id=m.user_id
-       where m.project_id=$1
-       order by active desc, a.display_name asc, a.id asc`,
+      `select a.id as "userId", a.display_name as "displayName", (m.exited_at is null and a.disabled_at is null) as active, (a.login <> $2) as assignable
+       from project_members m join accounts a on a.id=m.user_id where m.project_id=$1 order by active desc, a.display_name asc, a.id asc`,
       [projectId, LOCAL_ADMIN_LOGIN],
     ),
     db.query<ItemMetaRow>(
-      `select id, parent_id as "parentId", estimate_days as "estimateDays"
-       from work_items where project_id=$1`,
+      `select id, parent_id as "parentId", estimate_days as "estimateDays" from work_items where project_id=$1`,
       [projectId],
     ),
     db.query<EventRow>(
       `select ${eventSelect} from work_item_events e
-       where e.project_id=$1 and e.occurred_at < $2::timestamptz
+       join iterations i on i.project_id=e.project_id and i.id=$2
+       where e.project_id=$1 and e.occurred_at < ((${wavePlan.eventsUpperDateSql} + interval '2 days') at time zone 'UTC')
        order by e.occurred_at asc, e.id asc`,
-      [projectId, toUtc],
+      wavePlan.eventsParams,
     ),
+    raw?.capacityResolver
+      ? Promise.resolve(raw.capacityResolver)
+      : loadProjectCapacityResolver(projectId, iterationId, wavePlan.capacityScope),
   ]);
 
-  const activeMemberIds = membersRes.rows.filter((m) => m.active && m.assignable).map((m) => m.userId);
-  const resolver =
-    raw?.capacityResolver ??
-    (await loadCapacityResolver(coveredMonthsForPeriod(period, range, iteration), activeMemberIds));
+  const iteration = iterRes.rows[0];
+  if (!iteration) throw new DomainError('not_found');
+  const items = itemsRes.rows.map(toWorkItem);
+  const range = resolvePeriodRange(period, iteration, today, input.month, input.week);
+
+  const maxEndDate = iteration.endsOn > range.endDate ? iteration.endsOn : range.endDate;
+  const { toUtc } = dateRangeToUtcBounds(maxEndDate, maxEndDate, tz);
+  const toUtcMs = toUtc.getTime();
+  const eventsRes = { rows: allEventsRes.rows.filter((e) => e.occurredAt.getTime() < toUtcMs) };
 
   const { suppressedParentIds, evaluated } = evaluateIterationItems(items, period, range, today);
 

@@ -2,20 +2,15 @@ import { ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { WorkspaceFrame } from '@/app/workspace-frame';
 import { getRequestLocale } from '@/app/locale';
-import { requirePageActor } from '@/actions/session';
-import { canAdministerWorkspace } from '@/server/accounts/admin';
+import { getPageWorkspaceAdmin, requirePageActor } from '@/actions/session';
 import { listProjectCards } from '@/server/projects/favorites';
 import { translate } from '@/shared/i18n';
 import { ProjectsHome } from '@/ui/projects/projects-home';
 import { AppTopBar } from '@/ui/shell/app-topbar';
 
 export default async function ProjectsPage() {
-  const actor = await requirePageActor();
-  const [projects, admin, locale] = await Promise.all([
-    listProjectCards(actor),
-    canAdministerWorkspace(actor),
-    getRequestLocale(),
-  ]);
+  const [actor, admin, locale] = await Promise.all([requirePageActor(), getPageWorkspaceAdmin(), getRequestLocale()]);
+  const projects = await listProjectCards(actor);
   const title = translate(locale, 'projects.pageTitle');
   return (
     <WorkspaceFrame actor={actor} canAdmin={admin} visibleIds={projects.map((project) => project.id)}>

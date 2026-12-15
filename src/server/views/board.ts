@@ -2,12 +2,11 @@ import { z } from 'zod';
 import { idSchema, prioritySchema, type Actor, type Id, type Scope } from '@/shared/contracts';
 import { digestScope, makeCursor, parseCursor } from '../cursor';
 import { db } from '../db';
-import { loadItemFieldValues } from '../work-items/custom-fields';
-import { loadHierarchySummaries } from '../work-items/hierarchy';
 import { blockedByCountSelectSql } from '../work-items/links';
 import { listStatuses } from '../work-items/settings';
 import { scopeId } from '../work-items/types';
 import { boardFilters, buildBoard, type BoardCard, type BoardResult } from '@/shared/board-model';
+import { loadRowHydrationRaw } from './hydrate-rows';
 import { matchingSql, priorityRank, prioritySql, tableRowFrom, type Filters } from './queries';
 import { boardQuickFilters, type QuickFilterKey } from './quick-filters';
 export { canDrop } from '@/shared/board-model';
@@ -44,14 +43,13 @@ export async function queryBoard(
     cursor?: string;
   },
 ): Promise<BoardResult & { nextCursor: string | null }> {
-  const [statuses, query] = await Promise.all([
-    listStatuses(actor, projectId),
-    matchingSql(actor, projectId, scope, {
-      filters: boardFilters(input.filters),
-      search: input.search,
-      quickFilters: boardQuickFilters(input.quickFilters ?? []),
-    }),
-  ]);
+  const statusesPromise = listStatuses(actor, projectId);
+  statusesPromise.catch(() => {});
+  const query = await matchingSql(actor, projectId, scope, {
+    filters: boardFilters(input.filters),
+    search: input.search,
+    quickFilters: boardQuickFilters(input.quickFilters ?? []),
+  });
   const context = digestScope(
     'board',
     projectId,
@@ -77,21 +75,18 @@ export async function queryBoard(
   );
   const pageRows = rows.slice(0, pageSize);
   const pageIds = pageRows.map((row) => row.id);
-  const [summaries, fieldValues] = await Promise.all([
-    loadHierarchySummaries(actor, projectId, pageIds),
-    loadItemFieldValues(actor, projectId, pageIds),
-  ]);
+  const [statuses, extras] = await Promise.all([statusesPromise, loadRowHydrationRaw(projectId, pageIds)]);
   const items = pageRows.map((row) => {
-    const summary = summaries.get(row.id);
-    const estimateRolledUp = Boolean(summary?.hasActiveChildren);
+    const extra = extras.get(row.id);
+    const estimateRolledUp = Boolean(extra?.hasActiveChildren);
     const ownEstimate = row.estimateDays === null ? null : Number(row.estimateDays);
     return {
       ...row,
-      estimateDays: estimateRolledUp ? (summary?.activeChildEstimateSum ?? null) : ownEstimate,
+      estimateDays: estimateRolledUp ? (extra?.activeChildEstimateSum ?? null) : ownEstimate,
       estimateRolledUp,
       createdAt: row.createdAt.toISOString(),
-      childProgress: summary?.childProgress ?? null,
-      customFields: fieldValues.get(row.id) ?? {},
+      childProgress: extra?.childProgress ?? null,
+      customFields: extra?.customFields ?? {},
     };
   });
   const last = items.at(-1);

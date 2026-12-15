@@ -1,23 +1,18 @@
 import { getRequestLocale } from '@/app/locale';
 import { WorkspaceFrame } from '@/app/workspace-frame';
 import { Suspense } from 'react';
-import { canAdministerWorkspace } from '@/server/accounts/admin';
-import { getProject, listProjectMembers, requireProject, withProjectAccessScope } from '@/server/projects/access';
+import { loadProjectWorkspaceMeta } from '@/server/projects/workspace-meta';
 import { listProjectCards } from '@/server/projects/favorites';
-import { listProjectItemTemplates } from '@/server/projects/item-templates';
 import { translate, type Locale } from '@/shared/i18n';
 import { DomainError, type Actor, type Id, type Scope } from '@/shared/contracts';
 import { addIsoDays, isIsoDate } from '@/shared/my-task-dates';
-import { listCustomFields } from '@/server/work-items/custom-fields';
 import { loadItemDetailPayload } from '@/server/work-items/detail';
 import { listMyWorkItems, type MyTasksCategory, type MyTasksOrder } from '@/server/work-items/my-tasks';
-import { listIterations, listStatuses } from '@/server/work-items/settings';
-import { getProjectWorkflowConfig } from '@/server/work-items/workflows';
 import type { HomeCreateState } from '@/ui/my-tasks/home-create';
 import { MyTasksWorkbench, type MyTasksDisplayOrder } from '@/ui/my-tasks/my-tasks';
 import { AppTopBar } from '@/ui/shell/app-topbar';
 import { createItemInline } from '@/actions/project';
-import { requirePageActor } from '@/actions/session';
+import { getPageWorkspaceAdmin, requirePageActor } from '@/actions/session';
 import {
   changeMyTaskArchiveAction,
   getMyTaskDetailAction,
@@ -59,58 +54,46 @@ function parseDueOn(raw?: string): string {
 }
 
 async function loadHomeCreateState(
-  actor: Actor,
+  actor: Extract<Actor, { kind: 'user' }>,
   createProjectId: Id | null,
   createScopeRaw: string | null,
   locale: Locale,
 ): Promise<HomeCreateState> {
   if (!createProjectId) return { status: 'closed' };
   try {
-    return await withProjectAccessScope(async () => {
-      await requireProject(actor, createProjectId, 'write');
-      const project = await getProject(actor, createProjectId);
-      if (project.archivedAt) {
-        return { status: 'error', error: translate(locale, 'mt.page.err.projectArchived') };
-      }
+    const meta = await loadProjectWorkspaceMeta(actor, createProjectId, { includeItemTemplates: true });
+    if (meta.project.archivedAt) {
+      return { status: 'error', error: translate(locale, 'mt.page.err.projectArchived') };
+    }
 
-      const iterations = await listIterations(actor, createProjectId);
-      const activeIterations = iterations.filter((iter) => !iter.archivedAt);
+    const activeIterations = meta.iterations.filter((iter) => !iter.archivedAt);
 
-      let scope: Scope;
-      let scopeKey: string;
-      if (!createScopeRaw || createScopeRaw === 'backlog') {
-        scope = { kind: 'backlog' };
-        scopeKey = 'backlog';
-      } else if (activeIterations.some((iter) => iter.id === createScopeRaw)) {
-        scope = { kind: 'iteration', iterationId: createScopeRaw };
-        scopeKey = createScopeRaw;
-      } else {
-        return { status: 'error', error: translate(locale, 'mt.page.err.scopeInvalid') };
-      }
+    let scope: Scope;
+    let scopeKey: string;
+    if (!createScopeRaw || createScopeRaw === 'backlog') {
+      scope = { kind: 'backlog' };
+      scopeKey = 'backlog';
+    } else if (activeIterations.some((iter) => iter.id === createScopeRaw)) {
+      scope = { kind: 'iteration', iterationId: createScopeRaw };
+      scopeKey = createScopeRaw;
+    } else {
+      return { status: 'error', error: translate(locale, 'mt.page.err.scopeInvalid') };
+    }
 
-      const [statuses, members, customFields, workflow, itemTemplates] = await Promise.all([
-        listStatuses(actor, createProjectId),
-        listProjectMembers(actor, createProjectId),
-        listCustomFields(actor, createProjectId),
-        getProjectWorkflowConfig(actor, createProjectId),
-        listProjectItemTemplates(actor, createProjectId),
-      ]);
-
-      return {
-        status: 'ready',
-        target: {
-          project,
-          scopeKey,
-          activeIterations,
-          statuses,
-          workflow,
-          members,
-          customFields,
-          itemTemplates,
-          createAction: createItemInline.bind(null, createProjectId, scope),
-        },
-      };
-    });
+    return {
+      status: 'ready',
+      target: {
+        project: meta.project,
+        scopeKey,
+        activeIterations,
+        statuses: meta.statuses,
+        workflow: meta.workflow,
+        members: meta.members,
+        customFields: meta.customFields,
+        itemTemplates: meta.itemTemplates,
+        createAction: createItemInline.bind(null, createProjectId, scope),
+      },
+    };
   } catch (error) {
     if (
       error instanceof DomainError &&
@@ -126,9 +109,12 @@ async function loadHomeCreateState(
 }
 
 export default async function MyTasksPage({ searchParams }: Props) {
-  const actor = await requirePageActor();
-  const locale = await getRequestLocale();
-  const params = await searchParams;
+  const [actor, admin, locale, params] = await Promise.all([
+    requirePageActor(),
+    getPageWorkspaceAdmin(),
+    getRequestLocale(),
+    searchParams,
+  ]);
 
   const requestedProjectId = typeof params.project === 'string' && params.project.trim() ? params.project.trim() : '';
   const category = parseCategory(params.category);
@@ -145,7 +131,7 @@ export default async function MyTasksPage({ searchParams }: Props) {
   const requestedCreateScope =
     typeof params.createScope === 'string' && params.createScope.trim() ? params.createScope.trim() : null;
 
-  const [{ result, effectiveProjectId }, projectCards, admin, drawerDetail, createState] = await Promise.all([
+  const [{ result, effectiveProjectId }, projectCards, drawerDetail, createState] = await Promise.all([
     listMyWorkItems(actor, {
       projectId: requestedProjectId || undefined,
       category,
@@ -169,7 +155,6 @@ export default async function MyTasksPage({ searchParams }: Props) {
         throw error;
       }),
     listProjectCards(actor),
-    canAdministerWorkspace(actor),
     requestedDrawerProject && requestedItemId
       ? loadItemDetailPayload(actor, requestedDrawerProject, requestedItemId).catch((error) => {
           if (

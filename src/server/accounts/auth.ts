@@ -7,6 +7,7 @@ import { digest, hashPassword, loginSchema, opaque, passwordSchema, validSecret,
 
 export const SESSION_COOKIE = 'kanban_session';
 export type UserSession = { userId: Id; mustChangePassword: boolean };
+export type UserSessionWithAdmin = UserSession & { workspaceAdmin: boolean };
 type NewSession = UserSession & { secret: string; expires: Date };
 const MINUTE = 60_000;
 
@@ -124,6 +125,18 @@ export async function authenticate(sessionCookie: string): Promise<UserSession |
   if (!validSecret(sessionCookie)) return null;
   const { rows } = await db.query<UserSession>(
     `select a.id as "userId", s.must_change_password as "mustChangePassword"
+    from user_sessions s join accounts a on a.id = s.user_id
+    where s.digest=$1 and s.expires_at > clock_timestamp() and a.disabled_at is null`,
+    [digest(sessionCookie)],
+  );
+  return rows[0] ?? null;
+}
+
+export async function authenticateWithAdmin(sessionCookie: string): Promise<UserSessionWithAdmin | null> {
+  if (!validSecret(sessionCookie)) return null;
+  const { rows } = await db.query<UserSessionWithAdmin>(
+    `select a.id as "userId", s.must_change_password as "mustChangePassword",
+            (a.workspace_admin and a.password_hash is not null) as "workspaceAdmin"
     from user_sessions s join accounts a on a.id = s.user_id
     where s.digest=$1 and s.expires_at > clock_timestamp() and a.disabled_at is null`,
     [digest(sessionCookie)],

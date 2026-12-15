@@ -5,7 +5,8 @@ import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import { DomainError, idSchema, typeFilterSchema } from '@/shared/contracts';
 import { translate } from '@/shared/i18n';
-import { getProject, requireProject, withProjectAccessScope } from '@/server/projects/access';
+import { withProjectAccessScope } from '@/server/projects/access';
+import { loadProjectWorkspaceMeta } from '@/server/projects/workspace-meta';
 import {
   getIterationAnalytics,
   listAnalyticsDrilldownItems,
@@ -13,14 +14,14 @@ import {
   type AnalyticsUnit,
   type DrilldownFilter,
 } from '@/server/reporting/analytics';
-import { loadItemDetailPayload } from '@/server/work-items/detail';
-import { listIterations, listStatuses } from '@/server/work-items/settings';
+import { loadItemDetailDynamic } from '@/server/work-items/detail';
 import { resolveScope, urlScope } from '@/server/views/preferences';
 import { ItemDetailDrawer } from '@/ui/item-detail/item-detail-drawer';
 import { ProjectStatsDashboard } from '@/ui/reporting/project-stats-dashboard';
 import { ArchivedProjectBanner } from '@/ui/workspace/archived-project-banner';
 import { ProjectHeader } from '@/ui/workspace/project-header';
 import { requirePageActor } from '@/actions/session';
+import { getItemDetailFastAction } from '@/actions/item-detail';
 import { changeArchiveInlineAction, getItemDetailAction, saveItemInlineAction } from '@/actions/project';
 import { setScopeAction } from '@/actions/project-views';
 
@@ -90,21 +91,75 @@ export default async function StatsPage({
   params: Promise<{ projectId: string }>;
   searchParams: Promise<Search>;
 }) {
-  const actor = await requirePageActor();
-  const { projectId } = await params;
-  const query = await searchParams;
+  const [actor, { projectId }, query, locale] = await Promise.all([
+    requirePageActor(),
+    params,
+    searchParams,
+    getRequestLocale(),
+  ]);
   const missing = (error: unknown): never => {
     if (error instanceof DomainError) notFound();
     throw error;
   };
-  const scope = await Promise.resolve()
-    .then(() => resolveScope(actor, projectId, urlScope(query.scope)))
-    .catch(missing);
+  const type = typeFilterSchema.safeParse(query.type).data ?? 'task';
+  const period = parsePeriod(query.period);
+  const validMonth = period === 'month' ? parseMonth(query.month) : undefined;
+  const validWeek = period === 'week' ? parseIsoDate(query.week) : undefined;
+  const explicitUnit = parseUnit(query.unit);
+  const parsedFilter = parseDrilldownFilter(query.filter, query.completed);
+  const requestedItemId = idSchema.safeParse(query.item).data ?? null;
   const path = `/projects/${projectId}`;
-  if (scope.kind === 'backlog') {
-    const locale = await getRequestLocale();
+
+  const { scope, meta, analytics, drawerDynamic } = await withProjectAccessScope(async () => {
+    const explicitScope = urlScope(query.scope);
+    const metaPromise = loadProjectWorkspaceMeta(actor, projectId);
+    metaPromise.catch(() => {});
+    const drawerPromise = requestedItemId
+      ? loadItemDetailDynamic(actor, projectId, requestedItemId).catch((problem) => {
+          if (problem instanceof DomainError && problem.code === 'not_found') return null;
+          throw problem;
+        })
+      : Promise.resolve(null);
+    drawerPromise.catch(() => {});
+
+    if (explicitScope?.kind === 'iteration') {
+      const [m, loadedAnalytics, loadedDrawer] = await Promise.all([
+        metaPromise,
+        getIterationAnalytics(actor, projectId, explicitScope.iterationId, {
+          period,
+          month: validMonth,
+          week: validWeek,
+          type,
+          unit: explicitUnit,
+        }),
+        drawerPromise,
+      ]);
+      return { scope: explicitScope, meta: m, analytics: loadedAnalytics, drawerDynamic: loadedDrawer };
+    }
+
+    const resolvedScope = explicitScope ? explicitScope : await resolveScope(actor, projectId);
+    if (resolvedScope.kind === 'backlog') {
+      const m = await metaPromise;
+      return { scope: resolvedScope, meta: m, analytics: null, drawerDynamic: null };
+    }
+
+    const [m, loadedAnalytics, loadedDrawer] = await Promise.all([
+      metaPromise,
+      getIterationAnalytics(actor, projectId, resolvedScope.iterationId, {
+        period,
+        month: validMonth,
+        week: validWeek,
+        type,
+        unit: explicitUnit,
+      }),
+      drawerPromise,
+    ]);
+    return { scope: resolvedScope, meta: m, analytics: loadedAnalytics, drawerDynamic: loadedDrawer };
+  }).catch(missing);
+
+  if (scope.kind === 'backlog' || !analytics) {
     return (
-      <WorkspaceFrame actor={actor} projectId={projectId} className="app-auth-shell">
+      <WorkspaceFrame actor={actor} projectId={projectId} canAdmin={meta.isWorkspaceAdmin} className="app-auth-shell">
         <main className="app-card report-notice-card">
           <div className="app-card-body report-notice-body">
             <h1 className="report-notice-title">{translate(locale, 'reporting.backlogNotice')}</h1>
@@ -123,41 +178,27 @@ export default async function StatsPage({
   }
 
   const { iterationId } = scope;
-  const type = typeFilterSchema.safeParse(query.type).data ?? 'task';
-  const period = parsePeriod(query.period);
-  const validMonth = period === 'month' ? parseMonth(query.month) : undefined;
-  const validWeek = period === 'week' ? parseIsoDate(query.week) : undefined;
-  const explicitUnit = parseUnit(query.unit);
-  const parsedFilter = parseDrilldownFilter(query.filter, query.completed);
-  const requestedItemId = idSchema.safeParse(query.item).data ?? null;
-
-  const [project, analytics, iterations, statuses, admin, drawerDetail] = await withProjectAccessScope(() =>
-    Promise.all([
-      getProject(actor, projectId),
-      getIterationAnalytics(actor, projectId, iterationId, {
-        period,
-        month: validMonth,
-        week: validWeek,
-        type,
-        unit: explicitUnit,
-      }),
-      listIterations(actor, projectId),
-      listStatuses(actor, projectId),
-      requireProject(actor, projectId, 'admin').then(
-        () => true,
-        (problem) => {
-          if (problem instanceof DomainError && problem.code === 'forbidden') return false;
-          throw problem;
-        },
-      ),
-      requestedItemId
-        ? loadItemDetailPayload(actor, projectId, requestedItemId).catch((problem) => {
-            if (problem instanceof DomainError && problem.code === 'not_found') return null;
-            throw problem;
-          })
-        : Promise.resolve(null),
-    ]),
-  ).catch(missing);
+  const {
+    project,
+    iterations,
+    statuses,
+    members,
+    workflow,
+    customFields,
+    isProjectAdmin: admin,
+    isWorkspaceAdmin: workspaceAdmin,
+  } = meta;
+  const drawerSharedContext = {
+    project,
+    statuses,
+    members,
+    iterations,
+    workflow,
+    customFields,
+    currentUserId: actor.userId,
+    isProjectAdmin: admin,
+  };
+  const drawerDetail = drawerDynamic ? { ...drawerDynamic, ...drawerSharedContext } : null;
 
   const selectedAssignee = query.a === 'unassigned' ? null : query.a;
   const selectedMember =
@@ -198,7 +239,7 @@ export default async function StatsPage({
   };
 
   return (
-    <WorkspaceFrame actor={actor} projectId={projectId}>
+    <WorkspaceFrame actor={actor} projectId={projectId} canAdmin={workspaceAdmin}>
       <ProjectHeader
         project={project}
         scope={scope}
@@ -242,7 +283,9 @@ export default async function StatsPage({
           projectId={project.id}
           initialItemId={requestedItemId}
           initialDetail={drawerDetail}
+          sharedContext={drawerSharedContext}
           loadDetailAction={getItemDetailAction.bind(null, project.id)}
+          loadDynamicDetailAction={getItemDetailFastAction.bind(null, project.id)}
           saveAction={saveItemInlineAction.bind(null, project.id)}
           archiveAction={changeArchiveInlineAction.bind(null, project.id)}
         />

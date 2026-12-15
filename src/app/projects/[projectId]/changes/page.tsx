@@ -4,11 +4,11 @@ import { notFound } from 'next/navigation';
 import { DomainError, typeFilterSchema, type TypeFilter } from '@/shared/contracts';
 import type { ChangeCategory } from '@/shared/reporting-types';
 import type { EventKind } from '@/server/work-items/events';
-import { getProject, requireProject } from '@/server/projects/access';
+import { withProjectAccessScope } from '@/server/projects/access';
+import { loadProjectWorkspaceMeta } from '@/server/projects/workspace-meta';
 import { getIterationChangeSummary, listChanges } from '@/server/reporting/changes';
 import { recentRange } from '@/server/reporting/queries';
 import { categories, changeCategorySchema } from '@/server/reporting/types';
-import { listIterations, listStatuses } from '@/server/work-items/settings';
 import { resolveScope, urlScope } from '@/server/views/preferences';
 import { ChangesFilterBar } from '@/ui/reporting/changes-filter-bar';
 import { LocalTime } from '@/ui/reporting/local-time';
@@ -66,40 +66,64 @@ export default async function ChangesPage({
     if (error instanceof DomainError && error.code === 'not_found') notFound();
     throw error;
   };
-  const scope = await Promise.resolve()
-    .then(() => resolveScope(actor, projectId, urlScope(query.scope)))
-    .catch(missing);
-  const type = typeFilterSchema.safeParse(query.type).data ?? (scope.kind === 'backlog' ? 'all' : 'task');
-  const category = changeCategorySchema.safeParse(query.category).data;
   const recent = recentRange();
   const from = typeof query.from === 'string' ? query.from : recent.from;
   const to = typeof query.to === 'string' ? query.to : recent.to;
-  const input = { type, from, to, category, cursor: query.cursor };
   const path = `/projects/${projectId}`;
+
+  const { scope, meta, reports, type, category } = await withProjectAccessScope(async () => {
+    const explicitScope = urlScope(query.scope);
+    const metaPromise = loadProjectWorkspaceMeta(actor, projectId);
+    metaPromise.catch(() => {});
+    const runReports = (resolvedScope: Awaited<ReturnType<typeof resolveScope>>) => {
+      const resolvedType =
+        typeFilterSchema.safeParse(query.type).data ?? (resolvedScope.kind === 'backlog' ? 'all' : 'task');
+      const resolvedCategory = changeCategorySchema.safeParse(query.category).data;
+      const input = { type: resolvedType, from, to, category: resolvedCategory, cursor: query.cursor };
+      const reportsPromise = Promise.all([
+        listChanges(actor, projectId, resolvedScope, input),
+        resolvedScope.kind === 'iteration'
+          ? getIterationChangeSummary(actor, projectId, resolvedScope.iterationId, { type: resolvedType, from, to })
+          : null,
+      ]).catch((error) => {
+        if (error instanceof DomainError && error.code === 'invalid') return null;
+        throw error;
+      });
+      return { resolvedType, resolvedCategory, reportsPromise };
+    };
+
+    if (explicitScope) {
+      const { resolvedType, resolvedCategory, reportsPromise } = runReports(explicitScope);
+      const [loadedMeta, loadedReports] = await Promise.all([metaPromise, reportsPromise]);
+      if (
+        explicitScope.kind === 'iteration' &&
+        !loadedMeta.iterations.some((i) => i.id === explicitScope.iterationId)
+      ) {
+        throw new DomainError('not_found');
+      }
+      return {
+        scope: explicitScope,
+        meta: loadedMeta,
+        reports: loadedReports,
+        type: resolvedType,
+        category: resolvedCategory,
+      };
+    }
+
+    const resolvedScope = await resolveScope(actor, projectId);
+    const { resolvedType, resolvedCategory, reportsPromise } = runReports(resolvedScope);
+    const [loadedMeta, loadedReports] = await Promise.all([metaPromise, reportsPromise]);
+    return {
+      scope: resolvedScope,
+      meta: loadedMeta,
+      reports: loadedReports,
+      type: resolvedType,
+      category: resolvedCategory,
+    };
+  }).catch(missing);
+
   const scopeValue = scope.kind === 'backlog' ? 'backlog' : scope.iterationId;
-
-  const [project, iterations, statuses, admin] = await Promise.all([
-    getProject(actor, projectId),
-    listIterations(actor, projectId),
-    listStatuses(actor, projectId),
-    requireProject(actor, projectId, 'admin').then(
-      () => true,
-      (problem) => {
-        if (problem instanceof DomainError && problem.code === 'forbidden') return false;
-        throw problem;
-      },
-    ),
-  ]).catch(missing);
-
-  const reports = await Promise.all([
-    listChanges(actor, projectId, scope, input),
-    scope.kind === 'iteration'
-      ? getIterationChangeSummary(actor, projectId, scope.iterationId, { type, from, to })
-      : null,
-  ]).catch((error) => {
-    if (error instanceof DomainError && error.code === 'invalid') return null;
-    return missing(error);
-  });
+  const { project, iterations, statuses, isProjectAdmin: admin, isWorkspaceAdmin: workspaceAdmin } = meta;
 
   const url = (changes: Record<string, string | undefined>) => {
     const search = new URLSearchParams({ scope: scopeValue, type, from, to });
@@ -119,7 +143,7 @@ export default async function ChangesPage({
   };
 
   return (
-    <WorkspaceFrame actor={actor} projectId={projectId}>
+    <WorkspaceFrame actor={actor} projectId={projectId} canAdmin={workspaceAdmin}>
       <ProjectHeader
         project={project}
         scope={scope}
