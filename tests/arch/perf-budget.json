@@ -1,0 +1,33 @@
+{
+  "description": "全站页面稳态 SSR（2 次预热 + 5 次实测中位数，TTFB <= 30ms、Total <= 100ms）、客户端路由切换与弹窗/抽屉交互（5 次实测中位数，Total <= 100ms）性能预算看护基线（生产构建 + complex-workspace 场景）。",
+  "runsPerRoute": 5,
+  "steadySsr": {
+    "/projects": { "maxTtfbMs": 30, "maxTotalMs": 100 },
+    "/my-tasks": { "maxTtfbMs": 30, "maxTotalMs": 100 },
+    "/workload": { "maxTtfbMs": 30, "maxTotalMs": 100 },
+    "/admin": { "maxTtfbMs": 30, "maxTotalMs": 100 },
+    "/projects/[id] (Table)": { "maxTtfbMs": 30, "maxTotalMs": 100 },
+    "/projects/[id]?tab=board": { "maxTtfbMs": 30, "maxTotalMs": 100 },
+    "/projects/[id]?tab=timeline": { "maxTtfbMs": 30, "maxTotalMs": 100 },
+    "/projects/[id]/stats": { "maxTtfbMs": 30, "maxTotalMs": 100 },
+    "/projects/[id]/changes": { "maxTtfbMs": 30, "maxTotalMs": 100 },
+    "/projects/[id]/settings": { "maxTtfbMs": 30, "maxTotalMs": 100 },
+    "/projects/[id]/items/[itemId]": { "maxTtfbMs": 30, "maxTotalMs": 100 }
+  },
+  "navTransitions": {
+    "Projects -> My Tasks (warm cache)": { "maxTotalMs": 100 },
+    "My Tasks -> Workload (warm cache)": { "maxTotalMs": 100 },
+    "Workload -> Projects (warm cache)": { "maxTotalMs": 100 },
+    "Table -> Board tab": { "maxTotalMs": 100 },
+    "Board -> Timeline tab": { "maxTotalMs": 100 },
+    "Stats -> Changes tab": { "maxTotalMs": 100 },
+    "Changes -> Table tab": { "maxTotalMs": 100 }
+  },
+  "modals": {
+    "Table -> ItemDetailDrawer (cold click)": { "maxTotalMs": 100 },
+    "Table -> Close ItemDetailDrawer": { "maxTotalMs": 100 },
+    "Table -> ItemDetailDrawer (re-open cached)": { "maxTotalMs": 100 },
+    "Table -> CreateItemDialog": { "maxTotalMs": 100 },
+    "Workload -> CapacityModal": { "maxTotalMs": 100 }
+  }
+}
