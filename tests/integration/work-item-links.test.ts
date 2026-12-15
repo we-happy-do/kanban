@@ -616,6 +616,19 @@ test('loadItemDetailPayload includes links and deleteProject cascades work_item_
   expect(detail.links).toEqual(directLinks);
   expect(detail.links).toHaveLength(2);
 
+  // Uppercase UUIDs from URLs must preserve blocking direction (blocks vs blocked_by)
+  const blockerDetailUpper = await loadItemDetailPayload(actor, project.id.toUpperCase(), b.id.toUpperCase());
+  expect(blockerDetailUpper.links).toEqual(
+    await links.listItemLinks(actor, project.id.toUpperCase(), b.id.toUpperCase()),
+  );
+  expect(blockerDetailUpper.links).toHaveLength(1);
+  expect(blockerDetailUpper.links[0]?.direction).toBe('blocks');
+  expect(blockerDetailUpper.links[0]?.target.id).toBe(a.id);
+
+  const blockedDetailUpper = await loadItemDetailPayload(actor, project.id.toUpperCase(), a.id.toUpperCase());
+  expect(blockedDetailUpper.links.find((l) => l.target.id === b.id)?.direction).toBe('blocked_by');
+  expect(blockedDetailUpper.links.find((l) => l.target.id === c.id)?.direction).toBe('relates_to');
+
   const deleted = await deleteProject(actor, project.id, project.code);
   expect(deleted.id).toBe(project.id);
 

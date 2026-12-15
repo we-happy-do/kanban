@@ -5,19 +5,23 @@ import { notFound } from 'next/navigation';
 import { requirePageActor } from '@/actions/session';
 import { DomainError } from '@/shared/contracts';
 import { translate } from '@/shared/i18n';
+import { canAdministerWorkspace } from '@/server/accounts/admin';
 import { listTokens } from '@/server/integrations/tokens';
-import { getProject } from '@/server/projects/access';
+import { getProject, withProjectAccessScope } from '@/server/projects/access';
 import { LocalTime } from '@/ui/reporting/local-time';
 import { IssueToken, RevokeToken } from './form';
 
 export default async function TokensPage({ params }: { params: Promise<{ projectId: string }> }) {
   const actor = await requirePageActor();
   const { projectId } = await params;
-  const [project, tokens, locale] = await Promise.all([
-    getProject(actor, projectId),
-    listTokens(actor, projectId),
-    getRequestLocale(),
-  ]).catch((error) => {
+  const [project, tokens, locale, workspaceAdmin] = await withProjectAccessScope(() =>
+    Promise.all([
+      getProject(actor, projectId),
+      listTokens(actor, projectId),
+      getRequestLocale(),
+      canAdministerWorkspace(actor),
+    ]),
+  ).catch((error) => {
     if (error instanceof DomainError) notFound();
     throw error;
   });
@@ -25,7 +29,7 @@ export default async function TokensPage({ params }: { params: Promise<{ project
   const projectArchived = Boolean(project.archivedAt);
 
   return (
-    <WorkspaceFrame actor={actor} projectId={projectId}>
+    <WorkspaceFrame actor={actor} projectId={projectId} canAdmin={workspaceAdmin}>
       <header className="app-subbar sticky top-0 z-40 min-h-14">
         <div className="app-subbar-inner min-h-full max-w-[1080px] py-2">
           <div className="app-subbar-left min-w-0">

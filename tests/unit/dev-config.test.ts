@@ -463,6 +463,10 @@ describe('next.config.ts allowedDevOrigins integration', () => {
     expect(mod.default).toEqual({
       output: 'standalone',
       agentRules: false,
+      experimental: {
+        staleTimes: { dynamic: 30, static: 180 },
+        optimizePackageImports: ['lucide-react', 'date-fns', 'echarts'],
+      },
       allowedDevOrigins: ['10.65.77.123', '10.65.77.124'],
     });
   });
@@ -477,6 +481,10 @@ describe('next.config.ts allowedDevOrigins integration', () => {
     expect(mod.default).toEqual({
       output: 'standalone',
       agentRules: false,
+      experimental: {
+        staleTimes: { dynamic: 30, static: 180 },
+        optimizePackageImports: ['lucide-react', 'date-fns', 'echarts'],
+      },
     });
   });
 });

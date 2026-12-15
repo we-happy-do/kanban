@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   DomainError,
   idSchema,
+  itemTypeSchema,
   parse,
   type Actor,
   type Id,
@@ -17,7 +18,6 @@ import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 import { isIsoDate } from '@/shared/my-task-dates';
 import { appendEvents } from './events';
 import { blockedByCountSelectSql } from './links';
-import { listStatuses } from './settings';
 import {
   toWorkItem,
   versionSchema,
@@ -27,7 +27,7 @@ import {
   type WorkItem,
   type WorkItemRow,
 } from './types';
-import { getProjectWorkflowConfig } from './workflows';
+import { typeDefaultsFrom } from './workflow-invariants';
 
 export type MyTasksCategory = 'open' | 'unstarted' | 'started' | 'completed';
 export type MyTasksOrder = 'project' | 'dueDate';
@@ -127,12 +127,10 @@ export async function listMyWorkItems(
 ): Promise<MyTasksResult> {
   if (actor.kind !== 'user') throw new DomainError('forbidden');
   const input = parse(listMyTasksSchema, raw ?? {});
-  const projects = await listVisibleProjects(actor);
 
   let scopedProjectId: Id | undefined;
   if (input.projectId !== undefined && input.projectId !== '') {
     if (!idSchema.safeParse(input.projectId).success) throw new DomainError('not_found');
-    if (!projects.some((p) => p.id === input.projectId)) throw new DomainError('not_found');
     scopedProjectId = input.projectId;
   }
 
@@ -142,48 +140,6 @@ export async function listMyWorkItems(
     baseParams.push(scopedProjectId);
     scopeWhere.push(`w.project_id = $${baseParams.length}`);
   }
-
-  const summaryRes = await db.query<MyTasksSummary & { today: string }>(
-    `with biz as (select current_date as today)
-     select
-       biz.today::text as "today",
-       coalesce(agg."pendingCount", 0)::int as "pendingCount",
-       coalesce(agg."inProgressCount", 0)::int as "inProgressCount",
-       coalesce(agg."dueSoonOrOverdueCount", 0)::int as "dueSoonOrOverdueCount",
-       coalesce(agg."overdueCount", 0)::int as "overdueCount",
-       coalesce(agg."dueByDay", array[0, 0, 0, 0, 0, 0, 0]) as "dueByDay"
-     from biz
-     left join lateral (
-       select
-         count(*) filter (where s.category = 'unstarted')::int as "pendingCount",
-         count(*) filter (where s.category = 'started')::int as "inProgressCount",
-         count(*) filter (where s.category <> 'completed' and w.due_date is not null and w.due_date <= biz.today + 3)::int as "dueSoonOrOverdueCount",
-         count(*) filter (where s.category <> 'completed' and w.due_date is not null and w.due_date < biz.today)::int as "overdueCount",
-         array[
-           count(*) filter (where s.category <> 'completed' and w.due_date = biz.today)::int,
-           count(*) filter (where s.category <> 'completed' and w.due_date = biz.today + 1)::int,
-           count(*) filter (where s.category <> 'completed' and w.due_date = biz.today + 2)::int,
-           count(*) filter (where s.category <> 'completed' and w.due_date = biz.today + 3)::int,
-           count(*) filter (where s.category <> 'completed' and w.due_date = biz.today + 4)::int,
-           count(*) filter (where s.category <> 'completed' and w.due_date = biz.today + 5)::int,
-           count(*) filter (where s.category <> 'completed' and w.due_date = biz.today + 6)::int
-         ] as "dueByDay"
-       ${baseFrom}
-       where ${scopeWhere.join(' and ')}
-     ) agg on true`,
-    baseParams,
-  );
-
-  const summaryRow = summaryRes.rows[0];
-  if (!summaryRow) throw new DomainError('invalid');
-  const today = summaryRow.today;
-  const summary: MyTasksSummary = {
-    pendingCount: summaryRow.pendingCount,
-    inProgressCount: summaryRow.inProgressCount,
-    dueSoonOrOverdueCount: summaryRow.dueSoonOrOverdueCount,
-    overdueCount: summaryRow.overdueCount,
-    dueByDay: summaryRow.dueByDay,
-  };
 
   const listParams = [...baseParams];
   const listWhere = [...scopeWhere];
@@ -196,8 +152,7 @@ export async function listMyWorkItems(
   }
 
   if (input.overdueOnly) {
-    listParams.push(today);
-    listWhere.push(`s.category <> 'completed' and w.due_date is not null and w.due_date < $${listParams.length}::date`);
+    listWhere.push("s.category <> 'completed' and w.due_date is not null and w.due_date < current_date");
   }
 
   if (input.dueOn) {
@@ -217,30 +172,78 @@ export async function listMyWorkItems(
       ? `w.due_date asc nulls last, case w.priority when 'urgent' then 4 when 'high' then 3 when 'normal' then 2 else 1 end desc, p.code asc, w.number asc`
       : `p.code asc, w.due_date asc nulls last, w.number asc`;
 
-  const itemsRes = await db.query<MyTaskRowDb>(
-    `select
-       w.id,
-       w.project_id as "projectId",
-       p.code as "projectCode",
-       p.name as "projectName",
-       w.number,
-       w.title,
-       w.type,
-       w.status_id as "statusId",
-       s.name as "statusName",
-       s.category as "statusCategory",
-       s.color as "statusColor",
-       w.priority,
-       w.due_date::text as "dueDate",
-       w.iteration_id as "iterationId",
-       i.name as "iterationName",
-       w.version,
-       ${blockedByCountSelectSql}
-     ${baseFrom}
-     where ${listWhere.join(' and ')}
-     order by ${orderBy}`,
-    listParams,
-  );
+  const [projects, summaryRes, itemsRes] = await Promise.all([
+    listVisibleProjects(actor),
+    db.query<MyTasksSummary & { today: string }>(
+      `with biz as (select current_date as today)
+       select
+         biz.today::text as "today",
+         coalesce(agg."pendingCount", 0)::int as "pendingCount",
+         coalesce(agg."inProgressCount", 0)::int as "inProgressCount",
+         coalesce(agg."dueSoonOrOverdueCount", 0)::int as "dueSoonOrOverdueCount",
+         coalesce(agg."overdueCount", 0)::int as "overdueCount",
+         coalesce(agg."dueByDay", array[0, 0, 0, 0, 0, 0, 0]) as "dueByDay"
+       from biz
+       left join lateral (
+         select
+           count(*) filter (where s.category = 'unstarted')::int as "pendingCount",
+           count(*) filter (where s.category = 'started')::int as "inProgressCount",
+           count(*) filter (where s.category <> 'completed' and w.due_date is not null and w.due_date <= biz.today + 3)::int as "dueSoonOrOverdueCount",
+           count(*) filter (where s.category <> 'completed' and w.due_date is not null and w.due_date < biz.today)::int as "overdueCount",
+           array[
+             count(*) filter (where s.category <> 'completed' and w.due_date = biz.today)::int,
+             count(*) filter (where s.category <> 'completed' and w.due_date = biz.today + 1)::int,
+             count(*) filter (where s.category <> 'completed' and w.due_date = biz.today + 2)::int,
+             count(*) filter (where s.category <> 'completed' and w.due_date = biz.today + 3)::int,
+             count(*) filter (where s.category <> 'completed' and w.due_date = biz.today + 4)::int,
+             count(*) filter (where s.category <> 'completed' and w.due_date = biz.today + 5)::int,
+             count(*) filter (where s.category <> 'completed' and w.due_date = biz.today + 6)::int
+           ] as "dueByDay"
+         ${baseFrom}
+         where ${scopeWhere.join(' and ')}
+       ) agg on true`,
+      baseParams,
+    ),
+    db.query<MyTaskRowDb>(
+      `select
+         w.id,
+         w.project_id as "projectId",
+         p.code as "projectCode",
+         p.name as "projectName",
+         w.number,
+         w.title,
+         w.type,
+         w.status_id as "statusId",
+         s.name as "statusName",
+         s.category as "statusCategory",
+         s.color as "statusColor",
+         w.priority,
+         w.due_date::text as "dueDate",
+         w.iteration_id as "iterationId",
+         i.name as "iterationName",
+         w.version,
+         ${blockedByCountSelectSql}
+       ${baseFrom}
+       where ${listWhere.join(' and ')}
+       order by ${orderBy}`,
+      listParams,
+    ),
+  ]);
+
+  if (scopedProjectId && !projects.some((p) => p.id === scopedProjectId)) {
+    throw new DomainError('not_found');
+  }
+
+  const summaryRow = summaryRes.rows[0];
+  if (!summaryRow) throw new DomainError('invalid');
+  const today = summaryRow.today;
+  const summary: MyTasksSummary = {
+    pendingCount: summaryRow.pendingCount,
+    inProgressCount: summaryRow.inProgressCount,
+    dueSoonOrOverdueCount: summaryRow.dueSoonOrOverdueCount,
+    overdueCount: summaryRow.overdueCount,
+    dueByDay: summaryRow.dueByDay,
+  };
 
   const items: MyTaskItem[] = itemsRes.rows.map(({ iterationId, ...row }) => ({
     ...row,
@@ -248,18 +251,61 @@ export async function listMyWorkItems(
   }));
 
   const projectIds = [...new Set(items.map((item) => item.projectId))];
-  const [statusesEntries, workflowsEntries] = await Promise.all([
-    Promise.all(projectIds.map(async (pid) => [pid, await listStatuses(actor, pid)] as const)),
-    Promise.all(projectIds.map(async (pid) => [pid, await getProjectWorkflowConfig(actor, pid)] as const)),
-  ]);
+  const statusesByProject: Record<Id, Status[]> = {};
+  const workflowsByProject: Record<Id, ProjectWorkflowConfig> = {};
+  if (projectIds.length > 0) {
+    const { rows: metaRows } = await db.query<{
+      projectId: Id;
+      statuses: Status[];
+      workflow: ProjectWorkflowConfig;
+    }>(
+      `select
+         pid as "projectId",
+         coalesce((
+           select jsonb_agg(
+             jsonb_build_object(
+               'id', s.id, 'name', s.name, 'category', s.category, 'color', s.color,
+               'position', s.position, 'enabled', s.enabled, 'isDefault', s.is_default,
+               'applicableTypes', s.applicable_types
+             )
+             order by s.position, s.id
+           )
+           from statuses s where s.project_id = pid
+         ), '[]'::jsonb) as statuses,
+         (
+           select jsonb_build_object(
+             'typeDefaults', jsonb_object_agg(types.item_type, coalesce(d.status_id, legacy.id)),
+             'rules', jsonb_object_agg(types.item_type, coalesce(r.enforce_transitions, false)),
+             'transitions', coalesce((
+               select jsonb_agg(
+                 jsonb_build_object('itemType', e.item_type, 'fromStatusId', e.from_status_id, 'toStatusId', e.to_status_id)
+                 order by e.item_type, f.position, t.position, f.id, t.id
+               )
+               from status_transitions e
+               join statuses f on f.project_id = e.project_id and f.id = e.from_status_id and f.enabled and e.item_type = any(f.applicable_types)
+               join statuses t on t.project_id = e.project_id and t.id = e.to_status_id and t.enabled and e.item_type = any(t.applicable_types)
+               where e.project_id = pid
+             ), '[]'::jsonb)
+           )
+           ${typeDefaultsFrom.replaceAll('$1', 'pid')}
+           left join project_workflow_rules r on r.project_id = pid and r.item_type = types.item_type
+         ) as workflow
+       from unnest($1::uuid[]) as pid`,
+      [projectIds, itemTypeSchema.options],
+    );
+    for (const row of metaRows) {
+      statusesByProject[row.projectId] = row.statuses;
+      workflowsByProject[row.projectId] = row.workflow;
+    }
+  }
 
   return {
     today,
     projects,
     summary,
     items,
-    statusesByProject: Object.fromEntries(statusesEntries),
-    workflowsByProject: Object.fromEntries(workflowsEntries),
+    statusesByProject,
+    workflowsByProject,
   };
 }
 

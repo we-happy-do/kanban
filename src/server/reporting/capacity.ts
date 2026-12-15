@@ -177,40 +177,55 @@ export async function loadCapacityResolver(
   const uniqueMonths = [...new Set(months)].filter((m) => MONTH_RE.test(m));
   const uniqueUserIds = [...new Set(userIds)];
 
-  const [defaults, monthRes, memberRes] = await Promise.all([
-    queryWorkspaceDefaults(),
-    uniqueMonths.length > 0
-      ? db.query<MonthOverrideRow>(
-          `select month, working_days as "workingDays"
-           from workspace_month_capacities
-           where month = any($1::text[])`,
-          [uniqueMonths],
-        )
-      : Promise.resolve({ rows: [] as MonthOverrideRow[] }),
-    uniqueMonths.length > 0 && uniqueUserIds.length > 0
-      ? db.query<MemberMonthOverrideRow>(
-          `select user_id as "userId", month, available_days as "availableDays", note
-           from member_month_capacities
-           where month = any($1::text[])
-             and user_id = any($2::uuid[])`,
-          [uniqueMonths, uniqueUserIds],
-        )
-      : Promise.resolve({ rows: [] as MemberMonthOverrideRow[] }),
-  ]);
+  const { rows } = await db.query<{
+    defaults: WorkspaceDefaultsRow | null;
+    monthOverrides: MonthOverrideRow[];
+    memberOverrides: MemberMonthOverrideRow[];
+  }>(
+    `select
+       (select json_build_object(
+          'defaultMonthlyCapacity', w.default_monthly_capacity,
+          'defaultWeeklyCapacity', w.default_weekly_capacity
+        ) from workspace w where w.id = true) as defaults,
+       coalesce((
+         select json_agg(json_build_object('month', m.month, 'workingDays', m.working_days))
+         from workspace_month_capacities m
+         where m.month = any($1::text[])
+       ), '[]'::json) as "monthOverrides",
+       coalesce((
+         select json_agg(json_build_object(
+           'userId', mm.user_id,
+           'month', mm.month,
+           'availableDays', mm.available_days,
+           'note', mm.note
+         ))
+         from member_month_capacities mm
+         where mm.month = any($1::text[])
+           and mm.user_id = any($2::uuid[])
+       ), '[]'::json) as "memberOverrides"`,
+    [uniqueMonths, uniqueUserIds],
+  );
+  const row = rows[0];
+  const defaults: WorkspaceCapacityDefaults = row?.defaults
+    ? {
+        defaultMonthlyCapacity: Number(row.defaults.defaultMonthlyCapacity),
+        defaultWeeklyCapacity: Number(row.defaults.defaultWeeklyCapacity),
+      }
+    : { defaultMonthlyCapacity: 21, defaultWeeklyCapacity: 5 };
 
   const monthOverrideMap = new Map<string, number>();
-  for (const row of monthRes.rows) {
-    monthOverrideMap.set(row.month, Number(row.workingDays));
+  for (const m of row?.monthOverrides ?? []) {
+    monthOverrideMap.set(m.month, Number(m.workingDays));
   }
 
   const memberOverrideMap = new Map<Id, Map<string, number>>();
-  for (const row of memberRes.rows) {
-    let byMonth = memberOverrideMap.get(row.userId);
+  for (const mm of row?.memberOverrides ?? []) {
+    let byMonth = memberOverrideMap.get(mm.userId);
     if (!byMonth) {
       byMonth = new Map<string, number>();
-      memberOverrideMap.set(row.userId, byMonth);
+      memberOverrideMap.set(mm.userId, byMonth);
     }
-    byMonth.set(row.month, Number(row.availableDays));
+    byMonth.set(mm.month, Number(mm.availableDays));
   }
 
   const lookupCompany: MonthCapacityLookup = (month) => {
@@ -248,7 +263,7 @@ export async function getMonthCapacitySnapshot(
   const validMonth = parse(monthSchema, month);
   const validMemberIds = [...new Set(parse(z.array(idSchema), [...memberIds]))];
 
-  const [defaults, monthRes, memberRes, isWorkspaceAdmin] = await Promise.all([
+  const [defaults, monthRes, memberRes, isWorkspaceAdmin, editableRes] = await Promise.all([
     queryWorkspaceDefaults(),
     db.query<MonthOverrideRow>(
       `select month, working_days as "workingDays"
@@ -266,6 +281,34 @@ export async function getMonthCapacitySnapshot(
         )
       : Promise.resolve({ rows: [] as MemberMonthOverrideRow[] }),
     isActiveWorkspaceAdmin(actor),
+    actor.kind === 'user' && validMemberIds.length > 0
+      ? db.query<{ id: Id }>(
+          `select a.id
+           from accounts a
+           where a.id = any($2::uuid[])
+             and a.disabled_at is null
+             and (
+               exists (
+                 select 1 from accounts wa
+                 where wa.id = $1 and wa.workspace_admin and wa.disabled_at is null and wa.password_hash is not null
+               )
+               or exists (
+                 select 1
+                 from project_members pm_actor
+                 join accounts a_actor on a_actor.id = pm_actor.user_id
+                 join project_members pm_target on pm_target.project_id = pm_actor.project_id
+                 where pm_actor.user_id = $1
+                   and pm_actor.role = 'admin'
+                   and pm_actor.exited_at is null
+                   and a_actor.disabled_at is null
+                   and a_actor.password_hash is not null
+                   and pm_target.user_id = a.id
+                   and pm_target.exited_at is null
+               )
+             )`,
+          [actor.userId, validMemberIds],
+        )
+      : Promise.resolve({ rows: [] as { id: Id }[] }),
   ]);
 
   const monthRow = monthRes.rows[0];
@@ -284,36 +327,8 @@ export async function getMonthCapacitySnapshot(
     };
   }
 
-  let editableMemberIds: Id[] = [];
-  if (actor.kind === 'user' && validMemberIds.length > 0) {
-    if (isWorkspaceAdmin) {
-      const { rows } = await db.query<{ id: Id }>(
-        `select id from accounts where id = any($1::uuid[]) and disabled_at is null`,
-        [validMemberIds],
-      );
-      const activeSet = new Set(rows.map((r) => r.id));
-      editableMemberIds = validMemberIds.filter((id) => activeSet.has(id));
-    } else {
-      const { rows } = await db.query<{ userId: Id }>(
-        `select distinct pm_target.user_id as "userId"
-         from project_members pm_actor
-         join accounts a_actor on a_actor.id = pm_actor.user_id
-         join project_members pm_target on pm_target.project_id = pm_actor.project_id
-         join accounts a_target on a_target.id = pm_target.user_id
-         where pm_actor.user_id = $1
-           and pm_actor.role = 'admin'
-           and pm_actor.exited_at is null
-           and a_actor.disabled_at is null
-           and a_actor.password_hash is not null
-           and pm_target.user_id = any($2::uuid[])
-           and pm_target.exited_at is null
-           and a_target.disabled_at is null`,
-        [actor.userId, validMemberIds],
-      );
-      const editableSet = new Set(rows.map((r) => r.userId));
-      editableMemberIds = validMemberIds.filter((id) => editableSet.has(id));
-    }
-  }
+  const editableSet = new Set(editableRes.rows.map((r) => r.id));
+  const editableMemberIds = validMemberIds.filter((id) => editableSet.has(id));
 
   return {
     defaults,

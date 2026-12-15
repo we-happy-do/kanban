@@ -3,7 +3,7 @@
 import { BarChart3, GanttChart, History, Kanban, Settings, Table2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useState, useTransition, type MouseEvent } from 'react';
+import { useCallback, useEffect, useState, useTransition, type MouseEvent } from 'react';
 import type { Scope } from '@/shared/contracts';
 import type { ProjectRef } from '@/server/projects/access';
 import type { Iteration } from '@/shared/work-item-types';
@@ -11,7 +11,7 @@ import { formatIterationRange, type WorkspaceTab } from '@/shared/workspace-mode
 import { useLocale } from '@/ui/i18n/locale-context';
 import { isPlainLeftClick, useDetailNavigation } from '@/ui/item-detail/detail-navigation';
 import { resolveProjectColorBgClass } from '@/ui/projects/project-color-picker';
-import { IterationRolloverButton } from './iteration-rollover-dialog';
+import { IterationRolloverTrigger } from './iteration-rollover-trigger';
 import { WorkspacePopover } from './popover';
 
 export type ProjectHeaderProps = {
@@ -50,6 +50,18 @@ export function ProjectHeader({
     },
     [router],
   );
+
+  useEffect(() => {
+    const siblings = [tabHrefs.table, tabHrefs.board, tabHrefs.timeline, tabHrefs.stats, tabHrefs.changes].filter(
+      (href): href is string => Boolean(href),
+    );
+    const timer = window.setTimeout(() => {
+      for (const href of siblings) {
+        router.prefetch(href);
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [router, tabHrefs.board, tabHrefs.changes, tabHrefs.stats, tabHrefs.table, tabHrefs.timeline]);
 
   const handleGuardedLinkClick = useCallback(
     (event: MouseEvent<HTMLAnchorElement>, href: string) => {
@@ -292,7 +304,7 @@ export function ProjectHeader({
             </nav>
             <div className="ws-header-right">
               {admin && !project.archivedAt && selected && !selected.archivedAt && (
-                <IterationRolloverButton
+                <IterationRolloverTrigger
                   projectId={project.id}
                   projectCode={project.code}
                   iterationId={selected.id}

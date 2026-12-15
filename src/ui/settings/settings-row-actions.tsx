@@ -1,9 +1,9 @@
 'use client';
 import { ConfirmActionButton } from '@/ui/settings/confirm-action-button';
 import { PendingSubmitButton } from '@/ui/settings/pending-submit-button';
+import { IterationRolloverTrigger } from '@/ui/workspace/iteration-rollover-trigger';
 import { statusLabel } from '@/shared/i18n/status';
 import { useLocale } from '@/ui/i18n/locale-context';
-import { IterationRolloverButton } from '@/ui/workspace/iteration-rollover-dialog';
 
 import { useState } from 'react';
 export function StatusNameInput({ name }: { name: string }) {
@@ -50,7 +50,7 @@ export function IterationRowActions({
   return (
     <div className="mgmt-actions">
       {!archived && (
-        <IterationRolloverButton
+        <IterationRolloverTrigger
           projectId={projectId}
           projectCode={projectCode}
           iterationId={iterationId}

@@ -9,6 +9,13 @@ const allowedDevOrigins =
 const config: NextConfig = {
   output: 'standalone',
   agentRules: false,
+  experimental: {
+    staleTimes: {
+      dynamic: 30,
+      static: 180,
+    },
+    optimizePackageImports: ['lucide-react', 'date-fns', 'echarts'],
+  },
   ...(allowedDevOrigins.length > 0 ? { allowedDevOrigins } : {}),
 };
 export default config;

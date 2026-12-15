@@ -14,7 +14,7 @@ import {
 } from '@/shared/contracts';
 import { db } from '../db';
 import { LOCAL_ADMIN_LOGIN, listVisibleProjects, type ProjectRef } from '../projects/access';
-import { getMonthCapacitySnapshot, loadCapacityResolver, type MonthCapacitySnapshot } from './capacity';
+import type { MonthCapacitySnapshot } from './capacity';
 import {
   classifyLoadStatus,
   computeMonthWeeks,
@@ -25,6 +25,7 @@ import {
 } from './capacity-math';
 import { computeSuppressedParentIds, countWeekdays, interpolateEstimateDays, round2 } from './interpolation';
 import { isoWeekBounds, monthBounds, previousMonth, previousWeek, resolveTimezone, todayInTimezone } from './timezone';
+import { loadWorkloadCapacityBundle, reuseActiveScopeItems, reuseVisibleProjects } from './workload-cache';
 
 export type WorkloadPeriod = 'month' | 'week';
 export type WorkloadStatusScope = 'active' | 'open';
@@ -425,17 +426,7 @@ export async function getTeamWorkload(
     throw new DomainError('forbidden');
   }
 
-  const input = parse(teamWorkloadInputSchema, {
-    period: raw?.period,
-    month: raw?.month,
-    week: raw?.week,
-    projectIds: raw?.projectIds,
-    type: raw?.type,
-    statusScope: raw?.statusScope,
-    onlyOverloaded: raw?.onlyOverloaded,
-    tz: raw?.tz,
-  });
-
+  const input = parse(teamWorkloadInputSchema, raw ?? {});
   const period: WorkloadPeriod = input.period ?? 'month';
   const type: TypeFilter = input.type ?? 'all';
   const statusScope: WorkloadStatusScope = input.statusScope ?? 'active';
@@ -444,15 +435,17 @@ export async function getTeamWorkload(
   const today = todayInTimezone(timezone, raw?.now ?? new Date());
   const resolved = resolveWorkloadPeriod(period, today, input.month, input.week);
 
-  const visibleProjects = await listVisibleProjects(actor);
+  const visibleProjects = await reuseVisibleProjects(() => listVisibleProjects(actor));
   const selectedProjectIds = selectVisibleProjectIds(visibleProjects, input.projectIds);
   const projectById = new Map(visibleProjects.map((p) => [p.id, p]));
 
   if (selectedProjectIds.length === 0) {
-    const [resolver, capacitySnapshot] = await Promise.all([
-      loadCapacityResolver(resolved.coveredMonths, []),
-      getMonthCapacitySnapshot(actor, resolved.month, []),
-    ]);
+    const { resolver, capacitySnapshot } = await loadWorkloadCapacityBundle(
+      actor,
+      resolved.coveredMonths,
+      resolved.month,
+      [],
+    );
     const companyStandardDays =
       period === 'month'
         ? round2(resolver.lookupCompany(resolved.month).effectiveDays)
@@ -505,15 +498,10 @@ export async function getTeamWorkload(
     };
   }
 
-  const [allActiveScopeItems, scopeMembers] = await Promise.all([
-    loadActiveScopeItems(selectedProjectIds, type),
+  const [allActiveScopeItems, scopeMembers, { resolver, capacitySnapshot }] = await Promise.all([
+    reuseActiveScopeItems(selectedProjectIds, type, () => loadActiveScopeItems(selectedProjectIds, type)),
     loadScopeMembers(selectedProjectIds),
-  ]);
-
-  const activeMemberIds = scopeMembers.filter((m) => m.active).map((m) => m.userId);
-  const [resolver, capacitySnapshot] = await Promise.all([
-    loadCapacityResolver(resolved.coveredMonths, activeMemberIds),
-    getMonthCapacitySnapshot(actor, resolved.month, activeMemberIds),
+    loadWorkloadCapacityBundle(actor, resolved.coveredMonths, resolved.month, selectedProjectIds),
   ]);
 
   // Compute parent/child suppression ONCE on full active scope BEFORE any slicing
@@ -854,7 +842,7 @@ export async function listWorkloadDrilldownItems(
   const today = todayInTimezone(timezone, raw.now ?? new Date());
   const resolved = resolveWorkloadPeriod(period, today, input.month, input.week);
 
-  const visibleProjects = await listVisibleProjects(actor);
+  const visibleProjects = await reuseVisibleProjects(() => listVisibleProjects(actor));
   const selectedProjectIds = selectVisibleProjectIds(visibleProjects, input.projectIds);
   if (selectedProjectIds.length === 0) return [];
 
@@ -871,7 +859,9 @@ export async function listWorkloadDrilldownItems(
     windowEnd = bucket.clippedEnd;
   }
 
-  const allActiveScopeItems = await loadActiveScopeItems(selectedProjectIds, type);
+  const allActiveScopeItems = await reuseActiveScopeItems(selectedProjectIds, type, () =>
+    loadActiveScopeItems(selectedProjectIds, type),
+  );
 
   // Compute parent/child suppression & child counts ONCE on full active scope
   const suppressedParentIds = computeSuppressedParentIds(allActiveScopeItems);

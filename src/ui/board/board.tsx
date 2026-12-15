@@ -599,7 +599,7 @@ export function Board({
         </DragOverlay>
       </DndContext>
 
-      {admin && manageStatus && (
+      {admin && manageStatus && statusDialog.open && (
         <StatusManagerDialog
           open={statusDialog.open}
           focusAdd={statusDialog.focusAdd}

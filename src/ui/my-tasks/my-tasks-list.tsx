@@ -22,6 +22,11 @@ import { useLocale } from '@/ui/i18n/locale-context';
 import { getPriorityLabelsT, getTypeLabelsT } from '@/ui/table/config';
 import { BlockedBadge } from '@/ui/workspace/blocked-badge';
 import { StatusSelect } from '@/ui/workspace/status-select';
+import {
+  cancelItemDetailPrefetch,
+  prefetchItemDetailNow,
+  scheduleItemDetailPrefetch,
+} from '@/ui/item-detail/detail-prefetch';
 
 export type MyTasksDisplayOrder = 'agenda' | 'project' | 'dueDate';
 
@@ -158,6 +163,9 @@ export function MyTasksList({
             type="button"
             className="mt-row-title-btn"
             data-detail-trigger={row.id}
+            onMouseEnter={() => scheduleItemDetailPrefetch(row.projectId, row.id)}
+            onMouseLeave={() => cancelItemDetailPrefetch(row.projectId, row.id)}
+            onPointerDown={() => prefetchItemDetailNow(row.projectId, row.id)}
             onClick={() => onOpenDrawer(row)}
           >
             {row.title}

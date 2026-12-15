@@ -2,10 +2,38 @@
 
 import { palette } from '../palette';
 import { Download } from 'lucide-react';
-import { memo, useCallback, useEffect, useRef, type MutableRefObject } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { toast } from 'sonner';
 import { useLocale } from '@/ui/i18n/locale-context';
-import { echarts, type ECElementEvent, type ECharts, type EChartsCoreOption } from './echarts-setup';
+import type { ECElementEvent, ECharts, EChartsCoreOption } from './echarts-setup';
+
+type EChartsModule = typeof import('./echarts-setup');
+let echartsModulePromise: Promise<EChartsModule> | null = null;
+
+export function loadEcharts(
+  loader: () => Promise<EChartsModule> = () => import('./echarts-setup'),
+): Promise<EChartsModule> {
+  if (!echartsModulePromise) {
+    let raw: Promise<EChartsModule>;
+    try {
+      raw = loader();
+    } catch (error: unknown) {
+      return Promise.reject(error);
+    }
+    const pending = raw.catch((error: unknown) => {
+      if (echartsModulePromise === pending) {
+        echartsModulePromise = null;
+      }
+      throw error;
+    });
+    echartsModulePromise = pending;
+  }
+  return echartsModulePromise;
+}
+
+export function resetEchartsLoaderForTest(): void {
+  echartsModulePromise = null;
+}
 
 export type EChartDatumClick = {
   seriesName?: string;
@@ -42,6 +70,13 @@ export const EChart = memo(function EChart({
   const lastAppliedOptionRef = useRef<EChartsCoreOption | null>(null);
   const lastAppliedHeightRef = useRef<number>(height);
   const onClickRef = useRef(onDatumClick);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
+
+  const handleRetry = useCallback(() => {
+    setLoadFailed(false);
+    setRetryCount((count) => count + 1);
+  }, []);
 
   useEffect(() => {
     onClickRef.current = onDatumClick;
@@ -85,11 +120,10 @@ export const EChart = memo(function EChart({
     const el = containerRef.current;
     if (!el) return;
 
-    const chart = echarts.init(el, undefined, { renderer: 'svg' });
-    chartRef.current = chart;
-    const initialOption = optionRef.current;
-    chart.setOption(initialOption, { notMerge: true });
-    lastAppliedOptionRef.current = initialOption;
+    let disposed = false;
+    let observer: ResizeObserver | null = null;
+    let resizeRafId: number | null = null;
+    let chart: ECharts | null = null;
 
     const onChartClick = (params: ECElementEvent) => {
       onClickRef.current?.({
@@ -99,40 +133,57 @@ export const EChart = memo(function EChart({
         data: params.data,
       });
     };
-    chart.on('click', onChartClick);
 
-    let observer: ResizeObserver | null = null;
-    let resizeRafId: number | null = null;
-    let lastWidth = el.clientWidth;
-    let lastHeight = el.clientHeight;
-    if (typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(() => {
-        if (resizeRafId !== null) return;
-        resizeRafId = window.requestAnimationFrame(() => {
-          resizeRafId = null;
-          if (chart.isDisposed()) return;
-          const nextWidth = el.clientWidth;
-          const nextHeight = el.clientHeight;
-          if (nextWidth === lastWidth && nextHeight === lastHeight) return;
-          lastWidth = nextWidth;
-          lastHeight = nextHeight;
-          chart.resize();
-        });
+    loadEcharts()
+      .then(({ echarts }) => {
+        if (disposed || !containerRef.current) return;
+        const instance = echarts.init(el, undefined, { renderer: 'svg' });
+        chart = instance;
+        chartRef.current = instance;
+        const initialOption = optionRef.current;
+        instance.setOption(initialOption, { notMerge: true });
+        lastAppliedOptionRef.current = initialOption;
+        instance.on('click', onChartClick);
+
+        let lastWidth = el.clientWidth;
+        let lastHeight = el.clientHeight;
+        if (typeof ResizeObserver !== 'undefined') {
+          observer = new ResizeObserver(() => {
+            if (resizeRafId !== null) return;
+            resizeRafId = window.requestAnimationFrame(() => {
+              resizeRafId = null;
+              if (instance.isDisposed()) return;
+              const nextWidth = el.clientWidth;
+              const nextHeight = el.clientHeight;
+              if (nextWidth === lastWidth && nextHeight === lastHeight) return;
+              lastWidth = nextWidth;
+              lastHeight = nextHeight;
+              instance.resize();
+            });
+          });
+          observer.observe(el);
+        }
+      })
+      .catch(() => {
+        if (!disposed) {
+          setLoadFailed(true);
+        }
       });
-      observer.observe(el);
-    }
 
     return () => {
+      disposed = true;
       if (resizeRafId !== null) {
         window.cancelAnimationFrame(resizeRafId);
       }
       observer?.disconnect();
-      chart.off('click', onChartClick);
-      chart.dispose();
+      if (chart) {
+        chart.off('click', onChartClick);
+        chart.dispose();
+      }
       chartRef.current = null;
       lastAppliedOptionRef.current = null;
     };
-  }, []);
+  }, [retryCount]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -150,7 +201,7 @@ export const EChart = memo(function EChart({
     chart.resize({ height });
   }, [height]);
 
-  const showInlineExport = Boolean(exportFilename) && !hideExportButton;
+  const showInlineExport = Boolean(exportFilename) && !hideExportButton && !loadFailed;
 
   return (
     <div className={className ? `chart-host ${className}` : 'chart-host'}>
@@ -162,7 +213,16 @@ export const EChart = memo(function EChart({
           </button>
         </div>
       )}
-      <div ref={containerRef} className="chart-canvas" role="img" aria-label={ariaLabel} style={{ height }} />
+      {loadFailed ? (
+        <div className="chart-empty flex-col gap-2" role="alert" style={{ height }}>
+          <span>{t('ins.ch.loadFailed')}</span>
+          <button type="button" className="chart-export-btn" onClick={handleRetry}>
+            {t('ins.ch.retry')}
+          </button>
+        </div>
+      ) : (
+        <div ref={containerRef} className="chart-canvas" role="img" aria-label={ariaLabel} style={{ height }} />
+      )}
     </div>
   );
 });

@@ -1,6 +1,7 @@
 'use client';
 
 import type { Menu as MenuPrimitive } from '@base-ui/react/menu';
+import dynamic from 'next/dynamic';
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/project';
 import type { TableMutation } from '@/actions/table';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -16,10 +17,20 @@ import { CreateItemDialog, type SelectedParentRef } from '../workspace/create-it
 import { createQuickCreateDialogBinding, type QuickCreateFallbackState } from '../workspace/required-field-helpers';
 import { StatusSelect } from '../workspace/status-select';
 import { BulkActionBar } from './bulk-action-bar';
-import { BulkEditDialog, type BulkEditFieldChoice } from './bulk-edit-dialog';
-import { BulkMoveDialog, type BulkMoveMode } from './bulk-move-dialog';
+import type { BulkEditFieldChoice } from './bulk-edit-dialog';
+import type { BulkMoveMode } from './bulk-move-dialog';
 import { getTypeLabelsT } from './config';
 import { RowContextMenu, type RowContextMenuState } from './row-context-menu';
+
+const LazyBulkEditDialog = dynamic(
+  () => import('./bulk-edit-dialog').then((mod) => ({ default: mod.BulkEditDialog })),
+  { ssr: false },
+);
+
+const LazyBulkMoveDialog = dynamic(
+  () => import('./bulk-move-dialog').then((mod) => ({ default: mod.BulkMoveDialog })),
+  { ssr: false },
+);
 
 export type RemapDialogState = {
   row: TableRow;
@@ -236,57 +247,61 @@ export function WorkTableOverlays({
             onOpenBulkMove={onOpenBulkMove}
             onClearSelection={onClearSelection}
           />
-          <BulkEditDialog
-            open={bulkEditOpen && picked.length > 0}
-            onOpenChange={onBulkEditOpenChange}
-            pickedRows={pickedRows}
-            statuses={statuses}
-            members={members}
-            customFields={customFields}
-            requiredBuiltinFields={project.requiredBuiltinFields}
-            pending={pending}
-            initialField={bulkEditPreset?.field}
-            initialType={bulkEditPreset?.type}
-            onSubmit={(operation) => {
-              const versions = Object.fromEntries(pickedRows.map((row) => [row.id, row.version]));
-              return onSubmitDialogMutation(
-                { kind: 'bulk-update', ids: picked, versions, operation },
-                operation.kind === 'archive' ? 'clear' : 'none',
-              );
-            }}
-          />
-          <BulkMoveDialog
-            open={moveDialog.open && moveRows.length > 0}
-            onOpenChange={(next) => {
-              if (!next) onCloseMoveDialog();
-            }}
-            projectId={project.id}
-            projectCode={project.code}
-            currentScope={scope}
-            iterations={iterations}
-            pickedRows={moveRows}
-            pending={pending}
-            initialMode={moveDialog.initialMode}
-            onMoveScope={(targetScope) =>
-              onSubmitDialogMutation(
-                { kind: 'move', ids: moveRows.map((row) => row.id), source: scope, target: targetScope },
-                moveSelectionUpdate,
-              )
-            }
-            onReparent={(parentId, syncScopeWithParent) => {
-              const versions = Object.fromEntries(moveRows.map((row) => [row.id, row.version]));
-              return onSubmitDialogMutation(
-                {
-                  kind: 'bulk-reparent',
-                  ids: moveRows.map((row) => row.id),
-                  versions,
-                  parentId,
-                  syncScopeWithParent,
-                },
-                moveSelectionUpdate,
-              );
-            }}
-          />
+          {bulkEditOpen && picked.length > 0 && (
+            <LazyBulkEditDialog
+              open={true}
+              onOpenChange={onBulkEditOpenChange}
+              pickedRows={pickedRows}
+              statuses={statuses}
+              members={members}
+              customFields={customFields}
+              requiredBuiltinFields={project.requiredBuiltinFields}
+              pending={pending}
+              initialField={bulkEditPreset?.field}
+              initialType={bulkEditPreset?.type}
+              onSubmit={(operation) => {
+                const versions = Object.fromEntries(pickedRows.map((row) => [row.id, row.version]));
+                return onSubmitDialogMutation(
+                  { kind: 'bulk-update', ids: picked, versions, operation },
+                  operation.kind === 'archive' ? 'clear' : 'none',
+                );
+              }}
+            />
+          )}
+          {moveDialog.open && moveRows.length > 0 && (
+            <LazyBulkMoveDialog
+              open={true}
+              onOpenChange={(next) => {
+                if (!next) onCloseMoveDialog();
+              }}
+              projectId={project.id}
+              projectCode={project.code}
+              currentScope={scope}
+              iterations={iterations}
+              pickedRows={moveRows}
+              pending={pending}
+              initialMode={moveDialog.initialMode}
+              onMoveScope={(targetScope) =>
+                onSubmitDialogMutation(
+                  { kind: 'move', ids: moveRows.map((row) => row.id), source: scope, target: targetScope },
+                  moveSelectionUpdate,
+                )
+              }
+              onReparent={(parentId, syncScopeWithParent) => {
+                const versions = Object.fromEntries(moveRows.map((row) => [row.id, row.version]));
+                return onSubmitDialogMutation(
+                  {
+                    kind: 'bulk-reparent',
+                    ids: moveRows.map((row) => row.id),
+                    versions,
+                    parentId,
+                    syncScopeWithParent,
+                  },
+                  moveSelectionUpdate,
+                );
+              }}
+            />
+          )}
         </>
       )}
 

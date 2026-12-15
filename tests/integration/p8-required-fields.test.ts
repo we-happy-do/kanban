@@ -1561,9 +1561,9 @@ test('queryTable keeps single auth query and stays within query budget across fl
     queryTable(actor, project.id, iterScope, { config: { ...defaultView, groupBy: ['status'] }, layout: 'hierarchy' }),
   );
 
-  expect(flatMeasured.queries.length).toBe(7);
-  expect(hierMeasured.queries.length).toBe(8);
-  expect(groupedMeasured.queries.length).toBe(6);
+  expect(flatMeasured.queries.length).toBe(5);
+  expect(hierMeasured.queries.length).toBe(3);
+  expect(groupedMeasured.queries.length).toBe(4);
   expect(groupedMeasured.queries.some((q) => q.sql.includes('with matched as'))).toBe(false);
   expect(flatMeasured.queries.filter((q) => q.sql.includes('from project_members m'))).toHaveLength(1);
 });

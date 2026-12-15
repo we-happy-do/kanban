@@ -1,13 +1,14 @@
+import { cache } from 'react';
 import { englishError } from '@/shared/i18n/errors';
 import { getRequestLocale } from './locale';
 import { cookies, headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import {
-  authenticate,
+  authenticateWithAdmin,
   configuredAppUrl,
   requireBusinessActor,
   SESSION_COOKIE,
-  type UserSession,
+  type UserSessionWithAdmin,
 } from '@/server/accounts/auth';
 import { DomainError, type Actor, type ErrorCode } from '@/shared/contracts';
 
@@ -30,11 +31,27 @@ export async function sessionCookie(): Promise<string> {
   return (await cookies()).get(SESSION_COOKIE)?.value ?? '';
 }
 
-export async function currentSession(): Promise<UserSession | null> {
-  return authenticate(await sessionCookie());
+export const currentSession = cache(async (): Promise<UserSessionWithAdmin | null> => {
+  return authenticateWithAdmin(await sessionCookie());
+});
+
+export const requirePageActor = cache(async (): Promise<UserActor> => {
+  const session = await currentSession();
+  if (!session) redirect('/login');
+  if (session.mustChangePassword) redirect('/change-password');
+  return { kind: 'user', userId: session.userId };
+});
+
+export const getPageWorkspaceAdmin = cache(async (): Promise<boolean> => {
+  const session = await currentSession();
+  return Boolean(session && !session.mustChangePassword && session.workspaceAdmin);
+});
+
+export async function requireSameOrigin(): Promise<void> {
+  if ((await headers()).get('origin') !== configuredAppUrl().origin) throw new DomainError('forbidden');
 }
 
-export async function requirePageActor(): Promise<UserActor> {
+async function requireActionActor(): Promise<UserActor> {
   try {
     return await requireBusinessActor(await sessionCookie());
   } catch (error) {
@@ -43,15 +60,11 @@ export async function requirePageActor(): Promise<UserActor> {
   }
 }
 
-export async function requireSameOrigin(): Promise<void> {
-  if ((await headers()).get('origin') !== configuredAppUrl().origin) throw new DomainError('forbidden');
-}
-
 export async function withProtectedAction<T, E = T>(
   run: (actor: UserActor) => Promise<T>,
   mapError: (error: DomainError) => E,
 ): Promise<T | E> {
-  const actor = await requirePageActor();
+  const actor = await requireActionActor();
   try {
     await requireSameOrigin();
     return localizeFailure(await run(actor));
@@ -65,7 +78,7 @@ export async function withProtectedForm(
   run: (actor: UserActor) => Promise<string | void>,
   options: { fallbackPath: string; notFoundOnMissing?: boolean; errorPath?: (code: ErrorCode) => string },
 ): Promise<never> {
-  const actor = await requirePageActor();
+  const actor = await requireActionActor();
   let target: string | void;
   try {
     await requireSameOrigin();

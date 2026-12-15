@@ -16,10 +16,15 @@ import { getTypeLabelsT } from '@/ui/table/config';
 import { DRAWER_QUERY_OPTIONS, drawerQueryParsers } from '@/ui/workspace/query-parsers';
 import { useDetailNavigation } from './detail-navigation';
 import {
+  advanceSsrSnapshotState,
+  createSsrSnapshotState,
+  dismissSsrSnapshot,
   fetchOrReuseItemDetail,
   getCachedItemDetail,
   invalidateItemDetailCache,
+  refreshItemDetail,
   registerDetailPrefetchLoader,
+  setCachedItemDetail,
 } from './detail-prefetch';
 import { ItemDetailEditor, type ArchiveItemAction, type SaveItemAction } from './item-detail-editor';
 import {
@@ -152,10 +157,45 @@ export function ItemDetailDrawer({
     return registerDetailPrefetchLoader(activeProjectId, resolveDetailLoader);
   }, [activeProjectId, resolveDetailLoader]);
 
+  const mutatedRef = useRef(false);
+
+  const markMutated = useCallback(() => {
+    mutatedRef.current = true;
+  }, []);
+
+  const activeDrawerKey = activeProjectId && urlItemId ? `${activeProjectId}:${urlItemId}` : null;
+  const initialTargetItemId = initialDetail?.item.id ?? initialItemId;
+  const initialTargetKey = activeProjectId && initialTargetItemId ? `${activeProjectId}:${initialTargetItemId}` : null;
+
+  // Retire SSR initialDetail as soon as the user closes the drawer OR switches directly to
+  // another item (same-project or cross-project), so returning later always respects cache TTL & invalidation.
+  const [ssrState, setSsrState] = useState(() =>
+    createSsrSnapshotState(activeDrawerKey, initialTargetKey, initialDetail),
+  );
+  const nextSsrState = advanceSsrSnapshotState(ssrState, activeDrawerKey, initialTargetKey, initialDetail);
+  if (nextSsrState !== ssrState) {
+    setSsrState(nextSsrState);
+  }
+  const effectiveInitialDetail = nextSsrState.lastDetail;
+  const effectiveInitialItemId =
+    nextSsrState.lastDetail !== null || nextSsrState.lastNullKey !== null ? initialItemId : null;
+
+  const seededInitialRef = useRef<ItemDetailPayload | null>(null);
+
+  useEffect(() => {
+    if (activeProjectId && effectiveInitialDetail && seededInitialRef.current !== effectiveInitialDetail) {
+      seededInitialRef.current = effectiveInitialDetail;
+      setCachedItemDetail(activeProjectId, effectiveInitialDetail.item.id, effectiveInitialDetail);
+    }
+  }, [activeProjectId, effectiveInitialDetail]);
+
   const wrappedSaveAction = useCallback<SaveItemAction>(
     async (id, version, raw) => {
       const res = await saveAction(id, version, raw);
-      if (res.ok && activeProjectId) invalidateItemDetailCache(activeProjectId);
+      // Both success and failure (e.g. optimistic lock conflict) mean server state may have changed;
+      // invalidate cache and mark mutated so closing the drawer syncs the underlying workspace view.
+      mutatedRef.current = true;
+      if (activeProjectId) invalidateItemDetailCache(activeProjectId);
       return res;
     },
     [activeProjectId, saveAction],
@@ -164,27 +204,25 @@ export function ItemDetailDrawer({
   const wrappedArchiveAction = useCallback<ArchiveItemAction>(
     async (id, version, restore, statusId) => {
       const res = await archiveAction(id, version, restore, statusId);
-      if (res.ok && activeProjectId) invalidateItemDetailCache(activeProjectId);
+      mutatedRef.current = true;
+      if (activeProjectId) invalidateItemDetailCache(activeProjectId);
       return res;
     },
     [activeProjectId, archiveAction],
   );
 
-  // Once the user closes an SSR-hydrated drawer, ignore that SSR initialDetail on subsequent
-  // re-opens so fresh server data is always fetched.
-  const [dismissedInitialDetail, setDismissedInitialDetail] = useState<ItemDetailPayload | null>(null);
-  const isInitialDismissed = dismissedInitialDetail !== null && dismissedInitialDetail === initialDetail;
-  const effectiveInitialItemId = isInitialDismissed ? null : initialItemId;
-  const effectiveInitialDetail = isInitialDismissed ? null : initialDetail;
-
   const performCloseDrawer = useCallback(() => {
-    setDismissedInitialDetail(initialDetail);
-    if (activeProjectId) invalidateItemDetailCache(activeProjectId);
+    const didMutate = mutatedRef.current;
+    mutatedRef.current = false;
+    setSsrState(dismissSsrSnapshot);
     void setDrawerQuery({ item: null, drawerProject: null }, DRAWER_QUERY_OPTIONS);
-    startTransition(() => {
-      router.refresh();
-    });
-  }, [initialDetail, activeProjectId, router, setDrawerQuery]);
+    if (didMutate) {
+      if (activeProjectId) invalidateItemDetailCache(activeProjectId);
+      startTransition(() => {
+        router.refresh();
+      });
+    }
+  }, [activeProjectId, router, setDrawerQuery]);
 
   const closeDrawer = useCallback(() => {
     requestLeave(performCloseDrawer);
@@ -225,6 +263,7 @@ export function ItemDetailDrawer({
       resolveDetailLoader={resolveDetailLoader}
       saveAction={wrappedSaveAction}
       archiveAction={wrappedArchiveAction}
+      onMutated={markMutated}
       onClose={closeDrawer}
     />
   );
@@ -235,6 +274,7 @@ type PanelProps = Omit<Props, 'projectId'> & {
   placement: ItemDetailPlacement;
   itemId: Id;
   resolveDetailLoader: (id: Id) => Promise<{ ok: true; data: ItemDetailPayload } | { ok: false; code: ErrorCode }>;
+  onMutated: () => void;
   onClose: () => void;
 };
 
@@ -255,13 +295,22 @@ function ItemDetailDrawerPanel({
   resolveDetailLoader,
   saveAction,
   archiveAction,
+  onMutated,
   onClose,
 }: PanelProps) {
   const { t } = useLocale();
   const typeLabels = getTypeLabelsT(t);
   const headingId = useId();
   const refreshSeqRef = useRef(0);
+  const isMountedRef = useRef(true);
   const [retrySeq, setRetrySeq] = useState(0);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
   const [fetched, setFetched] = useState<{
     itemId: Id;
     detail: ItemDetailPayload | null;
@@ -311,16 +360,16 @@ function ItemDetailDrawerPanel({
   }, [needsClientFetch, projectId, itemId, resolveDetailLoader, retrySeq, onClose]);
 
   const refreshDetail = useCallback(() => {
+    onMutated();
     const seq = ++refreshSeqRef.current;
-    invalidateItemDetailCache(projectId);
-    void resolveDetailLoader(itemId)
-      .then((res) => {
-        if (seq !== refreshSeqRef.current || !res.ok) return;
+    void refreshItemDetail(projectId, itemId, resolveDetailLoader, { invalidateProject: true })
+      .then(({ res, stale }) => {
+        if (!isMountedRef.current || stale || seq !== refreshSeqRef.current || !res.ok) return;
         setFetched({ itemId, detail: res.data, error: null });
         setHeaderOverride(res.data.item);
       })
       .catch(() => {});
-  }, [projectId, itemId, resolveDetailLoader]);
+  }, [projectId, itemId, resolveDetailLoader, onMutated]);
 
   const handleRetry = useCallback(() => {
     invalidateItemDetailCache(projectId);

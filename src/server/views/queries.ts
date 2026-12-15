@@ -3,9 +3,9 @@ import { z } from 'zod';
 import { DomainError, idSchema, itemTypeSchema, parse, type Actor, type Id, type Scope } from '@/shared/contracts';
 import { db } from '../db';
 import { requireProject } from '../projects/access';
-import { listCustomFieldsRaw, loadItemFieldValuesRaw } from '../work-items/custom-fields';
-import { loadHierarchySummariesRaw } from '../work-items/hierarchy';
+import { listCustomFieldsRaw } from '../work-items/custom-fields';
 import { blockedByCountSelectSql } from '../work-items/links';
+import { loadRowHydrationRaw, queryHierarchyFlatPage } from './hydrate-rows';
 import { requireScope } from '../work-items/settings';
 import { arrangeLeafHierarchy } from '@/shared/table-hierarchy';
 import { computeRowGroupSummary, type TableSummary } from '@/shared/table-summary';
@@ -46,22 +46,18 @@ import {
 import { appendCustomFieldFilterClauses } from './custom-field-filter-sql';
 import { queryTableSummaryInScope } from './table-summary';
 
-export {
-  columnKeys,
-  configFromQuery,
-  defaultView,
-  groupKeys,
-  viewConfigSchema,
-  type BuiltinColumnKey,
-  type BuiltinGroupKey,
-  type ColumnKey,
-  type CustomFieldFilterValue,
-  type Filters,
-  type GroupKey,
-  type SortKey,
-  type TableRow,
-  type TableSummary,
-  type ViewConfig,
+export { columnKeys, configFromQuery, defaultView, groupKeys, viewConfigSchema };
+export type {
+  BuiltinColumnKey,
+  BuiltinGroupKey,
+  ColumnKey,
+  CustomFieldFilterValue,
+  Filters,
+  GroupKey,
+  SortKey,
+  TableRow,
+  TableSummary,
+  ViewConfig,
 };
 export const groupLimit = 1000;
 export const pageSize = 50;
@@ -201,17 +197,26 @@ type MatchingInput = {
   archived?: boolean;
   quickFilters?: readonly QuickFilterKey[];
   defs?: readonly CustomFieldDef[];
+  skipScopeCheck?: boolean;
 };
 
 export async function matchingSql(actor: Actor, projectId: Id, scope: Scope, input: MatchingInput) {
-  await requireProject(actor, projectId, 'read');
-  return matchingSqlVerified(actor, projectId, scope, input);
+  const [authResult, scopeResult] = await Promise.allSettled([
+    requireProject(actor, projectId, 'read'),
+    input.skipScopeCheck ? Promise.resolve() : requireScope(projectId, scope),
+  ]);
+  if (authResult.status === 'rejected') throw authResult.reason;
+  if (scopeResult.status === 'rejected') throw scopeResult.reason;
+  return matchingSqlVerified(actor, projectId, scope, { ...input, skipScopeCheck: true });
 }
 
 async function matchingSqlVerified(actor: Actor, projectId: Id, scope: Scope, input: MatchingInput) {
-  await requireScope(projectId, scope);
   const parsedFilters = parse(filtersSchema, input.filters);
-  const defs = input.defs ?? (await listCustomFieldsRaw(projectId));
+  const needsDefs = Boolean(parsedFilters.customFields && Object.keys(parsedFilters.customFields).length > 0);
+  const [, defs] = await Promise.all([
+    input.skipScopeCheck ? Promise.resolve() : requireScope(projectId, scope),
+    input.defs ? Promise.resolve(input.defs) : needsDefs ? listCustomFieldsRaw(projectId) : Promise.resolve([]),
+  ]);
   const enabledSelectDefs = new Map(
     defs
       .filter((d) => d.enabled && (d.fieldType === 'single_select' || d.fieldType === 'multi_select'))
@@ -281,22 +286,21 @@ function applyHierarchyToGroups(groups: RowGroup<TableRow>[]): RowGroup<TableRow
 
 async function hydrateRowsRaw(projectId: Id, rows: TableRow[]): Promise<TableRow[]> {
   if (rows.length === 0) return rows;
-  const itemIds = rows.map((row) => row.id);
-  const [summaries, fieldValues] = await Promise.all([
-    loadHierarchySummariesRaw(projectId, itemIds),
-    loadItemFieldValuesRaw(projectId, itemIds),
-  ]);
+  const extras = await loadRowHydrationRaw(
+    projectId,
+    rows.map((row) => row.id),
+  );
   return rows.map((row) => {
-    const summary = summaries.get(row.id);
-    const estimateRolledUp = Boolean(summary?.hasActiveChildren);
+    const extra = extras.get(row.id);
+    const estimateRolledUp = Boolean(extra?.hasActiveChildren);
     return {
       ...row,
-      estimateDays: estimateRolledUp ? (summary?.activeChildEstimateSum ?? null) : row.estimateDays,
+      estimateDays: estimateRolledUp ? (extra?.activeChildEstimateSum ?? null) : row.estimateDays,
       estimateRolledUp,
-      parentNumber: summary?.parentNumber ?? null,
-      parentArchived: summary?.parentArchived ?? false,
-      childProgress: summary?.childProgress ?? null,
-      customFields: fieldValues.get(row.id) ?? {},
+      parentNumber: extra?.parentNumber ?? null,
+      parentArchived: extra?.parentArchived ?? false,
+      childProgress: extra?.childProgress ?? null,
+      customFields: extra?.customFields ?? {},
       depth: 0,
     };
   });
@@ -313,8 +317,18 @@ type QueryInputBase = {
 
 async function prepareTableQuery(actor: Actor, projectId: Id, scope: Scope, input: QueryInputBase) {
   const rawConfig = parse(viewConfigSchema, input.config);
-  await requireProject(actor, projectId, 'read');
-  const defs = input.defs ?? (await listCustomFieldsRaw(projectId));
+  const needsDefs =
+    Boolean(rawConfig.filters.customFields && Object.keys(rawConfig.filters.customFields).length > 0) ||
+    rawConfig.groupBy.some((k) => parseCustomFieldKey(k) !== null);
+  const [authRes, scopeRes, defsRes] = await Promise.allSettled([
+    requireProject(actor, projectId, 'read'),
+    requireScope(projectId, scope),
+    input.defs ? Promise.resolve(input.defs) : needsDefs ? listCustomFieldsRaw(projectId) : Promise.resolve([]),
+  ]);
+  if (authRes.status === 'rejected') throw authRes.reason;
+  if (scopeRes.status === 'rejected') throw scopeRes.reason;
+  if (defsRes.status === 'rejected') throw defsRes.reason;
+  const defs = defsRes.value;
   const config = resolveEffectiveViewConfig(rawConfig, defs, input.isDefaultView ?? false);
   const query = await matchingSqlVerified(actor, projectId, scope, {
     filters: config.filters,
@@ -322,6 +336,7 @@ async function prepareTableQuery(actor: Actor, projectId: Id, scope: Scope, inpu
     archived: input.archived,
     quickFilters: input.quickFilters,
     defs,
+    skipScopeCheck: true,
   });
   return { defs, config, query };
 }
@@ -387,62 +402,40 @@ export async function queryTable(
     Buffer.from(JSON.stringify({ scope: context, id: last.id, keys: order.map((_, i) => last[`k${i}`]) })).toString(
       'base64url',
     );
-  const map = (row: TableRowDb & Record<`k${number}`, string | number>) => {
-    const clean: TableRowDb & Partial<Record<`k${number}`, string | number>> = { ...row };
-    order.forEach((_, i) => {
-      delete clean[`k${i}`];
-    });
+  const map = (
+    row: TableRowDb & Record<`k${number}`, string | number> & { _isChild?: number; _ord?: string | number },
+  ) => {
+    const clean: TableRowDb &
+      Partial<Record<`k${number}`, string | number>> & { _isChild?: number; _ord?: string | number } = { ...row };
+    delete clean._isChild;
+    delete clean._ord;
+    order.forEach((_, i) => delete clean[`k${i}`]);
     return toBaseTableRow(clean);
   };
 
   if (hierarchyFlat) {
-    const rootRows = (
-      await db.query<TableRowDb & Record<`k${number}`, string | number>>(
-        `with matching as (
-          select w.id from ${tableRowFrom} where ${baseWhere.join(' and ')}
-        )
-        select ${tableRowSelect}${sortColumns} from ${tableRowFrom}
-        where ${query.where.join(' and ')}
-          and (w.parent_id is null or not exists (select 1 from matching mp where mp.id=w.parent_id))
-        order by ${by} limit ${pageSize + 1}`,
-        query.params,
-      )
-    ).rows;
-    const pageRoots = rootRows.slice(0, pageSize);
-    const last = pageRoots.at(-1);
-    const nextCursor = last && rootRows.length > pageSize ? encodeCursor(last) : null;
-    const mappedRoots = pageRoots.map(map);
-    const rootIds = mappedRoots.map((row) => row.id);
-    const childRows =
-      rootIds.length > 0
-        ? (
-            await db.query<TableRowDb>(
-              `select ${tableRowSelect} from ${tableRowFrom}
-              where ${[...baseWhere, `w.parent_id=any($${baseParams.length + 1}::uuid[])`].join(' and ')}
-              order by ${by}`,
-              [...baseParams, rootIds],
-            )
-          ).rows.map(toBaseTableRow)
-        : [];
-    const [hydratedAll, summary] = await Promise.all([
-      hydrateRowsRaw(projectId, [...mappedRoots, ...childRows]),
-      queryTableSummaryInScope(tableRowFrom, baseWhere, baseParams),
-    ]);
-    const hydratedRoots = hydratedAll.slice(0, mappedRoots.length);
-    const hydratedChildren = hydratedAll.slice(mappedRoots.length);
-    const childrenByParent = new Map<Id, TableRow[]>();
-    for (const child of hydratedChildren) {
-      if (!child.parentId) continue;
-      const bucket = childrenByParent.get(child.parentId) ?? [];
-      bucket.push({ ...child, depth: 1 });
-      childrenByParent.set(child.parentId, bucket);
-    }
-    const items: TableRow[] = [];
-    for (const root of hydratedRoots) {
-      items.push({ ...root, depth: 0 });
-      const children = childrenByParent.get(root.id);
-      if (children) items.push(...children);
-    }
+    const nullSortColumns = order.map((s, i) => `, null::${s.cast} as "k${i}"`).join('');
+    const {
+      items,
+      nextCursor,
+      summary: inlineSummary,
+    } = await queryHierarchyFlatPage<TableRowDb>({
+      tableRowSelect,
+      tableRowFrom,
+      baseWhere,
+      where: query.where,
+      params: query.params,
+      by,
+      sortColumns,
+      nullSortColumns,
+      pageSize,
+      mapBase: map,
+      encodeCursor,
+    });
+    const summary =
+      items.length === 0 && input.cursor
+        ? await queryTableSummaryInScope(tableRowFrom, baseWhere, baseParams)
+        : (inlineSummary ?? (await queryTableSummaryInScope(tableRowFrom, baseWhere, baseParams)));
     return { kind: 'flat', items, nextCursor, summary };
   }
 

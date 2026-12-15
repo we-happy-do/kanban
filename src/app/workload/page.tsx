@@ -3,6 +3,7 @@ import { WorkspaceFrame } from '@/app/workspace-frame';
 import { translate } from '@/shared/i18n';
 import { Suspense } from 'react';
 import { DomainError, idSchema, typeFilterSchema, type Id } from '@/shared/contracts';
+import { withWorkloadScopeCache } from '@/server/reporting/workload-cache';
 import {
   getTeamWorkload,
   listWorkloadDrilldownItems,
@@ -14,7 +15,7 @@ import {
 import { loadItemDetailPayload } from '@/server/work-items/detail';
 import { AppTopBar } from '@/ui/shell/app-topbar';
 import { WorkloadDashboard, type WorkloadAlertFilter } from '@/ui/workload/workload-dashboard';
-import { requirePageActor } from '@/actions/session';
+import { getPageWorkspaceAdmin, requirePageActor } from '@/actions/session';
 import {
   changeWorkloadItemArchiveAction,
   getWorkloadItemDetailAction,
@@ -105,9 +106,12 @@ function parseAlert(raw?: string): WorkloadAlertFilter | null {
 }
 
 export default async function WorkloadPage({ searchParams }: { searchParams: Promise<Query> }) {
-  const actor = await requirePageActor();
-  const locale = await getRequestLocale();
-  const params = await searchParams;
+  const [actor, workspaceAdmin, locale, params] = await Promise.all([
+    requirePageActor(),
+    getPageWorkspaceAdmin(),
+    getRequestLocale(),
+    searchParams,
+  ]);
 
   const period = parsePeriod(params.period);
   const validMonth = period === 'month' ? parseMonth(params.month) : undefined;
@@ -125,81 +129,116 @@ export default async function WorkloadPage({ searchParams }: { searchParams: Pro
   const requestedDrawerProject = idSchema.safeParse(params.drawerProject?.trim()).data ?? null;
   const requestedItemId = idSchema.safeParse(params.item?.trim()).data ?? null;
 
-  const [workloadRaw, drawerDetail] = await Promise.all([
-    getTeamWorkload(actor, {
-      period,
-      month: validMonth,
-      week: validWeek,
-      projectIds: requestedProjectIds.length > 0 ? requestedProjectIds : undefined,
-      type,
-      statusScope,
-      onlyOverloaded: false,
-    }),
-    requestedDrawerProject && requestedItemId
-      ? loadItemDetailPayload(actor, requestedDrawerProject, requestedItemId).catch((error) => {
-          if (
-            error instanceof DomainError &&
-            (error.code === 'not_found' || error.code === 'forbidden' || error.code === 'invalid')
-          ) {
-            return null;
-          }
-          throw error;
-        })
-      : Promise.resolve(null),
-  ]);
+  const {
+    workload,
+    activeModalMembers,
+    validMember,
+    validWeekIdx,
+    effectiveProjectId,
+    effectiveMemberKey,
+    drilldownItems,
+    drawerDetail,
+  } = await withWorkloadScopeCache(async () => {
+    const [workloadRaw, loadedDrawerDetail] = await Promise.all([
+      getTeamWorkload(actor, {
+        period,
+        month: validMonth,
+        week: validWeek,
+        projectIds: requestedProjectIds.length > 0 ? requestedProjectIds : undefined,
+        type,
+        statusScope,
+        onlyOverloaded: false,
+      }),
+      requestedDrawerProject && requestedItemId
+        ? loadItemDetailPayload(actor, requestedDrawerProject, requestedItemId).catch((error) => {
+            if (
+              error instanceof DomainError &&
+              (error.code === 'not_found' || error.code === 'forbidden' || error.code === 'invalid')
+            ) {
+              return null;
+            }
+            throw error;
+          })
+        : Promise.resolve(null),
+    ]);
 
-  const activeModalMembers = workloadRaw.members
-    .filter((m): m is WorkloadMemberRow & { assigneeId: Id } => m.active && m.assigneeId !== null)
-    .map((m) => ({ userId: m.assigneeId, displayName: m.displayName }));
+    const modalMembers = workloadRaw.members
+      .filter((m): m is WorkloadMemberRow & { assigneeId: Id } => m.active && m.assigneeId !== null)
+      .map((m) => ({ userId: m.assigneeId, displayName: m.displayName }));
 
-  const workload: TeamWorkloadResult = onlyOverloaded
-    ? {
-        ...workloadRaw,
-        onlyOverloaded: true,
-        members: workloadRaw.members.filter((m) => m.active && m.status === 'overloaded'),
-      }
-    : workloadRaw;
+    const resolvedWorkload: TeamWorkloadResult = onlyOverloaded
+      ? {
+          ...workloadRaw,
+          onlyOverloaded: true,
+          members: workloadRaw.members.filter((m) => m.active && m.status === 'overloaded'),
+        }
+      : workloadRaw;
 
-  const validMember: Id | 'unassigned' | null =
-    requestedMember !== null && workload.members.some((m) => (m.assigneeId ?? 'unassigned') === requestedMember)
-      ? requestedMember
-      : null;
+    const resolvedValidMember: Id | 'unassigned' | null =
+      requestedMember !== null &&
+      resolvedWorkload.members.some((m) => (m.assigneeId ?? 'unassigned') === requestedMember)
+        ? requestedMember
+        : null;
 
-  const memberExcluded = requestedMember !== null && validMember === null;
+    const memberExcluded = requestedMember !== null && resolvedValidMember === null;
 
-  const validWeekIdx =
-    !memberExcluded && requestedWeekIdx !== null && workload.weekColumns.some((w) => w.index === requestedWeekIdx)
-      ? requestedWeekIdx
-      : null;
+    const resolvedValidWeekIdx =
+      !memberExcluded &&
+      requestedWeekIdx !== null &&
+      resolvedWorkload.weekColumns.some((w) => w.index === requestedWeekIdx)
+        ? requestedWeekIdx
+        : null;
 
-  const effectiveProjectId =
-    requestedProjectId && workload.selectedProjectIds.includes(requestedProjectId) ? requestedProjectId : null;
+    const resolvedEffectiveProjectId =
+      requestedProjectId && resolvedWorkload.selectedProjectIds.includes(requestedProjectId)
+        ? requestedProjectId
+        : null;
 
-  const hasExplicitDrilldown = Boolean(
-    requestedAlert || validMember !== null || validWeekIdx !== null || effectiveProjectId !== null,
-  );
+    const hasExplicitDrilldown = Boolean(
+      requestedAlert ||
+      resolvedValidMember !== null ||
+      resolvedValidWeekIdx !== null ||
+      resolvedEffectiveProjectId !== null,
+    );
 
-  const defaultMemberKey: Id | 'unassigned' | null =
-    !hasExplicitDrilldown && workload.members.length > 0 ? (workload.members[0]!.assigneeId ?? 'unassigned') : null;
+    const defaultMemberKey: Id | 'unassigned' | null =
+      !hasExplicitDrilldown && resolvedWorkload.members.length > 0
+        ? (resolvedWorkload.members[0]!.assigneeId ?? 'unassigned')
+        : null;
 
-  const effectiveMemberKey = requestedAlert ? null : (validMember ?? defaultMemberKey);
+    const resolvedEffectiveMemberKey = requestedAlert ? null : (resolvedValidMember ?? defaultMemberKey);
 
-  const drilldownItems =
-    workload.selectedProjectIds.length > 0 &&
-    (requestedAlert !== null || effectiveMemberKey !== null || effectiveProjectId !== null || validWeekIdx !== null)
-      ? await listWorkloadDrilldownItems(actor, {
-          period: workload.period,
-          month: workload.period === 'month' ? workload.month : undefined,
-          week: workload.period === 'week' ? workload.weekStart : undefined,
-          projectIds: workload.selectedProjectIds,
-          type: workload.type,
-          statusScope: workload.statusScope,
-          member: effectiveMemberKey ?? undefined,
-          weekIndex: validWeekIdx ?? undefined,
-          projectId: effectiveProjectId ?? undefined,
-          alert: requestedAlert ?? undefined,
-        })
-      : [];
+    const loadedDrilldownItems =
+      resolvedWorkload.selectedProjectIds.length > 0 &&
+      (requestedAlert !== null ||
+        resolvedEffectiveMemberKey !== null ||
+        resolvedEffectiveProjectId !== null ||
+        resolvedValidWeekIdx !== null)
+        ? await listWorkloadDrilldownItems(actor, {
+            period: resolvedWorkload.period,
+            month: resolvedWorkload.period === 'month' ? resolvedWorkload.month : undefined,
+            week: resolvedWorkload.period === 'week' ? resolvedWorkload.weekStart : undefined,
+            projectIds: resolvedWorkload.selectedProjectIds,
+            type: resolvedWorkload.type,
+            statusScope: resolvedWorkload.statusScope,
+            member: resolvedEffectiveMemberKey ?? undefined,
+            weekIndex: resolvedValidWeekIdx ?? undefined,
+            projectId: resolvedEffectiveProjectId ?? undefined,
+            alert: requestedAlert ?? undefined,
+          })
+        : [];
+
+    return {
+      workload: resolvedWorkload,
+      activeModalMembers: modalMembers,
+      validMember: resolvedValidMember,
+      validWeekIdx: resolvedValidWeekIdx,
+      effectiveProjectId: resolvedEffectiveProjectId,
+      effectiveMemberKey: resolvedEffectiveMemberKey,
+      drilldownItems: loadedDrilldownItems,
+      drawerDetail: loadedDrawerDetail,
+    };
+  });
 
   const effectiveProjectsParam =
     workload.selectedProjectIds.length > 0 && workload.selectedProjectIds.length < workload.visibleProjects.length
@@ -207,7 +246,11 @@ export default async function WorkloadPage({ searchParams }: { searchParams: Pro
       : [];
 
   return (
-    <WorkspaceFrame actor={actor}>
+    <WorkspaceFrame
+      actor={actor}
+      canAdmin={workspaceAdmin}
+      visibleIds={workload.visibleProjects.map((project) => project.id)}
+    >
       <AppTopBar title={translate(locale, 'app.title')} />
       <main className="wl-container">
         <Suspense fallback={null}>

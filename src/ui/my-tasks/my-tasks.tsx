@@ -3,7 +3,7 @@
 import { statusLabel } from '@/shared/i18n/status';
 import { useRouter } from 'next/navigation';
 import { useQueryStates } from 'nuqs';
-import { useCallback, useMemo, useState, useTransition, type FormEvent, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, useTransition, type FormEvent, type MouseEvent } from 'react';
 import type { ErrorCode, Id } from '@/shared/contracts';
 import type { ProjectCardSummary } from '@/server/projects/favorites';
 import type { ItemDetailPayload } from '@/server/work-items/detail';
@@ -11,6 +11,7 @@ import type { MyTaskItem, MyTasksCategory, MyTasksOrder, MyTasksResult } from '@
 import type { WorkItem, WorkItemEditPatch } from '@/shared/work-item-types';
 import { useLocale } from '@/ui/i18n/locale-context';
 import { isPlainLeftClick, useDetailNavigation } from '@/ui/item-detail/detail-navigation';
+import { invalidateItemDetailCache, registerMultiProjectDetailPrefetchLoader } from '@/ui/item-detail/detail-prefetch';
 import { ItemDetailDrawer } from '@/ui/item-detail/item-detail-drawer';
 import { DRAWER_QUERY_OPTIONS, myTasksQueryParsers, SERVER_QUERY_OPTIONS } from '@/ui/workspace/query-parsers';
 import { notifySuccess, notifyWarning } from '@/ui/workspace/toast';
@@ -92,6 +93,8 @@ export function MyTasksWorkbench({
   const [lastCreated, setLastCreated] = useState<HomeCreatedItem | null>(null);
 
   const writableProjects = useMemo(() => projectCards.filter((project) => !project.archivedAt), [projectCards]);
+
+  useEffect(() => registerMultiProjectDetailPrefetchLoader(loadDetailAction), [loadDetailAction]);
 
   const handleOpenCreate = useCallback(() => {
     if (writableProjects.length === 0) return;
@@ -242,6 +245,7 @@ export function MyTasksWorkbench({
           setError(res.error);
           return;
         }
+        invalidateItemDetailCache(row.projectId, row.id);
         const projectStatuses = result.statusesByProject[row.projectId] ?? [];
         const targetStatus = projectStatuses.find((s) => s.id === nextStatusId);
         if (targetStatus && isBlockedStatusTransition(row.statusCategory, targetStatus.category, row.blockedByCount)) {

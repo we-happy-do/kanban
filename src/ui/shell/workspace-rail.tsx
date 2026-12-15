@@ -55,6 +55,16 @@ export function WorkspaceRail({ userId, projectId, visibleIds, canAdmin, signOut
   const [, startSignOutTransition] = useTransition();
   const recent = useRecentProject(userId, projectId);
   const current = projectId ?? (recent && visibleIds.includes(recent) ? recent : undefined);
+  useEffect(() => {
+    const targets = ['/my-tasks', '/projects', '/workload'];
+    if (current) targets.push(`/projects/${current}`);
+    const timer = window.setTimeout(() => {
+      for (const href of targets) {
+        if (href !== path) router.prefetch(href);
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [current, path, router]);
   function handleEntryClick(event: MouseEvent<HTMLAnchorElement>, href: string) {
     if (!isPlainLeftClick(event)) return;
     event.preventDefault();
@@ -79,6 +89,8 @@ export function WorkspaceRail({ userId, projectId, visibleIds, canAdmin, signOut
         data-detail-guarded="true"
         aria-label={name}
         aria-current={active ? 'page' : undefined}
+        onMouseEnter={() => router.prefetch(href)}
+        onFocus={() => router.prefetch(href)}
         onClick={(event) => handleEntryClick(event, href)}
         className="flex h-[60px] w-[58px] shrink-0 flex-col items-center justify-center gap-1 rounded-md text-xs text-foreground hover:bg-muted aria-[current=page]:bg-accent aria-[current=page]:font-semibold aria-[current=page]:text-primary"
       >

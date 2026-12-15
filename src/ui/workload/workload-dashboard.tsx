@@ -4,7 +4,7 @@ import { Download } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQueryStates } from 'nuqs';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SaveCapacityConfigInput } from '@/actions/workload';
 import type { ErrorCode, Id } from '@/shared/contracts';
 import type { TeamWorkloadResult, WorkloadDrilldownItem } from '@/server/reporting/workload';
@@ -22,6 +22,7 @@ import { EChart, type EChartDatumClick } from '@/ui/charts/echart';
 import { formatShortWeekRange } from '@/ui/date/date-utils';
 
 import { useLocale } from '@/ui/i18n/locale-context';
+import { registerMultiProjectDetailPrefetchLoader } from '@/ui/item-detail/detail-prefetch';
 import { ItemDetailDrawer } from '@/ui/item-detail/item-detail-drawer';
 import {
   DRAWER_QUERY_OPTIONS,
@@ -91,6 +92,8 @@ export function WorkloadDashboard({
   const { t } = useLocale();
 
   const [capacityModalOpen, setCapacityModalOpen] = useState(false);
+
+  useEffect(() => registerMultiProjectDetailPrefetchLoader(loadDetailAction), [loadDetailAction]);
 
   const navigate = useCallback(
     (patch: WorkloadQueryPatch) => {
@@ -459,9 +462,9 @@ export function WorkloadDashboard({
       )}
 
       {/* Capacity Settings Modal */}
-      {canOpenCapacityModal && (
+      {canOpenCapacityModal && capacityModalOpen && (
         <CapacityModal
-          key={`${workload.month}|${capacityModalOpen ? 'open' : 'closed'}`}
+          key={`${workload.month}|open`}
           open={capacityModalOpen}
           month={workload.month}
           period={workload.period}
@@ -477,17 +480,15 @@ export function WorkloadDashboard({
         />
       )}
 
-      {/* Cross-project Item Detail Drawer */}
-      {activeDrawerProject && (
-        <ItemDetailDrawer
-          projectId={activeDrawerProject}
-          initialItemId={activeDrawerProject === initialDrawerProjectId ? initialItemId : null}
-          initialDetail={activeDrawerProject === initialDrawerProjectId ? initialDetail : null}
-          loadDetailAction={boundLoadDetail}
-          saveAction={boundSaveDetail}
-          archiveAction={boundArchiveDetail}
-        />
-      )}
+      {/* Cross-project Item Detail Drawer (keep mounted so dismissedInitialDetail survives close) */}
+      <ItemDetailDrawer
+        projectId={activeDrawerProject}
+        initialItemId={activeDrawerProject === initialDrawerProjectId ? initialItemId : null}
+        initialDetail={activeDrawerProject === initialDrawerProjectId ? initialDetail : null}
+        loadDetailAction={boundLoadDetail}
+        saveAction={boundSaveDetail}
+        archiveAction={boundArchiveDetail}
+      />
     </div>
   );
 }

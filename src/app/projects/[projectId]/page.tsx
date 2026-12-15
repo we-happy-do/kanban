@@ -4,12 +4,9 @@ import { translate } from '@/shared/i18n';
 import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
 import { DomainError } from '@/shared/contracts';
-import { getProject, listProjectMembers, requireProject, withProjectAccessScope } from '@/server/projects/access';
-import { listProjectItemTemplates } from '@/server/projects/item-templates';
-import { listCustomFields } from '@/server/work-items/custom-fields';
-import { getProjectWorkflowConfig } from '@/server/work-items/workflows';
+import { withProjectAccessScope } from '@/server/projects/access';
+import { loadProjectWorkspaceMeta } from '@/server/projects/workspace-meta';
 import { loadItemDetailDynamic } from '@/server/work-items/detail';
-import { listIterations, listStatuses } from '@/server/work-items/settings';
 import { queryTable } from '@/server/views/queries';
 import { queryBoard } from '@/server/views/board';
 import { queryTimeline } from '@/server/views/timeline';
@@ -17,11 +14,11 @@ import { formatQuickFilters, parseQuickFilters } from '@/server/views/quick-filt
 import { parseTimelineGroupBy, parseTimelineScale } from '@/shared/timeline-model';
 import { Board } from '@/ui/board/board';
 import { ItemDetailDrawer } from '@/ui/item-detail/item-detail-drawer';
-import { listViews, resolveScope, urlScope, viewSelection } from '@/server/views/preferences';
+import { resolveScope, urlScope, viewSelection } from '@/server/views/preferences';
 import { TableWorkspaceShell } from '@/ui/table/table-workspace-shell';
 import { TimelineView } from '@/ui/timeline/timeline-view';
 import { tableMutation } from '@/actions/table';
-import { resolveEffectiveViewConfig } from '@/shared/view-config';
+import { resolveEffectiveViewConfig, defaultView } from '@/shared/view-config';
 import { ArchivedProjectBanner } from '@/ui/workspace/archived-project-banner';
 import { ProjectHeader } from '@/ui/workspace/project-header';
 import { requirePageActor } from '@/actions/session';
@@ -53,24 +50,26 @@ type Query = {
 };
 type Props = { params: Promise<{ projectId: string }>; searchParams: Promise<Query> };
 export default async function ProjectPage({ params, searchParams }: Props) {
-  const actor = await requirePageActor();
-  const locale = await getRequestLocale();
-  const { projectId } = await params;
-  const {
-    scope: raw,
-    error,
-    config: rawConfig,
-    q,
-    qf: rawQf,
-    archived: archive,
-    cursor,
-    view,
-    tab,
-    lanes,
-    scale: rawScale,
-    group: rawGroup,
-    item: rawItem,
-  } = await searchParams;
+  const [
+    actor,
+    locale,
+    { projectId },
+    {
+      scope: raw,
+      error,
+      config: rawConfig,
+      q,
+      qf: rawQf,
+      archived: archive,
+      cursor,
+      view,
+      tab,
+      lanes,
+      scale: rawScale,
+      group: rawGroup,
+      item: rawItem,
+    },
+  ] = await Promise.all([requirePageActor(), getRequestLocale(), params, searchParams]);
   const requestedItemId = typeof rawItem === 'string' && rawItem.trim() ? rawItem.trim() : null;
   const timelineTab = tab === 'timeline';
   const boardTab = !timelineTab && tab === 'board';
@@ -101,93 +100,94 @@ export default async function ProjectPage({ params, searchParams }: Props) {
     customFields,
     result,
     admin,
+    workspaceAdmin,
     workflow,
     itemTemplates,
     drawerDynamic,
   } = await withProjectAccessScope(async () => {
-    const metadataPromise = Promise.all([
-      getProject(actor, projectId),
-      listIterations(actor, projectId),
-      listStatuses(actor, projectId),
-      listProjectMembers(actor, projectId),
-      listCustomFields(actor, projectId),
-      requireProject(actor, projectId, 'admin').then(
-        () => true,
-        (problem) => {
-          if (problem instanceof DomainError && problem.code === 'forbidden') return false;
+    const explicitScope = urlScope(raw);
+    const metaPromise = loadProjectWorkspaceMeta(actor, projectId, {
+      includeViews: activeTab === 'table' || Boolean(view),
+      includeItemTemplates: true,
+    });
+    const drawerPromise = requestedItemId
+      ? loadItemDetailDynamic(actor, projectId, requestedItemId).catch((problem) => {
+          if (problem instanceof DomainError && problem.code === 'not_found') return null;
           throw problem;
-        },
-      ),
-      getProjectWorkflowConfig(actor, projectId),
-      listProjectItemTemplates(actor, projectId),
-      requestedItemId
-        ? loadItemDetailDynamic(actor, projectId, requestedItemId).catch((problem) => {
-            if (problem instanceof DomainError && problem.code === 'not_found') return null;
-            throw problem;
-          })
-        : Promise.resolve(null),
-    ]);
-    // Prevent unhandled rejection if resolveScope/listViews throws before metadataPromise is awaited.
-    metadataPromise.catch(() => {});
-    const [resolvedScope, resolvedViews] = await Promise.all([
-      Promise.resolve().then(() => resolveScope(actor, projectId, urlScope(raw))),
-      listViews(actor, projectId),
-    ]);
-    const sel = viewSelection(resolvedViews, view, rawConfig);
-    const defaultViewFlag = !sel.selected && (!sel.custom || sel.unavailable);
-    const tableInput = {
-      config: sel.config,
-      search,
-      archived,
-      quickFilters,
-      layout: 'hierarchy' as const,
-      isDefaultView: defaultViewFlag,
-    };
-    const boardInput = { filters: sel.config.filters, search, quickFilters, swimlanes };
-    const timelineInput = { filters: sel.config.filters, search, quickFilters };
-    const loadView = async (anchor?: string) =>
-      timelineTab
-        ? queryTimeline(actor, projectId, resolvedScope, timelineInput)
-        : boardTab
-          ? queryBoard(actor, projectId, resolvedScope, { ...boardInput, cursor: anchor })
-          : queryTable(actor, projectId, resolvedScope, { ...tableInput, cursor: anchor });
-    const [
-      [
-        resolvedProject,
-        resolvedIterations,
-        resolvedStatuses,
-        resolvedMembers,
-        resolvedCustomFields,
-        resolvedAdmin,
-        resolvedWorkflow,
-        resolvedItemTemplates,
-        resolvedDrawerDynamic,
-      ],
-      resolvedResult,
-    ] = await Promise.all([
-      metadataPromise,
-      loadView(cursor).catch((problem) => {
-        if (cursor && problem instanceof DomainError && problem.code === 'invalid') return loadView();
+        })
+      : Promise.resolve(null);
+    drawerPromise.catch(() => {});
+
+    const canParallelizeView = Boolean(explicitScope && !view && !rawConfig);
+    const buildViewLoader = (
+      targetScope: Awaited<ReturnType<typeof resolveScope>>,
+      targetConfig: typeof defaultView,
+      isDefault: boolean,
+    ) => {
+      const tableInput = {
+        config: targetConfig,
+        search,
+        archived,
+        quickFilters,
+        layout: 'hierarchy' as const,
+        isDefaultView: isDefault,
+      };
+      const boardInput = { filters: targetConfig.filters, search, quickFilters, swimlanes };
+      const timelineInput = { filters: targetConfig.filters, search, quickFilters };
+      const run = async (anchor?: string) =>
+        timelineTab
+          ? queryTimeline(actor, projectId, targetScope, timelineInput)
+          : boardTab
+            ? queryBoard(actor, projectId, targetScope, { ...boardInput, cursor: anchor })
+            : queryTable(actor, projectId, targetScope, { ...tableInput, cursor: anchor });
+      return run(cursor).catch((problem) => {
+        if (cursor && problem instanceof DomainError && problem.code === 'invalid') return run();
         throw problem;
-      }),
+      });
+    };
+
+    const speculativeViewPromise =
+      canParallelizeView && explicitScope ? buildViewLoader(explicitScope, defaultView, true) : null;
+    speculativeViewPromise?.catch(() => {});
+
+    const [meta, resolvedScope] = await Promise.all([
+      metaPromise,
+      explicitScope
+        ? metaPromise.then((m) => {
+            if (explicitScope.kind === 'iteration' && !m.iterations.some((i) => i.id === explicitScope.iterationId)) {
+              throw new DomainError('not_found');
+            }
+            return explicitScope;
+          })
+        : resolveScope(actor, projectId),
     ]);
+
+    const sel = viewSelection(meta.views, view, rawConfig);
+    const defaultViewFlag = !sel.selected && (!sel.custom || sel.unavailable);
+
+    const [resolvedDrawerDynamic, resolvedResult] = await Promise.all([
+      drawerPromise,
+      speculativeViewPromise ?? buildViewLoader(resolvedScope, sel.config, defaultViewFlag),
+    ]);
+
     return {
       scope: resolvedScope,
-      views: resolvedViews,
+      views: meta.views,
       selectedView: sel.selected,
       unavailable: sel.unavailable,
       custom: sel.custom,
       config: sel.config,
       isDefaultView: defaultViewFlag,
-      project: resolvedProject,
-      iterations: resolvedIterations,
-      statuses: resolvedStatuses,
-      members: resolvedMembers,
-      customFields: resolvedCustomFields,
+      project: meta.project,
+      iterations: meta.iterations,
+      statuses: meta.statuses,
+      members: meta.members,
+      customFields: meta.customFields,
       result: resolvedResult,
-      admin: resolvedAdmin,
-      workflow: resolvedWorkflow,
-      itemTemplates: resolvedItemTemplates,
+      admin: meta.isProjectAdmin,
+      workspaceAdmin: meta.isWorkspaceAdmin,
+      workflow: meta.workflow,
+      itemTemplates: meta.itemTemplates,
       drawerDynamic: resolvedDrawerDynamic,
     };
   }).catch(notVisible);
@@ -266,6 +266,7 @@ export default async function ProjectPage({ params, searchParams }: Props) {
     <WorkspaceFrame
       actor={actor}
       projectId={projectId}
+      canAdmin={workspaceAdmin}
       className={activeTab === 'table' ? 'ws-page-fit md:flex md:h-dvh md:flex-col' : ''}
     >
       <ProjectHeader

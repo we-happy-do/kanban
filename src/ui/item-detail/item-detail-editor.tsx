@@ -33,6 +33,7 @@ import { buildCustomFieldPatch, formatCustomFieldReadonly } from './custom-field
 import { CustomFieldsSection } from './custom-fields-section';
 import { DescriptionField } from './description-field';
 import { detailFieldsSource, isItemDetailFieldsDirty, useDetailEditState } from './detail-navigation';
+import { invalidateItemDetailCache } from './detail-prefetch';
 import { HierarchySection } from './hierarchy-section';
 import { ReadonlyRailFields } from './readonly-rail-fields';
 import { ItemDetailTabBar, type DetailTabKey } from './item-detail-tabs';
@@ -157,6 +158,7 @@ export function ItemDetailEditor({
       const base = current?.source === initialDetail.attachments ? current.items : initialDetail.attachments;
       return { source: initialDetail.attachments, items: mergeUploadedAttachment(base, attachment) };
     });
+    invalidateItemDetailCache(project.id, item.id);
   }
   function removeAttachment(attachmentId: Id) {
     setAttachmentsOverride((current) => {
@@ -165,6 +167,7 @@ export function ItemDetailEditor({
     });
     const url = buildAttachmentUrl(project.id, attachmentId).toLowerCase();
     setDeletedAttachmentUrls((current) => (current.has(url) ? current : new Set(current).add(url)));
+    invalidateItemDetailCache(project.id, item.id);
   }
   const stage = statuses.find((s) => s.id === item.statusId);
   const selected = selection?.version === item.version ? selection : { type: item.type, statusId: item.statusId };
@@ -444,7 +447,10 @@ export function ItemDetailEditor({
         currentUserId={initialDetail.currentUserId}
         isProjectAdmin={initialDetail.isProjectAdmin}
         readOnly={effectiveReadOnly}
-        onAttachmentsChange={(next) => setAttachmentsOverride({ source: initialDetail.attachments, items: next })}
+        onAttachmentsChange={(next) => {
+          setAttachmentsOverride({ source: initialDetail.attachments, items: next });
+          invalidateItemDetailCache(project.id, item.id);
+        }}
         onAttachmentAdded={appendAttachment}
         onAttachmentRemoved={removeAttachment}
         onPreviewImage={setPreviewImage}
