@@ -632,9 +632,11 @@ test.describe.serial('P1 workspace layout, desktop scrolling, and permission mat
 
     // Admin can save team views
     await page.getByRole('button', { name: '视图', exact: true }).click();
-    const visibilitySelect = page.getByLabel('视图可见性');
+    const visibilitySelect = page.getByRole('combobox', { name: '视图可见性', exact: true });
     await expect(visibilitySelect).toBeVisible();
-    await expect(visibilitySelect.locator('option[value="team"]')).toHaveText('团队视图');
+    await visibilitySelect.click();
+    await expect(page.getByRole('option', { name: '团队视图', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
 
     // 3. Admin switches to archived iteration

@@ -2,8 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { startTestWeb } from '../support/fixtures';
 import { withTestDatabase } from '../support/setup-db';
 import { pickOption } from '../support/ui-helpers';
-import { bootstrapAdmin } from '../../src/server/accounts/admin';
-import { login, SESSION_COOKIE } from '../../src/server/accounts/auth';
+import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
+import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
 import { createProject } from '../../src/server/projects/access';
 import { createItem, editItem, getItem } from '../../src/server/work-items/commands';
 import { saveCustomField } from '../../src/server/work-items/custom-fields';
@@ -577,6 +577,456 @@ test('table layout stays vertically stable across toolbar and selection interact
         await expect(bulkBar).toHaveCount(0);
       }
     }
+  } finally {
+    try {
+      await web?.close();
+    } finally {
+      await clean();
+    }
+  }
+});
+
+test('table hover widths, row retraction, detail-open toolbar stability, and flicker-free item switching', async ({
+  page,
+  context,
+}) => {
+  const clean = await withTestDatabase();
+  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
+  try {
+    const password = 'Table hover polish 2026!';
+    const actor = {
+      kind: 'user' as const,
+      ...(await bootstrapAdmin({ login: 'root', displayName: '工作区管理员', password })),
+    };
+    const longMember = await createAccount(actor, {
+      login: 'long_member',
+      displayName: '欧阳轩辕超长成员名称测试',
+    });
+    const shortMember = await createAccount(actor, { login: 'short_member', displayName: '张三' });
+    await changePassword((await login('long_member', longMember.credential)).secret, password);
+    await changePassword((await login('short_member', shortMember.credential)).secret, password);
+
+    const p = await createProject(actor, { code: 'HVR', name: '悬浮交互回归', adminUserId: actor.userId });
+    await setProjectMembership(actor, p.id, longMember.userId, 'member');
+    await setProjectMembership(actor, p.id, shortMember.userId, 'member');
+    const cfSingle = await saveCustomField(actor, p.id, {
+      name: '模块',
+      fieldType: 'single_select',
+      options: [{ label: '核心引擎核心引擎超长选项', color: 'blue' }],
+    });
+    const cfMulti = await saveCustomField(actor, p.id, {
+      name: '标签',
+      fieldType: 'multi_select',
+      options: [{ label: '高优先级修复超长标签名称', color: 'rose' }],
+    });
+    const cfNum = await saveCustomField(actor, p.id, { name: '故事点', fieldType: 'number' });
+
+    await createItem(actor, p.id, {
+      title: '悬浮回归第一行',
+      scope: { kind: 'backlog' },
+      assigneeId: shortMember.userId,
+      startDate: '2026-12-01',
+      dueDate: '2026-12-15',
+      estimateDays: 3,
+      customFields: { [cfSingle.id]: cfSingle.options[0].id, [cfMulti.id]: [cfMulti.options[0].id], [cfNum.id]: 8 },
+    });
+    const second = await createItem(actor, p.id, {
+      title: '悬浮回归第二行',
+      scope: { kind: 'backlog' },
+      assigneeId: longMember.userId,
+      startDate: '2026-12-02',
+      dueDate: '2026-12-10',
+      estimateDays: 2,
+      customFields: { [cfSingle.id]: cfSingle.options[0].id, [cfMulti.id]: [cfMulti.options[0].id], [cfNum.id]: 5 },
+    });
+    await createItem(actor, p.id, { title: '悬浮回归第三行', scope: { kind: 'backlog' } });
+
+    web = await startTestWeb();
+    await context.addCookies([{ name: SESSION_COOKIE, value: (await login('root', password)).secret, url: web.url }]);
+
+    const allCols = encodeURIComponent(
+      JSON.stringify({
+        filters: {},
+        columns: [
+          'number',
+          'title',
+          'status',
+          'assignee',
+          'type',
+          'priority',
+          'startDate',
+          'dueDate',
+          'estimateDays',
+          `cf:${cfSingle.id}`,
+          `cf:${cfMulti.id}`,
+          `cf:${cfNum.id}`,
+        ],
+        groupBy: [],
+        sort: [{ key: 'number', direction: 'asc' }],
+        titlePinned: false,
+      }),
+    );
+
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.goto(`${web.url}/projects/${p.id}?config=${allCols}`);
+    const row0 = page.locator('.work-table tbody tr').nth(0);
+    const row1 = page.locator('.work-table tbody tr').nth(1);
+    const row2 = page.locator('.work-table tbody tr').nth(2);
+
+    // 1. All hovered inline controls fit inside their td padding box (including DatePicker, Estimate, MultiSelect)
+    await row0.hover();
+    const row0Violations = await row0.evaluate((tr) => {
+      const issues: string[] = [];
+      for (const td of tr.querySelectorAll('td')) {
+        const ctrl = td.querySelector<HTMLElement>(
+          '[data-slot="select-trigger"], [data-slot="combobox-trigger"], [data-slot="multiselect-trigger"], .ws-date-trigger, .work-cell-number-input',
+        );
+        if (!ctrl) continue;
+        const tdRect = td.getBoundingClientRect();
+        const tdStyle = getComputedStyle(td);
+        const padRight = parseFloat(tdStyle.paddingRight);
+        const cRect = ctrl.getBoundingClientRect();
+        if (cRect.right > tdRect.right - padRight + 1.5) {
+          issues.push(
+            `${ctrl.getAttribute('aria-label') || ctrl.className}: overflow ${cRect.right - (tdRect.right - padRight)}`,
+          );
+        }
+        if (getComputedStyle(ctrl).borderColor === 'rgba(0, 0, 0, 0)') {
+          issues.push(`${ctrl.getAttribute('aria-label') || ctrl.className}: missing hover border`);
+        }
+      }
+      return issues;
+    });
+    expect(row0Violations).toEqual([]);
+
+    // 2. Assignee combobox keeps consistent width between idle/hover and open for both short & long names (zero overflow)
+    for (const row of [row0, row1, row2]) {
+      await row.hover();
+      const trigger = row.getByRole('combobox', { name: '负责人', exact: true });
+      const before = (await trigger.boundingBox())!;
+      const tdBox = (await trigger.locator('xpath=ancestor::td[1]').boundingBox())!;
+      expect(before.x + before.width).toBeLessThanOrEqual(tdBox.x + tdBox.width + 1);
+      await trigger.click();
+      const during = (await row.getByRole('combobox', { name: '负责人', exact: true }).boundingBox())!;
+      expect(Math.abs(during.width - before.width)).toBeLessThanOrEqual(1);
+      expect(during.x + during.width).toBeLessThanOrEqual(tdBox.x + tdBox.width + 1);
+      await page.mouse.click(10, 10);
+      await expect(page.getByRole('combobox', { name: '搜索项目成员' })).toBeHidden();
+    }
+
+    // 3. Opening row0 dropdown, moving outside table, then hovering row1 retracts row0's non-open controls
+    await row0.getByRole('combobox', { name: '状态', exact: true }).click();
+    await expect(page.getByRole('option', { name: '进行中', exact: true })).toBeVisible();
+    await page.mouse.move(10, 10);
+    await row1.locator('.work-title-link').hover();
+    await expect(row0.getByRole('combobox', { name: '负责人', exact: true })).toHaveCSS(
+      'border-color',
+      'rgba(0, 0, 0, 0)',
+    );
+    await expect(row0.getByRole('combobox', { name: '类型', exact: true })).toHaveCSS(
+      'border-color',
+      'rgba(0, 0, 0, 0)',
+    );
+    await page.mouse.click(10, 10);
+    await expect(row0.getByRole('combobox', { name: '状态', exact: true })).toHaveCSS(
+      'border-color',
+      'rgba(0, 0, 0, 0)',
+    );
+
+    // 4. Opening inline detail keeps toolbar on 1 line at 1920x1080 and 0px table jump on selection at 1920 & 1280
+    for (const vp of [
+      { width: 1920, height: 1080 },
+      { width: 1280, height: 800 },
+    ]) {
+      await page.setViewportSize(vp);
+      await page.goto(`${web.url}/projects/${p.id}`);
+      const toolbar = page.locator('.ws-toolbar');
+      if (vp.width === 1920) {
+        await expectTableStableY(page, async () => {
+          await page.getByRole('link', { name: '悬浮回归第一行', exact: true }).click();
+          await expect(page.getByRole('region', { name: '工作项详情' })).toBeVisible();
+        });
+        expect((await toolbar.boundingBox())!.height).toBeLessThanOrEqual(46);
+      } else {
+        await page.getByRole('link', { name: '悬浮回归第一行', exact: true }).click();
+        await expect(page.getByRole('region', { name: '工作项详情' })).toBeVisible();
+      }
+      await expectTableStableY(page, async () => {
+        await page.locator('.work-table tbody tr').nth(0).locator('.work-cell-number').click();
+        await expect(page.getByRole('region', { name: '批量操作' })).toBeVisible();
+      });
+      await expectTableStableY(page, async () => {
+        await page.locator('.work-table tbody tr').nth(1).locator('.work-cell-number').click();
+        await expect(page.getByRole('region', { name: '批量操作' })).toContainText('已选 2 项');
+      });
+      await expectTableStableY(page, async () => {
+        await page.getByRole('button', { name: '取消选择', exact: true }).click();
+        await expect(page.getByRole('region', { name: '批量操作' })).toHaveCount(0);
+      });
+    }
+
+    // 5. Rapidly clicking different rows keeps inline detail panel mounted without skeleton flash
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.goto(`${web.url}/projects/${p.id}`);
+    await page.getByRole('link', { name: '悬浮回归第一行', exact: true }).click();
+    const panel = page.locator('[data-detail-inline-panel="true"]');
+    await expect(panel).toBeVisible();
+    await expect(panel.getByLabel('标题', { exact: true })).toHaveValue('悬浮回归第一行');
+
+    // Track whether the inline panel node is ever removed or skeleton appears while switching items
+    await page.evaluate(() => {
+      const w = window as unknown as { __panelSwaps?: number; __skeletonFlashes?: number };
+      w.__panelSwaps = 0;
+      w.__skeletonFlashes = 0;
+      const initialPanel = document.querySelector('[data-detail-inline-panel="true"]');
+      const observer = new MutationObserver(() => {
+        const cur = document.querySelector('[data-detail-inline-panel="true"]');
+        if (cur !== initialPanel) w.__panelSwaps = (w.__panelSwaps ?? 0) + 1;
+        if (cur?.querySelector('.animate-pulse')) w.__skeletonFlashes = (w.__skeletonFlashes ?? 0) + 1;
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    });
+
+    const load = Promise.withResolvers<void>();
+    await page.route(
+      (url) => url.pathname === `/projects/${p.id}`,
+      async (route) => {
+        if (route.request().method() === 'POST') await load.promise;
+        await route.continue();
+      },
+    );
+    try {
+      await page.getByRole('link', { name: '悬浮回归第二行', exact: true }).click();
+      await expect(panel).toHaveAttribute('aria-busy', 'true');
+      await expect(panel.locator('.item-drawer-open-link')).toHaveAttribute(
+        'href',
+        `/projects/${p.id}/items/${second.id}`,
+      );
+    } finally {
+      load.resolve();
+    }
+    await expect(panel.getByLabel('标题', { exact: true })).toHaveValue('悬浮回归第二行');
+    await page.getByRole('link', { name: '悬浮回归第三行', exact: true }).click();
+    await expect(panel.getByLabel('标题', { exact: true })).toHaveValue('悬浮回归第三行');
+
+    const flickerStats = await page.evaluate(() => {
+      const w = window as unknown as { __panelSwaps?: number; __skeletonFlashes?: number };
+      return { panelSwaps: w.__panelSwaps ?? 0, skeletonFlashes: w.__skeletonFlashes ?? 0 };
+    });
+    expect(flickerStats).toEqual({ panelSwaps: 0, skeletonFlashes: 0 });
+  } finally {
+    try {
+      await web?.close();
+    } finally {
+      await clean();
+    }
+  }
+});
+
+test('table continuous interactions: per-row pending, number shift-select, collapse selection sync, title blur, compact multi-select, lazy single-select', async ({
+  page,
+  context,
+}) => {
+  const clean = await withTestDatabase();
+  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
+  try {
+    const password = 'Table continuous 2026!';
+    const actor = {
+      kind: 'user' as const,
+      ...(await bootstrapAdmin({ login: 'root', displayName: '管理员', password })),
+    };
+    const p = await createProject(actor, { code: 'CONT', name: '连续交互回归', adminUserId: actor.userId });
+    const statuses = await listStatuses(actor, p.id);
+    const todo = statuses[0];
+    const cfSingle = await saveCustomField(actor, p.id, {
+      name: '所属模块',
+      fieldType: 'single_select',
+      options: [
+        { label: '核心', color: 'indigo' },
+        { label: '边缘', color: 'amber' },
+      ],
+    });
+    const cfMulti = await saveCustomField(actor, p.id, {
+      name: '标签组',
+      fieldType: 'multi_select',
+      options: [
+        { label: '标签甲', color: 'rose' },
+        { label: '标签乙', color: 'emerald' },
+        { label: '标签丙', color: 'indigo' },
+        { label: '标签丁', color: 'amber' },
+      ],
+    });
+
+    const parent = await createItem(actor, p.id, {
+      title: '父任务行',
+      type: 'task',
+      statusId: todo.id,
+      scope: { kind: 'backlog' },
+      estimateDays: 2,
+      customFields: {
+        [cfSingle.id]: cfSingle.options[0].id,
+        [cfMulti.id]: cfMulti.options.map((o) => o.id),
+      },
+    });
+    await createItem(actor, p.id, {
+      title: '子任务行',
+      type: 'task',
+      statusId: todo.id,
+      scope: { kind: 'backlog' },
+      parentId: parent.id,
+      estimateDays: 1,
+      customFields: { [cfSingle.id]: cfSingle.options[1].id },
+    });
+    await createItem(actor, p.id, {
+      title: '独立第三行',
+      type: 'task',
+      statusId: todo.id,
+      scope: { kind: 'backlog' },
+      estimateDays: 3,
+      customFields: { [cfSingle.id]: cfSingle.options[0].id },
+    });
+
+    web = await startTestWeb();
+    await context.addCookies([{ name: SESSION_COOKIE, value: (await login('root', password)).secret, url: web.url }]);
+
+    const allCols = encodeURIComponent(
+      JSON.stringify({
+        filters: {},
+        columns: ['number', 'title', 'status', 'startDate', 'estimateDays', `cf:${cfSingle.id}`, `cf:${cfMulti.id}`],
+        groupBy: [],
+        sort: [{ key: 'number', direction: 'asc' }],
+        titlePinned: false,
+      }),
+    );
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`${web.url}/projects/${p.id}?config=${allCols}`);
+
+    const row0 = page.locator('.work-table tbody tr').nth(0);
+    const row1 = page.locator('.work-table tbody tr').nth(1);
+    const row2 = page.locator('.work-table tbody tr').nth(2);
+
+    // #5: compact density multi-select with 4 tags stays single-line with +3 overflow badge
+    const row0Box = (await row0.boundingBox())!;
+    expect(row0Box.height).toBeLessThanOrEqual(46);
+    const multiTrigger = row0.locator('[data-slot="multiselect-trigger"]');
+    await expect(multiTrigger.locator('[data-slot="multiselect-overflow"]')).toHaveText('+3');
+    await expect(multiTrigger).toHaveAttribute('title', '标签甲、标签乙、标签丙、标签丁');
+
+    // #6: custom single_select uses lazy activation and unmounts portal on close
+    for (const row of [row0, row1, row2]) {
+      await row.getByRole('combobox', { name: /^所属模块 / }).click();
+      await expect(page.getByRole('option', { name: '核心', exact: true })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('option', { name: '核心', exact: true })).toHaveCount(0);
+    }
+    await expect(page.locator('[data-slot="select-content"][data-closed]')).toHaveCount(0);
+
+    // #1a: editing estimateDays on row1 then directly clicking row2 status dropdown opens row2 dropdown immediately
+    const row1Estimate = row1.getByLabel('预估人天 CONT-2');
+    await row1Estimate.fill('4');
+    await row2.getByRole('combobox', { name: '状态', exact: true }).click();
+    await expect(page.getByRole('option', { name: '进行中', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // #1b: staging a date on row1 DatePicker then directly clicking row2 status dropdown opens row2 dropdown immediately
+    await row1.getByLabel('计划开始 CONT-2').click();
+    await page.getByRole('gridcell').locator('button').nth(10).click();
+    await row2.getByRole('combobox', { name: '状态', exact: true }).click();
+    await expect(page.getByRole('option', { name: '进行中', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // #2: Shift+click on number column selects range without native cross-row text selection
+    await row0.locator('.work-cell-number').click();
+    await expect(page.getByRole('region', { name: '批量操作' })).toContainText('已选 1 项');
+    await row2.locator('.work-cell-number').click({ modifiers: ['Shift'] });
+    await expect(page.getByRole('region', { name: '批量操作' })).toContainText('已选 3 项');
+    const selectedText = await page.evaluate(() => window.getSelection()?.toString() ?? '');
+    expect(selectedText).toBe('');
+    await page.getByRole('button', { name: '取消选择', exact: true }).click();
+    await expect(page.getByRole('region', { name: '批量操作' })).toHaveCount(0);
+
+    // #3: collapsing parent removes hidden selected child from bulk selection
+    await row1.getByRole('checkbox').check();
+    await expect(page.getByRole('region', { name: '批量操作' })).toContainText('已选 1 项');
+    await row0.locator('.work-tree-toggle').click();
+    await expect(page.getByRole('region', { name: '批量操作' })).toHaveCount(0);
+    await expect(page.locator('.work-table tbody tr')).toHaveCount(2);
+
+    // #4: inline title edit auto-closes when clicking another row's status dropdown or opening detail drawer
+    await row0.hover();
+    await page.getByRole('button', { name: '编辑标题 CONT-1' }).click();
+    await expect(page.getByLabel('标题输入 CONT-1')).toBeVisible();
+    await page.locator('.work-table tbody tr').nth(1).getByRole('combobox', { name: '状态', exact: true }).click();
+    await expect(page.getByLabel('标题输入 CONT-1')).toHaveCount(0);
+    await expect(page.getByRole('option', { name: '进行中', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // 上一行的保存回执不能关闭下一行正在编辑的标题。
+    await page.getByRole('button', { name: '编辑标题 CONT-1' }).click();
+    const firstTitle = page.getByLabel('标题输入 CONT-1');
+    await firstTitle.fill('父任务已更新');
+    const save = Promise.withResolvers<void>();
+    await page.route(
+      (url) => url.pathname === `/projects/${p.id}`,
+      async (route) => {
+        if (route.request().method() === 'POST') await save.promise;
+        await route.continue();
+      },
+    );
+    const nextTitle = page.getByLabel('标题输入 CONT-3');
+    try {
+      await firstTitle.press('Enter');
+      await expect(firstTitle).toBeDisabled();
+      await page.getByRole('button', { name: '编辑标题 CONT-3' }).click();
+      await nextTitle.fill('未保存的草稿');
+    } finally {
+      save.resolve();
+    }
+    await expect(row0.getByRole('link', { name: '父任务已更新' })).toBeVisible();
+    await expect(nextTitle).toHaveValue('未保存的草稿');
+
+    // 修改同一行的其他字段也应保留标题草稿。
+    const moduleSelect = page
+      .locator('.work-table tbody tr')
+      .nth(1)
+      .getByRole('combobox', { name: /^所属模块 / });
+    await moduleSelect.click();
+    await page.getByRole('option', { name: '边缘', exact: true }).click();
+    await expect(moduleSelect).toContainText('边缘');
+    await expect(nextTitle).toHaveValue('未保存的草稿');
+    await nextTitle.press('Escape');
+
+    // #5: discarded drawer draft must not resurrect when switching to uncached B and returning to A before B loads
+    await page.unrouteAll();
+    await row0.getByRole('link', { name: '父任务已更新' }).click();
+    const drawer = page.locator('[data-detail-inline-panel="true"]');
+    const drawerTitle = drawer.getByLabel('标题', { exact: true });
+    await expect(drawerTitle).toHaveValue('父任务已更新');
+    await drawerTitle.fill('已丢弃的草稿');
+
+    const loadB = Promise.withResolvers<void>();
+    await page.route(
+      (url) => url.pathname === `/projects/${p.id}`,
+      async (route) => {
+        if (route.request().method() === 'POST') await loadB.promise;
+        await route.continue();
+      },
+    );
+    try {
+      await page.locator('.work-table tbody tr').nth(1).getByRole('link').first().click();
+      const confirmDialog = page.getByRole('alertdialog');
+      await expect(confirmDialog).toBeVisible();
+      await confirmDialog.getByRole('button', { name: /放弃/ }).click();
+      await expect(drawer.locator('.item-drawer-body')).toHaveAttribute('inert', '');
+
+      // Return to item A before uncached item B finishes loading
+      await row0.getByRole('link', { name: '父任务已更新' }).click();
+      await expect(drawer.locator('.item-drawer-body')).not.toHaveAttribute('inert', '');
+      await expect(drawerTitle).toHaveValue('父任务已更新');
+    } finally {
+      loadB.resolve();
+    }
+    await expect(drawerTitle).toHaveValue('父任务已更新');
   } finally {
     try {
       await web?.close();

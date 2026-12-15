@@ -4,7 +4,8 @@ import { X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
-import type { Id } from '@/shared/contracts';
+import type { ErrorCode, Id } from '@/shared/contracts';
+import type { MessageKey } from '@/shared/i18n';
 import { useLocale } from '@/ui/i18n/locale-context';
 
 export type ItemDetailPlacement = 'inline' | 'overlay';
@@ -118,5 +119,60 @@ export function DetailPanelSurface({
         {content}
       </SheetContent>
     </Sheet>
+  );
+}
+
+/** Loading skeleton body rendered inside DetailPanelSurface on cold panel open. */
+export function DetailPanelLoadingBody() {
+  return (
+    <div className="item-drawer-body">
+      <div className="flex flex-col gap-4 p-6" aria-hidden="true">
+        <div className="h-7 w-3/4 animate-pulse rounded bg-muted" />
+        <div className="grid grid-cols-2 gap-3">
+          <div className="h-9 animate-pulse rounded bg-muted" />
+          <div className="h-9 animate-pulse rounded bg-muted" />
+          <div className="h-9 animate-pulse rounded bg-muted" />
+          <div className="h-9 animate-pulse rounded bg-muted" />
+        </div>
+        <div className="h-32 animate-pulse rounded bg-muted" />
+        <div className="h-24 animate-pulse rounded bg-muted" />
+      </div>
+    </div>
+  );
+}
+
+export function resolveDrawerErrorMessage(code?: ErrorCode): MessageKey {
+  if (code === 'not_found') return 'dtl.drawer.notFound';
+  if (code === 'forbidden') return 'dtl.drawer.forbidden';
+  return 'dtl.drawer.loadFailed';
+}
+
+/** Error state body rendered inside DetailPanelSurface when detail loading fails. */
+export function DetailPanelErrorBody({
+  message,
+  onRetry,
+  onClose,
+}: {
+  message: string;
+  onRetry: () => void;
+  onClose: () => void;
+}) {
+  const { t } = useLocale();
+  return (
+    <div className="item-drawer-body items-center justify-center p-6">
+      <div className="flex max-w-sm flex-col items-center gap-3 text-center">
+        <p role="alert" className="ws-alert m-0 w-full">
+          {message}
+        </p>
+        <div className="flex items-center gap-2">
+          <button type="button" className="ws-btn ws-btn-primary" onClick={onRetry}>
+            {t('dtl.retry')}
+          </button>
+          <button type="button" className="ws-btn" onClick={onClose}>
+            {t('dtl.close')}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

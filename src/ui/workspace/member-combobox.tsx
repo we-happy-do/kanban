@@ -152,6 +152,7 @@ export function MemberCombobox({
   const [activated, setActivated] = useState(false);
   const [query, setQuery] = useState('');
   const lazyTriggerRef = useRef<HTMLButtonElement>(null);
+  const openedByKeyboardRef = useRef(false);
   const useLazyButton = lazy && !activated;
 
   const allOptions = useMemo(
@@ -215,7 +216,7 @@ export function MemberCombobox({
   }, [useLazyButton, allOptions, members, currentFormer, value, placeholder, includeUnassigned, t]);
 
   const triggerClassName = cn(
-    compact ? 'h-7 min-w-[6rem] px-2 text-xs' : 'h-9 w-full text-[13px]',
+    compact ? 'h-7 w-auto min-w-[6rem] max-w-full px-2 text-xs' : 'h-9 w-full text-[13px]',
     selected?.isFormer && 'text-muted-foreground',
     className,
   );
@@ -256,12 +257,16 @@ export function MemberCombobox({
           data-slot="combobox-trigger"
           className={cn(LAZY_COMBOBOX_TRIGGER_BASE, triggerClassName)}
           onClick={() => {
-            if (!disabled) setActivated(true);
+            if (!disabled) {
+              openedByKeyboardRef.current = false;
+              setActivated(true);
+            }
           }}
           onKeyDown={(e) => {
             if (disabled) return;
             if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault();
+              openedByKeyboardRef.current = true;
               setActivated(true);
             }
           }}
@@ -285,17 +290,22 @@ export function MemberCombobox({
         filter={null}
         disabled={disabled}
         onInputValueChange={(nextQuery) => setQuery(nextQuery)}
-        onOpenChange={(open) => {
+        onOpenChange={(open, details) => {
           if (!open) {
             setQuery('');
             if (lazy) {
+              const shouldRestoreFocus =
+                openedByKeyboardRef.current && details.reason !== 'outside-press' && details.reason !== 'focus-out';
+              openedByKeyboardRef.current = false;
               setActivated(false);
-              requestAnimationFrame(() => {
-                const active = document.activeElement;
-                if (!active || active === document.body || active === document.documentElement) {
-                  lazyTriggerRef.current?.focus();
-                }
-              });
+              if (shouldRestoreFocus) {
+                requestAnimationFrame(() => {
+                  const active = document.activeElement;
+                  if (!active || active === document.body || active === document.documentElement) {
+                    lazyTriggerRef.current?.focus();
+                  }
+                });
+              }
             }
           }
         }}

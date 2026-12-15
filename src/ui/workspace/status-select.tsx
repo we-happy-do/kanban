@@ -100,6 +100,7 @@ export function StatusSelect({
   const { t } = useLocale();
   const [activated, setActivated] = useState(false);
   const lazyTriggerRef = useRef<HTMLButtonElement>(null);
+  const openedByKeyboardRef = useRef(false);
   const useLazyButton = lazy && !activated;
 
   const options = useMemo(
@@ -126,7 +127,7 @@ export function StatusSelect({
   }, [useLazyButton, options, statuses, value, allowEmpty, t]);
 
   const triggerClassName = cn(
-    compact ? 'h-7 w-auto min-w-[5.5rem] px-2 text-xs' : 'h-9 w-full text-[13px]',
+    compact ? 'h-7 w-auto min-w-[5.5rem] max-w-full px-2 text-xs' : 'h-9 w-full text-[13px]',
     selected?.isDisabledCurrent && 'text-muted-foreground',
     className,
   );
@@ -161,12 +162,16 @@ export function StatusSelect({
           data-status-color={selected?.color}
           className={cn(LAZY_TRIGGER_BASE, triggerClassName)}
           onClick={() => {
-            if (!disabled) setActivated(true);
+            if (!disabled) {
+              openedByKeyboardRef.current = false;
+              setActivated(true);
+            }
           }}
           onKeyDown={(e) => {
             if (disabled) return;
             if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault();
+              openedByKeyboardRef.current = true;
               setActivated(true);
             }
           }}
@@ -190,15 +195,20 @@ export function StatusSelect({
         value={internalValue}
         disabled={disabled}
         required={required}
-        onOpenChange={(open) => {
+        onOpenChange={(open, details) => {
           if (lazy && !open) {
+            const shouldRestoreFocus =
+              openedByKeyboardRef.current && details.reason !== 'outside-press' && details.reason !== 'focus-out';
+            openedByKeyboardRef.current = false;
             setActivated(false);
-            requestAnimationFrame(() => {
-              const active = document.activeElement;
-              if (!active || active === document.body || active === document.documentElement) {
-                lazyTriggerRef.current?.focus();
-              }
-            });
+            if (shouldRestoreFocus) {
+              requestAnimationFrame(() => {
+                const active = document.activeElement;
+                if (!active || active === document.body || active === document.documentElement) {
+                  lazyTriggerRef.current?.focus();
+                }
+              });
+            }
           }
         }}
         onValueChange={(next) => {

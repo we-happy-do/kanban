@@ -10,6 +10,7 @@ import type { ColumnKey, TableRow } from '@/server/views/queries';
 import type { Id, ItemType } from '@/shared/contracts';
 import type { CustomFieldDef, Status } from '@/shared/work-item-types';
 import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
+import { prefetchItemDetailNow } from '@/ui/item-detail/detail-prefetch';
 import { shouldIgnoreRowClick } from './table-density';
 import { WorkTableCell } from './work-table-cell';
 
@@ -45,7 +46,7 @@ export type WorkTableRowProps = {
   onContextMenu: (event: MouseEvent<HTMLTableRowElement>, row: TableRow) => void;
   onToggleParent: (id: Id) => void;
   onStartEditTitle: (id: Id) => void;
-  onCancelEditTitle: () => void;
+  onCancelEditTitle: (id: Id) => void;
   onOpenMenuButton: (event: MouseEvent<HTMLButtonElement>, row: TableRow) => void;
   onCommitEdit: (
     row: TableRow,
@@ -106,9 +107,21 @@ export const WorkTableRow = memo(function WorkTableRow({
     onOpenDetail(row.id);
   };
 
+  const handleTitlePointerDown = (event: MouseEvent<HTMLTableCellElement>) => {
+    if (!isRowClickable || event.button !== 0) return;
+    if (shouldIgnoreRowClick(event.target, false, event.currentTarget)) return;
+    prefetchItemDetailNow(project.id, row.id);
+  };
+
+  const handleSelectionCellMouseDown = (event: MouseEvent<HTMLTableCellElement>) => {
+    if (!locked && event.shiftKey) {
+      event.preventDefault();
+    }
+  };
+
   const toggleRowSelection = (event: MouseEvent<HTMLTableCellElement>) => {
     if (locked) return;
-    if (window.getSelection()?.toString()) return;
+    if (!event.shiftKey && window.getSelection()?.toString()) return;
     onRowCellToggleSelect(row.id, event.shiftKey);
   };
 
@@ -129,6 +142,7 @@ export const WorkTableRow = memo(function WorkTableRow({
         <td
           className="work-col-check"
           data-clickable-cell="true"
+          onMouseDown={handleSelectionCellMouseDown}
           onClick={(event) => {
             if (event.target === event.currentTarget) toggleRowSelection(event);
           }}
@@ -147,6 +161,8 @@ export const WorkTableRow = memo(function WorkTableRow({
           key={c}
           className={cellClass(c)}
           data-clickable-cell={(c === 'title' && isRowClickable) || (c === 'number' && !locked) ? 'true' : undefined}
+          onMouseDown={c === 'number' ? handleSelectionCellMouseDown : undefined}
+          onPointerDown={c === 'title' ? handleTitlePointerDown : undefined}
           onClick={c === 'title' ? handleRowClick : c === 'number' ? toggleRowSelection : undefined}
         >
           <WorkTableCell

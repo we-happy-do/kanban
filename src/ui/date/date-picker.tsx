@@ -187,7 +187,7 @@ export function DatePicker({
         ref={shellRef}
         className={cn(
           'relative inline-flex items-center rounded-[var(--ws-radius-sm)] border border-[var(--ws-border-strong)] bg-card transition-colors focus-within:border-[var(--ws-primary)] focus-within:ring-2 focus-within:ring-focus-tint has-[>input:disabled]:cursor-not-allowed has-[>input:disabled]:bg-[var(--ws-surface-subtle)] has-[>input:disabled]:opacity-70',
-          compact ? (schedule ? 'h-7 w-[9.5rem]' : 'h-7 w-[8.25rem]') : 'h-9 w-full',
+          compact ? (schedule ? 'h-7 w-[9.5rem] max-w-full' : 'h-7 w-[8.25rem] max-w-full') : 'h-9 w-full',
           open && !disabled && 'border-[var(--ws-primary)] ring-2 ring-focus-tint',
           disabled && 'cursor-not-allowed bg-[var(--ws-surface-subtle)] opacity-70',
           className,
@@ -281,6 +281,7 @@ export function DatePicker({
           anchor={shellRef}
           align="start"
           initialFocus={false}
+          finalFocus={(closeType) => closeType === 'keyboard'}
           className="w-auto max-w-[calc(100vw-24px)] p-2.5"
           aria-label={
             schedule

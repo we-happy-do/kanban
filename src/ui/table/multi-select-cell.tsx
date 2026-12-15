@@ -118,6 +118,17 @@ export function buildMultiSelectCellOptions({
   };
 }
 
+/** Splits selected multi-select options into inline-visible chips and overflow items for single-line table cells. */
+export function splitVisibleMultiSelectOptions<T>(options: readonly T[]): {
+  visible: T[];
+  hidden: T[];
+} {
+  if (options.length <= 2) {
+    return { visible: [...options], hidden: [] };
+  }
+  return { visible: options.slice(0, 1), hidden: options.slice(1) };
+}
+
 /** Inline Base UI Popover editor for multi_select custom-field table cells. */
 export function MultiSelectCell({ def, selectedIds, ariaLabel, disabled = false, onSave }: MultiSelectCellProps) {
   const { t } = useLocale();
@@ -126,6 +137,10 @@ export function MultiSelectCell({ def, selectedIds, ariaLabel, disabled = false,
   const selectedOptions = savedIds
     .map((id) => optionById.get(id))
     .filter((opt): opt is CustomFieldOption => Boolean(opt));
+  const { visible: visibleSelectedOptions, hidden: hiddenSelectedOptions } =
+    splitVisibleMultiSelectOptions(selectedOptions);
+  const allSelectedLabels = selectedOptions.map((opt) => formatCustomFieldOptionLabel(opt, t));
+  const hiddenSelectedLabels = hiddenSelectedOptions.map((opt) => formatCustomFieldOptionLabel(opt, t));
 
   const [open, setOpen] = useState(false);
   const [draftIds, setDraftIds] = useState<Id[]>(() => savedIds);
@@ -195,23 +210,37 @@ export function MultiSelectCell({ def, selectedIds, ariaLabel, disabled = false,
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger
         type="button"
+        data-slot="multiselect-trigger"
         aria-label={ariaLabel}
+        title={allSelectedLabels.length > 0 ? allSelectedLabels.join('、') : undefined}
         disabled={disabled}
         className={cn(
-          'inline-flex min-h-7 max-w-[14rem] cursor-pointer flex-wrap items-center gap-1 rounded-[var(--ws-radius-sm)] border border-transparent px-1.5 py-0.5 text-left text-[13px] transition-colors hover:border-[var(--ws-border-strong)] hover:bg-card focus-visible:border-[var(--ws-primary)] data-[popup-open]:border-[var(--ws-primary)] data-[popup-open]:bg-card disabled:pointer-events-none disabled:opacity-50',
+          'relative inline-flex h-7 w-auto max-w-full cursor-pointer flex-nowrap items-center gap-1 overflow-hidden rounded-[var(--ws-radius-sm)] border border-transparent px-1.5 py-0.5 text-left text-[13px] transition-colors hover:border-[var(--ws-border-strong)] hover:bg-card focus-visible:border-[var(--ws-primary)] data-[popup-open]:border-[var(--ws-primary)] data-[popup-open]:bg-card disabled:pointer-events-none disabled:opacity-50',
           selectedOptions.length === 0 && 'min-w-[3.5rem] text-[var(--ws-text-secondary)]',
         )}
       >
         {selectedOptions.length > 0 ? (
-          selectedOptions.map((opt) => (
-            <CustomFieldTag key={opt.id} label={formatCustomFieldOptionLabel(opt, t)} color={opt.color} />
-          ))
+          <>
+            {visibleSelectedOptions.map((opt) => (
+              <CustomFieldTag key={opt.id} label={formatCustomFieldOptionLabel(opt, t)} color={opt.color} />
+            ))}
+            {hiddenSelectedOptions.length > 0 && (
+              <span
+                data-slot="multiselect-overflow"
+                className="inline-flex shrink-0 items-center rounded-full border border-[var(--ws-border)] bg-[var(--ws-surface-subtle)] px-1.5 py-0.5 text-[11px] font-medium leading-[1.35] text-[var(--ws-text-secondary)]"
+              >
+                +{hiddenSelectedOptions.length}
+              </span>
+            )}
+            {hiddenSelectedLabels.length > 0 && <span className="sr-only">{hiddenSelectedLabels.join('、')}</span>}
+          </>
         ) : (
           <span>—</span>
         )}
       </PopoverTrigger>
       <PopoverContent
         align="start"
+        finalFocus={(closeType) => closeType === 'keyboard'}
         aria-label={t('tbl.row.multiEditAria', { label: ariaLabel })}
         className="w-[min(17rem,calc(100vw-24px))] max-w-[calc(100vw-24px)] p-2.5"
       >

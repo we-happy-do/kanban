@@ -42,7 +42,11 @@ export function PrioritySelect({
   const { t } = useLocale();
   const [activated, setActivated] = useState(false);
   const lazyTriggerRef = useRef<HTMLButtonElement>(null);
-  const triggerClassName = cn(compact ? 'h-7 w-auto min-w-[4.5rem] px-2 text-xs' : 'h-9 w-full text-[13px]', className);
+  const openedByKeyboardRef = useRef(false);
+  const triggerClassName = cn(
+    compact ? 'h-7 w-auto min-w-[4.5rem] max-w-full px-2 text-xs' : 'h-9 w-full text-[13px]',
+    className,
+  );
   const triggerInner = value ? (
     <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
       <span
@@ -73,12 +77,16 @@ export function PrioritySelect({
           data-slot="select-trigger"
           className={cn(LAZY_TRIGGER_BASE, triggerClassName)}
           onClick={() => {
-            if (!disabled) setActivated(true);
+            if (!disabled) {
+              openedByKeyboardRef.current = false;
+              setActivated(true);
+            }
           }}
           onKeyDown={(e) => {
             if (disabled) return;
             if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault();
+              openedByKeyboardRef.current = true;
               setActivated(true);
             }
           }}
@@ -99,15 +107,20 @@ export function PrioritySelect({
         defaultOpen={lazy}
         value={value || null}
         disabled={disabled}
-        onOpenChange={(open) => {
+        onOpenChange={(open, details) => {
           if (lazy && !open) {
+            const shouldRestoreFocus =
+              openedByKeyboardRef.current && details.reason !== 'outside-press' && details.reason !== 'focus-out';
+            openedByKeyboardRef.current = false;
             setActivated(false);
-            requestAnimationFrame(() => {
-              const active = document.activeElement;
-              if (!active || active === document.body || active === document.documentElement) {
-                lazyTriggerRef.current?.focus();
-              }
-            });
+            if (shouldRestoreFocus) {
+              requestAnimationFrame(() => {
+                const active = document.activeElement;
+                if (!active || active === document.body || active === document.documentElement) {
+                  lazyTriggerRef.current?.focus();
+                }
+              });
+            }
           }
         }}
         onValueChange={(next) => {

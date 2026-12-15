@@ -49,7 +49,7 @@ export type WorkTableCellProps = {
   onOpenDetailLink?: (event: MouseEvent<HTMLAnchorElement>, id: Id) => void;
   onToggleParent: (id: Id) => void;
   onStartEditTitle: (id: Id) => void;
-  onCancelEditTitle: () => void;
+  onCancelEditTitle: (id: Id) => void;
   onOpenMenuButton: (event: MouseEvent<HTMLButtonElement>, row: TableRow) => void;
   onCommitEdit: (
     row: TableRow,
@@ -115,18 +115,27 @@ export function WorkTableCell({
         return (
           <form
             className="work-title-form"
+            onBlur={(e) => {
+              if (pending) return;
+              if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+              const draft = String(new FormData(e.currentTarget).get('title') ?? '').trim();
+              if (!draft || draft === row.title) {
+                onCancelEditTitle(row.id);
+              }
+            }}
             onSubmit={(e) => {
               e.preventDefault();
               const title = String(new FormData(e.currentTarget).get('title') ?? '').trim();
               if (!title) return;
               if (title === row.title) {
-                onCancelEditTitle();
+                onCancelEditTitle(row.id);
                 return;
               }
-              onCommitEdit(row, { title }, { onSuccess: onCancelEditTitle });
+              onCommitEdit(row, { title }, { onSuccess: () => onCancelEditTitle(row.id) });
             }}
           >
             <input
+              key={row.title}
               className="work-title-input"
               aria-label={t('tbl.row.titleInputAria', { key: short })}
               name="title"
@@ -138,14 +147,19 @@ export function WorkTableCell({
               onKeyDown={(e) => {
                 if (e.key === 'Escape') {
                   e.preventDefault();
-                  onCancelEditTitle();
+                  onCancelEditTitle(row.id);
                 }
               }}
             />
             <button type="submit" className="ws-btn ws-btn-primary ws-btn-xs" disabled={pending}>
               {t('tbl.row.save')}
             </button>
-            <button type="button" className="ws-btn ws-btn-xs" disabled={pending} onClick={onCancelEditTitle}>
+            <button
+              type="button"
+              className="ws-btn ws-btn-xs"
+              disabled={pending}
+              onClick={() => onCancelEditTitle(row.id)}
+            >
               {t('tbl.row.cancel')}
             </button>
           </form>

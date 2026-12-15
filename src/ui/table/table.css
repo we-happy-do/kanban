@@ -197,8 +197,13 @@
   background: var(--ws-surface);
 }
 
-.work-table tbody tr:hover td.work-table-pinned {
-  background: var(--ws-surface);
+.work-table tbody tr:hover td.work-table-pinned,
+.work-table tbody tr[data-context-active='true'] td.work-table-pinned {
+  background: var(--ws-surface-hover);
+}
+
+.work-table tbody tr[data-detail-open='true'] td.work-table-pinned {
+  background: var(--ws-primary-soft);
 }
 
 /* Title cell & inline editor */
@@ -299,9 +304,17 @@
   background: var(--ws-surface-hover);
 }
 
-.work-table tbody tr.work-row-child td.work-table-pinned,
-.work-table tbody tr.work-row-child:hover td.work-table-pinned {
-  background: var(--ws-surface);
+.work-table tbody tr.work-row-child td.work-table-pinned {
+  background: var(--ws-surface-subtle);
+}
+
+.work-table tbody tr.work-row-child:hover td.work-table-pinned,
+.work-table tbody tr.work-row-child[data-context-active='true'] td.work-table-pinned {
+  background: var(--ws-surface-hover);
+}
+
+.work-table tbody tr.work-row-child[data-detail-open='true'] td.work-table-pinned {
+  background: var(--ws-primary-soft);
 }
 
 .work-title-link {
@@ -349,14 +362,20 @@
     color 0.12s ease;
 }
 
-.work-table tbody tr:focus-within .work-title-edit-btn,
-.work-table tbody tr:hover .work-title-edit-btn,
+.work-table tbody tr:has(:focus-visible) .work-title-edit-btn,
+.work-table tbody tr:hover .work-title-edit-btn {
+  opacity: 1;
+  color: var(--ws-text-secondary);
+  background: var(--ws-surface);
+  border-color: var(--ws-border);
+}
+
 .work-title-edit-btn:hover,
 .work-title-edit-btn:focus-visible {
   opacity: 1;
   color: var(--ws-text);
   background: var(--ws-surface-subtle);
-  border-color: var(--ws-border);
+  border-color: var(--ws-border-strong);
 }
 
 .work-title-form {
@@ -385,82 +404,6 @@
   white-space: nowrap;
 }
 
-/* Lightweight inline controls */
-.work-cell-select {
-  height: var(--ws-density-control-h, 28px);
-  max-width: 13rem;
-  padding: 0 10px;
-  border: 1px solid transparent;
-  border-radius: var(--ws-radius-sm);
-  background: transparent;
-  color: var(--ws-text);
-  font-size: var(--ws-density-font-size, 13px);
-  cursor: pointer;
-}
-
-.work-cell-select:hover,
-.work-cell-select:focus-visible {
-  border-color: var(--ws-border-strong);
-  background: var(--ws-surface);
-}
-
-.work-assignee-trigger {
-  text-align: start;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.work-cell-select.work-assignee-trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-}
-
-.work-assignee-options {
-  min-width: min(10rem, 90vw);
-  max-width: min(18rem, 90vw);
-  max-height: min(16rem, 70vh);
-  padding: 4px;
-  border: 1px solid var(--ws-border);
-  border-radius: var(--ws-radius-sm);
-  background: var(--ws-surface);
-  color: var(--ws-text);
-  box-shadow: var(--ws-shadow-sm);
-}
-
-@supports (position-area: bottom span-right) {
-  .work-assignee-options {
-    inset: auto;
-    margin: 0;
-    position-area: bottom span-right;
-    position-try-fallbacks:
-      flip-block,
-      flip-inline,
-      flip-block flip-inline;
-  }
-}
-
-.work-assignee-options button {
-  display: block;
-  width: 100%;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: var(--ws-radius-sm);
-  background: transparent;
-  color: inherit;
-  text-align: start;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-
-.work-assignee-options button[aria-current='true'],
-.work-assignee-options button:hover,
-.work-assignee-options button:focus-visible {
-  background: var(--ws-surface-hover);
-}
-
 .work-cell-date-text {
   color: var(--ws-text-secondary);
   font-variant-numeric: tabular-nums;
@@ -468,6 +411,7 @@
 
 .work-cell-number-input {
   width: 6.5rem;
+  max-width: 100%;
   height: 28px;
   padding: 0 6px;
   border: 1px solid transparent;
@@ -485,7 +429,7 @@
 }
 
 .work-cell-estimate-input {
-  width: 5.5rem;
+  width: min(5.5rem, 100%);
 }
 
 .work-cell-estimate-text {
@@ -504,9 +448,10 @@
 .work-cf-chips {
   display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 4px;
-  max-width: 14rem;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .work-cf-chip {

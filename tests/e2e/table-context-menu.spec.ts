@@ -150,7 +150,9 @@ test('context menu supports inline title edit, native input bypass, subtask crea
     await page.getByRole('menuitem', { name: '编辑标题', exact: true }).click();
     const titleInput = page.getByLabel(`标题输入 SUBM-${parent.number}`);
     await expect(titleInput).toBeVisible();
+    await titleInput.fill('保留标题草稿');
     await titleInput.click({ button: 'right' });
+    await expect(titleInput).toHaveValue('保留标题草稿');
     await expect(page.getByRole('menu')).toHaveCount(0);
     await titleInput.press('Escape');
     await expect(titleInput).toHaveCount(0);

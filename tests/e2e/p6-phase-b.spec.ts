@@ -223,7 +223,9 @@ test.describe.serial('P6 Phase B: 项目配置克隆与按类型工作项描述�
     await expect(page.getByText('源项目既有业务项')).toHaveCount(0);
     // Cloned shared view is visible in the SavedViews popover
     await page.getByRole('button', { name: /视图/ }).click();
-    await expect(page.getByLabel('已保存视图')).toContainText('团队 · 团队核心视图');
+    await page.getByRole('combobox', { name: '已保存视图', exact: true }).click();
+    await expect(page.getByRole('option', { name: '团队 · 团队核心视图', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
 
     // Open CreateItemDialog -> task template cloned & defect template cloned + custom status available

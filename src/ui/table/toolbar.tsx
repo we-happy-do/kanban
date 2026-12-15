@@ -114,9 +114,10 @@ const smallPrimaryBtnClass = 'ws-btn ws-btn-primary h-6.5 px-2 text-xs';
 const fieldsetClass = 'm-0 rounded-sm border border-border px-2 py-1.5';
 const legendClass = 'px-1 text-xs font-semibold text-[var(--ws-text-secondary)]';
 const checkLabelClass = 'inline-flex cursor-pointer items-center gap-1.5 text-[13px] text-foreground';
-const selectClass = 'h-7.5 rounded-sm border border-input bg-card px-2 text-[13px] text-foreground';
+const selectClass =
+  'app-select h-7.5 w-auto rounded-sm border border-input bg-card px-2 pr-7 text-[13px] text-foreground';
 const bulkOverlayClass =
-  'flex w-full min-w-0 flex-wrap items-center justify-between gap-2 px-3 py-1 @min-[1000px]:flex-nowrap @min-[1000px]:gap-2.5 min-[1760px]:px-3.5';
+  'col-start-1 row-start-1 z-10 flex w-full min-w-0 flex-wrap items-center justify-between gap-1.5 rounded-[var(--ws-radius-sm)] bg-[var(--ws-primary-soft)] px-2.5 py-1 @min-[1000px]:flex-nowrap @min-[1000px]:gap-2 @min-[1680px]:gap-2.5 @min-[1680px]:px-3.5';
 const menuLinkClass =
   'flex items-center gap-1.5 rounded-sm px-2 py-1.5 text-[13px] text-foreground no-underline transition-colors hover:bg-muted';
 
@@ -265,20 +266,19 @@ export function TableToolbar({
   return (
     <>
       <div
-        className={cn(
-          'ws-toolbar @container relative flex min-h-11 w-full flex-wrap items-center justify-between gap-1.5 transition-colors min-[1760px]:gap-2.5',
-          bulkSelectionActive ? 'bg-[var(--ws-primary-soft)]' : 'bg-transparent',
-        )}
+        className="ws-toolbar @container relative grid min-h-11 w-full items-center transition-colors [&_.ws-popover-trigger]:gap-1 [&_.ws-popover-trigger]:px-2 @min-[1680px]:[&_.ws-popover-trigger]:gap-1.5 @min-[1680px]:[&_.ws-popover-trigger]:px-3"
         role="toolbar"
         aria-label={t('tbl.tb.toolbar')}
       >
         <div
+          aria-hidden={bulkSelectionActive || undefined}
+          inert={bulkSelectionActive || undefined}
           className={cn(
-            'flex w-full min-w-0 flex-wrap items-center justify-between gap-1.5 min-[1760px]:gap-2.5',
-            bulkSelectionActive && 'hidden',
+            'col-start-1 row-start-1 flex w-full min-w-0 flex-wrap items-center justify-between gap-1.5 @min-[1680px]:gap-2.5',
+            bulkSelectionActive && 'pointer-events-none invisible select-none',
           )}
         >
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5 min-[1760px]:gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 @min-[1680px]:gap-2">
             <WorkspacePopover
               key={`${href}:${selectedView ? `${selectedView.id}:${selectedView.name}` : 'default-view'}`}
               label={t('tbl.tb.views')}
@@ -320,7 +320,7 @@ export function TableToolbar({
                   onChange={handleSearchChange}
                   onCompositionStart={handleCompositionStart}
                   onCompositionEnd={handleCompositionEnd}
-                  className={`h-9 w-36 max-w-full rounded-[var(--ws-radius-sm)] border border-border bg-secondary pl-8 text-sm text-foreground placeholder:text-muted-foreground min-[1440px]:w-48 ${searchInput.length > 0 ? 'pr-7' : 'pr-2.5'}`}
+                  className={`h-9 w-36 max-w-full rounded-[var(--ws-radius-sm)] border border-border bg-secondary pl-8 text-sm text-foreground placeholder:text-muted-foreground @min-[1380px]:w-48 ${searchInput.length > 0 ? 'pr-7' : 'pr-2.5'}`}
                 />
                 {searchInput.length > 0 && (
                   <button
@@ -333,14 +333,14 @@ export function TableToolbar({
                   </button>
                 )}
               </span>
-              <button type="submit" className="ws-btn h-9 px-2.5 text-sm min-[1760px]:px-3.5">
+              <button type="submit" className="ws-btn h-9 px-2.5 text-sm @min-[1680px]:px-3.5">
                 {t('tbl.tb.search.submit')}
               </button>
             </form>
 
             <QuickFilterBar active={quickFilters} href={effectiveHref} includeOpen={true} />
           </div>
-          <div className="flex min-w-0 flex-auto flex-wrap items-center gap-1.5 min-[1760px]:gap-2">
+          <div className="flex min-w-0 flex-auto flex-wrap items-center gap-1.5 @min-[1680px]:gap-2">
             <WorkspacePopover
               label={t('tbl.tb.filter')}
               icon={<SlidersHorizontal size={14} strokeWidth={1.75} aria-hidden="true" />}
@@ -716,7 +716,7 @@ export function TableToolbar({
                   </fieldset>
 
                   {density && onDensityChange && (
-                    <div className="flex items-center justify-between gap-2 border-t border-border pt-2 min-[1440px]:hidden">
+                    <div className="flex items-center justify-between gap-2 border-t border-border pt-2 @min-[1380px]:hidden">
                       <span className="text-xs font-semibold text-[var(--ws-text-secondary)]">
                         {t('tbl.tb.density')}
                       </span>
@@ -752,13 +752,15 @@ export function TableToolbar({
                 </div>
               )}
             </WorkspacePopover>
-            <div className="ml-auto flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-1.5 min-[1760px]:gap-2">
+            <div className="ml-auto flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-1.5 @min-[1680px]:gap-2">
               {density && onDensityChange && (
-                <div className="hidden min-[1440px]:inline-flex">
+                <div className="hidden @min-[1380px]:inline-flex">
                   <DensitySwitcher value={density} onChange={onDensityChange} />
                 </div>
               )}
-              {createItemDialog}
+              {bulkSelectionActive
+                ? createItemDialog && <span aria-hidden="true" className="inline-block h-9 w-[6.5rem]" />
+                : createItemDialog}
             </div>
           </div>
         </div>

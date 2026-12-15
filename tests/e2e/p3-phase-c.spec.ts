@@ -290,7 +290,7 @@ test('C2 自定义字段：配置、表格与抽屉编辑、筛选分组保存�
 
   await page.getByRole('button', { name: '视图', exact: true }).click();
   await page.getByLabel('视图名称').fill('模块团队视图');
-  await page.getByLabel('视图可见性').selectOption('team');
+  await pickOption(page, '视图可见性', '团队视图', true);
   await page.getByRole('button', { name: '保存新视图' }).click();
   await expect(page).toHaveURL(/view=/);
   const savedViewUrl = page.url();
@@ -1150,7 +1150,7 @@ test('未保存时保留原任务：切任务、关闭、改筛选、后退、�
       // SavedViews "打开视图" must also guard dirty edits instead of bypassing DetailNavigationProvider
       await page.getByRole('button', { name: '取消选择', exact: true }).click();
       await page.getByRole('button', { name: '视图', exact: true }).click();
-      await page.getByLabel('已保存视图').selectOption(savedGuardView.id);
+      await pickOption(page, '已保存视图', '个人 · 保护测试视图', true);
       await page.getByRole('button', { name: '打开视图', exact: true }).click();
       await expect(confirm).toBeVisible();
       await confirm.getByRole('button', { name: '继续编辑' }).click();
@@ -1158,7 +1158,7 @@ test('未保存时保留原任务：切任务、关闭、改筛选、后退、�
       await expect(drawer.getByLabel('标题', { exact: true })).toHaveValue('未提交标题');
 
       await page.getByRole('button', { name: '视图', exact: true }).click();
-      await page.getByLabel('已保存视图').selectOption(savedGuardView.id);
+      await pickOption(page, '已保存视图', '个人 · 保护测试视图', true);
       await page.getByRole('button', { name: '打开视图', exact: true }).click();
       await expect(confirm).toBeVisible();
       await confirm.getByRole('button', { name: '放弃修改' }).click();

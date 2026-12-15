@@ -228,6 +228,79 @@ describe('P8 Task 10: MultiSelectCell & BulkCustomFieldPopover', () => {
       }),
     );
     expect(manyHtml).toContain('placeholder="搜索选项..."');
+
+    // 3+ selected options render single-line overflow badge (+N), full title tooltip, and sr-only hidden labels.
+    const { splitVisibleMultiSelectOptions } = await import('@/ui/table/multi-select-cell');
+    expect(splitVisibleMultiSelectOptions(['a'])).toEqual({ visible: ['a'], hidden: [] });
+    expect(splitVisibleMultiSelectOptions(['a', 'b'])).toEqual({ visible: ['a', 'b'], hidden: [] });
+    expect(splitVisibleMultiSelectOptions(['a', 'b', 'c', 'd'])).toEqual({ visible: ['a'], hidden: ['b', 'c', 'd'] });
+
+    const overflowHtml = renderToStaticMarkup(
+      createElement(MultiSelectCell, {
+        def: manyOptionsDef,
+        selectedIds: manyOptionsDef.options.slice(0, 4).map((o) => o.id),
+        ariaLabel: '特性标签 P8-4',
+        onSave: vi.fn(),
+      }),
+    );
+    expect(overflowHtml).toContain('data-slot="multiselect-overflow"');
+    expect(overflowHtml).toContain('>+3<');
+    expect(overflowHtml).toContain('title="标签-1、标签-2、标签-3、标签-4"');
+    expect(overflowHtml).toContain('class="sr-only">标签-2、标签-3、标签-4</span>');
+  });
+
+  test('CustomFieldCell renders lazy trigger for unlocked single_select without mounting select portal', async () => {
+    const { CustomFieldCell } = await import('@/ui/table/custom-field-cell');
+    const row: TableRow = {
+      id: 'item-single-lazy',
+      projectId,
+      number: 9,
+      title: '单选惰性测试',
+      description: '',
+      type: 'task',
+      statusId: statuses[0].id,
+      statusName: '待办',
+      statusCategory: 'unstarted',
+      statusColor: 'slate',
+      statusPosition: 1,
+      assigneeId: null,
+      assigneeName: null,
+      assigneeActive: null,
+      priority: 'normal',
+      startDate: null,
+      dueDate: null,
+      estimateDays: null,
+      scope: { kind: 'backlog' },
+      parentId: null,
+      parentNumber: null,
+      parentArchived: false,
+      blockedByCount: 0,
+      estimateRolledUp: false,
+      depth: 0,
+      childProgress: null,
+      version: 1,
+      archivedAt: null,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      customFields: {
+        [fieldOptionalSingleId]: optSingleEnabled,
+      },
+    };
+    const html = renderToStaticMarkup(
+      createElement(CustomFieldCell, {
+        def: optionalSingleField,
+        row,
+        short: 'P8-9',
+        locked: false,
+        pending: false,
+        onCommitPatch: vi.fn(),
+        onError: vi.fn(),
+      }),
+    );
+    expect(html).toContain('role="combobox"');
+    expect(html).toContain('aria-label="所属领域 P8-9"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('data-slot="select-trigger"');
+    expect(html).not.toContain('data-slot="select-content"');
   });
 
   test('CustomFieldCell renders disabled suffix in locked multi_select and delegates unlocked to MultiSelectCell', async () => {
