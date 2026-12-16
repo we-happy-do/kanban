@@ -64,13 +64,11 @@ body:has(.ws-page) {
   gap: 6px 10px;
   min-height: 42px;
   padding: 5px 0 0;
-  flex-wrap: wrap;
 }
 
 .ws-header-left {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 6px 8px;
   min-width: 0;
 }
@@ -78,7 +76,6 @@ body:has(.ws-page) {
 .ws-header-right {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 6px;
   flex-shrink: 0;
   max-width: 100%;
@@ -88,9 +85,8 @@ body:has(.ws-page) {
 .ws-breadcrumb {
   display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 4px 6px;
-  min-width: 0;
+  flex-shrink: 0;
 }
 
 .ws-back-link {
@@ -124,8 +120,15 @@ body:has(.ws-page) {
   min-width: 0;
 }
 
+.ws-header-left .ws-popover {
+  min-width: 72px;
+  max-width: 21vw;
+}
+
 .ws-project-name {
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ws-project-code {
@@ -289,6 +292,25 @@ body:has(.ws-page) {
 }
 
 /* Horizontal Navigation Tabs */
+@media (max-width: 1439px) {
+  .ws-header-inner {
+    padding-inline: 12px;
+  }
+  .ws-header-left,
+  .ws-breadcrumb {
+    gap: 4px;
+  }
+  .ws-header .ws-tabs {
+    gap: 10px;
+  }
+  .ws-back-link {
+    padding-inline: 2px;
+  }
+  .ws-header:lang(en) .ws-tab svg {
+    display: none;
+  }
+}
+
 .ws-tabs {
   display: flex;
   align-items: center;

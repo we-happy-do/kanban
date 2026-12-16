@@ -260,7 +260,7 @@ export function AttachmentsSection({
         )}
       </div>
 
-      <div className="app-card-body flex min-w-0 flex-col gap-3">
+      <div className="app-card-body flex min-w-0 flex-col gap-3 has-[>.sr-only:only-child]:p-0">
         {dragging && canUpload && (
           <div className="rounded-[var(--ws-radius-sm)] border-2 border-dashed border-[var(--ws-primary)] bg-[var(--ws-primary-soft)] px-3 py-2 text-center text-xs font-medium text-[var(--ws-primary)]">
             {t('dtl.att.dropHint')}
@@ -280,7 +280,9 @@ export function AttachmentsSection({
         )}
 
         {attachments.length === 0 ? (
-          <p className="item-collaboration-empty">{readOnly ? t('dtl.att.emptyReadOnly') : t('dtl.att.empty')}</p>
+          <p className={readOnly ? 'item-collaboration-empty' : 'sr-only'}>
+            {readOnly ? t('dtl.att.emptyReadOnly') : t('dtl.att.empty')}
+          </p>
         ) : (
           <>
             {imageAttachments.length > 0 && (

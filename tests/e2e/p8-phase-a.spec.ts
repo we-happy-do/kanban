@@ -316,7 +316,11 @@ test.describe.serial('P8 Phase A E2E: required fields, 8-color tags, board/table
     await historicalRow.getByRole('link', { name: '历史未填项', exact: true }).click();
     const drawer = page.getByRole('region', { name: '工作项详情' });
     await expect(drawer).toBeVisible();
-    await drawer.getByRole('button', { name: '保存工作项', exact: true }).click();
+    const saveBtn = drawer.getByRole('button', { name: '保存工作项', exact: true });
+    await expect(saveBtn).toBeDisabled();
+    await drawer.getByRole('textbox', { name: '详情描述', exact: true }).fill('触发历史必填校验');
+    await expect(saveBtn).toBeEnabled();
+    await saveBtn.click();
     await expect(drawer.getByRole('alert')).toContainText('请填写必填字段：负责人、所属领域');
 
     await pickOption(drawer, '负责人', '阶段A管理员', true);

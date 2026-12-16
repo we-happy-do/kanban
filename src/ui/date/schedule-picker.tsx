@@ -17,6 +17,7 @@ import {
 } from './schedule-popover-body';
 
 type Props = {
+  inline?: boolean;
   baseId: string;
   form?: string;
   value?: ScheduleDates;
@@ -28,6 +29,7 @@ type Props = {
 };
 
 export function SchedulePicker({
+  inline = false,
   baseId,
   form,
   value,
@@ -83,7 +85,14 @@ export function SchedulePicker({
         setActive(null);
       }}
     >
-      <div ref={anchor} className="col-span-2 grid grid-cols-2 gap-2">
+      <div
+        ref={anchor}
+        className={
+          inline
+            ? 'col-span-full grid grid-cols-2 gap-2 min-[1920px]:col-span-2 [&_.app-field>div]:h-7'
+            : 'col-span-2 grid grid-cols-2 gap-2'
+        }
+      >
         {SCHEDULE_FIELDS.map((field) => {
           const first = field === 'startDate';
           const label = first ? t('date.startDate') : t('tbl.row.dueDate');
@@ -112,7 +121,7 @@ export function SchedulePicker({
                   required={required}
                   disabled={disabled}
                   placeholder="YYYY-MM-DD"
-                  className="min-w-0 flex-1 bg-transparent pl-1 text-[13px] tabular-nums outline-none focus-visible:shadow-none"
+                  className="min-w-0 flex-1 bg-transparent pl-1 text-[13px] placeholder:text-muted-foreground tabular-nums outline-none focus-visible:shadow-none"
                   value={draft?.field === field ? draft.text : dates[field]}
                   onClick={() => open(field)}
                   onChange={(event) => {

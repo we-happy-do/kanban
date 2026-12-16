@@ -203,6 +203,7 @@ export function WorkTableCell({
               href={detailHref(row.id)}
               scroll={false}
               className="work-title-link"
+              title={row.title}
               data-detail-trigger={row.id}
               data-detail-guarded={onOpenDetailLink ? 'true' : undefined}
               data-detail-scroll="false"

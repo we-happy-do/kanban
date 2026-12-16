@@ -13,6 +13,12 @@ export type ItemDetailPlacement = 'inline' | 'overlay';
 export const INLINE_PANEL_SELECTOR = 'section.item-drawer-panel-inline';
 export const OVERLAY_ESCAPE_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
+export function hasActiveOverlay(): boolean {
+  return Array.from(document.querySelectorAll(OVERLAY_ESCAPE_SELECTOR)).some(
+    (el) => !el.closest('[data-closed], [hidden]'),
+  );
+}
+
 const DRAWER_CONTENT_CLASS =
   'item-drawer-panel w-[min(1020px,92vw)] sm:max-w-none overflow-hidden rounded-l-xl bg-background max-[900px]:w-screen max-[900px]:overflow-y-auto max-[900px]:rounded-none max-[900px]:border-l-0';
 
@@ -78,7 +84,12 @@ export function DetailPanelSurface({
   const { t } = useLocale();
   const content = (
     <>
-      <header className="item-drawer-header">
+      <header
+        className={cn(
+          'item-drawer-header',
+          placement === 'inline' && 'min-h-0 px-3 py-1 [&_.item-drawer-close]:size-8 [&_.item-drawer-open-link]:h-8',
+        )}
+      >
         <div className="item-drawer-header-left">{headerLeft}</div>
         <div className="item-drawer-header-right">
           {headerActions}

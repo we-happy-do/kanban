@@ -617,7 +617,7 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
 
       // Multi-field save
       await drawer.getByLabel('标题', { exact: true }).fill('管理员逾期高优任务（已更新）');
-      await drawer.getByLabel('详情描述').fill('Phase A 抽屉多字段编辑验证');
+      await drawer.getByRole('textbox', { name: '详情描述' }).fill('Phase A 抽屉多字段编辑验证');
       await pickOption(drawer, '优先级', '高', true);
       await drawer.getByRole('button', { name: '保存工作项' }).click();
       await expect(drawer.getByRole('status')).toContainText('已保存工作项');

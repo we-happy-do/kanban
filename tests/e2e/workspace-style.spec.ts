@@ -298,13 +298,61 @@ test.describe.serial('P1 workspace layout, desktop scrolling, and permission mat
       const pinnedTitleCell = page.locator('tbody td.work-table-pinned').first();
       await expect(pinnedTitleCell).toBeVisible();
 
+      const headers = page.locator('.work-table thead th');
+      const selectedColumns = await headers.allTextContents();
       const trigger = page.getByRole('link', { name: /迭代核心任务：/ });
       await expect(trigger).toBeVisible();
       await trigger.click();
 
       const panel = page.getByRole('region', { name: '工作项详情' });
       await expect(panel).toBeVisible();
-      expect((await panel.boundingBox())!.width).toBeCloseTo(page.viewportSize()!.width === 1280 ? 375 : 440, 0);
+      const title = panel.getByLabel('标题', { exact: true });
+      await expect(title).toHaveValue(/迭代核心任务：/);
+      await expect(headers).toHaveText(selectedColumns);
+      const scroll = panel.locator('.item-detail-scroll');
+      const save = panel.getByRole('button', { name: '保存工作项' });
+      const description = panel.getByRole('textbox', { name: '详情描述', exact: true });
+      await expect(save).toBeInViewport({ ratio: 1 });
+      await expect(panel.getByLabel('负责人', { exact: true }).first()).toBeInViewport({ ratio: 1 });
+      const due = panel.getByLabel('截止日期', { exact: true });
+      await expect(due).toBeInViewport({ ratio: 1 });
+      expect((await due.boundingBox())!.y).toBeLessThan((await description.boundingBox())!.y);
+      for (const area of [title, scroll]) {
+        expect(await area.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+        expect(await area.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+      }
+      const firstTab = panel.getByRole('tab', { name: '详情描述' });
+      await firstTab.press('ArrowRight');
+      await expect(panel.getByRole('tab', { name: /子任务与关联/, selected: true })).toBeFocused();
+      await page.keyboard.press('Home');
+      await expect(firstTab).toBeFocused();
+      const original = await title.inputValue();
+      await title.focus();
+      await page.keyboard.press('Enter');
+      await expect(title).toHaveValue(original);
+      await expect(save).toBeDisabled();
+      await panel.getByLabel('负责人', { exact: true }).focus();
+      await page.keyboard.press('Tab');
+      await expect(panel.getByLabel('类型', { exact: true })).toBeFocused();
+      await panel.getByLabel('预估人天', { exact: true }).focus();
+      await page.keyboard.press('Tab');
+      await expect(panel.getByLabel('开始日期', { exact: true })).toBeFocused();
+      await title.fill('长'.repeat(240));
+      expect(await title.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+      await expect(save).toBeEnabled();
+      const archiveBtn = panel.getByRole('button', { name: '归档工作项' });
+      await expect(archiveBtn).toBeDisabled();
+      await expect(archiveBtn).toHaveAttribute('title', '请先保存或放弃当前修改后再归档');
+      await scroll.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      await expect(save).toBeInViewport({ ratio: 1 });
+      await title.fill(original);
+      await scroll.evaluate((el) => {
+        el.scrollTop = 0;
+      });
+      await expect(save).toBeDisabled();
+      expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
       await page.locator('tbody tr', { hasText: sidePanelExtraA }).getByRole('checkbox').check();

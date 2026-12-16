@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, startTransition, typ
 import type { CreateItemInlineInput, CreateItemInlineResult } from '@/actions/project';
 import { invalidateItemDetailCache } from '@/ui/item-detail/detail-prefetch';
 import { useOpenItemDrawer } from '@/ui/item-detail/item-detail-drawer';
-import { INLINE_PANEL_SELECTOR, OVERLAY_ESCAPE_SELECTOR } from '@/ui/item-detail/item-detail-panel-surface';
+import { hasActiveOverlay, INLINE_PANEL_SELECTOR } from '@/ui/item-detail/item-detail-panel-surface';
 import { cn } from '@/lib/utils';
 import { domainLabel } from '@/shared/i18n/domain';
 import { useLocale } from '../i18n/locale-context';
@@ -348,10 +348,7 @@ export function WorkTable({
       const hasInlineDetail = Boolean(
         document.querySelector(`${INLINE_PANEL_SELECTOR}, [data-detail-inline-panel="true"]`),
       );
-      const hasActiveOverlay = Array.from(document.querySelectorAll(OVERLAY_ESCAPE_SELECTOR)).some(
-        (el) => !el.hasAttribute('data-closed'),
-      );
-      if (hasInlineDetail || hasActiveOverlay) return;
+      if (hasInlineDetail || hasActiveOverlay()) return;
       const el = document.activeElement;
       const isTextInput = el instanceof HTMLInputElement && el.type !== 'checkbox' && el.type !== 'radio';
       if (

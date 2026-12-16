@@ -50,7 +50,7 @@
 
 - [网页配色规范](DESIGN.md) 规定全站可选颜色及用途。
 - `docs/superpowers/specs/2026-11-30-team-project-management-p0-design.md`：P0 领域、权限与审计口径
-- `docs/superpowers/specs/2026-11-30-p1-project-workspace-style-design.md`：P1 工作台页头与表格/看板交互
+- `docs/superpowers/specs/2026-11-30-p1-project-workspace-style-design.md`：P1 工作台页头、表格/看板交互及「表格与并排详情的首屏原则」
 - `docs/superpowers/specs/2026-12-03-p2-app-pages-style-design.md`：P2 页面壳层与 `--ws-*` 令牌
 - `docs/superpowers/specs/2026-12-06-high-trust-ai-engineering-design.md`：高可信 AI 工程基建与 6 层架构
 - `docs/api/openapi.yaml`：`/api/v1/*` 只读契约与白名单
