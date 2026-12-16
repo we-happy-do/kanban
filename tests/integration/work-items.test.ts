@@ -568,3 +568,36 @@ test('reorders_statuses_atomically_and_rejects_non_admin_or_partial_list', async
   // Order remains intact after rejected attempts
   expect((await settings.listStatuses(actor, p)).map((row) => row.id)).toEqual([s3.id, s1.id, s2.id]);
 });
+
+test('reorders individual statuses up and down with boundary and authorization checks', async () => {
+  const p = await project();
+  const memberLogin = `status-step-member-${++sequence}`;
+  const createdMember = await createAccount(actor, { login: memberLogin, displayName: '普通成员' });
+  await setProjectMembership(actor, p, createdMember.userId, 'member');
+  await changePassword((await login(memberLogin, createdMember.credential)).secret, 'Work items tests 2026!');
+  const memberActor: Actor = { kind: 'user', userId: createdMember.userId };
+
+  const [s1, s2, s3] = await settings.listStatuses(actor, p);
+
+  // Move middle status up -> [s2, s1, s3]
+  await settings.reorderStatus(actor, p, s2.id, 'up');
+  expect((await settings.listStatuses(actor, p)).map((row) => row.id)).toEqual([s2.id, s1.id, s3.id]);
+
+  // Moving first status up is a no-op
+  await settings.reorderStatus(actor, p, s2.id, 'up');
+  expect((await settings.listStatuses(actor, p)).map((row) => row.id)).toEqual([s2.id, s1.id, s3.id]);
+
+  // Move first status down (also verifying uppercase UUID normalization) -> [s1, s2, s3]
+  await settings.reorderStatus(actor, p, s2.id.toUpperCase(), 'down');
+  expect((await settings.listStatuses(actor, p)).map((row) => row.id)).toEqual([s1.id, s2.id, s3.id]);
+
+  // Moving last status down is a no-op
+  await settings.reorderStatus(actor, p, s3.id, 'down');
+  expect((await settings.listStatuses(actor, p)).map((row) => row.id)).toEqual([s1.id, s2.id, s3.id]);
+
+  // Rejects non-admin and unknown status ID
+  await expect(settings.reorderStatus(memberActor, p, s2.id, 'up')).rejects.toMatchObject({ code: 'forbidden' });
+  await expect(settings.reorderStatus(actor, p, '00000000-0000-4000-8000-000000000099', 'up')).rejects.toMatchObject({
+    code: 'not_found',
+  });
+});

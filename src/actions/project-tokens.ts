@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { tokenScopeSchema, type Id } from '@/shared/contracts';
+import { parse, tokenScopeSchema, type Id } from '@/shared/contracts';
 import { issueToken, revokeToken } from '@/server/integrations/tokens';
 import { withProtectedAction } from './session';
 
@@ -11,7 +11,7 @@ export async function issueProjectToken(projectId: Id, _state: TokenState, form:
   return withProtectedAction(
     async (actor) => {
       const rawScope = String(form.get('scope') ?? 'read_only');
-      const scope = tokenScopeSchema.parse(rawScope);
+      const scope = parse(tokenScopeSchema, rawScope);
       const secret = await issueToken(actor, projectId, {
         name: String(form.get('name') ?? ''),
         expiresAt: String(form.get('expiresAt') ?? ''),
