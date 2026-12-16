@@ -5,6 +5,7 @@ import { useLocale } from '@/ui/i18n/locale-context';
 import { getColumnLabels, getPriorityLabelsT, getTypeLabelsT } from '@/ui/table/config';
 
 type Props = {
+  inline?: boolean;
   item: WorkItem;
   stageName: string | undefined;
   assigneeLabel: string;
@@ -15,6 +16,7 @@ type Props = {
 
 /** Read-only property grid shown for archived work items. */
 export function ReadonlyRailFields({
+  inline = false,
   item,
   stageName,
   assigneeLabel,
@@ -33,7 +35,7 @@ export function ReadonlyRailFields({
     [columns.startDate, item.startDate ?? unset],
     [columns.dueDate, item.dueDate ?? unset],
     [
-      t('dtl.ed.estimate') + (estimateRolledUp ? t('dtl.ed.rolledUpSuffix') : ''),
+      t('dtl.ed.estimate') + (estimateRolledUp ? t(inline ? 'dtl.ed.rollupShort' : 'dtl.ed.rolledUpSuffix') : ''),
       item.estimateDays !== null ? t('dtl.hier.days', { days: item.estimateDays }) : unset,
     ],
     [t('dtl.ed.scope'), scopeLabel, scopeRange],

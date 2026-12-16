@@ -304,7 +304,7 @@ test.describe.serial('P2 app pages style unification (Task 2: work item detail)'
       expect(propsBox!.y).toBeLessThan(archiveBox!.y);
 
       await page.getByLabel('标题', { exact: true }).fill('已更新工作项标题');
-      await page.getByLabel('详情描述').fill('第一行详情\n第二行验收标准');
+      await page.getByRole('textbox', { name: '详情描述' }).fill('第一行详情\n第二行验收标准');
       await pickOption(page, '状态', '待评审', true);
       await pickOption(page, '优先级', '紧急', true);
       await page.getByLabel('截止日期').fill('2026-12-12');
@@ -315,7 +315,7 @@ test.describe.serial('P2 app pages style unification (Task 2: work item detail)'
 
       await expect(page.getByRole('heading', { level: 1 })).toContainText('DET-1 · 已更新工作项标题');
       await expect(page.getByLabel('标题', { exact: true })).toHaveValue('已更新工作项标题');
-      await expect(page.getByLabel('详情描述')).toHaveValue('第一行详情\n第二行验收标准');
+      await expect(page.getByRole('textbox', { name: '详情描述' })).toHaveValue('第一行详情\n第二行验收标准');
       await expect(page.getByRole('combobox', { name: '状态', exact: true })).toContainText('待评审');
       await expect(page.getByRole('combobox', { name: '优先级', exact: true })).toContainText('紧急');
       await expect(page.getByLabel('截止日期')).toHaveValue('2026-12-12');

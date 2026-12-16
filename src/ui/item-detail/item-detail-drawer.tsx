@@ -32,8 +32,8 @@ import {
   DetailPanelErrorBody,
   DetailPanelLoadingBody,
   DetailPanelSurface,
+  hasActiveOverlay,
   INLINE_PANEL_SELECTOR,
-  OVERLAY_ESCAPE_SELECTOR,
   queryDetailTrigger,
   resolveDrawerErrorMessage,
   restoreInlineFocus,
@@ -235,10 +235,7 @@ export function ItemDetailDrawer({
     if (placement !== 'inline' || !urlItemId) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
-      const hasActiveOverlay = Array.from(document.querySelectorAll(OVERLAY_ESCAPE_SELECTOR)).some(
-        (el) => !el.hasAttribute('data-closed'),
-      );
-      if (hasActiveOverlay) return;
+      if (hasActiveOverlay()) return;
       event.preventDefault();
       closeDrawer();
     };
@@ -485,6 +482,7 @@ function ItemDetailDrawerPanel({
         <ItemDetailEditor
           key={`${projectId}:${detail.item.id}:${editorSession}`}
           mode="drawer"
+          inline={placement === 'inline'}
           initialDetail={detail}
           itemTemplates={itemTemplates}
           saveAction={saveAction}

@@ -62,20 +62,29 @@ export function ChecklistSection({ projectId, itemId, checklists, readOnly }: Pr
   }
 
   return (
-    <section className="app-card item-collaboration-card" aria-labelledby={headingId}>
+    <section
+      className={
+        items.length || readOnly
+          ? 'app-card item-collaboration-card'
+          : 'app-card item-collaboration-card flex flex-row items-center gap-2 [&>.app-card-body]:min-w-0 [&>.app-card-body]:flex-1 [&>.app-card-body]:p-0 [&>.app-card-header]:border-0 [&>.app-card-header]:p-0'
+      }
+      aria-labelledby={headingId}
+    >
       <div className="app-card-header">
         <h2 id={headingId} className="app-card-title">
           {t('dtl.checklist.title', { done: completed, total: items.length })}
         </h2>
       </div>
       <div className="app-card-body item-collaboration-body">
-        <progress
-          className="item-checklist-progress"
-          aria-label={t('dtl.checklist.progressAria')}
-          aria-valuetext={t('dtl.checklist.progressText', { done: completed, total: items.length })}
-          value={completed}
-          max={items.length || 1}
-        />
+        {items.length > 0 && (
+          <progress
+            className="item-checklist-progress"
+            aria-label={t('dtl.checklist.progressAria')}
+            aria-valuetext={t('dtl.checklist.progressText', { done: completed, total: items.length })}
+            value={completed}
+            max={items.length}
+          />
+        )}
         {error && (
           <p role="alert" className="ws-alert">
             {error}
@@ -178,10 +187,11 @@ export function ChecklistSection({ projectId, itemId, checklists, readOnly }: Pr
                             className="ws-btn"
                             type="button"
                             disabled={pending}
+                            title={t('dtl.delete')}
                             onClick={() => mutate(() => deleteChecklistAction(projectId, itemId, entry.id))}
                           >
                             <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
-                            {t('dtl.delete')}
+                            <span className="item-delete-label">{t('dtl.delete')}</span>
                           </button>
                         </div>
                       </>

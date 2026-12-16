@@ -209,7 +209,7 @@ export async function captureVisualEvidence(
             .getByRole('region', { name: '工作项详情' })
             .waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
           await page
-            .locator('section.item-drawer-panel .item-detail-grid')
+            .locator('section.item-drawer-panel .item-detail-scroll')
             .waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
         },
       },
