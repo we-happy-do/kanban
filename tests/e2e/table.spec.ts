@@ -86,6 +86,7 @@ test('three groups, reorder, pin, inline title edit, conflict, archive/restore a
     await page.getByLabel('第 3 级分组').selectOption('priority');
     await page.getByRole('button', { name: '向上移动分组 3' }).click();
     await page.getByRole('button', { name: '应用', exact: true }).click();
+    await page.getByRole('button', { name: '展开全部分组', exact: true }).click();
     await expect(page.locator('[data-group-level="3"]').first()).toBeVisible();
 
     await page.getByRole('button', { name: /^分组/ }).click();
@@ -107,6 +108,7 @@ test('three groups, reorder, pin, inline title edit, conflict, archive/restore a
     // Inline status change updates group and data-status-category silently (no edit toast)
     await pickOption(page.getByRole('row', { name: /排入迭代/ }), '状态', done.name, true);
     await expect(page.locator('[data-group-level="1"] > summary').filter({ hasText: '已完成' })).toBeVisible();
+    await page.getByRole('button', { name: '展开全部分组', exact: true }).click();
     await expect(page.getByRole('status').filter({ hasText: '已更新' })).toHaveCount(0);
     const updatedStatus = page
       .getByRole('row', { name: /排入迭代/ })
@@ -918,6 +920,7 @@ test('table continuous interactions: per-row pending, number shift-select, colla
     );
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`${web.url}/projects/${p.id}?config=${allCols}`);
+    await page.getByRole('button', { name: '全部展开', exact: true }).click();
 
     const row0 = page.locator('.work-table tbody tr').nth(0);
     const row1 = page.locator('.work-table tbody tr').nth(1);
@@ -1047,6 +1050,187 @@ test('table continuous interactions: per-row pending, number shift-select, colla
       loadB.resolve();
     }
     await expect(drawerTitle).toHaveValue('父任务已更新');
+  } finally {
+    try {
+      await web?.close();
+    } finally {
+      await clean();
+    }
+  }
+});
+
+test('table default collapse, in-memory persistence across tabs, reload reset, group clear, and sort reset', async ({
+  context,
+  page,
+}) => {
+  const clean = await withTestDatabase();
+  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
+  try {
+    const password = 'Table collapse password 2026!';
+    const actor = {
+      kind: 'user' as const,
+      ...(await bootstrapAdmin({ login: 'root', displayName: '工作区管理员', password })),
+    };
+    const p = await createProject(actor, { code: 'CLPS', name: '折叠与重置验收', adminUserId: actor.userId });
+    const statuses = await listStatuses(actor, p.id);
+    const todo = statuses.find((s) => s.category === 'unstarted')!;
+    const doing = statuses.find((s) => s.category === 'started')!;
+    const parent = await createItem(actor, p.id, {
+      title: '折叠父任务',
+      type: 'task',
+      statusId: todo.id,
+      scope: { kind: 'backlog' },
+      priority: 'high',
+    });
+    await createItem(actor, p.id, {
+      title: '折叠子任务',
+      type: 'task',
+      statusId: todo.id,
+      parentId: parent.id,
+      scope: { kind: 'backlog' },
+      priority: 'low',
+    });
+    await createItem(actor, p.id, {
+      title: '进行中独立任务',
+      type: 'task',
+      statusId: doing.id,
+      scope: { kind: 'backlog' },
+      priority: 'high',
+    });
+
+    web = await startTestWeb();
+    await context.addCookies([{ name: SESSION_COOKIE, value: (await login('root', password)).secret, url: web.url }]);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`${web.url}/projects/${p.id}`);
+
+    // 1. Flat mode: subtasks start collapsed by default
+    const subtaskRow = page.getByRole('row', { name: /折叠子任务/ });
+    await expect(subtaskRow).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '全部收起', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: '全部展开', exact: true })).toBeEnabled();
+
+    // 2. Group by status -> groups start collapsed by default
+    await page.getByRole('button', { name: /^分组/ }).click();
+    await expect(page.getByRole('button', { name: '清空', exact: true })).toBeDisabled();
+    await page.getByLabel('第 1 级分组').selectOption('status');
+    await expect(page.getByRole('button', { name: '清空', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: '应用', exact: true }).click();
+
+    const expandAllGroups = page.getByRole('button', { name: '展开全部分组', exact: true });
+    const collapseAllGroups = page.getByRole('button', { name: '收起全部分组', exact: true });
+    await expect(expandAllGroups).toBeEnabled();
+    await expect(collapseAllGroups).toBeDisabled();
+    await expect(page.locator('details.work-group[open]')).toHaveCount(0);
+
+    // Expand only 未开始 group and expand 折叠父任务 inside it
+    const todoSummary = page.locator('details.work-group > summary', { hasText: '未开始' });
+    await todoSummary.click();
+    await expect(page.locator('details.work-group[open]')).toHaveCount(1);
+    await expect(subtaskRow).toHaveCount(0);
+    await page.getByRole('button', { name: `展开 ${p.code}-${parent.number} 的子工作项` }).click();
+    await expect(subtaskRow).toBeVisible();
+
+    // Critical #1 regression: moving a selected row into a collapsed group must clear hidden selection & restore toolbar
+    const doingGroupCheckbox = page.getByLabel('全选分组 进行中');
+    const subtaskCheckbox = page.getByLabel(`选中 ${p.code}-${parent.number + 1}`);
+    await subtaskCheckbox.check();
+    await expect(page.getByRole('region', { name: '批量操作' })).toContainText('已选 1 项');
+    await pickOption(subtaskRow, '状态', doing.name, true);
+    await expect(subtaskRow).toHaveCount(0);
+    await expect(page.getByRole('region', { name: '批量操作' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^分组/ })).toBeVisible();
+    await expect(doingGroupCheckbox).not.toBeChecked();
+
+    // Cross-group child inside collapsed 进行中 group must not be ghost-selected when checking parent in 未开始
+    const parentCheckbox = page.getByLabel(`选中 ${p.code}-${parent.number}`);
+    await parentCheckbox.check();
+    await expect(page.getByRole('region', { name: '批量操作' })).toContainText('已选 1 项');
+    await expect(doingGroupCheckbox).not.toBeChecked();
+    await parentCheckbox.uncheck();
+
+    // Important #1a: clicking collapsed group's TriCheckbox auto-expands it once and selects visible rows
+    await doingGroupCheckbox.click();
+    await expect(page.locator('details.work-group[open]')).toHaveCount(2);
+    await expect(subtaskRow).toBeVisible();
+    await expect(page.getByRole('region', { name: '批量操作' })).toContainText('已选 2 项');
+
+    // Important #1b: collapsing a group with selected + inline-editing row clears both selection and editing state
+    const doingEditBtn = page.getByRole('button', { name: `编辑标题 ${p.code}-${parent.number + 1}` });
+    await doingEditBtn.click();
+    await expect(page.getByLabel(`标题输入 ${p.code}-${parent.number + 1}`)).toBeVisible();
+    const doingSummary = page.locator('details.work-group > summary', { hasText: '进行中' });
+    await doingSummary.click();
+    await expect(page.locator('details.work-group[open]')).toHaveCount(1);
+    await expect(page.getByRole('region', { name: '批量操作' })).toHaveCount(0);
+    await expect(page.getByLabel(`标题输入 ${p.code}-${parent.number + 1}`)).toHaveCount(0);
+
+    // Move subtask back to 未开始 so subsequent tab-switch persistence assertions see parent + child in 未开始
+    await doingSummary.click();
+    await pickOption(subtaskRow, '状态', todo.name, true);
+    await doingSummary.click();
+    await expect(page.locator('details.work-group[open]')).toHaveCount(1);
+    await expect(subtaskRow).toBeVisible();
+
+    // 3. Switch to Board tab and back to Table tab (client navigation) -> expanded states preserved
+    await page.getByRole('link', { name: '看板', exact: true }).click();
+    await expect(page.locator('.board-card').first()).toBeVisible();
+    await page.getByRole('link', { name: '表格', exact: true }).click();
+    await expect(page.locator('details.work-group[open]')).toHaveCount(1);
+    await expect(subtaskRow).toBeVisible();
+
+    // 4. Full browser reload -> resets both groups and subtasks to default collapsed
+    await page.reload();
+    await expect(page.locator('details.work-group[open]')).toHaveCount(0);
+    await expect(expandAllGroups).toBeEnabled();
+    await expect(collapseAllGroups).toBeDisabled();
+
+    // Expand all groups and collapse all groups
+    await expandAllGroups.click();
+    await expect(page.locator('details.work-group[open]')).toHaveCount(2);
+    await expect(expandAllGroups).toBeDisabled();
+    await expect(collapseAllGroups).toBeEnabled();
+    await expect(subtaskRow).toHaveCount(0);
+    await collapseAllGroups.click();
+    await expect(page.locator('details.work-group[open]')).toHaveCount(0);
+
+    // Important #1c: 2-level grouping with identical child group key ('high') toggles independently
+    await page.getByRole('button', { name: /^分组/ }).click();
+    await page.getByLabel('第 2 级分组').selectOption('priority');
+    await page.getByRole('button', { name: '应用', exact: true }).click();
+    await todoSummary.click();
+    await doingSummary.click();
+    const todoHigh = page.locator('details.work-group[data-group-level="2"]').filter({ hasText: '高' }).first();
+    const doingHigh = page.locator('details.work-group[data-group-level="2"]').filter({ hasText: '高' }).nth(1);
+    await todoHigh.locator('> summary').click();
+    await expect(todoHigh).toHaveAttribute('open', '');
+    await expect(doingHigh).not.toHaveAttribute('open', '');
+
+    // 5. Group popover Clear button returns to flat table
+    await page.getByRole('button', { name: /^分组/ }).click();
+    const clearGroupBtn = page.getByRole('button', { name: '清空', exact: true });
+    await expect(clearGroupBtn).toBeEnabled();
+    await clearGroupBtn.click();
+    await expect(clearGroupBtn).toBeDisabled();
+    await expect(page.getByLabel('第 1 级分组')).toHaveValue('');
+    await page.getByRole('button', { name: '应用', exact: true }).click();
+    await expect(page.locator('details.work-group')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: '折叠父任务', exact: true })).toBeVisible();
+
+    // 6. Sort popover Reset button restores default sort (编号 升序)
+    await page.getByRole('button', { name: /^排序/ }).click();
+    const resetSortBtn = page.getByRole('button', { name: '重置', exact: true });
+    await expect(resetSortBtn).toBeDisabled();
+    await page.getByRole('button', { name: '升序', exact: true }).click();
+    await expect(resetSortBtn).toBeEnabled();
+    await page.getByRole('button', { name: '应用', exact: true }).click();
+    await expect(page.locator('.work-table tbody tr').first()).toContainText('进行中独立任务');
+
+    await page.getByRole('button', { name: /^排序/ }).click();
+    await expect(resetSortBtn).toBeEnabled();
+    await resetSortBtn.click();
+    await expect(resetSortBtn).toBeDisabled();
+    await page.getByRole('button', { name: '应用', exact: true }).click();
+    await expect(page.locator('.work-table tbody tr').first()).toContainText('折叠父任务');
   } finally {
     try {
       await web?.close();

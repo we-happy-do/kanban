@@ -123,18 +123,24 @@ test('select parent to create subtask, roll up estimate days, zero-shift floatin
     const scope = { kind: 'iteration' as const, iterationId: iterB.id };
     const parentC = await createItem(actor, p.id, { title: '父任务 Gamma', scope });
     await createItem(actor, p.id, { title: '子任务 三', parentId: parentC.id, scope });
-    // Navigate to iterB and verify parentB now rolls up 4.5
+    // Navigate to iterB and verify parentB now rolls up 4.5 (subtasks collapsed by default)
     await page.goto(`${web.url}/projects/${p.id}?scope=${iterB.id}`);
     const parentBRow = page.getByRole('row', { name: /父任务 Beta/ });
     await expect(parentBRow.locator('[data-rolled-up="true"]')).toHaveText(/^4\.5\s*汇总$/);
-    await expect(page.getByRole('link', { name: '子任务 一' })).toBeVisible();
-    await expect(page.getByRole('link', { name: '子任务 二' })).toBeVisible();
 
     const expandAll = page.getByRole('button', { name: '全部展开', exact: true });
     const collapseAll = page.getByRole('button', { name: '全部收起', exact: true });
     const children = page.locator('tbody tr[data-depth="1"]');
+    await expect(collapseAll).toBeDisabled();
+    await expect(expandAll).toBeEnabled();
+    await expect(children).toHaveCount(0);
+
+    await expandAll.click();
     await expect(expandAll).toBeDisabled();
     await expect(children).toHaveCount(3);
+    await expect(page.getByRole('link', { name: '子任务 一' })).toBeVisible();
+    await expect(page.getByRole('link', { name: '子任务 二' })).toBeVisible();
+
     await parentBRow.getByRole('checkbox').check();
     await collapseAll.click();
     await expect(children).toHaveCount(0);
