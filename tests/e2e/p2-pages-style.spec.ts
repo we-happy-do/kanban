@@ -1,6 +1,6 @@
 import { desktopViewports, wideDesktop } from './evidence-routes';
 import { expect, test, type Page } from '@playwright/test';
-import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
+import { bootstrapAdmin, createAccount, disableAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
 import { createProject } from '../../src/server/projects/access';
 import { createItem, editItem } from '../../src/server/work-items/commands';
@@ -628,6 +628,8 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       adminSecret = (await login('p2_mgmt_root', password)).secret;
       const member = await createAccount(root, { login: 'p2_mgmt_member', displayName: '项目成员甲' });
       memberSecret = (await changePassword((await login('p2_mgmt_member', member.credential)).secret, password)).secret;
+      const disabledMember = await createAccount(root, { login: 'p2_mgmt_disabled', displayName: '已停用成员' });
+      await disableAccount(root, disabledMember.userId);
 
       const project = await createProject(root, { code: 'CFG', name: '设置与管理项目', adminUserId: root.userId });
       projectId = project.id;
@@ -774,6 +776,70 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       // Wide 1920x1080 check
       await page.setViewportSize(wideDesktop);
       await expectNoPageOverflow(page);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('/settings reorders statuses up/down, handles missing/disabled member login without 404, and syncs status color select after template apply', async ({
+    browser,
+  }) => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      const page = await ctx.newPage();
+
+      await page.goto(`${web!.url}/projects/${projectId}/settings`);
+      const statusCard = page.locator('#settings-statuses');
+      const statusRows = statusCard.locator('ol > li');
+      const firstNameBefore = await statusRows.nth(0).getByLabel('状态名').inputValue();
+      const secondNameBefore = await statusRows.nth(1).getByLabel('状态名').inputValue();
+
+      // Move second status up -> swaps first and second without crashing
+      await statusRows.nth(1).getByRole('button', { name: '上移', exact: true }).click();
+      await expect(statusRows.nth(0).getByLabel('状态名')).toHaveValue(secondNameBefore);
+      await expect(statusRows.nth(1).getByLabel('状态名')).toHaveValue(firstNameBefore);
+
+      // Move it back down -> restores original order
+      await statusRows.nth(0).getByRole('button', { name: '下移', exact: true }).click();
+      await expect(statusRows.nth(0).getByLabel('状态名')).toHaveValue(firstNameBefore);
+      await expect(statusRows.nth(1).getByLabel('状态名')).toHaveValue(secondNameBefore);
+
+      // Adding a non-existent login stays on /settings with alert instead of 404
+      const memberCard = page.locator('#settings-members');
+      await memberCard.getByLabel('成员登录名').fill('p2_mgmt_no_such_user');
+      await memberCard.getByRole('button', { name: '添加成员', exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/settings\\?error=invalid$`));
+      await expect(page.locator('main .ws-alert[role="alert"]')).toContainText('无法保存，请检查输入和权限。');
+      await expect(page.locator('#settings-members')).toBeVisible();
+
+      // Reload clean /settings before testing disabled login so the assertion verifies the second submit itself
+      await page.goto(`${web!.url}/projects/${projectId}/settings`);
+      await expect(page.locator('main .ws-alert[role="alert"]')).toHaveCount(0);
+      await page.locator('#settings-members').getByLabel('成员登录名').fill('p2_mgmt_disabled');
+      await page.locator('#settings-members').getByRole('button', { name: '添加成员', exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/settings\\?error=invalid$`));
+      await expect(page.locator('main .ws-alert[role="alert"]')).toContainText('无法保存，请检查输入和权限。');
+      await expect(page.locator('#settings-members')).toBeVisible();
+
+      // Applying a workflow template that updates an existing status's color refreshes its <select> value
+      await page.goto(`${web!.url}/projects/${projectId}/settings`);
+      const doneRow = page.locator('#settings-statuses ol > li').filter({ has: page.locator('input[value="已完成"]') });
+      await doneRow.getByLabel('颜色').selectOption('rose');
+      const saveColorDone = page.waitForResponse(
+        (r) => r.request().method() === 'POST' && r.url().includes('/settings'),
+      );
+      await doneRow.getByRole('button', { name: '保存', exact: true }).click();
+      await saveColorDone;
+      await expect(doneRow.locator('.ws-status-pill')).toHaveAttribute('data-status-color', 'rose');
+
+      const stdTemplateRow = page.locator('#settings-workflow li').filter({ hasText: '标准产研流' });
+      await stdTemplateRow.getByRole('button', { name: '应用模板', exact: true }).click();
+      await page.getByRole('dialog').getByRole('button', { name: '确认应用', exact: true }).click();
+      await expect(page.getByRole('dialog')).toBeHidden();
+      await expect(page.locator('#settings-statuses input[value="待开发"]')).toBeVisible();
+      await expect(doneRow.locator('.ws-status-pill')).toHaveAttribute('data-status-color', 'emerald');
+      await expect(doneRow.getByLabel('颜色')).toHaveValue('emerald');
     } finally {
       await ctx.close();
     }

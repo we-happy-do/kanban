@@ -196,13 +196,14 @@ export async function reorderStatus(actor: Actor, projectId: Id, id: Id, directi
         projectId,
       ])
     ).rows;
-    const index = all.findIndex((row) => row.id === parse(idSchema, id));
+    const normalizedId = parse(idSchema, id).toLowerCase();
+    const index = all.findIndex((row) => row.id === normalizedId);
     if (index < 0) throw new DomainError('not_found');
     const other = all[index + (direction === 'up' ? -1 : 1)];
     if (other)
       await client.query(
-        `update statuses set position=case when id=$2 then $3 else $4 end where project_id=$1 and id in ($2,$5)`,
-        [projectId, id, other.position, all[index].position, other.id],
+        `update statuses set position=case when id=$2 then $3::int else $4::int end where project_id=$1 and id in ($2,$5)`,
+        [projectId, normalizedId, other.position, all[index].position, other.id],
       );
   });
 }

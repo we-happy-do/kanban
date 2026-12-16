@@ -1513,3 +1513,54 @@ describe('Next.js 类型产物隔离与 tsconfig.json 忽略目录一致性守�
     ).toEqual([]);
   });
 });
+
+describe('SQL 参数类型推断与 Action 契约校验守卫', () => {
+  it('blocks_untyped_case_parameter_branches_in_server_sql', () => {
+    const serverFiles = listFiles('src/server', (file) => file.endsWith('.ts'));
+    const pattern = /\bcase\b(?:\s+when\b[^`";]*?\bthen\s+\$\d+(?!::))+(?:\s+else\s+(?:\$\d+(?!::)|null))?\s+end\b/gi;
+    const violations: string[] = [];
+
+    // 校验正则本身可捕获单引号条件、无 ELSE / ELSE NULL 及多分支，且放行显式类型标注或具类型列兜底
+    expect("case when kind='a' then $2 else $3 end".match(pattern)).toHaveLength(1);
+    expect('case when $2 then $3 end'.match(pattern)).toHaveLength(1);
+    expect('case when $2 then $3 else null end'.match(pattern)).toHaveLength(1);
+    expect('case when id=$2 then $3::int else $4::int end'.match(pattern)).toBeNull();
+    expect('case when $3 then $4 else description end'.match(pattern)).toBeNull();
+
+    for (const rel of serverFiles) {
+      const content = readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+      for (const match of content.matchAll(pattern)) {
+        const line = content.slice(0, match.index ?? 0).split(/\r?\n/).length;
+        violations.push(`${rel}:${line} -> ${match[0].replace(/\s+/g, ' ').trim()}`);
+      }
+    }
+
+    expect(
+      violations,
+      'PostgreSQL 会将全分支均为未标注类型占位符（或 NULL）的 CASE 推导为 text，赋值到非 text 列会抛 42804；请显式标注类型（如 $3::int / $4::int）',
+    ).toEqual([]);
+  });
+
+  it('blocks_raw_zod_parse_in_server_actions', () => {
+    const actionFiles = listFiles('src/actions', (file) => file.endsWith('.ts'));
+    const pattern = /(?<![\w$])(?!(?:JSON|Date|URL)\b)[\w$)]+\.parse\(/g;
+    const violations: string[] = [];
+
+    // 校验正则覆盖 *Schema.parse、schema.parse、z.enum(...).parse，同时放行 JSON/Date/URL.parse
+    expect("tokenScopeSchema.parse(raw) z.enum(['a']).parse(x) schema.parse(y)".match(pattern)).toHaveLength(3);
+    expect('JSON.parse(a) Date.parse(b) URL.parse(c)'.match(pattern)).toBeNull();
+
+    for (const rel of actionFiles) {
+      const content = readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+      for (const match of content.matchAll(pattern)) {
+        const line = content.slice(0, match.index ?? 0).split(/\r?\n/).length;
+        violations.push(`${rel}:${line} -> ${match[0]}`);
+      }
+    }
+
+    expect(
+      violations,
+      'src/actions/* 应使用 @/shared/contracts 的 parse(schema, value) 将校验失败转为 DomainError("invalid")，避免直接抛出原始 ZodError',
+    ).toEqual([]);
+  });
+});
