@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-const UI_FILE_PATTERNS = [/^src\/ui\//, /^src\/components\/ui\//, /^src\/app\/globals\.css$/];
-const IMAGE_EVIDENCE_PATTERN = /!\[[^\]]*\]\([^)]+\)|<img\b[^>]*\bsrc\s*=/i;
+const UI_FILE_PATTERNS = [/^src\/ui\//, /^src\/components\/ui\//, /^src\/app\/.*\.(?:tsx|css)$/, /\.css$/];
+const IMAGE_EVIDENCE_PATTERN = /!\[[^\]]*\]\(https?:\/\/[^)\s]+\)|<img\b[^>]*\bsrc\s*=\s*["']https?:\/\/[^"'\s]+["']/i;
 
 export function isUiEvidenceFile(filePath: string): boolean {
   return UI_FILE_PATTERNS.some((pattern) => pattern.test(filePath));
