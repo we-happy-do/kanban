@@ -1,4 +1,6 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { execSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { ESLint } from 'eslint';
 import ts from 'typescript';
@@ -1440,5 +1442,74 @@ describe('PR Commit 卫生三道卡点守卫', () => {
       prCommitStep,
       '.github/workflows/ci.yml 的 static-and-unit job 必须在 pull_request 事件执行 npm run check:pr-commits',
     ).toBeDefined();
+  });
+});
+
+describe('Next.js 类型产物隔离与 tsconfig.json 忽略目录一致性守卫', () => {
+  it('enforces_next_type_cache_isolation_and_tsconfig_exclude_sync', () => {
+    const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as {
+      scripts?: Record<string, string>;
+    };
+    const buildScript = pkg.scripts?.build ?? '';
+    const typecheckScript = pkg.scripts?.typecheck ?? '';
+
+    const buildMatch = buildScript.match(/^([\s\S]+?)\s*&&\s*next build\b/);
+    expect(
+      buildMatch,
+      'package.json 的 build 脚本必须在 next build 前清理陈旧的 .next/dev/types，避免路由删除/迁移后触发 TS2307',
+    ).not.toBeNull();
+    expect(
+      buildScript,
+      'package.json 的 build 脚本不得依赖 scripts/ 文件（Dockerfile build 阶段仅拷贝 src/）',
+    ).not.toMatch(/\bscripts\//);
+
+    const typecheckMatch = typecheckScript.match(/^([\s\S]+?)\s*&&\s*next typegen\s*&&\s*tsc --noEmit\b/);
+    expect(
+      typecheckMatch,
+      'package.json 的 typecheck 脚本必须在 next typegen && tsc --noEmit 前清理陈旧的 .next/dev/types',
+    ).not.toBeNull();
+
+    for (const [scriptName, cleanupPrefix] of [
+      ['build', buildMatch![1]],
+      ['typecheck', typecheckMatch![1]],
+    ] as const) {
+      const tmpDir = mkdtempSync(path.join(tmpdir(), `kanban-next-types-guard-${scriptName}-`));
+      try {
+        const staleDir = path.join(tmpDir, '.next', 'dev', 'types');
+        mkdirSync(staleDir, { recursive: true });
+        writeFileSync(path.join(staleDir, 'validator.ts'), 'export {};\n', 'utf8');
+
+        execSync(cleanupPrefix, { cwd: tmpDir, stdio: 'pipe' });
+        expect(
+          existsSync(staleDir),
+          `package.json 的 ${scriptName} 清理前缀必须实际删除非空的 .next/dev/types 目录`,
+        ).toBe(false);
+
+        // 幂等性校验：.next/dev/types 不存在时再次执行也不得报错
+        expect(() => execSync(cleanupPrefix, { cwd: tmpDir, stdio: 'pipe' })).not.toThrow();
+      } finally {
+        rmSync(tmpDir, { recursive: true, force: true });
+      }
+    }
+
+    const eslintConfig = readFileSync(path.join(REPO_ROOT, 'eslint.config.mjs'), 'utf8');
+    const ignoresMatch = eslintConfig.match(/globalIgnores\(\[([\s\S]*?)\]\)/);
+    expect(ignoresMatch, 'eslint.config.mjs 应包含 globalIgnores([...]) 配置').not.toBeNull();
+
+    const nonDotIgnoredDirs = Array.from(ignoresMatch![1].matchAll(/['"]([^'"]+)['"]/g))
+      .map((match) => match[1])
+      .filter((entry) => entry.endsWith('/') && !entry.startsWith('.'))
+      .map((entry) => entry.slice(0, -1));
+    expect(nonDotIgnoredDirs.length).toBeGreaterThan(0);
+
+    const tsconfig = JSON.parse(readFileSync(path.join(REPO_ROOT, 'tsconfig.json'), 'utf8')) as {
+      exclude?: string[];
+    };
+    const tsconfigExcludes = new Set(tsconfig.exclude ?? []);
+    const missingFromTsconfig = nonDotIgnoredDirs.filter((dir) => !tsconfigExcludes.has(dir));
+    expect(
+      missingFromTsconfig,
+      `tsconfig.json 的 exclude 缺少 eslint globalIgnores 中的非点号目录（易导致本地/产物 .ts 被 tsc 误扫）: ${missingFromTsconfig.join(', ')}`,
+    ).toEqual([]);
   });
 });

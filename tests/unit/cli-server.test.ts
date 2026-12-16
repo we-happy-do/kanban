@@ -309,6 +309,9 @@ describe('cli-server: startCliServer runtime guards, lock detection, readyFile &
     mkdirSync(lockDir, { recursive: true });
     const lockPath = path.join(lockDir, 'lock');
     writeFileSync(lockPath, 'stale-pid', 'utf8');
+    const staleTypesDir = path.join(dir, '.next', 'types');
+    mkdirSync(staleTypesDir, { recursive: true });
+    writeFileSync(path.join(staleTypesDir, 'validator.ts'), 'export {};\n', 'utf8');
 
     const nextBinDir = path.join(dir, 'node_modules', 'next', 'dist', 'bin');
     mkdirSync(nextBinDir, { recursive: true });
@@ -327,6 +330,7 @@ describe('cli-server: startCliServer runtime guards, lock detection, readyFile &
     };
     expect(await startCliServer(baseOpts)).toBe(1);
     expect(existsSync(lockPath)).toBe(false);
+    expect(existsSync(staleTypesDir)).toBe(false);
 
     writeFileSync(lockPath, 'active-pid', 'utf8');
     const holderReady = path.join(dir, 'holder.ready');
