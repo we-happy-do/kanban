@@ -194,7 +194,7 @@ test('C1 两层父子层级：抽屉建子任务、跨迭代进度、树形表�
   expect(updatedChildA.parentId).toBeNull();
 });
 
-test('C2 自定义字段：配置、表格与抽屉编辑、筛选分组保存视图、CSV 导出、停用与 API/MCP 只读投影', async ({
+test('C2 自定义字段：配置、表格与抽屉编辑、筛选分组保存视图、CSV 导出、停用与 API 只读投影', async ({
   page,
   request,
 }) => {
@@ -338,7 +338,7 @@ test('C2 自定义字段：配置、表格与抽屉编辑、筛选分组保存�
   await expect(drawer.getByText('故事点（已停用）', { exact: true })).toBeVisible();
   await expect(drawer.locator('.item-cf-section .item-readonly-value', { hasText: '8' })).toBeVisible();
 
-  // 5. /api/v1/.../items + /api/mcp list_items projection without sensitive leakage
+  // 5. /api/v1/.../items projection without sensitive leakage
   const issued = await issueToken(actor, project.id, {
     name: '阶段C只读验收',
     expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
@@ -376,19 +376,6 @@ test('C2 自定义字段：配置、表格与抽屉编辑、筛选分组保存�
     ]),
   );
   expect(JSON.stringify(apiBody)).not.toMatch(/仅项目内可见敏感描述|phasec_root|email/);
-
-  const mcpRes = await request.post(`${web!.url}/api/mcp`, {
-    headers: { ...authHeaders, Accept: 'application/json, text/event-stream' },
-    data: {
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'tools/call',
-      params: { name: 'list_items', arguments: { projectId: project.id, scope: backlogScope } },
-    },
-  });
-  expect(mcpRes.status()).toBe(200);
-  const mcpBody = (await mcpRes.json()).result.structuredContent;
-  expect(mcpBody).toEqual(apiBody);
 });
 
 test('C3 我的工作台：登录后默认进工作台、顶部与面包屑导航、跨项目聚合、KPI 稳定与抽屉保存', async ({

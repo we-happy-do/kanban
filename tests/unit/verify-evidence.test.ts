@@ -135,7 +135,7 @@ describe('verify-evidence', () => {
       expect(okCode).toBe(0);
       expect(commands).toEqual([
         'npm run check',
-        'npm run test:integration -- tests/integration/permission-matrix.test.ts tests/integration/query-budgets.test.ts tests/integration/stateful-model.property.test.ts tests/integration/api.test.ts tests/integration/mcp.test.ts',
+        'npm run test:integration -- tests/integration/permission-matrix.test.ts tests/integration/query-budgets.test.ts tests/integration/stateful-model.property.test.ts tests/integration/api.test.ts',
         'npm run cli -- test seed --scenario complex-workspace',
         'npm run cli -- test check-invariants',
       ]);

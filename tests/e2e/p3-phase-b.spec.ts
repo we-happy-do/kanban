@@ -215,7 +215,7 @@ test('详情 Markdown 预览支持 GFM 表格、任务清单与代码块复制�
   await assertNoOverflow(page);
 });
 
-test('令牌显式授权后 API 与 MCP 可分页读取未删除评论', async ({ page, request }) => {
+test('令牌显式授权后 API 可分页读取未删除评论', async ({ page, request }) => {
   const item = await createItem(actor, project.id, { title: '令牌评论验收', description: '仅项目内可见', scope });
   await seedPagedComments(project.id, item.id, actor.userId);
   const removed = await createComment(actor, project.id, item.id, { body: '删除后不可见' });
@@ -226,7 +226,7 @@ test('令牌显式授权后 API 与 MCP 可分页读取未删除评论', async (
     await page.getByLabel('令牌名称').fill(name);
     await page.getByLabel('到期时间（含时区）').fill(new Date(Date.now() + 86_400_000).toISOString());
     await page.getByRole('checkbox', { name: '允许读取评论' }).setChecked(scopeEnabled);
-    await page.getByRole('button', { name: '签发只读令牌' }).click();
+    await page.getByRole('button', { name: '签发令牌' }).click();
     const secret = page.locator('.app-secret-value');
     await expect(secret).toBeVisible();
     const token = (await secret.innerText()).trim();
@@ -258,21 +258,6 @@ test('令牌显式授权后 API 与 MCP 可分页读取未删除评论', async (
   const second = await request.get(path(item.id), { headers: optedIn, params: { cursor: body.nextCursor } });
   expect((await second.json()).items).toHaveLength(1);
 
-  async function call(headers: Record<string, string>) {
-    const response = await request.post(`${web!.url}/api/mcp`, {
-      headers: { ...headers, Accept: 'application/json, text/event-stream' },
-      data: {
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'tools/call',
-        params: { name: 'list_item_comments', arguments: { projectId: project.id, itemId: item.id } },
-      },
-    });
-    expect(response.status()).toBe(200);
-    return (await response.json()).result;
-  }
-  expect(await call(old)).toMatchObject({ isError: true, content: [{ type: 'text', text: 'forbidden' }] });
-  expect((await call(optedIn)).structuredContent).toEqual(body);
   await page.goto(`${web!.url}${itemUrl(item.id)}`);
   await page.getByRole('tab', { name: /^评论与动态/ }).click();
   await page.getByRole('button', { name: '加载更多评论' }).click();

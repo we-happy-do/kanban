@@ -40,7 +40,6 @@ const CORE_INTEGRATION_SUITES = [
   'tests/integration/query-budgets.test.ts',
   'tests/integration/stateful-model.property.test.ts',
   'tests/integration/api.test.ts',
-  'tests/integration/mcp.test.ts',
 ] as const;
 
 const USAGE_TEXT = [
