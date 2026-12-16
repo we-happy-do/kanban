@@ -790,48 +790,80 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       const page = await ctx.newPage();
 
       await page.goto(`${web!.url}/projects/${projectId}/settings`);
+      const scrollContainer = page.locator('[data-settings-scroll-container="true"]');
+      const getScrollTop = () => scrollContainer.evaluate((el) => el.scrollTop);
       const statusCard = page.locator('#settings-statuses');
+      await statusCard.scrollIntoViewIfNeeded();
+      const statusScrollBefore = await getScrollTop();
+      expect(statusScrollBefore).toBeGreaterThan(200);
+
       const statusRows = statusCard.locator('ol > li');
       const firstNameBefore = await statusRows.nth(0).getByLabel('状态名').inputValue();
       const secondNameBefore = await statusRows.nth(1).getByLabel('状态名').inputValue();
 
-      // Move second status up -> swaps first and second without crashing
-      await statusRows.nth(1).getByRole('button', { name: '上移', exact: true }).click();
+      // Move second status up -> swaps first and second without jumping scroll or focus to top
+      const moveUpBtn = statusRows.nth(1).getByRole('button', { name: '上移', exact: true });
+      await moveUpBtn.scrollIntoViewIfNeeded();
+      const scrollBeforeMoveUp = await getScrollTop();
+      expect(scrollBeforeMoveUp).toBeGreaterThan(200);
+      await moveUpBtn.click();
       await expect(statusRows.nth(0).getByLabel('状态名')).toHaveValue(secondNameBefore);
       await expect(statusRows.nth(1).getByLabel('状态名')).toHaveValue(firstNameBefore);
+      expect(Math.abs((await getScrollTop()) - scrollBeforeMoveUp)).toBeLessThanOrEqual(24);
+      await expect(statusRows.nth(0).getByRole('button', { name: '下移', exact: true })).toBeFocused();
 
-      // Move it back down -> restores original order
-      await statusRows.nth(0).getByRole('button', { name: '下移', exact: true }).click();
+      // Move it back down -> restores original order without jumping scroll or focus to top
+      const moveDownBtn = statusRows.nth(0).getByRole('button', { name: '下移', exact: true });
+      await moveDownBtn.scrollIntoViewIfNeeded();
+      const scrollBeforeMoveDown = await getScrollTop();
+      await moveDownBtn.click();
       await expect(statusRows.nth(0).getByLabel('状态名')).toHaveValue(firstNameBefore);
       await expect(statusRows.nth(1).getByLabel('状态名')).toHaveValue(secondNameBefore);
+      expect(Math.abs((await getScrollTop()) - scrollBeforeMoveDown)).toBeLessThanOrEqual(24);
+      await expect(statusRows.nth(1).getByRole('button', { name: '下移', exact: true })).toBeFocused();
 
-      // Adding a non-existent login stays on /settings with alert instead of 404
+      // Adding a non-existent login stays in place inside #settings-members with inline alert (no 404 or scroll jump)
       const memberCard = page.locator('#settings-members');
+      await memberCard.scrollIntoViewIfNeeded();
       await memberCard.getByLabel('成员登录名').fill('p2_mgmt_no_such_user');
-      await memberCard.getByRole('button', { name: '添加成员', exact: true }).click();
-      await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/settings\\?error=invalid$`));
-      await expect(page.locator('main .ws-alert[role="alert"]')).toContainText('无法保存，请检查输入和权限。');
-      await expect(page.locator('#settings-members')).toBeVisible();
+      const addMemberBtn = memberCard.getByRole('button', { name: '添加成员', exact: true });
+      await addMemberBtn.scrollIntoViewIfNeeded();
+      const scrollBeforeInvalidMember = await getScrollTop();
+      expect(scrollBeforeInvalidMember).toBeGreaterThan(200);
+      await addMemberBtn.click();
+      await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/settings$`));
+      await expect(memberCard.locator('.ws-alert[role="alert"]')).toContainText('无法保存，请检查输入和权限。');
+      expect(Math.abs((await getScrollTop()) - scrollBeforeInvalidMember)).toBeLessThanOrEqual(80);
+      await expect(memberCard).toBeVisible();
 
-      // Reload clean /settings before testing disabled login so the assertion verifies the second submit itself
-      await page.goto(`${web!.url}/projects/${projectId}/settings`);
-      await expect(page.locator('main .ws-alert[role="alert"]')).toHaveCount(0);
-      await page.locator('#settings-members').getByLabel('成员登录名').fill('p2_mgmt_disabled');
-      await page.locator('#settings-members').getByRole('button', { name: '添加成员', exact: true }).click();
-      await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/settings\\?error=invalid$`));
-      await expect(page.locator('main .ws-alert[role="alert"]')).toContainText('无法保存，请检查输入和权限。');
-      await expect(page.locator('#settings-members')).toBeVisible();
+      // Testing disabled login also stays in place inside #settings-members with inline alert
+      await memberCard.getByLabel('成员登录名').fill('p2_mgmt_disabled');
+      await addMemberBtn.scrollIntoViewIfNeeded();
+      const scrollBeforeDisabledMember = await getScrollTop();
+      const disabledMemberDone = page.waitForResponse(
+        (r) => r.request().method() === 'POST' && r.url().includes('/settings'),
+      );
+      await addMemberBtn.click();
+      await disabledMemberDone;
+      await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/settings$`));
+      await expect(memberCard.locator('.ws-alert[role="alert"]')).toContainText('无法保存，请检查输入和权限。');
+      expect(Math.abs((await getScrollTop()) - scrollBeforeDisabledMember)).toBeLessThanOrEqual(80);
+      await expect(memberCard).toBeVisible();
 
       // Applying a workflow template that updates an existing status's color refreshes its <select> value
-      await page.goto(`${web!.url}/projects/${projectId}/settings`);
+      await statusCard.scrollIntoViewIfNeeded();
       const doneRow = page.locator('#settings-statuses ol > li').filter({ has: page.locator('input[value="已完成"]') });
       await doneRow.getByLabel('颜色').selectOption('rose');
+      const saveColorBtn = doneRow.getByRole('button', { name: '保存', exact: true });
+      await saveColorBtn.scrollIntoViewIfNeeded();
+      const scrollBeforeSaveColor = await getScrollTop();
       const saveColorDone = page.waitForResponse(
         (r) => r.request().method() === 'POST' && r.url().includes('/settings'),
       );
-      await doneRow.getByRole('button', { name: '保存', exact: true }).click();
+      await saveColorBtn.click();
       await saveColorDone;
       await expect(doneRow.locator('.ws-status-pill')).toHaveAttribute('data-status-color', 'rose');
+      expect(Math.abs((await getScrollTop()) - scrollBeforeSaveColor)).toBeLessThanOrEqual(24);
 
       const stdTemplateRow = page.locator('#settings-workflow li').filter({ hasText: '标准产研流' });
       await stdTemplateRow.getByRole('button', { name: '应用模板', exact: true }).click();

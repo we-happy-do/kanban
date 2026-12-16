@@ -413,16 +413,15 @@ export async function manageProjectStatus(
   );
 }
 
+export type ChangeSettingsResult = { ok: true } | { ok: false; code: ErrorCode };
+
 export async function changeSettings(
   projectId: Id,
   operation: string,
   id: Id | undefined,
-  statusType: ItemType | undefined,
   form: FormData,
-) {
-  const type = itemTypeSchema.safeParse(statusType).data;
-  const path = `/projects/${projectId}/settings${type ? `?statusType=${type}` : ''}`;
-  await withProtectedForm(
+): Promise<ChangeSettingsResult> {
+  return withProtectedAction(
     async (actor) => {
       await requireProject(actor, projectId, 'admin');
       const entity = () => parse(idSchema, id);
@@ -488,7 +487,9 @@ export async function changeSettings(
           throw new DomainError('invalid');
       }
       revalidatePath(`/projects/${projectId}`);
+      revalidatePath(`/projects/${projectId}/settings`);
+      return { ok: true as const };
     },
-    { fallbackPath: path, notFoundOnMissing: true },
+    (error) => ({ ok: false as const, code: error.code }),
   );
 }

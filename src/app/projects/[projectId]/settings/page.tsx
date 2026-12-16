@@ -12,6 +12,7 @@ import { IterationFields } from '@/ui/settings/iteration-fields';
 import { ProjectDangerPanel } from '@/ui/settings/project-danger-panel';
 import { ProjectGeneralPanel } from '@/ui/settings/project-general-panel';
 import { PendingSubmitButton } from '@/ui/settings/pending-submit-button';
+import { SettingsActionForm, SettingsSectionProvider } from '@/ui/settings/settings-action-form';
 import { SettingsNavShell, type SettingsNavItem } from '@/ui/settings/settings-nav-shell';
 import { IterationRowActions, MemberRowActions, StatusRowActions } from '@/ui/settings/settings-row-actions';
 import { WorkflowSettingsPanel } from '@/ui/settings/workflow-settings-panel';
@@ -69,7 +70,7 @@ export default async function SettingsPage({
   const t = (key: MessageKey, params?: Record<string, string | number>) => translate(locale, key, params);
   const typeLabels = getTypeLabels(locale);
   const selectedType = itemTypeSchema.safeParse(statusType).data;
-  const action = (operation: string, id?: string) => changeSettings.bind(null, projectId, operation, id, selectedType);
+  const action = (operation: string, id?: string) => changeSettings.bind(null, projectId, operation, id);
   const visibleStatuses = selectedType
     ? statuses.filter((status) => status.applicableTypes.includes(selectedType))
     : statuses;
@@ -164,56 +165,63 @@ export default async function SettingsPage({
                   <span className="app-card-meta">{t('set.page.iterCount', { n: iterations.length })}</span>
                 </div>
                 <div className="app-card-body">
-                  <div className="mgmt-create-strip">
-                    <form action={action('iteration')} className="app-inline-form">
-                      {iterationFields()}
-                      <PendingSubmitButton className="ws-btn ws-btn-primary h-9" pendingLabel={t('set.page.creating')}>
-                        {t('set.page.createIter')}
-                      </PendingSubmitButton>
-                    </form>
-                  </div>
-                  <ul className="mgmt-list">
-                    {iterations.length === 0 ? (
-                      <li className="mgmt-empty-row">{t('set.page.noIter')}</li>
-                    ) : (
-                      iterations.map((i) => (
-                        <li
-                          key={i.id}
-                          className={
-                            i.archivedAt
-                              ? 'mgmt-row mgmt-row-muted flex-col items-stretch gap-3 p-4'
-                              : 'mgmt-row flex-col items-stretch gap-3 p-4'
-                          }
+                  <SettingsSectionProvider>
+                    <div className="mgmt-create-strip">
+                      <SettingsActionForm action={action('iteration')} resetOnSuccess className="app-inline-form">
+                        {iterationFields()}
+                        <PendingSubmitButton
+                          className="ws-btn ws-btn-primary h-9"
+                          pendingLabel={t('set.page.creating')}
                         >
-                          <form action={action('iteration', i.id)} className="app-inline-form w-full">
-                            {iterationFields(i)}
-                            <PendingSubmitButton className="ws-btn h-9" pendingLabel={t('set.common.saving')}>
-                              {t('set.page.saveIter')}
-                            </PendingSubmitButton>
-                          </form>
-                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
-                            <div className="flex items-center gap-2">
-                              {i.archivedAt ? (
-                                <span className="app-chip app-chip-warn">{t('set.page.archived')}</span>
-                              ) : (
-                                <span className="text-xs text-[var(--ws-text-muted)]">{t('set.page.activeIter')}</span>
-                              )}
+                          {t('set.page.createIter')}
+                        </PendingSubmitButton>
+                      </SettingsActionForm>
+                    </div>
+                    <ul className="mgmt-list">
+                      {iterations.length === 0 ? (
+                        <li className="mgmt-empty-row">{t('set.page.noIter')}</li>
+                      ) : (
+                        iterations.map((i) => (
+                          <li
+                            key={i.id}
+                            className={
+                              i.archivedAt
+                                ? 'mgmt-row mgmt-row-muted flex-col items-stretch gap-3 p-4'
+                                : 'mgmt-row flex-col items-stretch gap-3 p-4'
+                            }
+                          >
+                            <SettingsActionForm action={action('iteration', i.id)} className="app-inline-form w-full">
+                              {iterationFields(i)}
+                              <PendingSubmitButton className="ws-btn h-9" pendingLabel={t('set.common.saving')}>
+                                {t('set.page.saveIter')}
+                              </PendingSubmitButton>
+                            </SettingsActionForm>
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
+                              <div className="flex items-center gap-2">
+                                {i.archivedAt ? (
+                                  <span className="app-chip app-chip-warn">{t('set.page.archived')}</span>
+                                ) : (
+                                  <span className="text-xs text-[var(--ws-text-muted)]">
+                                    {t('set.page.activeIter')}
+                                  </span>
+                                )}
+                              </div>
+                              <IterationRowActions
+                                projectId={projectId}
+                                projectCode={project.code}
+                                iterationId={i.id}
+                                iterationName={i.name}
+                                archived={Boolean(i.archivedAt)}
+                                projectArchived={projectArchived}
+                                archiveAction={action('archive-iteration', i.id)}
+                                unarchiveAction={action('unarchive-iteration', i.id)}
+                              />
                             </div>
-                            <IterationRowActions
-                              projectId={projectId}
-                              projectCode={project.code}
-                              iterationId={i.id}
-                              iterationName={i.name}
-                              archived={Boolean(i.archivedAt)}
-                              projectArchived={projectArchived}
-                              archiveAction={action('archive-iteration', i.id)}
-                              unarchiveAction={action('unarchive-iteration', i.id)}
-                            />
-                          </div>
-                        </li>
-                      ))
-                    )}
-                  </ul>
+                          </li>
+                        ))
+                      )}
+                    </ul>
+                  </SettingsSectionProvider>
                 </div>
               </section>
 
@@ -228,153 +236,162 @@ export default async function SettingsPage({
                   </span>
                 </div>
                 <div className="app-card-body">
-                  <nav className="mgmt-workflow-types mgmt-status-filter" aria-label={t('set.page.statusFilterAria')}>
-                    <Link
-                      className="ws-btn"
-                      aria-current={selectedType ? undefined : 'true'}
-                      href={`/projects/${projectId}/settings#project-statuses`}
-                    >
-                      {t('set.page.all')}
-                    </Link>
-                    {itemTypeSchema.options.map((type) => (
+                  <SettingsSectionProvider>
+                    <nav className="mgmt-workflow-types mgmt-status-filter" aria-label={t('set.page.statusFilterAria')}>
                       <Link
                         className="ws-btn"
-                        key={type}
-                        aria-current={type === selectedType ? 'true' : undefined}
-                        href={`/projects/${projectId}/settings?statusType=${type}#project-statuses`}
+                        scroll={false}
+                        aria-current={selectedType ? undefined : 'true'}
+                        href={`/projects/${projectId}/settings#project-statuses`}
                       >
-                        {typeLabels[type]}
+                        {t('set.page.all')}
                       </Link>
-                    ))}
-                  </nav>
-                  <div className="mgmt-create-strip">
-                    <form action={action('status')} className="flex flex-col gap-3">
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_144px_12rem]">
-                        <label className="app-field">
-                          <span className="app-label">{t('set.page.newStatusName')}</span>
-                          <input
-                            className="app-input"
-                            name="name"
-                            required
-                            maxLength={120}
-                            placeholder={t('set.page.newStatusPh')}
-                          />
-                        </label>
-                        <label className="app-field">
-                          <span className="app-label">{t('set.page.statusCategory')}</span>
-                          <select className="app-select" name="category">
-                            {statusCategorySchema.options.map((c) => (
-                              <option key={c} value={c}>
-                                {t(categoryNameKeys[c])}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="app-field">
-                          <span className="app-label">{t('set.page.statusColor')}</span>
-                          <select className="app-select" name="color" defaultValue="">
-                            <option value="">{t('set.page.colorDefault')}</option>
-                            {statusColorOptions.map((c) => (
-                              <option key={c.value} value={c.value}>
-                                {t(colorLabelKeys[c.value])}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      </div>
-                      <div className="flex flex-wrap items-end justify-between gap-3">
-                        <StatusTypeFields types={selectedType ? [selectedType] : undefined} />
-                        <PendingSubmitButton className="ws-btn ws-btn-primary h-9" pendingLabel={t('set.page.adding')}>
-                          {t('set.page.addStatus')}
-                        </PendingSubmitButton>
-                      </div>
-                    </form>
-                  </div>
-                  <ol className="mgmt-list">
-                    {visibleStatuses.map((s) => (
-                      <li
-                        key={s.id}
-                        className={
-                          s.enabled
-                            ? 'mgmt-row flex-col items-stretch gap-3 p-4'
-                            : 'mgmt-row mgmt-row-muted flex-col items-stretch gap-3 p-4'
-                        }
-                      >
-                        <form action={action('status', s.id)} className="flex w-full flex-col gap-3">
-                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_12rem_auto] sm:items-end">
-                            <label className="app-field">
-                              <span className="app-label">{t('set.page.statusName')}</span>
-                              <StatusNameInput key={s.name} name={s.name} />
-                            </label>
-                            <label className="app-field">
-                              <span className="app-label">{t('set.page.color')}</span>
-                              <select
-                                key={s.color ?? ''}
-                                className="app-select"
-                                name="color"
-                                defaultValue={s.color ?? ''}
-                              >
-                                <option value="">{t('set.page.colorDefault')}</option>
-                                {statusColorOptions.map((c) => (
-                                  <option key={c.value} value={c.value}>
-                                    {t(colorLabelKeys[c.value])}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                            <PendingSubmitButton className="ws-btn h-9" pendingLabel={t('set.common.saving')}>
-                              {t('set.page.save')}
-                            </PendingSubmitButton>
-                          </div>
-                          <StatusTypeFields key={s.applicableTypes.join()} types={s.applicableTypes} />
-                        </form>
-                        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border pt-2.5">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className="ws-status-pill"
-                              data-category={s.category}
-                              data-status-color={resolveStatusColor(s.color, s.category)}
-                            >
-                              <span
-                                className="ws-status-dot"
-                                data-status-color={resolveStatusColor(s.color, s.category)}
-                                aria-hidden="true"
-                              />
-                              {t(categoryNameKeys[s.category])}
-                            </span>
-                            {itemTypeSchema.options
-                              .filter((type) => workflow.typeDefaults[type] === s.id)
-                              .map((type) => (
-                                <span key={type} className="app-chip app-chip-primary">
-                                  {t('set.page.typeDefault', { type: typeLabels[type] })}
-                                </span>
+                      {itemTypeSchema.options.map((type) => (
+                        <Link
+                          className="ws-btn"
+                          scroll={false}
+                          key={type}
+                          aria-current={type === selectedType ? 'true' : undefined}
+                          href={`/projects/${projectId}/settings?statusType=${type}#project-statuses`}
+                        >
+                          {typeLabels[type]}
+                        </Link>
+                      ))}
+                    </nav>
+                    <div className="mgmt-create-strip">
+                      <SettingsActionForm action={action('status')} resetOnSuccess className="flex flex-col gap-3">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_144px_12rem]">
+                          <label className="app-field">
+                            <span className="app-label">{t('set.page.newStatusName')}</span>
+                            <input
+                              className="app-input"
+                              name="name"
+                              required
+                              maxLength={120}
+                              placeholder={t('set.page.newStatusPh')}
+                            />
+                          </label>
+                          <label className="app-field">
+                            <span className="app-label">{t('set.page.statusCategory')}</span>
+                            <select className="app-select" name="category">
+                              {statusCategorySchema.options.map((c) => (
+                                <option key={c} value={c}>
+                                  {t(categoryNameKeys[c])}
+                                </option>
                               ))}
-                            {!s.enabled && <span className="app-chip app-chip-muted">{t('set.cf.disabledChip')}</span>}
-                          </div>
-                          <StatusRowActions
-                            statusName={s.name}
-                            enabled={s.enabled}
-                            isFirst={s.id === statuses[0]?.id}
-                            isLast={s.id === statuses.at(-1)?.id}
-                            isTypeFiltered={Boolean(selectedType)}
-                            isTypeDefault={Object.values(workflow.typeDefaults).includes(s.id)}
-                            canSetDefault={
-                              s.category === 'unstarted' &&
-                              s.enabled &&
-                              !s.isDefault &&
-                              s.applicableTypes.includes('task')
-                            }
-                            projectArchived={projectArchived}
-                            upAction={action('status-up', s.id)}
-                            downAction={action('status-down', s.id)}
-                            disableAction={action('status-disable', s.id)}
-                            enableAction={action('status-enable', s.id)}
-                            defaultAction={action('status-default', s.id)}
-                          />
+                            </select>
+                          </label>
+                          <label className="app-field">
+                            <span className="app-label">{t('set.page.statusColor')}</span>
+                            <select className="app-select" name="color" defaultValue="">
+                              <option value="">{t('set.page.colorDefault')}</option>
+                              {statusColorOptions.map((c) => (
+                                <option key={c.value} value={c.value}>
+                                  {t(colorLabelKeys[c.value])}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
                         </div>
-                      </li>
-                    ))}
-                  </ol>
+                        <div className="flex flex-wrap items-end justify-between gap-3">
+                          <StatusTypeFields types={selectedType ? [selectedType] : undefined} />
+                          <PendingSubmitButton
+                            className="ws-btn ws-btn-primary h-9"
+                            pendingLabel={t('set.page.adding')}
+                          >
+                            {t('set.page.addStatus')}
+                          </PendingSubmitButton>
+                        </div>
+                      </SettingsActionForm>
+                    </div>
+                    <ol className="mgmt-list">
+                      {visibleStatuses.map((s) => (
+                        <li
+                          key={s.id}
+                          className={
+                            s.enabled
+                              ? 'mgmt-row flex-col items-stretch gap-3 p-4'
+                              : 'mgmt-row mgmt-row-muted flex-col items-stretch gap-3 p-4'
+                          }
+                        >
+                          <SettingsActionForm action={action('status', s.id)} className="flex w-full flex-col gap-3">
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_12rem_auto] sm:items-end">
+                              <label className="app-field">
+                                <span className="app-label">{t('set.page.statusName')}</span>
+                                <StatusNameInput key={s.name} name={s.name} />
+                              </label>
+                              <label className="app-field">
+                                <span className="app-label">{t('set.page.color')}</span>
+                                <select
+                                  key={s.color ?? ''}
+                                  className="app-select"
+                                  name="color"
+                                  defaultValue={s.color ?? ''}
+                                >
+                                  <option value="">{t('set.page.colorDefault')}</option>
+                                  {statusColorOptions.map((c) => (
+                                    <option key={c.value} value={c.value}>
+                                      {t(colorLabelKeys[c.value])}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                              <PendingSubmitButton className="ws-btn h-9" pendingLabel={t('set.common.saving')}>
+                                {t('set.page.save')}
+                              </PendingSubmitButton>
+                            </div>
+                            <StatusTypeFields key={s.applicableTypes.join()} types={s.applicableTypes} />
+                          </SettingsActionForm>
+                          <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border pt-2.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className="ws-status-pill"
+                                data-category={s.category}
+                                data-status-color={resolveStatusColor(s.color, s.category)}
+                              >
+                                <span
+                                  className="ws-status-dot"
+                                  data-status-color={resolveStatusColor(s.color, s.category)}
+                                  aria-hidden="true"
+                                />
+                                {t(categoryNameKeys[s.category])}
+                              </span>
+                              {itemTypeSchema.options
+                                .filter((type) => workflow.typeDefaults[type] === s.id)
+                                .map((type) => (
+                                  <span key={type} className="app-chip app-chip-primary">
+                                    {t('set.page.typeDefault', { type: typeLabels[type] })}
+                                  </span>
+                                ))}
+                              {!s.enabled && (
+                                <span className="app-chip app-chip-muted">{t('set.cf.disabledChip')}</span>
+                              )}
+                            </div>
+                            <StatusRowActions
+                              statusName={s.name}
+                              enabled={s.enabled}
+                              isFirst={s.id === statuses[0]?.id}
+                              isLast={s.id === statuses.at(-1)?.id}
+                              isTypeFiltered={Boolean(selectedType)}
+                              isTypeDefault={Object.values(workflow.typeDefaults).includes(s.id)}
+                              canSetDefault={
+                                s.category === 'unstarted' &&
+                                s.enabled &&
+                                !s.isDefault &&
+                                s.applicableTypes.includes('task')
+                              }
+                              projectArchived={projectArchived}
+                              upAction={action('status-up', s.id)}
+                              downAction={action('status-down', s.id)}
+                              disableAction={action('status-disable', s.id)}
+                              enableAction={action('status-enable', s.id)}
+                              defaultAction={action('status-default', s.id)}
+                            />
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  </SettingsSectionProvider>
                 </div>
               </section>
 
@@ -384,60 +401,62 @@ export default async function SettingsPage({
                   <span className="app-card-meta">{t('set.page.memberCount', { n: activeMembersCount })}</span>
                 </div>
                 <div className="app-card-body">
-                  <div className="mgmt-create-strip">
-                    <form action={action('member-add')} className="app-inline-form">
-                      <label className="app-field mgmt-field-grow">
-                        <span className="app-label">{t('set.page.memberLogin')}</span>
-                        <input
-                          className="app-input"
-                          name="login"
-                          maxLength={120}
-                          required
-                          placeholder={t('set.page.memberLoginPh')}
-                        />
-                      </label>
-                      <PendingSubmitButton className="ws-btn ws-btn-primary h-9" pendingLabel={t('set.page.adding')}>
-                        {t('set.page.addMember')}
-                      </PendingSubmitButton>
-                    </form>
-                  </div>
-                  <ul className="mgmt-list">
-                    {members.map((m) => {
-                      const roleLabel = m.active
-                        ? m.role === 'admin'
-                          ? t('set.page.roleAdmin')
-                          : t('set.page.roleMember')
-                        : t('set.page.roleLeft');
-                      return (
-                        <li key={m.id} className={m.active ? 'mgmt-row' : 'mgmt-row mgmt-row-muted'}>
-                          <div className="mgmt-row-main">
-                            <span className="mgmt-row-title">{m.displayName}</span>
-                            <span className="mgmt-dot-sep">{' · '}</span>
-                            <span
-                              className={
-                                m.active
-                                  ? m.role === 'admin'
-                                    ? 'app-chip app-chip-primary'
-                                    : 'app-chip'
-                                  : 'app-chip app-chip-muted'
-                              }
-                            >
-                              {roleLabel}
-                            </span>
-                          </div>
-                          {m.active && (
-                            <MemberRowActions
-                              displayName={m.displayName}
-                              isAdmin={m.role === 'admin'}
-                              projectArchived={projectArchived}
-                              toggleRoleAction={action(m.role === 'admin' ? 'member-normal' : 'member-admin', m.id)}
-                              removeAction={action('member-remove', m.id)}
-                            />
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
+                  <SettingsSectionProvider>
+                    <div className="mgmt-create-strip">
+                      <SettingsActionForm action={action('member-add')} resetOnSuccess className="app-inline-form">
+                        <label className="app-field mgmt-field-grow">
+                          <span className="app-label">{t('set.page.memberLogin')}</span>
+                          <input
+                            className="app-input"
+                            name="login"
+                            maxLength={120}
+                            required
+                            placeholder={t('set.page.memberLoginPh')}
+                          />
+                        </label>
+                        <PendingSubmitButton className="ws-btn ws-btn-primary h-9" pendingLabel={t('set.page.adding')}>
+                          {t('set.page.addMember')}
+                        </PendingSubmitButton>
+                      </SettingsActionForm>
+                    </div>
+                    <ul className="mgmt-list">
+                      {members.map((m) => {
+                        const roleLabel = m.active
+                          ? m.role === 'admin'
+                            ? t('set.page.roleAdmin')
+                            : t('set.page.roleMember')
+                          : t('set.page.roleLeft');
+                        return (
+                          <li key={m.id} className={m.active ? 'mgmt-row' : 'mgmt-row mgmt-row-muted'}>
+                            <div className="mgmt-row-main">
+                              <span className="mgmt-row-title">{m.displayName}</span>
+                              <span className="mgmt-dot-sep">{' · '}</span>
+                              <span
+                                className={
+                                  m.active
+                                    ? m.role === 'admin'
+                                      ? 'app-chip app-chip-primary'
+                                      : 'app-chip'
+                                    : 'app-chip app-chip-muted'
+                                }
+                              >
+                                {roleLabel}
+                              </span>
+                            </div>
+                            {m.active && (
+                              <MemberRowActions
+                                displayName={m.displayName}
+                                isAdmin={m.role === 'admin'}
+                                projectArchived={projectArchived}
+                                toggleRoleAction={action(m.role === 'admin' ? 'member-normal' : 'member-admin', m.id)}
+                                removeAction={action('member-remove', m.id)}
+                              />
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </SettingsSectionProvider>
                 </div>
               </section>
             </fieldset>
