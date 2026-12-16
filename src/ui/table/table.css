@@ -208,6 +208,7 @@
 
 /* Title cell & inline editor */
 .work-title-view {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -327,6 +328,11 @@
   white-space: nowrap;
 }
 
+/* 两行标题使用行内留白，操作按钮出现时不撑高整行。 */
+[data-density]:not([data-density='compact']) .work-table tbody td.work-title {
+  padding-block: 4px;
+}
+
 [data-density]:not([data-density='compact']) .work-title-link {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -339,6 +345,16 @@
 .work-title-link:hover {
   color: var(--ws-primary);
   text-decoration: underline;
+}
+
+.work-title-actions {
+  position: absolute;
+  right: 0;
+}
+
+.work-table tbody tr:is(:hover, :has(:focus-visible)) .work-title-actions,
+.work-title-actions:has([aria-expanded='true']) {
+  position: static;
 }
 
 .work-title-edit-btn {
@@ -356,7 +372,6 @@
   cursor: pointer;
   opacity: 0;
   transition:
-    opacity 0.12s ease,
     background-color 0.12s ease,
     border-color 0.12s ease,
     color 0.12s ease;
@@ -382,7 +397,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  max-width: 26rem;
+  width: 100%;
 }
 
 .work-title-input {

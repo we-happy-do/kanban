@@ -415,7 +415,8 @@ test('table layout stays vertically stable across toolbar and selection interact
       fieldType: 'single_select',
       options: [{ label: '核心' }, { label: '网关' }],
     });
-    await createItem(actor, p.id, { title: '稳定校验任务一', scope: { kind: 'backlog' } });
+    const firstTitle = '稳定校验任务一：确认标题换行时下方任务的位置保持不变';
+    await createItem(actor, p.id, { title: firstTitle, scope: { kind: 'backlog' } });
     await createItem(actor, p.id, { title: '稳定校验任务二', scope: { kind: 'backlog' } });
 
     web = await startTestWeb();
@@ -431,7 +432,7 @@ test('table layout stays vertically stable across toolbar and selection interact
       await page.goto(`${web.url}/projects/${p.id}`);
       await page.evaluate(() => window.localStorage.removeItem('kanban:table-density'));
       await page.reload();
-      await expect(page.getByRole('link', { name: '稳定校验任务一', exact: true })).toBeVisible();
+      await expect(page.getByRole('link', { name: firstTitle, exact: true })).toBeVisible();
 
       const densityRoot = page.locator('[data-density]').first();
       await expect(densityRoot).toHaveAttribute('data-density', 'compact');
@@ -546,13 +547,30 @@ test('table layout stays vertically stable across toolbar and selection interact
           await expect(densityRoot).toHaveAttribute('data-density', value);
           await page.reload();
           await expect(densityRoot).toHaveAttribute('data-density', value);
+          if (value !== 'compact') {
+            const title = page.getByRole('link', { name: firstTitle, exact: true });
+            await toolbar.hover();
+            const nextRowY = () => check2.evaluate((el) => el.getBoundingClientRect().top);
+            const idleY = await nextRowY();
+            const idleHeight = await title.evaluate((el) => el.clientHeight);
+            await title.hover();
+            if (viewport.width === 1280) {
+              expect(await title.evaluate((el) => el.clientHeight)).toBeGreaterThan(idleHeight);
+            }
+            expect(await nextRowY()).toBe(idleY);
+            await toolbar.hover();
+            await title.focus();
+            await page.keyboard.press('Tab');
+            await expect(page.getByRole('button', { name: '编辑标题 STBL-1' })).toBeFocused();
+            expect(await nextRowY()).toBe(idleY);
+          }
         }
 
         // 9. With inline detail open and 1 top-level row selected, BulkActionBar + 新建子任务 stay unclipped
         //    and Escape dismisses inline detail first without wiping bulk selection.
         await check1.check();
         await expect(bulkBar).toBeVisible();
-        await page.getByRole('link', { name: '稳定校验任务一', exact: true }).click();
+        await page.getByRole('link', { name: firstTitle, exact: true }).click();
         const detailPanel = page.getByRole('region', { name: '工作项详情' });
         await expect(detailPanel).toBeVisible();
         const detailBox = (await detailPanel.boundingBox())!;

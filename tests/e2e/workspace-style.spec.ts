@@ -139,6 +139,25 @@ test.describe.serial('P1 workspace layout, desktop scrolling, and permission mat
     expect(tableBox).not.toBeNull();
     expect(tableBox!.width).toBeGreaterThanOrEqual(1280 * 0.85);
 
+    const title = page.getByRole('link', { name: /迭代核心任务：/ });
+    const row = page.getByRole('row').filter({ has: title });
+    const actions = row.locator('.work-title-edit-btn');
+    const titleWidth = () => title.evaluate((el) => el.clientWidth);
+    await header.hover();
+    await expect(actions).toHaveCount(2);
+    await expect(actions.first()).toHaveCSS('opacity', '0');
+    const fullWidth = await titleWidth();
+    await row.locator('.work-cell-number').hover();
+    await expect(actions.first()).toHaveCSS('opacity', '1');
+    await expect(actions.last()).toHaveCSS('opacity', '1');
+    expect(await titleWidth()).toBeLessThan(fullWidth);
+    await header.hover();
+    expect(await titleWidth()).toBe(fullWidth);
+    await title.focus();
+    await page.keyboard.press('Tab');
+    await expect(actions.first()).toBeFocused();
+    await expect(actions.first()).toHaveCSS('opacity', '1');
+
     const tabs = ['看板', '成员统计', '变更记录', '表格'] as const;
     for (const tabName of tabs) {
       await page
