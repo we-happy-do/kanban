@@ -50,6 +50,13 @@ function connectionPool(): Pool {
   return pool;
 }
 
+export async function closeDb(): Promise<void> {
+  if (!pool) return;
+  const active = pool;
+  pool = undefined;
+  await active.end();
+}
+
 export const db = {
   query<T extends QueryResultRow = QueryResultRow>(sql: string, params: unknown[] = []) {
     const store = isQueryMetricsEnabled() ? queryMetricsStorage.getStore() : undefined;

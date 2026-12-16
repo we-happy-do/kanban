@@ -6,6 +6,7 @@ import {
   type Actor,
   type Id,
   type ProjectColor,
+  type TokenScope,
   DomainError,
   idSchema,
   itemTypeSchema,
@@ -63,6 +64,56 @@ const projectInput = z
   });
 
 const projectRoleScope = new AsyncLocalStorage<Map<string, Promise<ProjectRole | null>>>();
+
+export type TbRemoteTxContext = {
+  tokenId: Id;
+  projectId: Id;
+  issuerUserId: Id;
+};
+
+const tbRemoteTxScope = new AsyncLocalStorage<TbRemoteTxContext>();
+
+export function withTbRemoteTxContext<T>(ctx: TbRemoteTxContext, fn: () => Promise<T>): Promise<T> {
+  return tbRemoteTxScope.run(ctx, fn);
+}
+
+export async function assertTbRemoteWriteTokenInTx(client: PoolClient, projectId: Id): Promise<void> {
+  const remote = tbRemoteTxScope.getStore();
+  if (!remote) return;
+  if (remote.projectId !== projectId) {
+    throw new DomainError('forbidden', '单项目远程令牌不允许写入其他项目');
+  }
+  const {
+    rows: [row],
+  } = await client.query<{
+    scope: TokenScope;
+    issuerActive: boolean;
+    issuerIsAdmin: boolean;
+  }>(
+    `select t.scope,
+            (a.disabled_at is null and a.password_hash is not null) as "issuerActive",
+            (m.role = 'admin' and m.exited_at is null) as "issuerIsAdmin"
+     from project_tokens t
+     join accounts a on a.id = t.issued_by
+     left join project_members m on m.project_id = t.project_id and m.user_id = t.issued_by
+     where t.id = $1
+       and t.project_id = $2
+       and t.issued_by = $3
+       and t.revoked_at is null
+       and t.expires_at > clock_timestamp()
+     for share of t`,
+    [remote.tokenId, projectId, remote.issuerUserId],
+  );
+  if (!row) {
+    throw new DomainError('unauthenticated', '项目令牌已吊销或过期');
+  }
+  if (row.scope !== 'read_write') {
+    throw new DomainError('forbidden', '当前令牌为仅读权限，不允许执行写操作');
+  }
+  if (!row.issuerActive || !row.issuerIsAdmin) {
+    throw new DomainError('forbidden', '令牌签发者已不再是该项目的活跃管理员');
+  }
+}
 
 /**
  * Deduplicates read-only `requireProject` membership lookups within a single
@@ -137,6 +188,7 @@ export async function lockProject(
     throw new DomainError('conflict', '项目已归档，当前为只读状态');
   }
   await requireProject(actor, projectId, permission, client);
+  await assertTbRemoteWriteTokenInTx(client, projectId);
 }
 
 export async function listVisibleProjects(

@@ -15,6 +15,7 @@ import { db, transaction } from '../db';
 import {
   type ProjectDbRow,
   type ProjectRef,
+  assertTbRemoteWriteTokenInTx,
   lockProject,
   lockWorkspace,
   mapProjectRow,
@@ -83,6 +84,7 @@ export async function updateProjectProfile(actor: Actor, projectId: Id, raw: Pro
       if (existing.archived_at) {
         throw new DomainError('conflict', '项目已归档，请先恢复后再编辑基本信息');
       }
+      await assertTbRemoteWriteTokenInTx(client, projectId);
     } else {
       await lockProject(client, actor, projectId, 'admin');
     }
@@ -112,6 +114,7 @@ export async function setProjectArchived(actor: Actor, projectId: Id, archived: 
     if (!wsAdmin) {
       await requireProject(actor, projectId, 'admin', client);
     }
+    await assertTbRemoteWriteTokenInTx(client, projectId);
 
     const {
       rows: [existing],
@@ -121,6 +124,7 @@ export async function setProjectArchived(actor: Actor, projectId: Id, archived: 
     if (!wsAdmin) {
       await requireProject(actor, projectId, 'admin', client);
     }
+    await assertTbRemoteWriteTokenInTx(client, projectId);
 
     const {
       rows: [updated],
