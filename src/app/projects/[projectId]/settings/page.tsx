@@ -308,7 +308,12 @@ export default async function SettingsPage({
                             </label>
                             <label className="app-field">
                               <span className="app-label">{t('set.page.color')}</span>
-                              <select className="app-select" name="color" defaultValue={s.color ?? ''}>
+                              <select
+                                key={s.color ?? ''}
+                                className="app-select"
+                                name="color"
+                                defaultValue={s.color ?? ''}
+                              >
                                 <option value="">{t('set.page.colorDefault')}</option>
                                 {statusColorOptions.map((c) => (
                                   <option key={c.value} value={c.value}>

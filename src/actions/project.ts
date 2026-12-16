@@ -468,7 +468,12 @@ export async function changeSettings(
           await setDefaultStatus(actor, projectId, entity());
           break;
         case 'member-add':
-          await addProjectMember(actor, projectId, text(form, 'login'));
+          try {
+            await addProjectMember(actor, projectId, text(form, 'login'));
+          } catch (error) {
+            if (error instanceof DomainError && error.code === 'not_found') throw new DomainError('invalid');
+            throw error;
+          }
           break;
         case 'member-normal':
           await setProjectMembership(actor, projectId, entity(), 'member');
