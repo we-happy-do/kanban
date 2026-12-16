@@ -1,5 +1,6 @@
 'use client';
 
+import { ChevronsDownUp, ChevronsUpDown } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, startTransition, type ReactNode } from 'react';
@@ -44,6 +45,9 @@ import {
   type MoveDialogState,
   type RemapDialogState,
 } from './work-table-overlays';
+
+const treeButtonClass =
+  'inline-flex h-6 cursor-pointer items-center gap-1 rounded-sm px-1.5 text-xs font-normal text-primary enabled:hover:bg-muted disabled:cursor-default disabled:text-muted-foreground';
 
 export type WorkTableProps = {
   project: ProjectRef;
@@ -258,28 +262,30 @@ export function WorkTable({
   useEffect(() => {
     visibleRef.current = visible;
   }, [visible]);
-  const toggleParent = useCallback(
-    (parentId: Id) => {
+  const setParentsCollapsed = useCallback(
+    (parentIds: ReadonlySet<Id>, collapse: boolean) => {
       const next = new Set(collapsedParentsRef.current);
-      const isCollapsing = !next.has(parentId);
-      if (isCollapsing) next.add(parentId);
-      else next.delete(parentId);
+      for (const id of parentIds) {
+        if (collapse) next.add(id);
+        else next.delete(id);
+      }
       collapsedParentsRef.current = next;
       setCollapsedParents(next);
-      if (isCollapsing) {
-        const hiddenChildIds = new Set(
-          visibleRef.current.filter((w) => w.depth === 1 && w.parentId === parentId).map((w) => w.id),
-        );
-        if (hiddenChildIds.size > 0) {
-          select((prev) => {
-            const filtered = prev.filter((id) => !hiddenChildIds.has(id));
-            return filtered.length === prev.length ? prev : filtered;
-          });
-          setEditingId((cur) => (cur && hiddenChildIds.has(cur) ? null : cur));
-        }
-      }
+      if (!collapse) return;
+      const hiddenChildIds = new Set(
+        visibleRef.current.filter((w) => w.depth === 1 && w.parentId && parentIds.has(w.parentId)).map((w) => w.id),
+      );
+      select((prev) => {
+        const filtered = prev.filter((id) => !hiddenChildIds.has(id));
+        return filtered.length === prev.length ? prev : filtered;
+      });
+      setEditingId((cur) => (cur && hiddenChildIds.has(cur) ? null : cur));
     },
     [select],
+  );
+  const toggleParent = useCallback(
+    (id: Id) => setParentsCollapsed(new Set([id]), !collapsedParentsRef.current.has(id)),
+    [setParentsCollapsed],
   );
   const displayedOrder = useMemo(
     () => visible.filter((w) => !(w.depth === 1 && w.parentId && collapsedParents.has(w.parentId))).map((w) => w.id),
@@ -313,6 +319,7 @@ export function WorkTable({
     }
     return set;
   }, [visible]);
+  const collapsedCount = [...parentsWithChildren].filter((id) => collapsedParents.has(id)).length;
   const runBulkUpdate = (operation: BulkUpdateOperation) => {
     const versions = Object.fromEntries(pickedRows.map((row) => [row.id, row.version]));
     run({ kind: 'bulk-update', ids: picked, versions, operation }, undefined, {
@@ -491,35 +498,26 @@ export function WorkTable({
     displayedOrderRef.current = displayedOrder;
   }, [displayedOrder]);
   const handleRowCheckboxChange = useCallback(
-    (id: Id, checked: boolean) => {
+    (id: Id, checked: boolean, shiftKey = lastShiftRef.current) => {
+      const childIds = shiftKey ? [] : visibleRef.current.filter((row) => row.parentId === id).map((row) => row.id);
+      if (checked && childIds.length && collapsedParentsRef.current.has(id)) toggleParent(id);
       const { next, anchorId } = applyRowCheckboxSelection(
         selectedRef.current,
         displayedOrderRef.current,
         id,
         checked,
-        lastShiftRef.current,
-        lastAnchorRef.current,
-      );
-      lastAnchorRef.current = anchorId;
-      select(next);
-    },
-    [select],
-  );
-  const handleRowCellToggleSelect = useCallback(
-    (id: Id, shiftKey: boolean) => {
-      const current = selectedRef.current;
-      const { next, anchorId } = applyRowCheckboxSelection(
-        current,
-        displayedOrderRef.current,
-        id,
-        !current.includes(id),
         shiftKey,
         lastAnchorRef.current,
+        childIds,
       );
       lastAnchorRef.current = anchorId;
       select(next);
     },
-    [select],
+    [select, toggleParent],
+  );
+  const handleRowCellToggleSelect = useCallback(
+    (id: Id, shiftKey: boolean) => handleRowCheckboxChange(id, !selectedRef.current.includes(id), shiftKey),
+    [handleRowCheckboxChange],
   );
 
   const cellClass = useCallback(
@@ -567,7 +565,36 @@ export function WorkTable({
               )}
               {columns.map((c) => (
                 <th scope="col" key={c} className={cellClass(c)}>
-                  {getColumnLabel(c)}
+                  {c === 'title' && parentsWithChildren.size > 0 ? (
+                    <div className="flex items-center justify-between">
+                      {getColumnLabel(c)}
+                      <div className="-my-1 flex gap-1">
+                        <button
+                          type="button"
+                          className={treeButtonClass}
+                          disabled={collapsedCount === 0}
+                          onClick={() => setParentsCollapsed(parentsWithChildren, false)}
+                        >
+                          <ChevronsUpDown size={14} aria-hidden="true" />
+                          {t('tbl.row.expandAll')}
+                        </button>
+                        <button
+                          type="button"
+                          className={treeButtonClass}
+                          disabled={
+                            collapsedCount === parentsWithChildren.size ||
+                            (editingId !== null && rowById.get(editingId)?.depth === 1)
+                          }
+                          onClick={() => setParentsCollapsed(parentsWithChildren, true)}
+                        >
+                          <ChevronsDownUp size={14} aria-hidden="true" />
+                          {t('tbl.row.collapseAll')}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    getColumnLabel(c)
+                  )}
                 </th>
               ))}
               <th scope="col" className="work-col-action">

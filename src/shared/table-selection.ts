@@ -9,6 +9,7 @@ export function applyRowCheckboxSelection(
   checked: boolean,
   shiftKey: boolean,
   lastAnchorId: Id | null,
+  childIds: readonly Id[] = [],
 ): { next: Id[]; anchorId: Id } {
   const anchorIdx = shiftKey && lastAnchorId !== null ? visibleOrder.indexOf(lastAnchorId) : -1;
   const targetIdx = visibleOrder.indexOf(targetId);
@@ -16,7 +17,7 @@ export function applyRowCheckboxSelection(
   const rangeIds =
     shiftKey && anchorIdx !== -1 && targetIdx !== -1
       ? visibleOrder.slice(Math.min(anchorIdx, targetIdx), Math.max(anchorIdx, targetIdx) + 1)
-      : [targetId];
+      : [targetId, ...childIds];
 
   const selectedSet = new Set(selected);
   if (checked) {

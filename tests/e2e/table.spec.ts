@@ -955,7 +955,9 @@ test('table continuous interactions: per-row pending, number shift-select, colla
 
     // #2: Shift+click on number column selects range without native cross-row text selection
     await row0.locator('.work-cell-number').click();
-    await expect(page.getByRole('region', { name: '批量操作' })).toContainText('已选 1 项');
+    await expect(row1.getByRole('checkbox')).toBeChecked();
+    await expect(row2.getByRole('checkbox')).not.toBeChecked();
+    await expect(page.getByRole('region', { name: '批量操作' })).toContainText('已选 2 项');
     await row2.locator('.work-cell-number').click({ modifiers: ['Shift'] });
     await expect(page.getByRole('region', { name: '批量操作' })).toContainText('已选 3 项');
     const selectedText = await page.evaluate(() => window.getSelection()?.toString() ?? '');

@@ -41,3 +41,12 @@ test('computes_group_tri_state_and_toggles_group_selection', () => {
   // All -> unselect all in group while preserving outside selections.
   expect(toggleGroupSelection(['z', 'a', 'b', 'c'], ['a', 'b', 'c'])).toEqual(['z']);
 });
+
+test('勾选和取消父任务时联动子项，保留其他任务并避免重复选择', () => {
+  const order = ['p', 'a', 'b', 'other'];
+  const children = ['a', 'b'];
+  const selected = applyRowCheckboxSelection(['other', 'a'], order, 'p', true, false, null, children);
+  expect(selected).toEqual({ next: ['other', 'a', 'p', 'b'], anchorId: 'p' });
+  expect(applyRowCheckboxSelection(selected.next, order, 'p', false, false, 'p', children).next).toEqual(['other']);
+  expect(applyRowCheckboxSelection(['a'], order, 'p', true, true, 'a', children).next).toEqual(['a', 'p']);
+});

@@ -117,7 +117,7 @@ const checkLabelClass = 'inline-flex cursor-pointer items-center gap-1.5 text-[1
 const selectClass =
   'app-select h-7.5 w-auto rounded-sm border border-input bg-card px-2 pr-7 text-[13px] text-foreground';
 const bulkOverlayClass =
-  'col-start-1 row-start-1 z-10 flex w-full min-w-0 flex-wrap items-center justify-between gap-1.5 rounded-[var(--ws-radius-sm)] bg-[var(--ws-primary-soft)] px-2.5 py-1 @max-[900px]:gap-1 @max-[900px]:px-1.5 @max-[900px]:[&_svg]:hidden @max-[900px]:[&_.ws-btn]:px-1.5 @min-[1000px]:flex-nowrap @min-[1000px]:gap-2 @min-[1680px]:gap-2.5 @min-[1680px]:px-3.5';
+  'col-start-1 row-start-1 z-10 flex w-full min-w-0 flex-wrap items-center justify-between gap-1.5 rounded-[var(--ws-radius-sm)] bg-[var(--ws-primary-soft)] px-2.5 py-1 @max-[900px]:gap-1 @max-[900px]:px-1.5 @max-[900px]:[&_svg]:hidden @max-[900px]:[&_.ws-btn]:px-1 @min-[1000px]:flex-nowrap @min-[1000px]:gap-2 @min-[1680px]:gap-2.5 @min-[1680px]:px-3.5';
 const menuLinkClass =
   'flex items-center gap-1.5 rounded-sm px-2 py-1.5 text-[13px] text-foreground no-underline transition-colors hover:bg-muted';
 

@@ -78,9 +78,9 @@ export function TableWorkspaceShell({ toolbarProps, tableProps }: TableWorkspace
     if (toolbarProps.readOnly || toolbarProps.archived || !toolbarProps.canCreate) return null;
     const rowById = new Map(allRows.map((row) => [row.id, row]));
     const pickedRows = selected.map((id) => rowById.get(id)).filter((row): row is TableRow => Boolean(row));
-    if (pickedRows.length !== 1) return null;
-    const candidate = pickedRows[0];
-    if (candidate.parentId !== null || candidate.archivedAt !== null) return null;
+    const candidate = pickedRows.find((row) => row.parentId === null);
+    if (!candidate || candidate.archivedAt !== null) return null;
+    if (pickedRows.some((row) => row.id !== candidate.id && row.parentId !== candidate.id)) return null;
     return { id: candidate.id, number: candidate.number, title: candidate.title };
   }, [allRows, selected, toolbarProps.archived, toolbarProps.canCreate, toolbarProps.readOnly]);
 
