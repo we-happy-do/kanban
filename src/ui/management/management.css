@@ -292,6 +292,34 @@
   margin-bottom: 0.75rem;
 }
 
+.mgmt-status-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6rem 8rem 10.25rem 3.75rem 12.75rem;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.mgmt-row.mgmt-status-grid {
+  padding: 8px 0;
+}
+
+.mgmt-status-grid .ws-status-types legend {
+  @apply sr-only;
+}
+
+.mgmt-status-grid:lang(zh) .ws-btn[aria-busy='true'] {
+  padding-inline: 4px;
+}
+
+.mgmt-status-grid:lang(en) {
+  grid-template-columns: minmax(0, 1fr) 8rem 12rem 16rem 5rem auto;
+}
+
+.mgmt-status-grid:lang(en) .mgmt-actions {
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+}
+
 .mgmt-workflow-types [aria-pressed='true'],
 .mgmt-workflow-types [aria-current='true'] {
   color: var(--ws-primary);

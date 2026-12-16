@@ -2,14 +2,14 @@ import { parseCustomFieldKey, type ColumnKey } from '@/shared/view-config';
 
 const BUILTIN_COLUMN_WIDTH_CLASSES: Record<string, string> = {
   number: 'w-[96px]',
-  title: 'w-[340px]',
-  status: 'w-[136px]',
-  assignee: 'w-[140px]',
-  type: 'w-[116px]',
-  priority: 'w-[116px]',
-  startDate: 'w-[176px]',
-  dueDate: 'w-[176px]',
-  estimateDays: 'w-[104px]',
+  title: 'w-[448px]',
+  status: 'w-[120px]',
+  assignee: 'w-[128px] px-1.5',
+  type: 'w-[96px]',
+  priority: 'w-[96px]',
+  startDate: 'w-[160px] px-1.5',
+  dueDate: 'w-[160px] px-1.5',
+  estimateDays: 'w-[92px]',
 };
 
 export function columnWidthClass(column: ColumnKey): string {

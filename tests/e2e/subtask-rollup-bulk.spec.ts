@@ -81,6 +81,18 @@ test('select parent to create subtask, roll up estimate days, zero-shift floatin
     await page.getByRole('button', { name: '取消选择' }).click();
     const sub1Checkbox = page.getByRole('row', { name: /子任务 一/ }).locator('input[type="checkbox"]');
     const sub2Checkbox = page.getByRole('row', { name: /子任务 二/ }).locator('input[type="checkbox"]');
+    const parentCheckbox = parentRow.getByRole('checkbox');
+    await parentRow.locator('.work-tree-toggle').click();
+    await expect(sub1Checkbox).toHaveCount(0);
+    await parentCheckbox.check();
+    await expect(sub1Checkbox).toBeChecked();
+    await expect(sub2Checkbox).toBeChecked();
+    await expect(page.getByRole('region', { name: '批量操作' })).toContainText('已选 3 项');
+    await expect(createSubtaskBtn).toBeVisible();
+    await parentCheckbox.uncheck();
+    await expect(sub1Checkbox).not.toBeChecked();
+    await expect(sub2Checkbox).not.toBeChecked();
+
     await sub1Checkbox.click();
     await sub2Checkbox.click({ modifiers: ['Shift'] });
     await expect(page.getByRole('region', { name: '批量操作' })).toContainText('已选 2 项');
@@ -108,12 +120,33 @@ test('select parent to create subtask, roll up estimate days, zero-shift floatin
     await page.getByRole('button', { name: '确认迁移' }).click();
     await expect(page.getByRole('status').filter({ hasText: '已迁移 2 项' }).last()).toBeVisible();
 
+    const scope = { kind: 'iteration' as const, iterationId: iterB.id };
+    const parentC = await createItem(actor, p.id, { title: '父任务 Gamma', scope });
+    await createItem(actor, p.id, { title: '子任务 三', parentId: parentC.id, scope });
     // Navigate to iterB and verify parentB now rolls up 4.5
     await page.goto(`${web.url}/projects/${p.id}?scope=${iterB.id}`);
     const parentBRow = page.getByRole('row', { name: /父任务 Beta/ });
     await expect(parentBRow.locator('[data-rolled-up="true"]')).toHaveText(/^4\.5\s*汇总$/);
     await expect(page.getByRole('link', { name: '子任务 一' })).toBeVisible();
     await expect(page.getByRole('link', { name: '子任务 二' })).toBeVisible();
+
+    const expandAll = page.getByRole('button', { name: '全部展开', exact: true });
+    const collapseAll = page.getByRole('button', { name: '全部收起', exact: true });
+    const children = page.locator('tbody tr[data-depth="1"]');
+    await expect(expandAll).toBeDisabled();
+    await expect(children).toHaveCount(3);
+    await parentBRow.getByRole('checkbox').check();
+    await collapseAll.click();
+    await expect(children).toHaveCount(0);
+    await expect(collapseAll).toBeDisabled();
+    await expect(parentBRow.getByRole('checkbox')).toBeChecked();
+    await expect(page.getByRole('region', { name: '批量操作' })).toContainText('已选 1 项');
+    await parentBRow.locator('.work-tree-toggle').click();
+    await expect(children).toHaveCount(2);
+    await expect(collapseAll).toBeEnabled();
+    await expandAll.click();
+    await expect(children).toHaveCount(3);
+    await expect(children.locator('input:checked')).toHaveCount(0);
 
     // ParentA in iterA has no active children now and restores its original manual estimate (10)
     const parentAAfter = await getItem(actor, p.id, parentA.id);
