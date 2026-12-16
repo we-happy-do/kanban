@@ -1564,3 +1564,165 @@ describe('SQL 参数类型推断与 Action 契约校验守卫', () => {
     ).toEqual([]);
   });
 });
+
+describe('CI 流水线并发与时长基线守卫', () => {
+  interface WorkflowJobSpec {
+    'timeout-minutes'?: number;
+    strategy?: {
+      matrix?: Record<string, unknown>;
+    };
+  }
+
+  interface WorkflowSpec {
+    on?: Record<string, unknown> | string[] | string;
+    jobs?: Record<string, WorkflowJobSpec>;
+  }
+
+  function valuesEqual(a: unknown, b: unknown): boolean {
+    if (Object.is(a, b)) return true;
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+
+  function countExpandedJobs(job: WorkflowJobSpec): number {
+    const matrix = job.strategy?.matrix;
+    if (!matrix) return 1;
+
+    const dimensionEntries = Object.entries(matrix).filter(
+      (entry): entry is [string, unknown[]] =>
+        entry[0] !== 'include' && entry[0] !== 'exclude' && Array.isArray(entry[1]),
+    );
+    const excludes = Array.isArray(matrix.exclude)
+      ? (matrix.exclude.filter((item): item is Record<string, unknown> =>
+          Boolean(item && typeof item === 'object'),
+        ) as Array<Record<string, unknown>>)
+      : [];
+    const includes = Array.isArray(matrix.include)
+      ? (matrix.include.filter((item): item is Record<string, unknown> =>
+          Boolean(item && typeof item === 'object'),
+        ) as Array<Record<string, unknown>>)
+      : [];
+
+    if (dimensionEntries.length === 0) {
+      return Math.max(1, includes.length);
+    }
+
+    let combos: Array<Record<string, unknown>> = [{}];
+    for (const [key, values] of dimensionEntries) {
+      combos = combos.flatMap((combo) => values.map((value) => ({ ...combo, [key]: value })));
+    }
+
+    if (excludes.length > 0) {
+      combos = combos.filter(
+        (combo) =>
+          !excludes.some((rule) => Object.entries(rule).every(([key, value]) => valuesEqual(combo[key], value))),
+      );
+    }
+
+    const dimensionKeys = new Set(dimensionEntries.map(([key]) => key));
+    for (const inc of includes) {
+      const incDimensionEntries = Object.entries(inc).filter(([key]) => dimensionKeys.has(key));
+      const matchedExisting =
+        incDimensionEntries.length > 0 &&
+        combos.some((combo) => incDimensionEntries.every(([key, value]) => valuesEqual(combo[key], value)));
+      if (!matchedExisting) {
+        combos.push({ ...inc });
+      }
+    }
+
+    return combos.length;
+  }
+
+  function triggersOnPullRequest(onField: WorkflowSpec['on']): boolean {
+    if (typeof onField === 'string') return onField === 'pull_request';
+    if (Array.isArray(onField)) return onField.includes('pull_request');
+    if (onField && typeof onField === 'object') return 'pull_request' in onField;
+    return false;
+  }
+
+  it('counts_matrix_expansions_and_pr_triggers_accurately', () => {
+    expect(countExpandedJobs({})).toBe(1);
+    expect(
+      countExpandedJobs({
+        strategy: {
+          matrix: {
+            shard: [1, 2, 3],
+            include: [
+              { shard: 1, extra: 'tag' }, // 命中已有维度组合，不新增 Job
+              { shard: 4, extra: 'new' }, // 新增组合，+1 Job
+            ],
+          },
+        },
+      }),
+    ).toBe(4);
+    expect(
+      countExpandedJobs({
+        strategy: {
+          matrix: {
+            os: ['ubuntu', 'macos'],
+            node: [22, 24],
+            exclude: [
+              { os: 'macos' }, // 一次排除 2 个组合
+              { os: 'windows', node: 20 }, // 命中 0 个组合
+            ],
+          },
+        },
+      }),
+    ).toBe(2);
+    expect(
+      countExpandedJobs({
+        strategy: {
+          matrix: {
+            include: [{ shard: 1 }, { shard: 2 }],
+          },
+        },
+      }),
+    ).toBe(2);
+
+    expect(triggersOnPullRequest('pull_request')).toBe(true);
+    expect(triggersOnPullRequest('push')).toBe(false);
+    expect(triggersOnPullRequest(['push', 'pull_request'])).toBe(true);
+    expect(triggersOnPullRequest(['push'])).toBe(false);
+    expect(triggersOnPullRequest({ pull_request: { types: ['opened'] } })).toBe(true);
+    expect(triggersOnPullRequest({ push: { branches: ['main'] } })).toBe(false);
+  });
+
+  it('enforces_ci_max_20_jobs_and_3_minute_per_job_timeout_baseline', () => {
+    const MAX_CONCURRENT_JOBS = 20;
+    const MAX_JOB_TIMEOUT_MINUTES = 3;
+
+    const workflowFiles = listFiles('.github/workflows', (file) => file.endsWith('.yml') || file.endsWith('.yaml'));
+    expect(workflowFiles.length).toBeGreaterThan(0);
+
+    let prTotalJobs = 0;
+    for (const rel of workflowFiles) {
+      const parsed = parseYaml(readFileSync(path.join(REPO_ROOT, rel), 'utf8')) as WorkflowSpec;
+      const jobs = parsed.jobs ?? {};
+      const expandedCount = Object.values(jobs).reduce((sum, job) => sum + countExpandedJobs(job), 0);
+      expect(
+        expandedCount,
+        `${rel} 展开 matrix 后的总 Job 数（${expandedCount}）不得超过基线上限 ${MAX_CONCURRENT_JOBS}`,
+      ).toBeLessThanOrEqual(MAX_CONCURRENT_JOBS);
+
+      for (const [jobId, job] of Object.entries(jobs)) {
+        const timeoutMinutes = job['timeout-minutes'];
+        expect(
+          typeof timeoutMinutes === 'number' && Number.isFinite(timeoutMinutes) && timeoutMinutes > 0,
+          `${rel} 的 Job "${jobId}" 必须显式配置正数 timeout-minutes`,
+        ).toBe(true);
+        expect(
+          timeoutMinutes,
+          `${rel} 的 Job "${jobId}" 的 timeout-minutes（${timeoutMinutes}）不得超过单个任务基线上限 ${MAX_JOB_TIMEOUT_MINUTES} 分钟`,
+        ).toBeLessThanOrEqual(MAX_JOB_TIMEOUT_MINUTES);
+      }
+
+      if (triggersOnPullRequest(parsed.on)) {
+        prTotalJobs += expandedCount;
+      }
+    }
+
+    expect(
+      prTotalJobs,
+      `pull_request 触发的所有 workflow 合计总 Job 数（${prTotalJobs}）不得超过基线上限 ${MAX_CONCURRENT_JOBS}`,
+    ).toBeLessThanOrEqual(MAX_CONCURRENT_JOBS);
+  });
+});
