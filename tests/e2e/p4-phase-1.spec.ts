@@ -248,8 +248,9 @@ test.describe.serial('P4 Phase 1: schedule estimates & /stats analytics dashboar
       await inlineDrawer.getByLabel('开始日期').click();
       await expect(schedulePopover).toBeVisible();
       const pageOverflowWhileScrolling = await page.evaluate(() => {
-        const body = document.querySelector<HTMLElement>('.item-drawer-body');
-        if (body) body.scrollTop = body.scrollHeight;
+        const scroll = document.querySelector<HTMLElement>('.item-detail-scroll');
+        if (!scroll) return Number.POSITIVE_INFINITY;
+        scroll.scrollTop = scroll.scrollHeight;
         return document.documentElement.scrollHeight - window.innerHeight;
       });
       expect(pageOverflowWhileScrolling).toBeLessThanOrEqual(0);

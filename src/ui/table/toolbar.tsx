@@ -117,7 +117,7 @@ const checkLabelClass = 'inline-flex cursor-pointer items-center gap-1.5 text-[1
 const selectClass =
   'app-select h-7.5 w-auto rounded-sm border border-input bg-card px-2 pr-7 text-[13px] text-foreground';
 const bulkOverlayClass =
-  'col-start-1 row-start-1 z-10 flex w-full min-w-0 flex-wrap items-center justify-between gap-1.5 rounded-[var(--ws-radius-sm)] bg-[var(--ws-primary-soft)] px-2.5 py-1 @min-[1000px]:flex-nowrap @min-[1000px]:gap-2 @min-[1680px]:gap-2.5 @min-[1680px]:px-3.5';
+  'col-start-1 row-start-1 z-10 flex w-full min-w-0 flex-wrap items-center justify-between gap-1.5 rounded-[var(--ws-radius-sm)] bg-[var(--ws-primary-soft)] px-2.5 py-1 @max-[900px]:gap-1 @max-[900px]:px-1.5 @max-[900px]:[&_svg]:hidden @max-[900px]:[&_.ws-btn]:px-1.5 @min-[1000px]:flex-nowrap @min-[1000px]:gap-2 @min-[1680px]:gap-2.5 @min-[1680px]:px-3.5';
 const menuLinkClass =
   'flex items-center gap-1.5 rounded-sm px-2 py-1.5 text-[13px] text-foreground no-underline transition-colors hover:bg-muted';
 
@@ -275,6 +275,8 @@ export function TableToolbar({
           inert={bulkSelectionActive || undefined}
           className={cn(
             'col-start-1 row-start-1 flex w-full min-w-0 flex-wrap items-center justify-between gap-1.5 @min-[1680px]:gap-2.5',
+            '@max-[1060px]:[&_.ws-popover-trigger>svg]:hidden @max-[1060px]:[&_.ws-popover-caret]:hidden @max-[1060px]:[&_.ws-popover-trigger]:px-1.5',
+            '@max-[900px]:[&_.ws-qf-pill]:px-1 @max-[900px]:[&_.ws-qf-bar]:gap-0 @max-[900px]:[&_.ws-qf-reset]:px-0.5 @max-[900px]:[&>div]:gap-0.5 @max-[900px]:[&_.ws-popover-trigger]:px-1',
             bulkSelectionActive && 'pointer-events-none invisible select-none',
           )}
         >
@@ -308,7 +310,7 @@ export function TableToolbar({
                   size={14}
                   strokeWidth={1.75}
                   aria-hidden="true"
-                  className="pointer-events-none absolute left-2.5 text-muted-foreground"
+                  className="pointer-events-none absolute left-2.5 text-muted-foreground @max-[900px]:hidden"
                 />
                 <input
                   aria-label={t('tbl.tb.search.label')}
@@ -320,7 +322,7 @@ export function TableToolbar({
                   onChange={handleSearchChange}
                   onCompositionStart={handleCompositionStart}
                   onCompositionEnd={handleCompositionEnd}
-                  className={`h-9 w-36 max-w-full rounded-[var(--ws-radius-sm)] border border-border bg-secondary pl-8 text-sm text-foreground placeholder:text-muted-foreground @min-[1380px]:w-48 ${searchInput.length > 0 ? 'pr-7' : 'pr-2.5'}`}
+                  className={`h-9 w-40 max-w-full rounded-[var(--ws-radius-sm)] border border-border bg-secondary pl-8 text-sm text-foreground placeholder:text-muted-foreground @max-[900px]:w-32 @max-[900px]:pl-2 @max-[900px]:text-[13px] @min-[1380px]:w-48 ${searchInput.length > 0 ? 'pr-7' : 'pr-2.5'}`}
                 />
                 {searchInput.length > 0 && (
                   <button
@@ -333,7 +335,7 @@ export function TableToolbar({
                   </button>
                 )}
               </span>
-              <button type="submit" className="ws-btn h-9 px-2.5 text-sm @min-[1680px]:px-3.5">
+              <button type="submit" className="ws-btn h-9 px-2.5 text-sm @max-[900px]:px-1 @min-[1680px]:px-3.5">
                 {t('tbl.tb.search.submit')}
               </button>
             </form>

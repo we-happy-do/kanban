@@ -24,7 +24,7 @@ type Props = {
   preview: boolean;
   disabled: boolean;
   required?: boolean;
-  onPreviewChange: (preview: boolean) => void;
+  onPreviewChange?: (preview: boolean) => void;
   onChange: (next: string) => void;
   onApplyDescription: (transform: (current: string) => string) => void;
   onAttachmentUploaded: (attachment: WorkItemAttachment) => void;
@@ -138,20 +138,13 @@ export function DescriptionField({
   }
 
   return (
-    <div className="app-field">
-      <div className="item-description-header">
+    <div className="app-field flex-1 min-h-[90px] has-[.item-description-header]:min-h-[124px] [&_textarea]:min-h-0 [&_textarea]:flex-1 [&_.item-description-preview]:min-h-0 [&_.item-description-preview]:flex-1 [&_.item-description-preview]:overflow-y-auto">
+      <div className={onPreviewChange ? 'item-description-header' : 'sr-only'}>
         <label id={`${descId}-label`} className="app-label" htmlFor={preview ? undefined : descId}>
           {t('dtl.desc.label')}
           {required && <RequiredMark />}
         </label>
-        <div className="item-description-toggle" role="group" aria-label={t('dtl.desc.modeAria')}>
-          <button type="button" aria-pressed={!preview} onClick={() => onPreviewChange(false)}>
-            {t('dtl.edit')}
-          </button>
-          <button type="button" aria-pressed={preview} onClick={() => onPreviewChange(true)}>
-            {t('dtl.desc.preview')}
-          </button>
-        </div>
+        {onPreviewChange && <DescriptionToggle preview={preview} onPreviewChange={onPreviewChange} />}
       </div>
 
       {preview ? (
@@ -183,7 +176,7 @@ export function DescriptionField({
           onDragOver={handleDragOver}
           onDragLeave={() => setDraggingFile(false)}
           onDrop={handleDrop}
-          rows={mode === 'drawer' ? 8 : 10}
+          rows={mode === 'drawer' ? 3 : 10}
           maxLength={50_000}
           aria-required={required || undefined}
           placeholder={t('dtl.desc.placeholder')}
@@ -201,6 +194,26 @@ export function DescriptionField({
           {uploadError}
         </p>
       )}
+    </div>
+  );
+}
+
+export function DescriptionToggle({
+  preview,
+  onPreviewChange,
+}: {
+  preview: boolean;
+  onPreviewChange: (preview: boolean) => void;
+}) {
+  const { t } = useLocale();
+  return (
+    <div className="item-description-toggle" role="group" aria-label={t('dtl.desc.modeAria')}>
+      <button type="button" aria-pressed={!preview} onClick={() => onPreviewChange(false)}>
+        {t('dtl.edit')}
+      </button>
+      <button type="button" aria-pressed={preview} onClick={() => onPreviewChange(true)}>
+        {t('dtl.desc.preview')}
+      </button>
     </div>
   );
 }

@@ -165,7 +165,7 @@ test.describe.serial('P7A: 工作项附件上传、粘贴截图、灯箱预览�
 
     // 1c. Paste PNG into description textarea -> preview renders -> save -> reload/reopen confirms persistence
     await drawer.getByRole('tab', { name: /^详情描述/ }).click();
-    const descTextarea = drawer.getByLabel('详情描述', { exact: true });
+    const descTextarea = drawer.getByRole('textbox', { name: '详情描述', exact: true });
     await descTextarea.click();
     await descTextarea.fill('复现步骤截图如下：');
     await pastePngInto(descTextarea, 'desc-paste.png');

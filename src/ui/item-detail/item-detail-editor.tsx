@@ -31,12 +31,18 @@ import { BlockedBanner } from './blocked-banner';
 import { ChecklistSection } from './checklist-section';
 import { buildCustomFieldPatch, formatCustomFieldReadonly } from './custom-field-helpers';
 import { CustomFieldsSection } from './custom-fields-section';
+import { DetailLayout, DetailReadonlyBanner, DetailReadonlyTitle, DetailTitle, DetailShell } from './detail-layout';
 import { DescriptionField } from './description-field';
-import { detailFieldsSource, isItemDetailFieldsDirty, useDetailEditState } from './detail-navigation';
+import {
+  detailFieldsSource,
+  isItemDetailFieldsDirty,
+  useDetailEditState,
+  useDetailNavigation,
+} from './detail-navigation';
 import { invalidateItemDetailCache } from './detail-prefetch';
 import { HierarchySection } from './hierarchy-section';
 import { ReadonlyRailFields } from './readonly-rail-fields';
-import { ItemDetailTabBar, type DetailTabKey } from './item-detail-tabs';
+import { ItemDetailTabs, type DetailTabKey } from './item-detail-tabs';
 import { LinksSection } from './links-section';
 import { DeletedAttachmentUrlsProvider, SafeMarkdown } from './safe-markdown';
 
@@ -54,6 +60,7 @@ export type ArchiveItemAction = (
 ) => Promise<{ ok: true; item: WorkItem } | { ok: false; error: string }>;
 
 type Props = {
+  inline?: boolean;
   mode: 'page' | 'drawer';
   initialDetail: ItemDetailPayload;
   initialError?: string | null;
@@ -67,6 +74,7 @@ type Props = {
 /** Shared active/archived work item detail editor for standalone page and slide-over drawer. */
 export function ItemDetailEditor({
   mode,
+  inline = false,
   initialDetail,
   initialError = null,
   itemTemplates,
@@ -76,6 +84,7 @@ export function ItemDetailEditor({
   onDetailMutated,
 }: Props) {
   const router = useRouter();
+  const { requestLeave } = useDetailNavigation();
   const { t } = useLocale();
   const baseId = useId();
   const editFormRef = useRef<HTMLFormElement>(null);
@@ -232,7 +241,8 @@ export function ItemDetailEditor({
       : (options.find((s) => s.id === remapped)?.id ?? options[0]?.id ?? '');
     setSelection({ version: item.version, type, statusId });
   }
-  const statusColor = stage ? resolveStatusColor(stage.color, stage.category) : undefined;
+  const displayStage = statuses.find((s) => s.id === selected.statusId);
+  const statusColor = displayStage ? resolveStatusColor(displayStage.color, displayStage.category) : undefined;
   const scopeValue = item.scope.kind === 'iteration' ? item.scope.iterationId : 'backlog';
   const currentIteration = scopeValue === 'backlog' ? undefined : iterations.find((i) => i.id === scopeValue);
   const scopeLabel =
@@ -245,9 +255,14 @@ export function ItemDetailEditor({
   const fieldId = (suffix: string) => `${baseId}-${suffix}`;
   const editFormId = fieldId('edit-form');
 
-  const drawerLayout = mode === 'drawer' ? ' item-detail-grid-drawer' : '';
-  const gridClass = `item-detail-grid${drawerLayout}`;
-
+  const propertyGrid = inline
+    ? 'grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.25fr)] gap-x-2 gap-y-1.5 min-[1920px]:grid-cols-4'
+    : 'grid grid-cols-2 gap-x-3 gap-y-4';
+  const archiveWarning = initialDetail.childProgress && initialDetail.childProgress.total > 0 && (
+    <p className="item-archive-warning mb-2" role="note">
+      {t('dtl.ed.archiveChildNote', { count: initialDetail.childProgress.total })}
+    </p>
+  );
   async function executeSave(
     targetItemId: Id,
     targetVersion: number,
@@ -397,7 +412,7 @@ export function ItemDetailEditor({
 
   function handleArchive(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void runArchiveTransition(false);
+    if (!fieldsDirty) requestLeave(() => void runArchiveTransition(false));
   }
 
   function handleRestore(event: FormEvent<HTMLFormElement>) {
@@ -413,13 +428,14 @@ export function ItemDetailEditor({
     void runArchiveTransition(true, nextStatusId);
   }
 
-  const statusPill = stage ? (
-    <span className="ws-status-pill" data-category={stage.category} data-status-color={statusColor}>
+  const statusPill = displayStage ? (
+    <span className="ws-status-pill" data-category={displayStage.category} data-status-color={statusColor}>
       <span className="ws-status-dot" data-status-color={statusColor} aria-hidden="true" />
-      {statusLabel(stage.name, t)}
+      {statusLabel(displayStage.name, t)}
     </span>
   ) : null;
 
+  const descriptionMode = { preview, onPreviewChange: setPreview, required: isRequiredBuiltin('description') };
   const tabCounts = {
     hierarchyLabel: initialDetail.childProgress
       ? `${initialDetail.childProgress.completed}/${initialDetail.childProgress.total}`
@@ -432,8 +448,27 @@ export function ItemDetailEditor({
         : initialDetail.comments.length) + initialDetail.activities.length,
   };
 
+  const schedulePicker = (
+    <SchedulePicker
+      key={`schedule-${item.id}:${item.version}:${item.startDate}:${item.dueDate}`}
+      baseId={baseId}
+      inline={inline}
+      form={editFormId}
+      value={currentSchedule}
+      onChange={(schedule) => updateFieldDraft({ schedule })}
+      requireStartDate={isRequiredBuiltin('startDate')}
+      requireDueDate={isRequiredBuiltin('dueDate')}
+      disabled={pending}
+    />
+  );
   const descriptionExtras = (
-    <div className="mt-4 flex flex-col gap-4 border-t border-border pt-4">
+    <div
+      className={
+        inline
+          ? 'item-detail-extras mt-(--extras-gap) flex shrink-0 flex-col gap-(--extras-gap) border-t border-border pt-(--extras-gap) pb-1.5 [&_.item-checklist-row]:gap-x-1.5 [&_.item-checklist-row]:py-(--row-pad) [&_.item-checklist-row_.item-delete-label]:sr-only [&_.item-collaboration-body]:gap-1 [&_.app-card-header]:pb-1 [&_.app-card-body]:pt-1'
+          : 'mt-4 flex shrink-0 flex-col gap-4 border-t border-border pt-4 pb-3'
+      }
+    >
       <ChecklistSection
         projectId={project.id}
         itemId={item.id}
@@ -525,7 +560,7 @@ export function ItemDetailEditor({
 
   return (
     <DeletedAttachmentUrlsProvider urls={deletedAttachmentUrls}>
-      <div className="item-detail-shell">
+      <DetailShell canSave={fieldsDirty && !pending} onSave={() => editFormRef.current?.requestSubmit()}>
         {error && (
           <p role="alert" className="ws-alert item-detail-notice">
             {error}
@@ -538,53 +573,28 @@ export function ItemDetailEditor({
 
         {effectiveReadOnly ? (
           <>
-            <div className="app-status-banner app-status-banner-warn item-archived-banner" role="status">
-              <div className="item-archived-banner-text">
-                <strong>{projectArchived ? t('dtl.ed.projectArchivedBanner') : t('dtl.ed.itemArchivedBanner')}</strong>
-                <span>
-                  · {stage ? statusLabel(stage.name, t) : t('dtl.ed.unknownStatus')} · {assigneeLabel}
-                </span>
-              </div>
-              <span className="ws-badge ws-badge-archived">{t('dtl.ed.readOnly')}</span>
-            </div>
+            <DetailReadonlyBanner
+              projectArchived={projectArchived}
+              stageLabel={stage ? statusLabel(stage.name, t) : t('dtl.ed.unknownStatus')}
+              assigneeLabel={assigneeLabel}
+            />
 
-            <div className={gridClass} data-readonly="true">
-              <section className="item-detail-main max-[900px]:-order-3">
-                <div className="flex shrink-0 items-center justify-between gap-2 px-4 pt-3 pb-2">
-                  <h1 className="m-0 min-w-0 flex-1 truncate text-[16px] font-semibold text-foreground">
-                    {mode === 'page' ? `${project.code}-${item.number} · ${item.title}` : item.title}
-                  </h1>
-                  <div className="item-detail-badges">
-                    {statusPill}
-                    {item.archivedAt && <span className="ws-badge ws-badge-archived">{t('dtl.archived')}</span>}
-                  </div>
-                </div>
-                <ItemDetailTabBar activeTab={activeTab} onSelect={setActiveTab} counts={tabCounts} />
-                <div className="item-detail-tabpanel" role="tabpanel">
-                  <div
-                    className={activeTab === 'description' ? undefined : 'hidden'}
-                    hidden={activeTab !== 'description'}
-                  >
-                    {item.description ? (
-                      <SafeMarkdown
-                        source={item.description}
-                        className="item-markdown item-readonly-desc"
-                        attachmentProjectId={project.id}
-                        onPreviewImage={setPreviewImage}
-                      />
-                    ) : (
-                      <p className="item-readonly-desc item-readonly-desc-empty">{t('dtl.desc.empty')}</p>
-                    )}
-                    {descriptionExtras}
-                  </div>
-                  {secondaryTabPanels}
-                </div>
-              </section>
-
-              <div className="item-detail-rail max-[900px]:contents">
-                <aside className="item-detail-props max-[900px]:-order-2">
-                  <div className="grid grid-cols-2 gap-x-3 gap-y-4">
+            <DetailLayout
+              mode={mode}
+              inline={inline}
+              heading={
+                <DetailReadonlyTitle
+                  headingText={mode === 'page' ? `${project.code}-${item.number} · ${item.title}` : item.title}
+                  archived={Boolean(item.archivedAt)}
+                >
+                  {!inline && statusPill}
+                </DetailReadonlyTitle>
+              }
+              properties={
+                <>
+                  <div className={propertyGrid}>
                     <ReadonlyRailFields
+                      inline={inline}
                       item={item}
                       stageName={stage ? statusLabel(stage.name, t) : undefined}
                       assigneeLabel={assigneeLabel}
@@ -598,7 +608,7 @@ export function ItemDetailEditor({
                   {visibleCustomFields.length > 0 && (
                     <div className="item-cf-section">
                       <h3 className="item-cf-heading">{t('dtl.cf.heading')}</h3>
-                      <div className="grid grid-cols-2 gap-x-3 gap-y-4">
+                      <div className={inline ? 'contents' : propertyGrid}>
                         {visibleCustomFields.map((field) => (
                           <div key={field.id} className="app-field">
                             <span className="item-rail-label">
@@ -613,9 +623,10 @@ export function ItemDetailEditor({
                       </div>
                     </div>
                   )}
-                </aside>
-
-                {projectArchived ? (
+                </>
+              }
+              archive={
+                projectArchived ? (
                   <section className="item-detail-archive max-[900px]:-order-1">
                     <p className="item-archive-note">{t('dtl.ed.projectArchivedNote')}</p>
                   </section>
@@ -647,12 +658,34 @@ export function ItemDetailEditor({
                       {t('dtl.ed.restore')}
                     </button>
                   </form>
-                )}
-              </div>
-            </div>
+                )
+              }
+            >
+              <ItemDetailTabs activeTab={activeTab} onSelect={setActiveTab} counts={tabCounts}>
+                <div
+                  className={activeTab !== 'description' ? 'hidden' : 'item-desc-panel flex h-full flex-col'}
+                  hidden={activeTab !== 'description'}
+                >
+                  {item.description ? (
+                    <SafeMarkdown
+                      source={item.description}
+                      className="item-markdown item-readonly-desc min-h-[90px] flex-1 overflow-y-auto"
+                      attachmentProjectId={project.id}
+                      onPreviewImage={setPreviewImage}
+                    />
+                  ) : (
+                    <p className="item-readonly-desc item-readonly-desc-empty min-h-[90px] flex-1">
+                      {t('dtl.desc.empty')}
+                    </p>
+                  )}
+                  {descriptionExtras}
+                </div>
+                {secondaryTabPanels}
+              </ItemDetailTabs>
+            </DetailLayout>
           </>
         ) : (
-          <div className={gridClass}>
+          <>
             <form
               ref={editFormRef}
               id={editFormId}
@@ -661,35 +694,168 @@ export function ItemDetailEditor({
               onSubmit={handleSave}
               className="hidden"
             />
-            <div className="item-detail-main max-[900px]:-order-3">
-              {mode === 'page' && (
-                <h1 className="sr-only">
-                  {project.code}-{item.number} · {item.title}
-                </h1>
-              )}
-              <div className="flex shrink-0 items-center gap-2 px-4 pt-3 pb-2">
-                <label className="sr-only" htmlFor={fieldId('title')}>
-                  {t('dtl.ed.titleLabel')}
-                </label>
-                <input
-                  id={fieldId('title')}
-                  form={editFormId}
-                  className="-ml-1 h-9 min-w-0 flex-1 rounded-sm border border-transparent bg-transparent px-1 text-[18px] font-semibold text-foreground transition-colors hover:border-border focus:border-primary focus:bg-card focus:outline-none"
-                  name="title"
-                  value={currentTitle}
-                  onChange={(event) => updateFieldDraft({ title: event.currentTarget.value })}
-                  required
-                  maxLength={240}
-                  disabled={pending}
-                />
-                {statusPill}
-              </div>
+            <DetailLayout
+              mode={mode}
+              inline={inline}
+              heading={
+                <>
+                  {mode === 'page' && (
+                    <h1 className="sr-only">
+                      {project.code}-{item.number} · {item.title}
+                    </h1>
+                  )}
+                  <DetailTitle
+                    form={editFormId}
+                    title={currentTitle}
+                    disabled={pending}
+                    onChange={(title) => updateFieldDraft({ title })}
+                  >
+                    {!inline && statusPill}
+                  </DetailTitle>
+                </>
+              }
+              properties={
+                <>
+                  <div className={propertyGrid}>
+                    <div className="app-field">
+                      <label className="item-rail-label" htmlFor={fieldId('status')}>
+                        {t('dtl.ed.status')}
+                      </label>
+                      <StatusSelect
+                        id={fieldId('status')}
+                        statuses={statusOptions}
+                        value={selected.statusId}
+                        ariaLabel={t('dtl.ed.status')}
+                        disabled={pending}
+                        onValueChange={(nextStatusId) =>
+                          setSelection({ version: item.version, type: selected.type, statusId: nextStatusId })
+                        }
+                      />
+                    </div>
+                    <div className="app-field">
+                      <label className="item-rail-label" htmlFor={fieldId('priority')}>
+                        {t('dtl.ed.priority')}
+                      </label>
+                      <PrioritySelect
+                        id={fieldId('priority')}
+                        value={selectedPriority}
+                        ariaLabel={t('dtl.ed.priority')}
+                        disabled={pending}
+                        onValueChange={(value) => setPriorityDraft({ version: item.version, value })}
+                      />
+                    </div>
+                    <div className="app-field">
+                      <label className="item-rail-label" htmlFor={fieldId('assignee')}>
+                        {t('dtl.ed.assignee')}
+                        {isRequiredBuiltin('assignee') && <RequiredMark />}
+                      </label>
+                      <MemberCombobox
+                        id={fieldId('assignee')}
+                        members={members}
+                        value={selectedAssigneeId}
+                        currentFormer={
+                          currentAssignee && !currentAssignee.active
+                            ? { id: currentAssignee.id, displayName: currentAssignee.displayName }
+                            : null
+                        }
+                        ariaLabel={t('dtl.ed.assignee')}
+                        includeUnassigned={!isRequiredBuiltin('assignee')}
+                        disabled={pending}
+                        onValueChange={(value) => setAssigneeDraft({ version: item.version, value })}
+                      />
+                    </div>
 
-              <ItemDetailTabBar activeTab={activeTab} onSelect={setActiveTab} counts={tabCounts} />
-
-              <div className="item-detail-tabpanel" role="tabpanel">
+                    <div className="app-field">
+                      <label className="item-rail-label" htmlFor={fieldId('type')}>
+                        {t('dtl.ed.type')}
+                      </label>
+                      <ItemTypeSelect
+                        id={fieldId('type')}
+                        value={selected.type}
+                        ariaLabel={t('dtl.ed.type')}
+                        disabled={pending}
+                        onValueChange={selectType}
+                      />
+                    </div>
+                    <div className="app-field">
+                      <label className="item-rail-label" htmlFor={fieldId('estimate-days')}>
+                        {t('dtl.ed.estimate')}
+                        {initialDetail.estimateRolledUp
+                          ? t(inline ? 'dtl.ed.rollupShort' : 'dtl.ed.rolledUpSuffix')
+                          : ''}
+                        {!initialDetail.estimateRolledUp && isRequiredBuiltin('estimateDays') && <RequiredMark />}
+                      </label>
+                      <input
+                        key={`est-${item.id}:${item.version}:${item.estimateDays ?? ''}:${initialDetail.estimateRolledUp}`}
+                        id={fieldId('estimate-days')}
+                        form={editFormId}
+                        className="app-input h-8 text-[13px]"
+                        type="number"
+                        name="estimateDays"
+                        min="0"
+                        max="999"
+                        step="0.01"
+                        placeholder={
+                          initialDetail.estimateRolledUp
+                            ? t('dtl.ed.estimateRolledPlaceholder')
+                            : t('dtl.ed.estimatePlaceholder')
+                        }
+                        aria-required={
+                          (!initialDetail.estimateRolledUp && isRequiredBuiltin('estimateDays')) || undefined
+                        }
+                        defaultValue={estimateState?.value ?? baseEstimateText}
+                        disabled={pending || initialDetail.estimateRolledUp}
+                        onChange={(event) =>
+                          updateFieldDraft({
+                            estimate: {
+                              value: event.currentTarget.value,
+                              badInput: event.currentTarget.validity.badInput,
+                            },
+                          })
+                        }
+                      />
+                    </div>
+                    <div className="app-field">
+                      <span className="item-rail-label">{t('dtl.ed.scope')}</span>
+                      <div
+                        className="item-readonly-value"
+                        title={
+                          currentIteration ? `${currentIteration.startsOn} ~ ${currentIteration.endsOn}` : undefined
+                        }
+                      >
+                        <span className="truncate">{scopeLabel}</span>
+                      </div>
+                    </div>
+                    {schedulePicker}
+                  </div>
+                  <CustomFieldsSection
+                    baseId={baseId}
+                    fields={visibleCustomFields}
+                    savedValues={savedCustomValues}
+                    drafts={customDrafts}
+                    disabled={pending}
+                    onDraftsChange={setCustomDrafts}
+                  />
+                </>
+              }
+              archive={archiveWarning}
+              edit={{
+                dirty: fieldsDirty,
+                saving: savingState.saving,
+                pending,
+                notice: error ? null : savedNotice,
+                form: editFormId,
+                onArchive: handleArchive,
+              }}
+            >
+              <ItemDetailTabs
+                description={inline ? descriptionMode : undefined}
+                activeTab={activeTab}
+                onSelect={setActiveTab}
+                counts={tabCounts}
+              >
                 <div
-                  className={activeTab === 'description' ? undefined : 'hidden'}
+                  className={activeTab !== 'description' ? 'hidden' : 'item-desc-panel flex h-full flex-col'}
                   hidden={activeTab !== 'description'}
                 >
                   <DescriptionField
@@ -701,7 +867,7 @@ export function ItemDetailEditor({
                     preview={preview}
                     disabled={pending}
                     required={isRequiredBuiltin('description')}
-                    onPreviewChange={setPreview}
+                    onPreviewChange={inline ? undefined : setPreview}
                     onChange={setDraft}
                     onApplyDescription={(transform) => setDraft((prev) => transform(prev ?? item.description))}
                     onAttachmentUploaded={appendAttachment}
@@ -710,180 +876,11 @@ export function ItemDetailEditor({
                   {descriptionExtras}
                 </div>
                 {secondaryTabPanels}
-              </div>
-
-              <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-card px-4 py-2.5">
-                {savedNotice && !error ? (
-                  <span role="status" className="item-detail-hint">
-                    {savedNotice}
-                  </span>
-                ) : (
-                  <span className="item-detail-hint">{t('dtl.ed.saveHint')}</span>
-                )}
-                <button
-                  type="submit"
-                  form={editFormId}
-                  className="ws-btn ws-btn-primary h-8 px-3.5 text-[13px]"
-                  disabled={pending}
-                >
-                  {t('dtl.ed.save')}
-                </button>
-              </div>
-            </div>
-
-            <div className="item-detail-rail max-[900px]:contents">
-              <aside className="item-detail-props max-[900px]:-order-2">
-                <div className="grid grid-cols-2 gap-x-3 gap-y-4">
-                  <div className="app-field">
-                    <label className="item-rail-label" htmlFor={fieldId('status')}>
-                      {t('dtl.ed.status')}
-                    </label>
-                    <StatusSelect
-                      id={fieldId('status')}
-                      statuses={statusOptions}
-                      value={selected.statusId}
-                      ariaLabel={t('dtl.ed.status')}
-                      disabled={pending}
-                      onValueChange={(nextStatusId) =>
-                        setSelection({ version: item.version, type: selected.type, statusId: nextStatusId })
-                      }
-                    />
-                  </div>
-                  <div className="app-field">
-                    <label className="item-rail-label" htmlFor={fieldId('priority')}>
-                      {t('dtl.ed.priority')}
-                    </label>
-                    <PrioritySelect
-                      id={fieldId('priority')}
-                      value={selectedPriority}
-                      ariaLabel={t('dtl.ed.priority')}
-                      disabled={pending}
-                      onValueChange={(value) => setPriorityDraft({ version: item.version, value })}
-                    />
-                  </div>
-                  <div className="app-field">
-                    <label className="item-rail-label" htmlFor={fieldId('assignee')}>
-                      {t('dtl.ed.assignee')}
-                      {isRequiredBuiltin('assignee') && <RequiredMark />}
-                    </label>
-                    <MemberCombobox
-                      id={fieldId('assignee')}
-                      members={members}
-                      value={selectedAssigneeId}
-                      currentFormer={
-                        currentAssignee && !currentAssignee.active
-                          ? { id: currentAssignee.id, displayName: currentAssignee.displayName }
-                          : null
-                      }
-                      ariaLabel={t('dtl.ed.assignee')}
-                      includeUnassigned={!isRequiredBuiltin('assignee')}
-                      disabled={pending}
-                      onValueChange={(value) => setAssigneeDraft({ version: item.version, value })}
-                    />
-                  </div>
-                  <div className="app-field">
-                    <label className="item-rail-label" htmlFor={fieldId('type')}>
-                      {t('dtl.ed.type')}
-                    </label>
-                    <ItemTypeSelect
-                      id={fieldId('type')}
-                      value={selected.type}
-                      ariaLabel={t('dtl.ed.type')}
-                      disabled={pending}
-                      onValueChange={selectType}
-                    />
-                  </div>
-                  <SchedulePicker
-                    key={`schedule-${item.id}:${item.version}:${item.startDate}:${item.dueDate}`}
-                    baseId={baseId}
-                    form={editFormId}
-                    value={currentSchedule}
-                    onChange={(schedule) => updateFieldDraft({ schedule })}
-                    requireStartDate={isRequiredBuiltin('startDate')}
-                    requireDueDate={isRequiredBuiltin('dueDate')}
-                    disabled={pending}
-                  />
-                  <div className="app-field">
-                    <label className="item-rail-label" htmlFor={fieldId('estimate-days')}>
-                      {t('dtl.ed.estimate')}
-                      {initialDetail.estimateRolledUp ? t('dtl.ed.rolledUpSuffix') : ''}
-                      {!initialDetail.estimateRolledUp && isRequiredBuiltin('estimateDays') && <RequiredMark />}
-                    </label>
-                    <input
-                      key={`est-${item.id}:${item.version}:${item.estimateDays ?? ''}:${initialDetail.estimateRolledUp}`}
-                      id={fieldId('estimate-days')}
-                      form={editFormId}
-                      className="app-input h-8 text-[13px]"
-                      type="number"
-                      name="estimateDays"
-                      min="0"
-                      max="999"
-                      step="0.01"
-                      placeholder={
-                        initialDetail.estimateRolledUp
-                          ? t('dtl.ed.estimateRolledPlaceholder')
-                          : t('dtl.ed.estimatePlaceholder')
-                      }
-                      aria-required={
-                        (!initialDetail.estimateRolledUp && isRequiredBuiltin('estimateDays')) || undefined
-                      }
-                      defaultValue={estimateState?.value ?? baseEstimateText}
-                      disabled={pending || initialDetail.estimateRolledUp}
-                      onChange={(event) =>
-                        updateFieldDraft({
-                          estimate: {
-                            value: event.currentTarget.value,
-                            badInput: event.currentTarget.validity.badInput,
-                          },
-                        })
-                      }
-                    />
-                  </div>
-                  <div className="app-field">
-                    <span className="item-rail-label">{t('dtl.ed.scope')}</span>
-                    <div
-                      className="item-readonly-value"
-                      title={currentIteration ? `${currentIteration.startsOn} ~ ${currentIteration.endsOn}` : undefined}
-                    >
-                      <span className="truncate">{scopeLabel}</span>
-                    </div>
-                  </div>
-                </div>
-                <CustomFieldsSection
-                  baseId={baseId}
-                  fields={visibleCustomFields}
-                  savedValues={savedCustomValues}
-                  drafts={customDrafts}
-                  disabled={pending}
-                  onDraftsChange={setCustomDrafts}
-                />
-              </aside>
-
-              <form
-                key={`archive-${item.id}:${item.version}`}
-                onSubmit={handleArchive}
-                className="item-detail-archive max-[900px]:-order-1"
-              >
-                {initialDetail.childProgress && initialDetail.childProgress.total > 0 && (
-                  <p className="item-archive-warning mb-2" role="note">
-                    {t('dtl.ed.archiveChildNote', { count: initialDetail.childProgress.total })}
-                  </p>
-                )}
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-muted-foreground">{t('dtl.ed.archiveHint')}</span>
-                  <button
-                    type="submit"
-                    className="ws-btn app-btn-danger h-7 shrink-0 px-2.5 text-[12px]"
-                    disabled={pending}
-                  >
-                    {t('dtl.ed.archive')}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
+              </ItemDetailTabs>
+            </DetailLayout>
+          </>
         )}
-      </div>
+      </DetailShell>
       <AttachmentLightbox image={resolvedPreviewImage} onClose={() => setPreviewImage(null)} />
     </DeletedAttachmentUrlsProvider>
   );

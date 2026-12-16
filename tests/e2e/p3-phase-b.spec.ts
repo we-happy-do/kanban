@@ -75,7 +75,7 @@ test('详情支持安全预览、清单、评论提及与归档只读', async ({
     '# 验收标题\n- 验收条目\n\n```\n示例代码\n```\n<script>无效标签</script>\n[参考文档](https://example.com/spec)\n[坏链接](javascript:alert(1))';
   await page.goto(`${web!.url}/projects/${project.id}?item=${item.id}`);
   const drawer = page.getByRole('region', { name: '工作项详情' });
-  await drawer.getByLabel('详情描述', { exact: true }).fill(description);
+  await drawer.getByRole('textbox', { name: '详情描述', exact: true }).fill(description);
   await drawer.getByRole('button', { name: '预览', exact: true }).click();
   await expect(drawer.getByRole('heading', { name: '验收标题' })).toBeVisible();
   await expect(drawer.locator('li').filter({ hasText: '验收条目' })).toBeVisible();

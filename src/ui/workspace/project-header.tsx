@@ -134,13 +134,15 @@ export function ProjectHeader({
                 className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${resolveProjectColorBgClass(project.color)}`}
                 aria-hidden="true"
               />
-              <span className="ws-project-name">{project.name}</span>
+              <span className="ws-project-name" title={project.name}>
+                {project.name}
+              </span>
               <span className="ws-project-code">{project.code}</span>
               {project.archivedAt && <span className="ws-badge ws-badge-archived">{t('workspace.archivedBadge')}</span>}
             </h1>
             <WorkspacePopover
               key={currentScopeValue}
-              label={currentScopeName}
+              label={<span title={currentScopeName}>{currentScopeName}</span>}
               ariaLabel={t('workspace.switchScopeAria')}
               panelClassName="ws-scope-popover"
             >
@@ -232,7 +234,7 @@ export function ProjectHeader({
             {selected && <span className="ws-header-dates">{formatIterationRange(selected)}</span>}
             {selected?.archivedAt && <span className="ws-badge ws-badge-archived">{t('workspace.archivedBadge')}</span>}
           </div>
-          <div className="flex min-w-0 grow flex-wrap items-center gap-1.5">
+          <div className="flex grow shrink-0 items-center gap-3 max-[1080px]:min-w-0 max-[1080px]:shrink">
             <nav aria-label={t('workspace.projectViewsAria')} className="ws-tabs">
               <Link
                 href={tabHrefs.table}
