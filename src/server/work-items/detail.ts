@@ -111,7 +111,13 @@ type DetailQueryRow = {
  * custom field values, attachments, links) in a single consolidated PostgreSQL query,
  * skipping project-level metadata that the workspace page already has in memory.
  */
-export async function loadItemDetailDynamic(actor: Extract<Actor, { kind: 'user' }>, projectId: Id, itemId: Id) {
+export async function loadItemDetailDynamic(
+  actor: Extract<Actor, { kind: 'user' }>,
+  projectId: Id,
+  itemId: Id,
+  options?: { includeComments?: boolean },
+) {
+  const includeComments = options?.includeComments ?? true;
   return withProjectAccessScope(async () => {
     await requireProject(actor, projectId, 'read');
     if (!idSchema.safeParse(itemId).success) throw new DomainError('not_found');
@@ -147,7 +153,7 @@ export async function loadItemDetailDynamic(actor: Extract<Actor, { kind: 'user'
                     ) as obj
              from work_item_comments c
              join accounts a on a.id = c.author_id
-             where c.project_id = $1 and c.item_id = $2 and c.deleted_at is null
+             where $4::boolean and c.project_id = $1 and c.item_id = $2 and c.deleted_at is null
              order by c.created_at, c.id
              limit $3
            ) sub
@@ -295,7 +301,7 @@ export async function loadItemDetailDynamic(actor: Extract<Actor, { kind: 'user'
            where l.project_id = $1 and (l.source_id = $2 or l.target_id = $2)
          ), '[]'::jsonb) as links
        from target t`,
-      [projectId, itemId, COMMENT_PAGE_SIZE + 1],
+      [projectId, itemId, COMMENT_PAGE_SIZE + 1, includeComments],
     );
 
     if (!row) throw new DomainError('not_found');
@@ -443,10 +449,11 @@ export async function loadItemDetailPayload(
   projectId: Id,
   itemId: Id,
   sharedContext?: Omit<ItemDetailSharedContext, 'currentUserId' | 'isProjectAdmin'>,
+  options?: { includeComments?: boolean },
 ) {
   return withProjectAccessScope(async () => {
     if (sharedContext) {
-      const dynamic = await loadItemDetailDynamic(actor, projectId, itemId);
+      const dynamic = await loadItemDetailDynamic(actor, projectId, itemId, options);
       return {
         ...dynamic,
         ...sharedContext,
@@ -457,7 +464,7 @@ export async function loadItemDetailPayload(
       };
     }
     const [dynamic, meta] = await Promise.all([
-      loadItemDetailDynamic(actor, projectId, itemId),
+      loadItemDetailDynamic(actor, projectId, itemId, options),
       loadProjectWorkspaceMeta(actor, projectId),
     ]);
     return {

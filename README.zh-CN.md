@@ -1,91 +1,110 @@
-# 团队项目管理
+<div align="center">
+  <h1>TraceBoard（团队看板）</h1>
+  <p><strong>专为 5–30 人小团队私有部署打造的轻量级桌面看板与迭代工作区。</strong></p>
+  <p>坚持「刚刚好」的设计哲学——一台服务器、零重型运维负担，把待办池、迭代看板、分组表格、时间线排期与团队人力负载做到清晰顺手，拒绝臃肿的企业级大而全。</p>
 
-> [English README](README.md)
+  <p>
+    <a href="#适用规模与刚刚好设计哲学">设计哲学</a> ·
+    <a href="#快速开始">快速开始</a> ·
+    <a href="docs/api/openapi.yaml">只读 OpenAPI</a> ·
+    <a href="docs/deployment.md">HTTPS 部署</a> ·
+    <a href="README.md">English</a>
+  </p>
 
-面向小团队的自托管项目工作区：待办池与迭代、可保存的分组表格、看板、成员统计、历史记录与 CSV。项目管理员可为授权的外部 AI 客户端签发只读令牌，查询统计和可追溯的变更来源。
+  <img src="docs/assets/03-board-en.png" alt="TraceBoard 迭代看板视图" width="100%" />
+</div>
 
-- [单机 HTTPS 部署、初始化和备份恢复](docs/deployment.md)
-- [只读 JSON / MCP 接入](docs/ai-integration.md)
-- [P0 设计与验收范围](docs/superpowers/specs/2026-11-30-team-project-management-p0-design.md)
+---
 
-## 本地开发与快速启动
+## 适用规模与「刚刚好」设计哲学
 
-需要 Node.js 24 LTS、Docker Compose 和可运行 Chromium 的环境。
+- **适用团队规模**：**5–30 人左右的小型研发/产品团队私有部署**（单机 Docker 或宿主机直跑即可稳定承载，无需集群与专职运维）。
+- **「刚刚好（Just-Enough）」设计哲学**：
+  - **只做高频刚需，克制不膨胀**：聚焦待办池、迭代看板、分组多维表格、时间线排期、子任务与依赖阻塞、自定义字段与成员人力负载——不多塞用不上的企业审批流、多租户或重型开放平台。
+  - **桌面端优先，不妥协信息密度**：专注 `1280×800` 与 `1920×1080` 桌面浏览器，不为了手机小屏牺牲表格与看板的操作效率。
+  - **本地优先与受控单项目边界**：日常部署、数据维护与批量管理优先通过 `npm run tb` CLI 完成（支持本机直连，或在私网部署下经受控单项目端点 `POST /api/tb` 使用显式签发的单项目 `read_write` 令牌执行）；`/api/v1/*` 保持严格只读，永不泄露邮箱、登录名、任务描述与凭据。
 
-### 方式一：交互式 TUI 控制台（推荐日常使用）
+---
 
-```sh
-fish setup.fish   # 或 bash setup.sh，或先安装依赖后执行 npm run cli
-```
+## 核心能力
 
-无参数在交互终端（TTY）运行会打开 `@clack/prompts` 运维控制台（仅在缺少 `tsx` 时首次自动安装依赖），提供：
+- **清晰高效的迭代工作区**：支持多维表格（筛选、分组、行内编辑、批量操作、保存视图）、看板、时间线排期、工作项详情抽屉、父子任务预估汇总、前置阻塞依赖（`blockedByCount`）与自定义字段。
+- **真实的迭代与人力洞察**：内置 ECharts 迭代燃尽图、成员容量与负载率统计、个人工作台（我的任务）以及基于事件快照的可追溯变更记录。
+- **零冗余单机自托管**：支持单机 Docker Compose + Caddy 自动 HTTPS（`compose.yaml`），或通过交互式 TUI 控制台（`@clack/prompts`）与本地 CLI 管理的宿主机 standalone 轻量模式。
+- **高可信工程底座**：基于 Next.js 16 + React 19 + Tailwind v4 + PostgreSQL，配合严格的 6 层单向 DAG 架构、自动化 ESLint/AST 守卫、双数据库测试隔离与 Playwright E2E。
 
-- 一键启动服务（自动拉起并迁移业务库 `postgres:55432`，空库时自动引导设置 `admin` 密码）
-- 实时查看当前工作区 `dev` / `prod` 服务运行状态、一键停止旧服务，并在启动遇到 `.next/dev/lock` 或同端口冲突时自动提示“停旧启新”
-- 一键切换运行模式（`dev` 开发模式 / `prod` 宿主机 standalone 轻量高性能模式）
-- 修改端口与访问方式（仅本机 `127.0.0.1` 或自动探测本机局域网 IP 写入 `config.json`）
-- 独立启停/迁移持久化业务库（`55432`）与内存测试库（`55433`）、重设 `admin` 密码与按需更新依赖
+---
 
-`setup.fish` 与 `setup.sh` 保留全部原有快捷参数兼容（等价于 `npm run cli -- launch ...`）：
+## 更多界面截图
 
-```sh
-bash setup.sh --port 3100 --hostname 0.0.0.0 --reset-password
-```
+|                                项目工作区                                |                                  公开演示与登录                                   |
+| :----------------------------------------------------------------------: | :-------------------------------------------------------------------------------: |
+| <img src="docs/assets/02-projects-en.png" alt="项目总览" width="100%" /> | <img src="docs/assets/01-login-en.png" alt="登录页与一键演示入口" width="100%" /> |
 
-### 方式二：手动分步与轻量内网生产模式
+---
 
-```sh
-npm ci
-docker compose -f compose.dev.yaml up -d postgres
-set -a; . ./.env.example; set +a
-npm run db:migrate
-npm run admin:bootstrap -- admin '本地管理员' < /path/to/private-password-file
-npm run dev -- --hostname 127.0.0.1
-```
+## 快速开始
 
-打开 `http://127.0.0.1:3000/login`。密码通过权限受限、单行文本的私密输入提供，不要放在命令行参数中。
+环境要求：**Node.js 24 LTS** 与 **Docker Compose**。
 
-### 端口、模式与局域网 HTTP 显式开关
-
-`config.json`（可从 [config.example.json](config.example.json) 复制或由 TUI/CLI 自动生成，已在 `.gitignore` 中忽略）支持 `mode`（`dev` / `prod`）、`hostname`、`port`、`appBaseUrl`、`allowInsecureDevOrigin`、`allowInsecureLanHttp` 与 `allowedDevOrigins`。配置优先级为：`CLI 参数 > 环境变量 > config.json > 默认值`。
-
-- **`dev` 模式**：运行 `next dev`，支持局域网 `allowInsecureDevOrigin: true`。
-- **`prod` 轻量模式**：运行 `npm run build` 产出的 `.next/standalone/server.js`（自动同步 `.next/static` 与 `public/`），关闭 HMR 与按需编译开销；默认仍强制要求 `https://`，仅当显式开启 `allowInsecureLanHttp: true`（或环境变量 `ALLOW_INSECURE_LAN_HTTP=1`）时允许**私有内网/环回地址**（`localhost`、`127.0.0.0/8`、`::1`、RFC 1918、`fc00::/7`、`*.local`）使用 `http://`；公网域名、公网 IP 及 Docker 生产栈 `compose.yaml` 一律强制 `https://`。
-
-## 统一非交互 CLI 与测试库隔离
-
-自动化脚本与测试框架可使用统一非交互入口 `npm run cli -- <子命令>`（所有子命令均支持 `--json` 输出单行合法 JSON，禁止在命令行传明文密码）：
+### 方式一：交互式 TUI 控制台（最快本地启动）
 
 ```sh
-npm run cli -- status --json
-npm run cli -- config show --json
-npm run cli -- config set --mode prod --port 3100 --lan true --lan-ip 10.65.77.123 --json
-npm run cli -- db status --target all --json
-npm run cli -- db start --target test --json
-npm run cli -- db migrate --target test --json
-npm run cli -- admin init --login cli_admin --name 'CLI管理员' --target test --json < /path/to/private-password-file
-npm run cli -- admin reset-password --login cli_admin --target test --json < /path/to/private-password-file
-npm run cli -- server start --mode prod --target test --port 3200 --allow-lan-http true --ready-file /tmp/kanban-ready.json
-npm run cli -- server status --json
-npm run cli -- server stop --mode all --json
+git clone https://github.com/we-happy-do/kanban.git && cd kanban
+bash setup.sh   # 或：fish setup.fish
 ```
 
-**数据库双隔离规则**：
+交互式 `@clack/prompts` 控制台会自动启动 PostgreSQL（`55432`）、执行数据库迁移、引导设置初始 `admin` 密码，并支持一键在 `dev` 开发模式与轻量 `prod` standalone 模式之间切换。非交互自动化场景可使用 `npm run cli -- <子命令>`（详见 `config.example.json`）。
 
-- 持久化业务库（`dev` -> `postgres` / `127.0.0.1:55432/kanban_dev`）与内存临时测试库（`test` -> `postgres-test` / `127.0.0.1:55433/kanban_test`）在 `compose.dev.yaml` 中独立启停，连接串严格从 `.env.example` 校验读取，绝不信任外部任意 `DATABASE_URL`。
-- 在 `NODE_ENV=test`、`VITEST` 或 `PLAYWRIGHT_TEST` 进程中，CLI 默认绑定 `test` 库，并在未显式传入 `--allow-dev-db` 时以退出码 `2` 拦截对 `dev` 库的启停、迁移或管理员变更操作。
-
-## 格式化与校验
-
-`npm run format` 格式化受支持的文件。`npm ci` 会安装提交钩子，用 Prettier 格式化暂存的受支持文件，并用 ESLint 检查暂存的 JavaScript 和 TypeScript 文件。
-
-GitHub Actions 在推送和拉取请求时运行以下检查。复验前先停止本地开发服务器。
+### 方式二：单机生产 HTTPS 部署（Docker + Caddy）
 
 ```sh
-npx playwright install chromium
-docker compose -f compose.dev.yaml up -d --wait postgres-test
-set -a; . ./.env.example; set +a
-npm run format:check && npm run lint && npm run typecheck && npm test && npm run build
+git clone https://github.com/we-happy-do/kanban.git && cd kanban
+# 在 .env 中配置 DATABASE_URL、POSTGRES_PASSWORD 与 HTTPS APP_BASE_URL
+docker compose up -d --build
 ```
 
-测试仅连接专用的 `kanban_test` 数据库，重建其 schema；不要把 `TEST_DATABASE_URL` 指向业务库。首批范围不等于飞书项目一比一对齐。
+HTTPS 配置、初始化引导与灾备恢复演练见 [单机部署、初始化与备份恢复手册](docs/deployment.md)。如需搭建带自动填充演示账号与定时重置的公开演示环境，请参考 `compose.demo.yaml`。
+
+### 管理员业务 CLI（本地直连与内网远程双模式）
+
+面向管理员与编码 Agent（如 OpenCode）的日常批处理操作，项目提供双模式业务 CLI `npm run tb`（100% 复用 `src/server/` 业务校验与单事务保护）：支持在部署机直连本地数据库，或在内网部署中配置单项目令牌经受控端点 `POST /api/tb` 远程执行（实时并在写入事务内复核签发者仍为活跃项目管理员且锁定单项目；公网暴露时建议在反向代理层限制 `/api/tb` 访问）：
+
+```sh
+npm run tb -- projects list --json
+npm run tb -- items import --project PROJ --scope backlog --file ./tasks.json --dry-run --json
+npm run tb -- settings show --project PROJ --json
+```
+
+完整命令与 OpenCode 使用范式见 [TraceBoard CLI 技能手册](skills/traceboard-cli/SKILL.md)（支持 `npx skills add <owner>/<repo> --skill traceboard-cli` 直接安装；服务启停、数据库与 TUI 控制台继续由 `npm run cli` 负责）。
+
+### 可选：项目级只读 JSON API
+
+如需用外部脚本查询项目进度与统计，可在 **项目设置 → AI 只读令牌** 签发带有效期的 Bearer 令牌并访问 `/api/v1/*`（严格只读、评论按令牌显式开启）。详见 [只读 JSON API 接入](docs/ai-integration.md) 与 [OpenAPI 3.1](docs/api/openapi.yaml)。
+
+---
+
+## 架构与验证
+
+代码库强制执行严格的 6 层单向依赖 DAG（`shared/lib ← components/ui ← server ← actions ← ui ← app`），零运行时循环依赖：
+
+```sh
+npm run check     # format:check + lint + typecheck (next typegen && tsc --noEmit) + 单元测试与架构守卫
+npm run verify    # 全量门禁：check + standalone 构建 + 集成测试 + Playwright E2E
+```
+
+- **界面语言**：登录页与工作区导航栏内置 `English` / `简体中文` 切换器（设置 `APP_DEFAULT_LOCALE=en` 可将英文设为默认语言）。
+
+---
+
+## 明确的非目标
+
+- **仅面向桌面端**（`1280×800` 与 `1920×1080`）：不为移动端妥协高密度表格与迭代看板的交互体验。
+- **不做臃肿的企业级重型套件**：不堆砌多租户、复杂审批流或重型远程协议层（已移除远程 MCP 服务端）。
+- **不建设重型公网开放写平台**：`/api/v1/*` 严格只读；受控的 `POST /api/tb` 仅面向小团队内网/私网单项目令牌维护（公网部署应在反向代理层限制 `/api/tb` 来源或仅签发 `read_only` 令牌），不提供跨项目或工作区级远程写能力。
+
+---
+
+## 开源协议
+
+[MIT](LICENSE)

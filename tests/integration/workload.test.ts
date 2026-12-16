@@ -141,7 +141,13 @@ test('isolates_cross_project_visibility_even_for_workspace_admin', async () => {
     expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
     allowComments: false,
   });
-  const tokenActor: Actor = { kind: 'token', tokenId: issued.id, projectId: projectA.id, allowComments: false };
+  const tokenActor: Actor = {
+    kind: 'token',
+    tokenId: issued.id,
+    projectId: projectA.id,
+    allowComments: false,
+    scope: 'read_only',
+  };
   await expectForbidden(workload.getTeamWorkload(tokenActor, { period: 'month', month: '2026-04' }));
   await expectForbidden(workload.listWorkloadDrilldownItems(tokenActor, { period: 'month', month: '2026-04' }));
 });

@@ -1125,81 +1125,14 @@ describe('6 层单向依赖 DAG 与无环守卫', () => {
   });
 });
 
-describe('OpenAPI 3.1 契约守卫与三方对齐', () => {
-  it('aligns_openapi_operations_with_read_model_and_mcp_tools', () => {
+describe('OpenAPI 3.1 契约守卫与只读模型对齐', () => {
+  it('aligns_openapi_operations_with_read_model', () => {
     const openApiOps = [...listOpenApiOperationIds()].sort();
     const readModelOps = Object.keys(readInputs).sort();
 
     expect(
       openApiOps,
       `docs/api/openapi.yaml 的 operationId 集合必须与 src/server/integrations/read-model.ts 的 readInputs 严格一致`,
-    ).toEqual(readModelOps);
-
-    const mcpPath = path.join(REPO_ROOT, 'src/server/integrations/mcp.ts');
-    const mcpContent = readFileSync(mcpPath, 'utf8');
-    const mcpSourceFile = ts.createSourceFile(
-      'src/server/integrations/mcp.ts',
-      mcpContent,
-      ts.ScriptTarget.Latest,
-      true,
-    );
-
-    let importsReadInputs = false;
-    let registersFromReadInputs = false;
-    const descriptionKeys: string[] = [];
-
-    const visit = (node: ts.Node) => {
-      if (
-        ts.isImportDeclaration(node) &&
-        ts.isStringLiteral(node.moduleSpecifier) &&
-        node.moduleSpecifier.text === './read-model' &&
-        node.importClause?.namedBindings &&
-        ts.isNamedImports(node.importClause.namedBindings)
-      ) {
-        for (const el of node.importClause.namedBindings.elements) {
-          if (el.name.text === 'readInputs') {
-            importsReadInputs = true;
-          }
-        }
-      }
-
-      if (
-        ts.isVariableDeclaration(node) &&
-        ts.isIdentifier(node.name) &&
-        node.name.text === 'descriptions' &&
-        node.initializer &&
-        ts.isObjectLiteralExpression(node.initializer)
-      ) {
-        for (const prop of node.initializer.properties) {
-          if (ts.isPropertyAssignment(prop)) {
-            if (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name)) {
-              descriptionKeys.push(prop.name.text);
-            }
-          }
-        }
-      }
-
-      if (ts.isForOfStatement(node)) {
-        const exprText = node.expression.getText(mcpSourceFile);
-        const bodyText = node.statement.getText(mcpSourceFile);
-        if (exprText.includes('Object.keys(readInputs)') && bodyText.includes('server.registerTool(')) {
-          registersFromReadInputs = true;
-        }
-      }
-
-      ts.forEachChild(node, visit);
-    };
-
-    visit(mcpSourceFile);
-
-    expect(importsReadInputs, 'src/server/integrations/mcp.ts 必须从 ./read-model 导入 readInputs').toBe(true);
-    expect(
-      registersFromReadInputs,
-      'src/server/integrations/mcp.ts 必须基于 Object.keys(readInputs) 统一注册 MCP 工具',
-    ).toBe(true);
-    expect(
-      [...descriptionKeys].sort(),
-      'src/server/integrations/mcp.ts 的 descriptions 键集合必须与 readInputs 严格一致',
     ).toEqual(readModelOps);
   });
 

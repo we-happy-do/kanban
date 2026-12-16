@@ -125,60 +125,70 @@ function assertDateOrder(startDate: string | null, dueDate: string | null) {
   }
 }
 
-export async function createItem(
+export type CreateItemInput = Partial<WorkItemFields> & {
+  title: string;
+  scope: Scope;
+  parentId?: Id | null;
+  customFields?: CustomFieldPatch;
+};
+
+export async function createItemInTx(
+  client: PoolClient,
   actor: Actor,
   projectId: Id,
-  raw: Partial<WorkItemFields> & { title: string; scope: Scope; parentId?: Id | null; customFields?: CustomFieldPatch },
+  raw: CreateItemInput,
 ): Promise<WorkItem> {
   const input = parse(createItemSchema, raw);
-  return withProjectWriteTx(actor, projectId, 'write', async (client) => {
-    await requireScope(projectId, input.scope, { sql: client, writable: true });
-    assertDateOrder(input.startDate ?? null, input.dueDate ?? null);
-    const itemType = input.type ?? 'task';
-    const statusId = await enabledStatus(client, projectId, itemType, input.statusId);
-    if (input.assigneeId) await requireAssignee(client, projectId, input.assigneeId);
-    if (input.parentId) await assertParentLinkAllowed(client, projectId, null, input.parentId);
-    const description =
-      raw.description === undefined
-        ? await getItemDescriptionTemplateInTx(client, projectId, itemType)
-        : (input.description ?? '');
-    const {
-      rows: [counter],
-    } = await client.query<{ last_number: number }>(
-      `update project_counters set last_number=last_number+1
-      where project_id=$1 returning last_number`,
-      [projectId],
-    );
-    const id = randomUUID();
-    await client.query(
-      `insert into work_items(id,project_id,number,title,description,type,status_id,assignee_id,priority,start_date,due_date,estimate_days,iteration_id,parent_id)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-      [
-        id,
-        projectId,
-        counter.last_number,
-        input.title,
-        description,
-        itemType,
-        statusId,
-        input.assigneeId ?? null,
-        input.priority ?? 'normal',
-        input.startDate ?? null,
-        input.dueDate ?? null,
-        input.estimateDays ?? null,
-        scopeId(input.scope),
-        input.parentId ?? null,
-      ],
-    );
-    const after = await readItem(client, projectId, id);
-    const cfPatch = input.parentId
-      ? await cfMutations.inheritParentRequiredCustomFieldsInTx(client, projectId, input.parentId, input.customFields)
-      : input.customFields;
-    if (cfPatch && Object.keys(cfPatch).length > 0) await applyCustomFieldPatchInTx(client, projectId, id, cfPatch);
-    await cfMutations.assertAllRequiredFieldsPresentInTx(client, projectId, id, after);
-    await appendEvents(client, actor, null, after, ['created']);
-    return after;
-  });
+  await requireScope(projectId, input.scope, { sql: client, writable: true });
+  assertDateOrder(input.startDate ?? null, input.dueDate ?? null);
+  const itemType = input.type ?? 'task';
+  const statusId = await enabledStatus(client, projectId, itemType, input.statusId);
+  if (input.assigneeId) await requireAssignee(client, projectId, input.assigneeId);
+  if (input.parentId) await assertParentLinkAllowed(client, projectId, null, input.parentId);
+  const description =
+    raw.description === undefined
+      ? await getItemDescriptionTemplateInTx(client, projectId, itemType)
+      : (input.description ?? '');
+  const {
+    rows: [counter],
+  } = await client.query<{ last_number: number }>(
+    `update project_counters set last_number=last_number+1
+    where project_id=$1 returning last_number`,
+    [projectId],
+  );
+  const id = randomUUID();
+  await client.query(
+    `insert into work_items(id,project_id,number,title,description,type,status_id,assignee_id,priority,start_date,due_date,estimate_days,iteration_id,parent_id)
+    values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+    [
+      id,
+      projectId,
+      counter.last_number,
+      input.title,
+      description,
+      itemType,
+      statusId,
+      input.assigneeId ?? null,
+      input.priority ?? 'normal',
+      input.startDate ?? null,
+      input.dueDate ?? null,
+      input.estimateDays ?? null,
+      scopeId(input.scope),
+      input.parentId ?? null,
+    ],
+  );
+  const after = await readItem(client, projectId, id);
+  const cfPatch = input.parentId
+    ? await cfMutations.inheritParentRequiredCustomFieldsInTx(client, projectId, input.parentId, input.customFields)
+    : input.customFields;
+  if (cfPatch && Object.keys(cfPatch).length > 0) await applyCustomFieldPatchInTx(client, projectId, id, cfPatch);
+  await cfMutations.assertAllRequiredFieldsPresentInTx(client, projectId, id, after);
+  await appendEvents(client, actor, null, after, ['created']);
+  return after;
+}
+
+export async function createItem(actor: Actor, projectId: Id, raw: CreateItemInput): Promise<WorkItem> {
+  return withProjectWriteTx(actor, projectId, 'write', (client) => createItemInTx(client, actor, projectId, raw));
 }
 
 async function readLockedVersionedItem(
@@ -194,7 +204,8 @@ async function readLockedVersionedItem(
   return before;
 }
 
-export async function editItem(
+export async function editItemInTx(
+  client: PoolClient,
   actor: Actor,
   projectId: Id,
   id: Id,
@@ -203,79 +214,89 @@ export async function editItem(
   options?: { enforceRequired?: boolean },
 ): Promise<WorkItem> {
   const patch = parse(editItemPatchSchema, rawPatch);
-  return withProjectWriteTx(actor, projectId, 'write', async (client) => {
-    const before = await readLockedVersionedItem(client, projectId, id, version, false);
-    if (!options?.enforceRequired) {
-      const req = await cfMutations.readRequiredBuiltinFieldsInTx(client, projectId);
-      cfMutations.assertNoRequiredBuiltinCleared(req, patch);
-    }
-    const set = <K extends keyof WorkItemFields>(field: K): WorkItemFields[K] =>
-      patch[field] === undefined ? before[field] : (patch[field] as WorkItemFields[K]);
-    const parentId = patch.parentId === undefined ? before.parentId : patch.parentId;
-    const builtinChanged =
-      parentId !== before.parentId ||
-      Object.keys(patch).some(
-        (key) =>
-          key !== 'parentId' &&
-          key !== 'customFields' &&
-          set(key as keyof WorkItemFields) !== before[key as keyof WorkItemFields],
-      );
-    const statusId = set('statusId'),
-      assigneeId = set('assigneeId'),
-      type = set('type'),
-      startDate = set('startDate'),
-      dueDate = set('dueDate'),
-      estimateDays = set('estimateDays'),
-      description = set('description');
-    assertDateOrder(startDate, dueDate);
-    if (patch.estimateDays !== undefined && estimateDays !== before.estimateDays) {
-      const hasActiveChildren = await client.query(
-        'select 1 from work_items where project_id=$1 and parent_id=$2 and archived_at is null limit 1',
-        [projectId, id],
-      );
-      if (hasActiveChildren.rowCount) {
-        throw new DomainError('conflict', '该工作项存在未归档子任务，预估人天由子任务自动汇总，不可直接修改');
-      }
-    }
-    if (statusId !== before.statusId || type !== before.type) await enabledStatus(client, projectId, type, statusId);
-    if (statusId !== before.statusId && type === before.type)
-      await assertTransitions(client, projectId, [before], statusId);
-    if (assigneeId && assigneeId !== before.assigneeId) await requireAssignee(client, projectId, assigneeId);
-    if (parentId !== before.parentId && parentId !== null)
-      await assertParentLinkAllowed(client, projectId, id, parentId);
-    const customFieldsChanged = patch.customFields
-      ? await applyCustomFieldPatchInTx(client, projectId, id, patch.customFields)
-      : false;
-    const nextBuiltin = { assigneeId, startDate, dueDate, estimateDays, description };
-    if (options?.enforceRequired)
-      await cfMutations.assertAllRequiredFieldsPresentInTx(client, projectId, id, nextBuiltin);
-    if (!builtinChanged && !customFieldsChanged) return before;
-    await client.query(
-      `update work_items set title=$3,description=$4,type=$5,status_id=$6,assignee_id=$7,priority=$8,start_date=$9,due_date=$10,estimate_days=$11,parent_id=$12,version=version+1
-      where project_id=$1 and id=$2`,
-      [
-        projectId,
-        id,
-        set('title'),
-        description,
-        type,
-        statusId,
-        assigneeId,
-        set('priority'),
-        startDate,
-        dueDate,
-        estimateDays,
-        parentId,
-      ],
+  const before = await readLockedVersionedItem(client, projectId, id, version, false);
+  if (!options?.enforceRequired) {
+    const req = await cfMutations.readRequiredBuiltinFieldsInTx(client, projectId);
+    cfMutations.assertNoRequiredBuiltinCleared(req, patch);
+  }
+  const set = <K extends keyof WorkItemFields>(field: K): WorkItemFields[K] =>
+    patch[field] === undefined ? before[field] : (patch[field] as WorkItemFields[K]);
+  const parentId = patch.parentId === undefined ? before.parentId : patch.parentId;
+  const builtinChanged =
+    parentId !== before.parentId ||
+    Object.keys(patch).some(
+      (key) =>
+        key !== 'parentId' &&
+        key !== 'customFields' &&
+        set(key as keyof WorkItemFields) !== before[key as keyof WorkItemFields],
     );
-    const after = await readItem(client, projectId, id);
-    const kinds: EventKind[] = [];
-    if (statusId !== before.statusId) kinds.push('status');
-    if (assigneeId !== before.assigneeId) kinds.push('assignee');
-    if (type !== before.type) kinds.push('type');
-    await appendEvents(client, actor, before, after, kinds);
-    return after;
-  });
+  const statusId = set('statusId'),
+    assigneeId = set('assigneeId'),
+    type = set('type'),
+    startDate = set('startDate'),
+    dueDate = set('dueDate'),
+    estimateDays = set('estimateDays'),
+    description = set('description');
+  assertDateOrder(startDate, dueDate);
+  if (patch.estimateDays !== undefined && estimateDays !== before.estimateDays) {
+    const hasActiveChildren = await client.query(
+      'select 1 from work_items where project_id=$1 and parent_id=$2 and archived_at is null limit 1',
+      [projectId, id],
+    );
+    if (hasActiveChildren.rowCount) {
+      throw new DomainError('conflict', '该工作项存在未归档子任务，预估人天由子任务自动汇总，不可直接修改');
+    }
+  }
+  if (statusId !== before.statusId || type !== before.type) await enabledStatus(client, projectId, type, statusId);
+  if (statusId !== before.statusId && type === before.type)
+    await assertTransitions(client, projectId, [before], statusId);
+  if (assigneeId && assigneeId !== before.assigneeId) await requireAssignee(client, projectId, assigneeId);
+  if (parentId !== before.parentId && parentId !== null) await assertParentLinkAllowed(client, projectId, id, parentId);
+  const customFieldsChanged = patch.customFields
+    ? await applyCustomFieldPatchInTx(client, projectId, id, patch.customFields)
+    : false;
+  const nextBuiltin = { assigneeId, startDate, dueDate, estimateDays, description };
+  if (options?.enforceRequired)
+    await cfMutations.assertAllRequiredFieldsPresentInTx(client, projectId, id, nextBuiltin);
+  if (!builtinChanged && !customFieldsChanged) return before;
+  await client.query(
+    `update work_items set title=$3,description=$4,type=$5,status_id=$6,assignee_id=$7,priority=$8,start_date=$9,due_date=$10,estimate_days=$11,parent_id=$12,version=version+1
+    where project_id=$1 and id=$2`,
+    [
+      projectId,
+      id,
+      set('title'),
+      description,
+      type,
+      statusId,
+      assigneeId,
+      set('priority'),
+      startDate,
+      dueDate,
+      estimateDays,
+      parentId,
+    ],
+  );
+  const after = await readItem(client, projectId, id);
+  const kinds: EventKind[] = [];
+  if (statusId !== before.statusId) kinds.push('status');
+  if (assigneeId !== before.assigneeId) kinds.push('assignee');
+  if (type !== before.type) kinds.push('type');
+  await appendEvents(client, actor, before, after, kinds);
+  return after;
+}
+
+export async function editItem(
+  actor: Actor,
+  projectId: Id,
+  id: Id,
+  version: number,
+  rawPatch: WorkItemEditPatch,
+  options?: { enforceRequired?: boolean },
+): Promise<WorkItem> {
+  return withProjectWriteTx(actor, projectId, 'write', (client) =>
+    editItemInTx(client, actor, projectId, id, version, rawPatch, options),
+  );
 }
 
 export async function archiveItem(actor: Actor, projectId: Id, id: Id, version: number): Promise<WorkItem> {

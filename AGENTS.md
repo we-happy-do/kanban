@@ -1,5 +1,11 @@
 # AGENTS.md
 
+## 产品定位与「刚刚好」设计哲学
+
+- **适用规模**：面向 **5–30 人小团队的私有部署**，单机即可稳定运行，零额外运维负担。
+- **「刚刚好（Just-Enough）」设计哲学**：功能、协议与架构都以“小团队日常高频真实需求”为唯一标尺，**坚决反对过度设计**。不照搬大型企业级套件（不做多租户、复杂审批流、重型远程开放平台），不为假设的远期需求提前堆砌额外协议层或冗余表结构。
+- **本地优先与单项目内网远程边界**：管理员日常批量导入、任务与项目设置维护优先走 **`npm run tb` CLI**（本地直连 `src/server/` 业务层，或在配置 `TB_URL` + 单项目 `TB_TOKEN` 时经受控端点 `POST /api/tb` 内网远程执行；`read_write` 令牌实时校验签发者仍为活跃项目管理员且锁定单项目）；不再维护或新增远程 MCP 协议层，现有 `/api/v1/*` 只读 API 保持冻结稳定。
+
 ## 架构分层地图
 
 6 层单向依赖：`lib / shared ← components/ui ← server ← actions ← ui ← app`（零跨层环）：
@@ -37,7 +43,7 @@
 - **基线须经用户同意**：放宽 `tests/arch/ratchet-baseline.json`、守卫阈值、测试配置超时或新增单用例超时/跳过前，必须先征得用户同意并在 PR 正文单独列出；优先修复根因。
 - **环境隔离**：Node 24（`engines.node: 24.x`，根目录 `.node-version` 配合 `fnm use 24` 自动切换），E2E 需 `npx playwright install chromium` 并停 `npm run dev`（`.next/dev` 锁）；`TEST_DATABASE_URL` 限本地 `127.0.0.1:55433/kanban_test`（`kanban_test` 角色，advisory lock `821445`），禁并发或连业务库。
 - **安全与产物**：`APP_BASE_URL` 须纯 origin，非 `development`/`test` 或非环回强要求 `https://`（仅在显式开启 `ALLOW_INSECURE_LAN_HTTP=1` 时允许生产态私有内网/环回纯 origin 使用 `http://`，公网域名/公网 IP 与 Docker `compose.yaml` 仍强制 `https://`）；`npm run admin:bootstrap` / `admin:reset-password` 禁 TTY，密码经 stdin 传入；禁改或提交 `.next*/`、`next-env.d.ts`、`*.tsbuildinfo`、`playwright-report/`、`test-results/`、`.stryker-tmp/`、`reports/`、`.env`。
-- **业务底线**：UI（`lang="zh-CN"`）与文档用中文；`db/migrations/` 只增不改并同步登记校验和；`statuses.category` 仅 `unstarted | started | completed`；受保护写操作事务内加锁，禁移除/停用最后一位有效管理员；`/api/v1/*` 与 `/api/mcp` 只读兼容且禁返邮箱、登录名、任务描述与凭据。
+- **业务底线**：UI（`lang="zh-CN"`）与文档用中文；`db/migrations/` 只增不改并同步登记校验和；`statuses.category` 仅 `unstarted | started | completed`；受保护写操作事务内加锁，禁移除/停用最后一位有效管理员；`/api/v1/*` 严格只读且禁返邮箱、登录名、任务描述与凭据。
 - **园丁交付与 Git 卫生**：向人类交付（对话与 PR）只呈结果、验证状态与结构风险，禁复述代码实现与调试过程；涉 UI 改动提 PR 前必附双视口视觉巡检截图；PR 前在特性分支按逻辑整理 Commit 并同步 `origin/main`（仅用 `--force-with-lease`，禁对 `main` 变基/强推）。
 
 ## 关键文档索引
@@ -48,6 +54,6 @@
 - `docs/superpowers/specs/2026-12-03-p2-app-pages-style-design.md`：P2 页面壳层与 `--ws-*` 令牌
 - `docs/superpowers/specs/2026-12-06-high-trust-ai-engineering-design.md`：高可信 AI 工程基建与 6 层架构
 - `docs/api/openapi.yaml`：`/api/v1/*` 只读契约与白名单
-- `docs/ai-integration.md`：只读令牌与 `/api/mcp`（仅 POST、无 SSE）
+- `docs/ai-integration.md`：只读令牌与 `/api/v1/*` 只读 JSON API 说明
 - `docs/deployment.md`：Docker Compose + Caddy HTTPS 部署与恢复演练
 - `docs/verification-workflow.md`：按风险分级的内循环验证工作流与 Verifier 模板

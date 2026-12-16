@@ -1,5 +1,3 @@
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { expect, test } from '@playwright/test';
 import {
   bootstrapAdmin,
@@ -141,48 +139,40 @@ test('release: scheduling, filtering, board, member stats and attributable read-
     await expect(page.getByRole('rowheader', { name: '未分配' })).toBeVisible();
     await page.getByRole('link', { name: '变更记录' }).click();
     await expect(page.getByRole('link', { name: /REL-1/ }).first()).toBeVisible();
-    const transport = (secret: string) =>
-      new StreamableHTTPClientTransport(new URL('/api/mcp', web!.url), {
-        requestInit: { headers: { Authorization: `Bearer ${secret}` } },
-      });
-    const client = new Client({ name: 'release-acceptance', version: '1' });
-    await client.connect(transport(token.secret));
-    try {
-      const now = Date.now();
-      const range = {
-        from: new Date(now - 7 * 86400_000).toISOString(),
-        to: new Date(now + 1000).toISOString(),
-        type: 'task',
-      };
-      const result = await client.callTool({
-        name: 'get_iteration_change_summary',
-        arguments: { projectId: p.id, iterationId: i.id, ...range },
-      });
-      expect(result.structuredContent).toMatchObject({
-        counts: { completed: { eventCount: 1, distinctItemCount: 1 }, moved_in: { eventCount: 2 } },
-      });
-      const sources = await client.callTool({
-        name: 'list_changes',
-        arguments: { projectId: p.id, scope, ...range, category: 'completed' },
-      });
-      expect(sources.structuredContent).toMatchObject({
-        items: [{ item: { shortNumber: 'REL-1', url: `${link}/items/${task.id}` } }],
-      });
-      const outside = await fetch(
-        `${web.url}/api/v1/projects/${p.id}/changes?scope=${i.id}&${new URLSearchParams(range)}`,
-        { headers: { Authorization: `Bearer ${foreignToken.secret}` } },
-      );
-      expect(outside.status).toBe(404);
-      await supplementProjectAdmin(root, p.id, successor.userId);
-      await disableAccount(root, lead.userId);
-      expect(await authenticate(leadSession.secret)).toBeNull();
-      await revokeToken({ kind: 'user', userId: successor.userId }, p.id, token.id);
-      expect(
-        (await fetch(`${web.url}/api/v1/projects`, { headers: { Authorization: `Bearer ${token.secret}` } })).status,
-      ).toBe(401);
-    } finally {
-      await client.close();
-    }
+    const now = Date.now();
+    const range = {
+      from: new Date(now - 7 * 86400_000).toISOString(),
+      to: new Date(now + 1000).toISOString(),
+      type: 'task',
+    };
+    const summaryRes = await fetch(
+      `${web.url}/api/v1/projects/${p.id}/iterations/${i.id}/change-summary?${new URLSearchParams(range)}`,
+      { headers: { Authorization: `Bearer ${token.secret}` } },
+    );
+    expect(summaryRes.status).toBe(200);
+    expect(await summaryRes.json()).toMatchObject({
+      counts: { completed: { eventCount: 1, distinctItemCount: 1 }, moved_in: { eventCount: 2 } },
+    });
+    const sourcesRes = await fetch(
+      `${web.url}/api/v1/projects/${p.id}/changes?scope=${i.id}&${new URLSearchParams({ ...range, category: 'completed' })}`,
+      { headers: { Authorization: `Bearer ${token.secret}` } },
+    );
+    expect(sourcesRes.status).toBe(200);
+    expect(await sourcesRes.json()).toMatchObject({
+      items: [{ item: { shortNumber: 'REL-1', url: `${link}/items/${task.id}` } }],
+    });
+    const outside = await fetch(
+      `${web.url}/api/v1/projects/${p.id}/changes?scope=${i.id}&${new URLSearchParams(range)}`,
+      { headers: { Authorization: `Bearer ${foreignToken.secret}` } },
+    );
+    expect(outside.status).toBe(404);
+    await supplementProjectAdmin(root, p.id, successor.userId);
+    await disableAccount(root, lead.userId);
+    expect(await authenticate(leadSession.secret)).toBeNull();
+    await revokeToken({ kind: 'user', userId: successor.userId }, p.id, token.id);
+    expect(
+      (await fetch(`${web.url}/api/v1/projects`, { headers: { Authorization: `Bearer ${token.secret}` } })).status,
+    ).toBe(401);
   } finally {
     try {
       await web?.close();

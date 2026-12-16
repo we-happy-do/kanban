@@ -34,7 +34,7 @@ test('project_can_rotate_named_tokens_without_showing_secret_again', async () =>
   await supplementProjectAdmin(old, p.id, userId);
   await setProjectMembership(next, p.id, old.userId, null);
   const actor = await authenticateToken(a.secret);
-  expect(actor).toEqual({ kind: 'token', tokenId: a.id, projectId: p.id, allowComments: false });
+  expect(actor).toEqual({ kind: 'token', tokenId: a.id, projectId: p.id, allowComments: false, scope: 'read_only' });
   await expect(requireProject(actor!, p.id, 'write')).rejects.toMatchObject({ code: 'forbidden' });
   const b = await issueToken(next, p.id, { name: '周报', ...dates, allowComments: true });
   expect(await authenticateToken(b.secret)).toEqual({
@@ -42,6 +42,7 @@ test('project_can_rotate_named_tokens_without_showing_secret_again', async () =>
     tokenId: b.id,
     projectId: p.id,
     allowComments: true,
+    scope: 'read_only',
   });
   const metadata = await listTokens(next, p.id);
   expect(Object.fromEntries(metadata.map((row) => [row.id, row.allowComments]))).toEqual({

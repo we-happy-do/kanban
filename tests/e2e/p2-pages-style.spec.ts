@@ -791,7 +791,7 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       await expect(page.locator('.ws-page')).toBeVisible();
       await expect(page.locator('.app-subbar')).toBeVisible();
       await expect(page.locator('.app-subbar').getByRole('link', { name: /返回项目设置/ })).toBeVisible();
-      await expect(page.getByRole('heading', { level: 1, name: 'CFG · AI 只读令牌' })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'CFG · 项目令牌' })).toBeVisible();
 
       await page.getByLabel('令牌名称').fill('周报只读脚本');
       const expiresInput = page.getByLabel('到期时间（含时区）', { exact: true });
@@ -813,7 +813,7 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       await tokenCalPopover.getByRole('button', { name: '30 天后', exact: true }).click();
       await expect(tokenCalPopover).toBeHidden();
       await expect(expiresInput).toHaveValue(/^\d{4}-\d{2}-\d{2}T00:30:00[+-]\d{2}:\d{2}$/);
-      await page.getByRole('button', { name: '签发只读令牌', exact: true }).click();
+      await page.getByRole('button', { name: '签发令牌', exact: true }).click();
 
       const secretBox = page.locator('.app-secret-box');
       await expect(secretBox).toBeVisible();

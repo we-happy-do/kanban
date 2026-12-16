@@ -1,12 +1,12 @@
 <div align="center">
   <h1>TraceBoard (Team Kanban)</h1>
-  <p><strong>Lightweight self-hosted Kanban &amp; sprint workspace with a built-in read-only MCP server.</strong></p>
-  <p>Manage backlogs, iterations, grouped tables, and team capacity on your own server — while Claude &amp; Cursor safely query sprint burndowns, blockers, and auditable change logs with zero write permissions and zero PII leaks.</p>
+  <p><strong>Lightweight self-hosted desktop Kanban &amp; sprint workspace for small teams (5–30 people).</strong></p>
+  <p>Built on a <strong>"Just-Enough"</strong> design philosophy — run cleanly on a single node with zero ops bloat, focusing on backlogs, sprint boards, grouped tables, timeline scheduling, and team capacity without enterprise clutter.</p>
 
   <p>
+    <a href="#target-team-size--just-enough-philosophy">Philosophy</a> ·
     <a href="#quick-start">Quick Start</a> ·
-    <a href="#connect-claude--cursor-via-mcp">MCP Integration</a> ·
-    <a href="docs/api/openapi.yaml">OpenAPI Spec</a> ·
+    <a href="docs/api/openapi.yaml">Read-Only OpenAPI</a> ·
     <a href="docs/deployment.md">HTTPS Deployment</a> ·
     <a href="README.zh-CN.md">简体中文</a>
   </p>
@@ -16,60 +16,22 @@
 
 ---
 
-## Why TraceBoard?
+## Target Team Size &amp; "Just-Enough" Philosophy
 
-Most self-hosted project tools are either too heavy (requiring a cluster of services like Jira/Plane) or completely blind to AI workflows. Handing full write API keys or database credentials to an LLM agent is a security risk.
-
-**TraceBoard** is built for small, desktop-first engineering teams who want:
-
-- **Safe AI visibility by design**: Native stateless Streamable HTTP MCP (`/api/mcp`) and read-only JSON API (`/api/v1/*`). Project admins issue named, expiring Bearer tokens. Comment access is opt-in per token. Emails, login names, task descriptions, and credentials are never exposed.
-- **Real sprint intelligence**: ECharts sprint burndown charts, member capacity &amp; workload rates, dependency blocking (`blockedByCount`), sub-item &amp; checklist progress, saved grouped tables, and snapshot-based change provenance (`get_iteration_change_summary` + `list_changes`).
-- **Zero-bloat self-hosting**: Single-node Docker Compose + Caddy automatic HTTPS (`compose.yaml`), or host standalone mode managed via an interactive TUI console (`@clack/prompts`) and pure JSON CLI.
-- **High-trust engineering**: Next.js 16 + React 19 + Tailwind v4 + PostgreSQL, enforced by a strict 6-layer one-way DAG architecture, automated ESLint/AST guards, dual-database test isolation, Playwright E2E, and Stryker mutation testing.
+- **Target team size**: **Private self-hosting for small product &amp; engineering teams (5–30 people)** — runs comfortably on a single Docker host or local server without clusters or dedicated ops.
+- **"Just-Enough" design philosophy**:
+  - **High-frequency essentials only**: Backlogs, sprint boards, grouped tables, timeline schedules, parent/child rollups, blocking dependencies, custom fields, and member capacity — no bloated enterprise approval workflows, multi-tenancy, or heavy remote integration platforms.
+  - **Desktop-first without compromise**: Designed for `1280×800` and `1920×1080` desktop browsers so dense tables and boards stay fast and clear.
+  - **Local-first &amp; scoped single-project boundary**: Deployment, administration, and bulk maintenance run via `npm run tb` CLI (local direct DB access, or private-network single-project execution via `POST /api/tb` using an explicit `read_write` project token); `/api/v1/*` stays strictly read-only and never exposes emails, login names, task descriptions, or credentials.
 
 ---
 
-## Connect Claude / Cursor via Read-Only MCP
+## Key Capabilities
 
-1. Open **Project Settings → AI Read-Only Tokens** and issue a named, expiring token (optionally check **Allow reading comments**).
-2. Point any Streamable HTTP MCP client to `https://<your-host>/api/mcp` with `Authorization: Bearer <token>` (POST-only, stateless, no SSE, no server-side sessions).
-
-<p align="center">
-  <img src="docs/assets/04-mcp-tokens-en.png" alt="AI Read-Only Token Management" width="100%" />
-</p>
-
-### Built-in Read-Only MCP Tools
-
-| Tool                                            | Purpose                                                                                                             |
-| :---------------------------------------------- | :------------------------------------------------------------------------------------------------------------------ |
-| `list_projects` / `list_iterations`             | Discover accessible projects and sprint ranges                                                                      |
-| `list_items`                                    | Query backlog or sprint items with dates, estimates, `blockedByCount`, child/checklist progress &amp; custom fields |
-| `list_item_links` / `list_item_comments`        | Inspect dependencies (`blocked_by`, `blocks`, `relates_to`) and paginated comments (opt-in)                         |
-| `get_iteration_analytics`                       | Sprint/month/week KPIs, daily burndown series, status/type breakdown &amp; member load rates                        |
-| `get_iteration_member_stats`                    | Per-member open/completed counts and non-double-counted estimate days                                               |
-| `get_iteration_change_summary` / `list_changes` | Auditable change summaries and cursor-paginated change provenance with source links                                 |
-
-### TypeScript MCP SDK Example
-
-```js
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-
-const client = new Client({ name: 'sprint-brief', version: '1.0.0' });
-const transport = new StreamableHTTPClientTransport(new URL('/api/mcp', process.env.KANBAN_URL), {
-  requestInit: { headers: { Authorization: `Bearer ${process.env.KANBAN_TOKEN}` } },
-});
-
-await client.connect(transport);
-const res = await client.callTool({
-  name: 'get_iteration_analytics',
-  arguments: { projectId: process.env.PROJECT_ID, iterationId: process.env.ITERATION_ID },
-});
-console.log(res.structuredContent);
-await client.close();
-```
-
-Full contract and security rules: [AI Integration Guide](docs/ai-integration.md) · [OpenAPI 3.1](docs/api/openapi.yaml).
+- **Focused sprint workspace**: Multi-dimensional tables (filter, group, inline edit, bulk actions, saved views), Kanban board, timeline scheduling, item detail drawer, subtask estimate rollups, dependency blocking (`blockedByCount`), and custom fields.
+- **Real sprint &amp; workload visibility**: ECharts sprint burndown charts, member capacity &amp; load rates, personal "My Tasks" dashboard, and snapshot-based auditable change logs.
+- **Zero-bloat self-hosting**: Single-node Docker Compose + Caddy automatic HTTPS (`compose.yaml`), or host standalone mode managed via an interactive TUI console (`@clack/prompts`) and local CLI.
+- **High-trust engineering**: Next.js 16 + React 19 + Tailwind v4 + PostgreSQL, enforced by a strict 6-layer one-way DAG architecture, automated ESLint/AST guards, dual-database test isolation, and Playwright E2E.
 
 ---
 
@@ -92,7 +54,7 @@ git clone https://github.com/we-happy-do/kanban.git && cd kanban
 bash setup.sh   # or: fish setup.fish
 ```
 
-The interactive `@clack/prompts` console starts PostgreSQL (`55432`), runs migrations, guides you through setting the initial `admin` password, and lets you switch between `dev` and lightweight `prod` standalone mode with one keystroke.
+The interactive `@clack/prompts` console starts PostgreSQL (`55432`), runs migrations, guides you through setting the initial `admin` password, and lets you switch between `dev` and lightweight `prod` standalone mode with one keystroke. For non-interactive automation, use `npm run cli -- <subcommand>` (see `config.example.json`).
 
 ### Option 2: Single-Node Production HTTPS (Docker + Caddy)
 
@@ -103,6 +65,22 @@ docker compose up -d --build
 ```
 
 See [Deployment, Bootstrap &amp; Backup Runbook](docs/deployment.md) for HTTPS setup and disaster-recovery drills. For public English demo hosting (with auto-fill credentials &amp; periodic reset), see `compose.demo.yaml`.
+
+### Admin Business CLI (Local Direct &amp; Private-Network Remote Modes)
+
+For administrators and coding agents (e.g. OpenCode), TraceBoard ships a dual-mode business CLI `npm run tb` (reusing `src/server/` transactions and validation): run directly against the local database on the host, or target a single project over a private network via `POST /api/tb` using an explicit `read_write` project token (locked to one project, re-verifying token validity and active project-admin issuer inside every write transaction; restrict `/api/tb` at your reverse proxy if exposed publicly):
+
+```sh
+npm run tb -- projects list --json
+npm run tb -- items import --project PROJ --scope backlog --file ./tasks.json --dry-run --json
+npm run tb -- settings show --project PROJ --json
+```
+
+See the [TraceBoard CLI Skill Guide](skills/traceboard-cli/SKILL.md) for full commands and OpenCode workflows (installable via `npx skills add <owner>/<repo> --skill traceboard-cli`; `npm run cli` remains dedicated to server/DB/TUI operations).
+
+### Optional: Project-Scoped Read-Only JSON API
+
+For read-only reporting scripts, project admins can issue named, expiring Bearer tokens under **Project Settings → AI Read-Only Tokens** and query `/api/v1/*` (strictly read-only; comment access is opt-in per token). See [Read-Only JSON API Guide](docs/ai-integration.md) and [OpenAPI 3.1](docs/api/openapi.yaml).
 
 ---
 
@@ -122,8 +100,8 @@ npm run verify    # full gate: check + standalone build + integration tests + Pl
 ## Explicit Non-Goals
 
 - **Desktop-first only** (`1280×800` and `1920×1080`): No mobile UI compromises on dense tables or sprint boards.
-- **Strictly read-only AI**: MCP will never mutate tasks or run arbitrary SQL.
-- **Not a Jira / Feishu clone**: Built for small teams that value speed, clarity, and clean self-hosting.
+- **Not a bloated enterprise suite**: No multi-tenancy, heavy approval engines, or remote protocol layers (remote MCP server removed).
+- **No public write API platform**: `/api/v1/*` stays strictly read-only; the controlled `POST /api/tb` endpoint is scoped to private-network single-project maintenance tokens (for public deployments, restrict `/api/tb` at the reverse proxy or only issue `read_only` tokens) and never exposes workspace-wide or cross-project writes.
 
 ---
 

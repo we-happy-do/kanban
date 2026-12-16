@@ -2,6 +2,8 @@
 
 部署需要 Docker 和 Compose、可持久化卷、DNS 指向服务器的独立域名，以及开放的 TCP 80/443。数据库和 Next.js 不发布宿主机端口。Caddy 默认自动申请公开证书。只在受控的本地验收中使用 `CADDY_TLS_DIRECTIVE='tls internal'` 并显式信任该测试 CA。若将宿主机端口改为 `HTTPS_BIND=127.0.0.1:18443`，设置 `APP_BASE_URL=https://localhost:18443` 与 `CADDY_SITE_ADDRESS=https://localhost`，使容器仍监听映射到的 443。
 
+> **关于 `POST /api/tb` 反向代理边界**：默认 `deploy/Caddyfile` 会将全站路径（含单项目远程 CLI 端点 `POST /api/tb`）转发至 `web:3000`。若实例部署在公网而非私网/VPN 内，建议在 Caddy 中通过内网 IP 白名单限制 `/api/tb`（或在不需要远程 CLI 时添加 `respond /api/tb 403`），并避免签发不必要的 `read_write` 令牌。
+
 ## 初始化
 
 1. 在部署目录创建仅部署操作者可读的 `.env`（例如 `chmod 600 .env`）。配置：
