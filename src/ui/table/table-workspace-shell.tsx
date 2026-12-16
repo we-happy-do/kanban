@@ -18,11 +18,20 @@ import {
 } from './table-density';
 import { TableToolbar, type TableToolbarProps } from './toolbar';
 import { withQueryParams } from './toolbar-filters';
-import { expandTableParent, tableCollapseStorageKey } from './table-collapse-store';
+import {
+  collectGroupPaths,
+  expandTableParent,
+  getServerTableCollapseSnapshot,
+  getTableCollapseSnapshot,
+  setTableGroupsExpanded,
+  setTableParentsExpanded,
+  subscribeTableCollapse,
+  tableCollapseStorageKey,
+} from './table-collapse-store';
 import { WorkTable, type WorkTableProps } from './work-table';
 
 export type TableWorkspaceShellProps = {
-  toolbarProps: Omit<TableToolbarProps, 'density' | 'onDensityChange'>;
+  toolbarProps: Omit<TableToolbarProps, 'density' | 'onDensityChange' | 'groupCollapse' | 'parentCollapse'>;
   tableProps: WorkTableProps;
 };
 
@@ -97,6 +106,49 @@ export function TableWorkspaceShell({ toolbarProps, tableProps }: TableWorkspace
   }
 
   const collapseKey = tableCollapseStorageKey(tableProps.project.id, tableProps.scope);
+  const [editingSubtask, setEditingSubtask] = useState(false);
+  const subscribeCollapse = useCallback(
+    (listener: () => void) => subscribeTableCollapse(collapseKey, listener),
+    [collapseKey],
+  );
+  const getCollapseSnap = useCallback(() => getTableCollapseSnapshot(collapseKey), [collapseKey]);
+  const collapseState = useSyncExternalStore(subscribeCollapse, getCollapseSnap, getServerTableCollapseSnapshot);
+
+  const allGroupPaths = useMemo(
+    () => (tableProps.result.kind === 'grouped' ? collectGroupPaths(tableProps.result.groups) : []),
+    [tableProps.result],
+  );
+  const topLevelGroupPaths = useMemo(
+    () => (tableProps.result.kind === 'grouped' ? tableProps.result.groups.map((g) => g.key) : []),
+    [tableProps.result],
+  );
+  const parentsWithChildren = useMemo(() => {
+    const set = new Set<Id>();
+    for (const row of allRows) {
+      if (row.depth === 1 && row.parentId) set.add(row.parentId);
+    }
+    return set;
+  }, [allRows]);
+
+  const groupCollapse = useMemo(() => {
+    if (allGroupPaths.length === 0) return undefined;
+    const anyExpanded = topLevelGroupPaths.some((path) => !collapseState.collapsedGroups.has(path));
+    return {
+      anyExpanded,
+      onToggle: (expand: boolean) => setTableGroupsExpanded(collapseKey, allGroupPaths, expand),
+    };
+  }, [allGroupPaths, collapseKey, collapseState.collapsedGroups, topLevelGroupPaths]);
+
+  const parentCollapse = useMemo(() => {
+    if (parentsWithChildren.size === 0) return undefined;
+    const anyExpanded = [...parentsWithChildren].some((id) => collapseState.expandedParents.has(id));
+    return {
+      anyExpanded,
+      disabled: editingSubtask,
+      onToggle: (expand: boolean) => setTableParentsExpanded(collapseKey, parentsWithChildren, expand),
+    };
+  }, [collapseKey, collapseState.expandedParents, editingSubtask, parentsWithChildren]);
+
   const createItemWithExpand = useCallback(
     async (raw: Parameters<TableToolbarProps['createItem']>[0]) => {
       const res = await toolbarProps.createItem(raw);
@@ -134,6 +186,8 @@ export function TableWorkspaceShell({ toolbarProps, tableProps }: TableWorkspace
         createItem={createItemWithExpand}
         density={density}
         onDensityChange={handleDensityChange}
+        groupCollapse={groupCollapse}
+        parentCollapse={parentCollapse}
         selectedParent={selectedParent}
         bulkSelectionActive={bulkSelectionActive}
         bulkSlotRef={setBulkSlot}
@@ -144,6 +198,7 @@ export function TableWorkspaceShell({ toolbarProps, tableProps }: TableWorkspace
         createItem={tableProps.createItem ? createItemWithExpand : undefined}
         selected={selected}
         onSelectedChange={handleSelectedChange}
+        onEditingSubtaskChange={setEditingSubtask}
         selectedParent={selectedParent}
         bulkSlot={bulkSlot}
         onSortChange={handleSortChange}

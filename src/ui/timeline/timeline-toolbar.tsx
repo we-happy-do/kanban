@@ -315,9 +315,12 @@ export function TimelineToolbar({
                   <button
                     type="button"
                     className={smallBtnClass}
-                    onClick={() =>
-                      setFilterDraft({ statusIds: [], assignees: [], types: [], priorities: [], customFields: {} })
-                    }
+                    disabled={activeFilterCount === 0 && countActiveFilters(packFilters(filterDraft)) === 0}
+                    onClick={() => {
+                      setFilterDraft({ statusIds: [], assignees: [], types: [], priorities: [], customFields: {} });
+                      if (activeFilterCount > 0) applyFilters({});
+                      close();
+                    }}
                   >
                     {t('ins.tl.clear')}
                   </button>

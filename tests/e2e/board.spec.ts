@@ -66,6 +66,14 @@ test('finishes_card_from_table_filtered_to_open_statuses', async ({ page, contex
     await expect(page.getByRole('link', { name: '表格', exact: true })).not.toHaveAttribute('href', /archived=/);
     await expect(page.getByRole('link', { name: /不匹配类型/ })).toHaveCount(0);
 
+    const filter = page.getByRole('button', { name: /^筛选/ });
+    const clear = page.getByRole('button', { name: '清空', exact: true });
+    await filter.click();
+    await clear.click();
+    await expect(clear).toBeHidden();
+    await expect(page.getByRole('link', { name: /不匹配类型/ })).toBeVisible();
+    await expect(page.getByText('表格的状态筛选不作用于看板')).toBeVisible();
+
     // ColumnHeaderMenu keyboard navigation (Review Focus #2)
     const colMenuTrigger = page.getByRole('button', { name: '列操作 进行中' });
     await expect(colMenuTrigger).toBeVisible();
@@ -102,6 +110,16 @@ test('finishes_card_from_table_filtered_to_open_statuses', async ({ page, contex
     await page.getByRole('link', { name: '表格', exact: true }).click();
     await expect(page.getByRole('region', { name: '工作项表格' })).toBeVisible();
     await expect(page.getByRole('link', { name: '拖入完成列' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: '不匹配类型' })).toBeVisible();
+    await page.getByRole('link', { name: '时间线', exact: true }).click();
+    await expect(page.getByRole('region', { name: '时间线排期' })).toBeVisible();
+    await expect(filter.locator('.ws-popover-badge')).toHaveText('1');
+    await filter.click();
+    await clear.click();
+    await expect(clear).toBeHidden();
+    await expect(filter.locator('.ws-popover-badge')).toHaveCount(0);
+    await page.getByRole('link', { name: '表格', exact: true }).click();
+    await expect(page.getByRole('link', { name: '拖入完成列' })).toBeVisible();
     await page.getByRole('link', { name: '成员统计' }).click();
     await expect(
       page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: '看板负责人' }) }),
@@ -209,6 +227,12 @@ test('pages a filtered board and returns to the first page', async ({ page, cont
     const pagedUrl = new URL(page.url());
     expect(pagedUrl.searchParams.get('q')).toBe('分页卡片');
     expect(pagedUrl.searchParams.get('lanes')).toBe('1');
+    await page.getByRole('button', { name: /^筛选/ }).click();
+    await page.getByRole('checkbox', { name: '缺陷', exact: true }).check();
+    await page.getByRole('button', { name: '清空', exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(page).toHaveURL(pagedUrl.href);
+    await expect(cards).toHaveCount(3);
     await board.getByRole('link', { name: '返回首页' }).click();
     await expect(cards).toHaveCount(100);
     await expect(board.getByRole('link', { name: /PAGES-1 ·/ })).toBeVisible();

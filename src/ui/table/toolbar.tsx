@@ -34,6 +34,12 @@ import { SERVER_QUERY_OPTIONS, workspaceQueryParsers } from '@/ui/workspace/quer
 import { QuickFilterBar } from '@/ui/workspace/quick-filter-bar';
 import { SortableList, SortableRow } from '@/ui/workspace/sortable-list';
 import { columnLabels as baseColumnLabels, getColumnLabels, getPriorityLabelsT, getTypeLabelsT } from './config';
+import {
+  GroupCollapseToggle,
+  ParentCollapseToggle,
+  type GroupCollapseToggleProps,
+  type ParentCollapseToggleProps,
+} from './collapse-toggles';
 import { DensitySwitcher } from './density-switcher';
 import { SavedViews } from './saved-views';
 import type { TableDensity } from './table-density';
@@ -66,6 +72,8 @@ export type TableToolbarProps = {
   createItem: (raw: CreateItemInlineInput) => Promise<CreateItemInlineResult>;
   density?: TableDensity;
   onDensityChange?: (next: TableDensity) => void;
+  groupCollapse?: GroupCollapseToggleProps;
+  parentCollapse?: ParentCollapseToggleProps;
   selectedParent?: SelectedParentRef | null;
   /** Whether contextual bulk actions replace the regular toolbar in place. */
   bulkSelectionActive?: boolean;
@@ -98,7 +106,7 @@ const fieldsetClass = 'm-0 rounded-sm border border-border px-2 py-1.5';
 const legendClass = 'px-1 text-xs font-semibold text-[var(--ws-text-secondary)]';
 const checkLabelClass = 'inline-flex cursor-pointer items-center gap-1.5 text-[13px] text-foreground';
 const bulkOverlayClass =
-  'col-start-1 row-start-1 z-10 flex w-full min-w-0 flex-wrap items-center justify-between gap-1.5 rounded-[var(--ws-radius-sm)] bg-[var(--ws-primary-soft)] px-2.5 py-1 @max-[900px]:gap-1 @max-[900px]:px-1.5 @max-[900px]:[&_svg]:hidden @max-[900px]:[&_.ws-btn]:px-1 @min-[1000px]:flex-nowrap @min-[1000px]:gap-2 @min-[1680px]:gap-2.5 @min-[1680px]:px-3.5';
+  'col-start-1 row-start-1 z-10 flex w-full min-w-0 flex-wrap items-center justify-between gap-1.5 rounded-[var(--ws-radius-sm)] bg-[var(--ws-primary-soft)] px-2.5 py-1 @max-[900px]:gap-1 @max-[900px]:px-1.5 @max-[900px]:[&>div_svg]:hidden @max-[900px]:[&_.ws-btn]:px-1 @min-[1000px]:flex-nowrap @min-[1000px]:gap-2 @min-[1680px]:gap-2.5 @min-[1680px]:px-3.5';
 const menuLinkClass =
   'flex items-center gap-1.5 rounded-sm px-2 py-1.5 text-[13px] text-foreground no-underline transition-colors hover:bg-muted';
 
@@ -160,6 +168,8 @@ export function TableToolbar({
   createItem,
   density,
   onDensityChange,
+  groupCollapse,
+  parentCollapse,
   selectedParent = null,
   bulkSelectionActive = false,
   bulkSlotRef,
@@ -240,6 +250,13 @@ export function TableToolbar({
     />
   ) : null;
 
+  const collapseToggles = (
+    <>
+      {groupCollapse && <GroupCollapseToggle {...groupCollapse} />}
+      {parentCollapse && <ParentCollapseToggle {...parentCollapse} />}
+    </>
+  );
+
   return (
     <>
       <div
@@ -251,9 +268,9 @@ export function TableToolbar({
           aria-hidden={bulkSelectionActive || undefined}
           inert={bulkSelectionActive || undefined}
           className={cn(
-            'col-start-1 row-start-1 flex w-full min-w-0 flex-wrap items-center justify-between gap-1.5 @min-[1680px]:gap-2.5',
-            '@max-[1060px]:[&_.ws-popover-trigger>svg]:hidden @max-[1060px]:[&_.ws-popover-caret]:hidden @max-[1060px]:[&_.ws-popover-trigger]:px-1.5',
-            '@max-[900px]:[&_.ws-qf-pill]:px-1 @max-[900px]:[&_.ws-qf-bar]:gap-0 @max-[900px]:[&_.ws-qf-reset]:px-0.5 @max-[900px]:[&>div]:gap-0.5 @max-[900px]:[&_.ws-popover-trigger]:px-1',
+            'col-start-1 row-start-1 flex w-full min-w-0 flex-wrap items-center justify-between gap-1.5 @max-[900px]:gap-1 @min-[1680px]:gap-2.5',
+            '@max-[1260px]:[&_.ws-popover-trigger>svg]:hidden @max-[1260px]:[&_.ws-popover-caret]:hidden @max-[1260px]:[&_.ws-popover-trigger]:px-1.5',
+            '@max-[900px]:[&_.ws-qf-pill]:px-1 @max-[900px]:[&_.ws-qf-pill]:text-xs @max-[900px]:[&_.ws-qf-bar]:gap-0 @max-[900px]:[&_.ws-qf-reset]:px-0.5 @max-[900px]:[&>div]:gap-0.5 @max-[900px]:[&_.ws-popover-trigger]:px-1 @max-[900px]:[&_.ws-popover-trigger]:text-xs @max-[900px]:[&_.ws-btn-primary]:px-1.5 @max-[900px]:[&_.ws-btn-primary]:text-xs @max-[900px]:[&_.ws-btn-primary>svg]:hidden',
             bulkSelectionActive && 'pointer-events-none invisible select-none',
           )}
         >
@@ -299,7 +316,7 @@ export function TableToolbar({
                   onChange={handleSearchChange}
                   onCompositionStart={handleCompositionStart}
                   onCompositionEnd={handleCompositionEnd}
-                  className={`h-9 w-40 max-w-full rounded-[var(--ws-radius-sm)] border border-border bg-secondary pl-8 text-sm text-foreground placeholder:text-muted-foreground @max-[900px]:w-32 @max-[900px]:pl-2 @max-[900px]:text-[13px] @min-[1380px]:w-48 ${searchInput.length > 0 ? 'pr-7' : 'pr-2.5'}`}
+                  className={`h-9 w-40 max-w-full rounded-[var(--ws-radius-sm)] border border-border bg-secondary pl-8 text-sm text-foreground placeholder:text-muted-foreground @max-[900px]:w-20 @max-[900px]:pl-1.5 @max-[900px]:text-xs @min-[1380px]:w-48 ${searchInput.length > 0 ? 'pr-7' : 'pr-2.5'}`}
                 />
                 {searchInput.length > 0 && (
                   <button
@@ -312,7 +329,10 @@ export function TableToolbar({
                   </button>
                 )}
               </span>
-              <button type="submit" className="ws-btn h-9 px-2.5 text-sm @max-[900px]:px-1 @min-[1680px]:px-3.5">
+              <button
+                type="submit"
+                className="ws-btn h-9 px-2.5 text-sm @max-[900px]:px-1 @max-[900px]:text-xs @min-[1680px]:px-3.5"
+              >
                 {t('tbl.tb.search.submit')}
               </button>
             </form>
@@ -385,9 +405,12 @@ export function TableToolbar({
                     <button
                       type="button"
                       className={smallBtnClass}
-                      onClick={() =>
-                        setFilterDraft({ statusIds: [], assignees: [], types: [], priorities: [], customFields: {} })
-                      }
+                      disabled={activeFilterCount === 0 && countActiveFilters(packFilters(filterDraft)) === 0}
+                      onClick={() => {
+                        setFilterDraft({ statusIds: [], assignees: [], types: [], priorities: [], customFields: {} });
+                        if (activeFilterCount > 0) applyConfig({ ...config, filters: {} });
+                        close();
+                      }}
                     >
                       {t('tbl.tb.clear')}
                     </button>
@@ -564,7 +587,8 @@ export function TableToolbar({
                 </div>
               )}
             </WorkspacePopover>
-            <div className="ml-auto flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-1.5 @min-[1680px]:gap-2">
+            <div className="ml-auto flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-1.5 @max-[900px]:gap-1 @min-[1680px]:gap-2">
+              {!bulkSelectionActive && collapseToggles}
               {density && onDensityChange && (
                 <div className="hidden @min-[1380px]:inline-flex">
                   <DensitySwitcher value={density} onChange={onDensityChange} />
@@ -579,6 +603,7 @@ export function TableToolbar({
 
         <div className={bulkSelectionActive ? bulkOverlayClass : 'hidden'}>
           {bulkSlotRef && <div ref={bulkSlotRef} className="flex min-w-0 flex-1 items-center" />}
+          {bulkSelectionActive && collapseToggles}
           {bulkSelectionActive && Boolean(selectedParent) && createItemDialog && (
             <div className="flex shrink-0 items-center">{createItemDialog}</div>
           )}
