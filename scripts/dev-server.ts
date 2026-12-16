@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
@@ -123,6 +123,9 @@ export function prepareServerLaunch(input: {
 }
 
 function runServerChild(launch: PreparedServerLaunch): void {
+  if (launch.mode === 'dev') {
+    rmSync(path.join(process.cwd(), '.next', 'types'), { recursive: true, force: true });
+  }
   const child = spawn(process.execPath, launch.nextArgs, {
     stdio: 'inherit',
     env: launch.env as NodeJS.ProcessEnv,

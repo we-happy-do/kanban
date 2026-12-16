@@ -481,6 +481,7 @@ export async function startCliServer(options: CliServerStartOptions = {}): Promi
     );
   }
   if (launch.mode === 'dev' && serverStatus.devLock.stale) cleanStaleDevLock(cwd);
+  if (launch.mode === 'dev') rmSync(path.join(cwd, '.next', 'types'), { recursive: true, force: true });
 
   if (launch.mode === 'prod') {
     if (launch.needsBuild || options.build) await runProductionBuild(cwd, options);
