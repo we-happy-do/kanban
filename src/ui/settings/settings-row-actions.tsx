@@ -1,11 +1,17 @@
 'use client';
+
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { ConfirmActionButton } from '@/ui/settings/confirm-action-button';
 import { PendingSubmitButton } from '@/ui/settings/pending-submit-button';
+import {
+  SettingsActionForm,
+  useSettingsSectionAction,
+  type SettingsSectionAction,
+} from '@/ui/settings/settings-action-form';
 import { IterationRolloverTrigger } from '@/ui/workspace/iteration-rollover-trigger';
 import { statusLabel } from '@/shared/i18n/status';
 import { useLocale } from '@/ui/i18n/locale-context';
 
-import { useState } from 'react';
 export function StatusNameInput({ name }: { name: string }) {
   const { t } = useLocale();
   const label = statusLabel(name, t);
@@ -25,7 +31,6 @@ export function StatusNameInput({ name }: { name: string }) {
     </>
   );
 }
-type ServerFormAction = (formData: FormData) => Promise<void>;
 
 export function IterationRowActions({
   projectId,
@@ -43,10 +48,11 @@ export function IterationRowActions({
   iterationName: string;
   archived: boolean;
   projectArchived: boolean;
-  archiveAction: ServerFormAction;
-  unarchiveAction: ServerFormAction;
+  archiveAction: SettingsSectionAction;
+  unarchiveAction: SettingsSectionAction;
 }) {
   const { t } = useLocale();
+  const runAction = useSettingsSectionAction();
   return (
     <div className="mgmt-actions">
       {!archived && (
@@ -58,11 +64,11 @@ export function IterationRowActions({
         />
       )}
       {archived ? (
-        <form action={unarchiveAction}>
+        <SettingsActionForm action={unarchiveAction}>
           <PendingSubmitButton className="ws-btn" pendingLabel={t('set.row.restoring')}>
             {t('set.row.unarchiveIter')}
           </PendingSubmitButton>
-        </form>
+        </SettingsActionForm>
       ) : (
         <ConfirmActionButton
           triggerLabel={t('set.row.archiveIter')}
@@ -71,7 +77,9 @@ export function IterationRowActions({
           description={t('set.row.archiveIterDesc', { name: iterationName })}
           confirmLabel={t('set.common.confirmArchive')}
           pendingLabel={t('set.common.archiving')}
-          action={archiveAction}
+          onConfirm={async () => {
+            await runAction(archiveAction);
+          }}
         />
       )}
     </div>
@@ -101,35 +109,79 @@ export function StatusRowActions({
   isTypeDefault: boolean;
   canSetDefault: boolean;
   projectArchived: boolean;
-  upAction: ServerFormAction;
-  downAction: ServerFormAction;
-  disableAction: ServerFormAction;
-  enableAction: ServerFormAction;
-  defaultAction: ServerFormAction;
+  upAction: SettingsSectionAction;
+  downAction: SettingsSectionAction;
+  disableAction: SettingsSectionAction;
+  enableAction: SettingsSectionAction;
+  defaultAction: SettingsSectionAction;
 }) {
   const { t } = useLocale();
+  const runAction = useSettingsSectionAction();
+  const [reorderDir, setReorderDir] = useState<'up' | 'down' | null>(null);
+  const [reordering, startReorder] = useTransition();
+  const upBtnRef = useRef<HTMLButtonElement | null>(null);
+  const downBtnRef = useRef<HTMLButtonElement | null>(null);
+  const pendingFocusDirRef = useRef<'up' | 'down' | null>(null);
+
+  useEffect(() => {
+    if (reordering || !pendingFocusDirRef.current) return;
+    const dir = pendingFocusDirRef.current;
+    pendingFocusDirRef.current = null;
+    if (isTypeFiltered) return;
+    const active = document.activeElement;
+    const focusStillUnclaimed =
+      active === null ||
+      active === document.body ||
+      active === document.documentElement ||
+      active === upBtnRef.current ||
+      active === downBtnRef.current;
+    if (!focusStillUnclaimed) return;
+    const preferred =
+      dir === 'up' ? (isFirst ? downBtnRef.current : upBtnRef.current) : isLast ? upBtnRef.current : downBtnRef.current;
+    const fallback = preferred === upBtnRef.current ? downBtnRef.current : upBtnRef.current;
+    const target = preferred && !preferred.disabled ? preferred : fallback && !fallback.disabled ? fallback : null;
+    target?.focus({ preventScroll: true });
+  }, [reordering, isFirst, isLast, isTypeFiltered]);
+
+  function handleReorder(direction: 'up' | 'down') {
+    if (reordering) return;
+    setReorderDir(direction);
+    startReorder(async () => {
+      try {
+        const ok = await runAction(direction === 'up' ? upAction : downAction);
+        if (ok) {
+          pendingFocusDirRef.current = direction;
+        }
+      } finally {
+        setReorderDir(null);
+      }
+    });
+  }
+
   return (
     <div className="mgmt-actions">
-      <form action={upAction}>
-        <PendingSubmitButton
-          className="ws-btn"
-          pendingLabel={t('set.row.movingUp')}
-          disabled={isTypeFiltered || isFirst}
-          title={isTypeFiltered ? t('set.row.reorderTip') : undefined}
-        >
-          {t('set.row.moveUp')}
-        </PendingSubmitButton>
-      </form>
-      <form action={downAction}>
-        <PendingSubmitButton
-          className="ws-btn"
-          pendingLabel={t('set.row.movingDown')}
-          disabled={isTypeFiltered || isLast}
-          title={isTypeFiltered ? t('set.row.reorderTip') : undefined}
-        >
-          {t('set.row.moveDown')}
-        </PendingSubmitButton>
-      </form>
+      <button
+        ref={upBtnRef}
+        type="button"
+        className="ws-btn"
+        disabled={projectArchived || isTypeFiltered || isFirst || reordering}
+        aria-busy={(reordering && reorderDir === 'up') || undefined}
+        title={isTypeFiltered ? t('set.row.reorderTip') : undefined}
+        onClick={() => handleReorder('up')}
+      >
+        {reordering && reorderDir === 'up' ? t('set.row.movingUp') : t('set.row.moveUp')}
+      </button>
+      <button
+        ref={downBtnRef}
+        type="button"
+        className="ws-btn"
+        disabled={projectArchived || isTypeFiltered || isLast || reordering}
+        aria-busy={(reordering && reorderDir === 'down') || undefined}
+        title={isTypeFiltered ? t('set.row.reorderTip') : undefined}
+        onClick={() => handleReorder('down')}
+      >
+        {reordering && reorderDir === 'down' ? t('set.row.movingDown') : t('set.row.moveDown')}
+      </button>
       {enabled ? (
         <ConfirmActionButton
           triggerLabel={t('set.row.disableStatus')}
@@ -139,21 +191,23 @@ export function StatusRowActions({
           confirmLabel={t('set.row.confirmDisable')}
           pendingLabel={t('set.row.disabling')}
           confirmVariant="danger"
-          action={disableAction}
+          onConfirm={async () => {
+            await runAction(disableAction);
+          }}
         />
       ) : (
-        <form action={enableAction}>
+        <SettingsActionForm action={enableAction}>
           <PendingSubmitButton className="ws-btn" pendingLabel={t('set.row.enabling')} disabled={isTypeDefault}>
             {t('set.row.enableStatus')}
           </PendingSubmitButton>
-        </form>
+        </SettingsActionForm>
       )}
       {canSetDefault && (
-        <form action={defaultAction}>
+        <SettingsActionForm action={defaultAction}>
           <PendingSubmitButton className="ws-btn" pendingLabel={t('set.row.setting')}>
             {t('set.row.setDefault')}
           </PendingSubmitButton>
-        </form>
+        </SettingsActionForm>
       )}
     </div>
   );
@@ -169,17 +223,18 @@ export function MemberRowActions({
   displayName: string;
   isAdmin: boolean;
   projectArchived: boolean;
-  toggleRoleAction: ServerFormAction;
-  removeAction: ServerFormAction;
+  toggleRoleAction: SettingsSectionAction;
+  removeAction: SettingsSectionAction;
 }) {
   const { t } = useLocale();
+  const runAction = useSettingsSectionAction();
   return (
     <div className="mgmt-actions">
-      <form action={toggleRoleAction}>
+      <SettingsActionForm action={toggleRoleAction}>
         <PendingSubmitButton className="ws-btn" pendingLabel={t('set.row.updating')}>
           {isAdmin ? t('set.row.toMember') : t('set.row.toAdmin')}
         </PendingSubmitButton>
-      </form>
+      </SettingsActionForm>
       <ConfirmActionButton
         triggerLabel={t('set.row.remove')}
         triggerClassName="ws-btn app-btn-danger"
@@ -189,7 +244,9 @@ export function MemberRowActions({
         confirmLabel={t('set.row.confirmRemove')}
         pendingLabel={t('set.row.removing')}
         confirmVariant="danger"
-        action={removeAction}
+        onConfirm={async () => {
+          await runAction(removeAction);
+        }}
       />
     </div>
   );
