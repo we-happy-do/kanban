@@ -147,11 +147,12 @@ const baseZh = {
   'reporting.openDays': '剩余人天',
   'reporting.overdueDays': '逾期人天',
 
-  // AI Read-Only Tokens
+  // Project API & CLI Tokens
   'tokens.backToSettings': '← 返回项目设置',
-  'tokens.pageTitle': '{code} · AI 只读令牌',
-  'tokens.banner': '令牌只读取当前项目。请通过安全渠道交付，不要放在 URL、日志或聊天记录中。',
-  'tokens.issueSectionTitle': '签发只读令牌',
+  'tokens.pageTitle': '{code} · 项目令牌',
+  'tokens.banner':
+    '令牌仅作用于当前项目。「仅读」令牌可用于只读 API 与只读 CLI；「读写」令牌支持内网远程 CLI 读写本项目，且在签发者停用或不再担任项目管理员时自动失效。请妥善保管，勿放入 URL 或日志。',
+  'tokens.issueSectionTitle': '签发项目令牌',
   'tokens.archivedNotice': '项目已归档，无法签发新令牌，仅可撤销已有令牌。',
   'tokens.issuedSectionTitle': '已签发令牌',
   'tokens.totalRecords': '共 {count} 条记录',
@@ -161,7 +162,12 @@ const baseZh = {
   'tokens.colCreatedAt': '签发时间',
   'tokens.colExpiresAt': '到期时间',
   'tokens.colActions': '操作',
-  'tokens.empty': '尚未签发任何只读令牌。',
+  'tokens.empty': '尚未签发任何项目令牌。',
+  'tokens.scopeLabel': '权限范围',
+  'tokens.scopeReadOnly': '仅读（只读 API / 只读 CLI）',
+  'tokens.scopeReadWrite': '读写（内网远程 CLI 读写本项目）',
+  'tokens.scopeReadOnlyBadge': '仅读',
+  'tokens.scopeReadWriteBadge': '读写',
   'tokens.withComments': '含评论',
   'tokens.metadataOnly': '仅元数据',
   'tokens.revokedPrefix': '已撤销：',
@@ -169,13 +175,13 @@ const baseZh = {
   'tokens.expiresAtLabel': '到期时间（含时区）',
   'tokens.allowComments': '允许读取评论',
   'tokens.issuing': '签发中...',
-  'tokens.create': '签发只读令牌',
+  'tokens.create': '签发令牌',
   'tokens.secretNotice': '请立即保存，仅在本次签发后展示：',
   'tokens.hideSecret': '隐藏',
   'tokens.revoking': '撤销中...',
   'tokens.revoke': '撤销令牌',
   'tokens.revokeConfirmTitle': '确认撤销令牌',
-  'tokens.revokeConfirmDesc': '撤销令牌{name}后，使用该令牌的只读 API 与 MCP 请求将立即失效，且无法恢复。',
+  'tokens.revokeConfirmDesc': '撤销令牌{name}后，使用该令牌的所有 API 与远程 CLI 请求将立即失效，且无法恢复。',
   'tokens.revokeConfirmBtn': '确认撤销',
 } as const;
 
@@ -319,12 +325,12 @@ const baseEn: Record<keyof typeof baseZh, string> = {
   'reporting.openDays': 'Remaining Days',
   'reporting.overdueDays': 'Overdue Days',
 
-  // AI Read-Only Tokens
+  // Project API & CLI Tokens
   'tokens.backToSettings': '← Project Settings',
-  'tokens.pageTitle': '{code} · AI Read-Only Tokens',
+  'tokens.pageTitle': '{code} · Project Tokens',
   'tokens.banner':
-    'Tokens grant read-only access to this project only. Deliver via secure channels — never place in URLs, logs, or chat.',
-  'tokens.issueSectionTitle': 'Issue Read-Only Token',
+    'Tokens are scoped to this project only. Read-only tokens work with read-only API/CLI; read-write tokens enable remote CLI writes on LAN and stop working immediately if the issuer is disabled or demoted.',
+  'tokens.issueSectionTitle': 'Issue Project Token',
   'tokens.archivedNotice': 'Project is archived. New tokens cannot be issued; existing tokens can still be revoked.',
   'tokens.issuedSectionTitle': 'Issued Tokens',
   'tokens.totalRecords': '{count} total',
@@ -334,7 +340,12 @@ const baseEn: Record<keyof typeof baseZh, string> = {
   'tokens.colCreatedAt': 'Created',
   'tokens.colExpiresAt': 'Expires',
   'tokens.colActions': 'Actions',
-  'tokens.empty': 'No read-only tokens have been issued yet.',
+  'tokens.empty': 'No project tokens have been issued yet.',
+  'tokens.scopeLabel': 'Access level',
+  'tokens.scopeReadOnly': 'Read-only (API & read-only CLI)',
+  'tokens.scopeReadWrite': 'Read-write (LAN remote CLI)',
+  'tokens.scopeReadOnlyBadge': 'Read-only',
+  'tokens.scopeReadWriteBadge': 'Read-write',
   'tokens.withComments': 'Metadata + Comments',
   'tokens.metadataOnly': 'Metadata only',
   'tokens.revokedPrefix': 'Revoked: ',
@@ -342,14 +353,14 @@ const baseEn: Record<keyof typeof baseZh, string> = {
   'tokens.expiresAtLabel': 'Expires at (with timezone)',
   'tokens.allowComments': 'Allow reading comments',
   'tokens.issuing': 'Issuing...',
-  'tokens.create': 'Issue Read-Only Token',
+  'tokens.create': 'Issue Token',
   'tokens.secretNotice': 'Copy and store now — this secret is only shown once:',
   'tokens.hideSecret': 'Hide',
   'tokens.revoking': 'Revoking...',
   'tokens.revoke': 'Revoke',
-  'tokens.revokeConfirmTitle': 'Revoke Read-Only Token',
+  'tokens.revokeConfirmTitle': 'Revoke Project Token',
   'tokens.revokeConfirmDesc':
-    'Revoking token{name} immediately invalidates all read-only API and MCP requests using it. This action cannot be undone.',
+    'Revoking token{name} immediately invalidates all API and remote CLI requests using it. This action cannot be undone.',
   'tokens.revokeConfirmBtn': 'Confirm Revoke',
 };
 

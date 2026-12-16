@@ -100,11 +100,20 @@ export default async function TokensPage({ params }: { params: Promise<{ project
                         {t.name}
                       </th>
                       <td>
-                        <span className={t.allowComments ? 'app-chip app-chip-primary' : 'app-chip app-chip-muted'}>
-                          {t.allowComments
-                            ? translate(locale, 'tokens.withComments')
-                            : translate(locale, 'tokens.metadataOnly')}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={t.scope === 'read_write' ? 'app-chip app-chip-warn' : 'app-chip app-chip-muted'}
+                          >
+                            {t.scope === 'read_write'
+                              ? translate(locale, 'tokens.scopeReadWriteBadge')
+                              : translate(locale, 'tokens.scopeReadOnlyBadge')}
+                          </span>
+                          <span className={t.allowComments ? 'app-chip app-chip-primary' : 'app-chip app-chip-muted'}>
+                            {t.allowComments
+                              ? translate(locale, 'tokens.withComments')
+                              : translate(locale, 'tokens.metadataOnly')}
+                          </span>
+                        </div>
                       </td>
                       <td className="max-w-[16rem] truncate" title={t.issuedBy}>
                         {t.issuedBy}

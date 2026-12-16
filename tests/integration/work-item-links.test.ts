@@ -1,6 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { DomainError, type Actor, type Id, type Scope } from '@/shared/contracts';
 import { LINK_MAX_PER_ITEM } from '@/shared/work-item-links';
@@ -469,6 +467,7 @@ test('isolates projects, enforces read/write permissions, and filters/paginates 
     tokenId: token.id,
     projectId: project1.id,
     allowComments: false,
+    scope: 'read_only',
   };
 
   const a = await commands.createItem(actor, project1.id, { title: '登录认证重构', scope: backlog });
@@ -917,7 +916,7 @@ test('Review Focus #3: wires blockedByCount and qf=blocked across queryTable (fl
   }
 });
 
-describe('REST API & MCP blockedByCount and list_item_links', () => {
+describe('REST API blockedByCount and list_item_links', () => {
   let web: Awaited<ReturnType<typeof startTestWeb>>;
 
   beforeAll(async () => {
@@ -928,17 +927,7 @@ describe('REST API & MCP blockedByCount and list_item_links', () => {
     await web?.close();
   });
 
-  async function connectMcp(secret: string) {
-    const client = new Client({ name: 'links-api-test', version: '1.0.0' });
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL('/api/mcp', web.url), {
-        requestInit: { headers: { Authorization: `Bearer ${secret}` } },
-      }),
-    );
-    return client;
-  }
-
-  test('exposes blockedByCount on list_items (list & single itemId) and list_item_links via REST & MCP with metadata-only token', async () => {
+  test('exposes blockedByCount on list_items (list & single itemId) and list_item_links via REST with metadata-only token', async () => {
     const project = await makeProject('API');
     const otherProject = await makeProject('OTH');
     const sprint = await makeSprint(project.id, 'API 迭代 1');
@@ -1145,77 +1134,29 @@ describe('REST API & MCP blockedByCount and list_item_links', () => {
     expect(crossTokenRes.status).toBe(404);
     expect(await crossTokenRes.json()).toEqual({ error: 'not_found' });
 
-    // 4. MCP list_items & list_item_links match REST payloads and reject cross-project/nonexistent IDs.
-    const mcp = await connectMcp(token.secret);
-    try {
-      const listedTools = await mcp.listTools();
-      const linksTool = listedTools.tools.find((t) => t.name === 'list_item_links');
-      expect(linksTool).toBeDefined();
-      expect(linksTool?.annotations?.readOnlyHint).toBe(true);
+    // 4. Completing the blocker drops blockedByCount to 0 on both list and single itemId modes.
+    const freshBlocker = await commands.getItem(actor, project.id, blocker.id);
+    await commands.editItem(actor, project.id, blocker.id, freshBlocker.version, { statusId: completedStatus.id });
 
-      const mcpListRes = await mcp.callTool({
-        name: 'list_items',
-        arguments: { projectId: project.id, scope: sprint.scope },
-      });
-      expect(mcpListRes.isError).not.toBe(true);
-      expect(mcpListRes.structuredContent).toEqual(sprintListBody);
+    const afterDoneList = await (await apiGet(`/projects/${project.id}/items?scope=${sprint.id}`)).json();
+    assertMatchesOpenApi('list_items', afterDoneList);
+    expect(afterDoneList.items.find((i: Record<string, unknown>) => i.id === blockedItem.id)?.blockedByCount).toBe(0);
 
-      const mcpLinksRes = await mcp.callTool({
-        name: 'list_item_links',
-        arguments: { projectId: project.id, itemId: blockedItem.id },
-      });
-      expect(mcpLinksRes.isError).not.toBe(true);
-      expect(mcpLinksRes.structuredContent).toEqual(linksBody);
+    const afterDoneSingle = await (
+      await apiGet(`/projects/${project.id}/items?scope=${sprint.id}&itemId=${blockedItem.id}`)
+    ).json();
+    assertMatchesOpenApi('list_items', afterDoneSingle);
+    expect(afterDoneSingle.items[0].blockedByCount).toBe(0);
 
-      const mcpArchivedLinksRes = await mcp.callTool({
-        name: 'list_item_links',
-        arguments: { projectId: project.id, itemId: archivedPeer.id },
-      });
-      expect(mcpArchivedLinksRes.isError).not.toBe(true);
-      expect(mcpArchivedLinksRes.structuredContent).toEqual(archivedItemLinksBody);
-
-      for (const badItemId of [foreignItem.id, randomUUID()]) {
-        const errRes = await mcp.callTool({
-          name: 'list_item_links',
-          arguments: { projectId: project.id, itemId: badItemId },
-        });
-        expect(errRes).toMatchObject({ isError: true, content: [{ type: 'text', text: 'not_found' }] });
-      }
-
-      // 5. Completing the blocker drops blockedByCount to 0 on both list and single itemId modes.
-      const freshBlocker = await commands.getItem(actor, project.id, blocker.id);
-      await commands.editItem(actor, project.id, blocker.id, freshBlocker.version, { statusId: completedStatus.id });
-
-      const afterDoneList = await (await apiGet(`/projects/${project.id}/items?scope=${sprint.id}`)).json();
-      assertMatchesOpenApi('list_items', afterDoneList);
-      expect(afterDoneList.items.find((i: Record<string, unknown>) => i.id === blockedItem.id)?.blockedByCount).toBe(0);
-
-      const afterDoneSingle = await (
-        await apiGet(`/projects/${project.id}/items?scope=${sprint.id}&itemId=${blockedItem.id}`)
-      ).json();
-      assertMatchesOpenApi('list_items', afterDoneSingle);
-      expect(afterDoneSingle.items[0].blockedByCount).toBe(0);
-
-      // 6. Strict privacy / redaction checks across all REST & MCP payloads.
-      const allPayloads = [
-        sprintListBody,
-        singleBlockedBody,
-        singleCompletedBody,
-        linksBody,
-        archivedItemLinksBody,
-        mcpListRes.structuredContent,
-        mcpLinksRes.structuredContent,
-      ];
-      expect(JSON.stringify(allPayloads)).not.toMatch(/email|login|description|password|"secret"/i);
-      assertReadModelRedaction(allPayloads, [
-        sensitiveLogin,
-        sensitiveEmail,
-        sensitiveDescription,
-        token.secret,
-        otherToken.secret,
-      ]);
-    } finally {
-      await mcp.close();
-    }
+    // 5. Strict privacy / redaction checks across all REST payloads.
+    const allPayloads = [sprintListBody, singleBlockedBody, singleCompletedBody, linksBody, archivedItemLinksBody];
+    expect(JSON.stringify(allPayloads)).not.toMatch(/email|login|description|password|"secret"/i);
+    assertReadModelRedaction(allPayloads, [
+      sensitiveLogin,
+      sensitiveEmail,
+      sensitiveDescription,
+      token.secret,
+      otherToken.secret,
+    ]);
   });
 });

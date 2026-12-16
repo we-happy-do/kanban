@@ -26,8 +26,11 @@ export const dateRangeSchema = z.object({
 });
 export type DateRange = z.infer<typeof dateRangeSchema>;
 export type Page<T> = { items: T[]; nextCursor: string | null };
+export const tokenScopeSchema = z.enum(['read_only', 'read_write']);
+export type TokenScope = z.infer<typeof tokenScopeSchema>;
 export type Actor =
-  { kind: 'user'; userId: Id } | { kind: 'token'; tokenId: Id; projectId: Id; allowComments: boolean };
+  | { kind: 'user'; userId: Id }
+  | { kind: 'token'; tokenId: Id; projectId: Id; allowComments: boolean; scope: TokenScope };
 export type ErrorCode = 'unauthenticated' | 'not_found' | 'forbidden' | 'invalid' | 'conflict';
 export class DomainError extends Error {
   constructor(

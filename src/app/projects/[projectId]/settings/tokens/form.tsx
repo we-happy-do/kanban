@@ -19,6 +19,13 @@ export function IssueToken({ projectId }: { projectId: string }) {
           <span className="app-label">{t('tokens.nameLabel')}</span>
           <input className="app-input" name="name" maxLength={120} required disabled={pending} />
         </label>
+        <label className="app-field sm:min-w-[14rem]">
+          <span className="app-label">{t('tokens.scopeLabel')}</span>
+          <select className="app-select" name="scope" defaultValue="read_only" disabled={pending}>
+            <option value="read_only">{t('tokens.scopeReadOnly')}</option>
+            <option value="read_write">{t('tokens.scopeReadWrite')}</option>
+          </select>
+        </label>
         <div className="app-field mgmt-field-grow sm:min-w-[16.5rem]">
           <label htmlFor={expiresAtId} className="app-label">
             {t('tokens.expiresAtLabel')}

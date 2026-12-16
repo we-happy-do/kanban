@@ -197,6 +197,7 @@ test('enforces_capacity_mutation_permissions', async () => {
     tokenId: issued.id,
     projectId: projectA.id,
     allowComments: false,
+    scope: 'read_only',
   };
 
   // Workspace admin can update defaults (22 / 5), month override (18), and any active account's member override
