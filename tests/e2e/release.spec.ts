@@ -14,7 +14,6 @@ import { createItem, editItem, moveItems } from '../../src/server/work-items/com
 import { listStatuses, saveIteration, setIterationArchived } from '../../src/server/work-items/settings';
 import { startTestWeb } from '../support/fixtures';
 import { withTestDatabase } from '../support/setup-db';
-import { pickOption } from '../support/ui-helpers';
 import { desktopViewports } from './evidence-routes';
 
 const password = 'Release browser password 2026!';
@@ -94,6 +93,7 @@ test('release: scheduling, filtering, board, member stats and attributable read-
     await page.getByLabel('第 2 级分组').selectOption('assignee');
     await page.getByLabel('第 3 级分组').selectOption('priority');
     await page.getByRole('dialog').getByRole('button', { name: '应用', exact: true }).click();
+    await page.getByRole('button', { name: '展开全部分组', exact: true }).click();
     await expect(page.locator('[data-group-level="3"]').first()).toBeVisible();
     await page.getByRole('button', { name: /^筛选/ }).click();
     const filterDialog = page.getByRole('dialog');

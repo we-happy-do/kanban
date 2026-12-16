@@ -35,6 +35,17 @@ import { QuickCreateRow } from './quick-create-row';
 import { reconcileSelectionAfterSingleAction } from './row-context-menu-model';
 import { useRowContextMenu } from './row-context-menu';
 import { TriCheckbox } from './table-controls';
+import {
+  collectGroupPaths,
+  expandTableParent,
+  flattenDisplayedGroupRows,
+  getTableCollapseState,
+  joinGroupPath,
+  setTableCollapseState,
+  subscribeTableCollapse,
+  tableCollapseStorageKey,
+  type TableCollapseState,
+} from './table-collapse-store';
 import { GroupSummaryBadge, TableSummaryInline } from './table-summary-row';
 import type { TableSummary } from '@/shared/table-summary';
 import { withQueryParams as link } from './toolbar-filters';
@@ -121,7 +132,9 @@ export function WorkTable({
     },
     [onSelectedChange],
   );
-  const [collapsedParents, setCollapsedParents] = useState<Set<Id>>(() => new Set());
+  const collapseKey = tableCollapseStorageKey(project.id, scope);
+  const [collapseState, setCollapseState] = useState<TableCollapseState>(() => getTableCollapseState(collapseKey));
+  const { expandedParents, expandedGroups } = collapseState;
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
   const [bulkEditPreset, setBulkEditPreset] = useState<BulkEditPresetState | null>(null);
   const [moveDialog, setMoveDialog] = useState<MoveDialogState>({
@@ -135,10 +148,26 @@ export function WorkTable({
   const lastAnchorRef = useRef<Id | null>(null);
   const lastShiftRef = useRef(false);
 
-  const collapsedParentsRef = useRef(collapsedParents);
+  const collapseStateRef = useRef(collapseState);
   useEffect(() => {
-    collapsedParentsRef.current = collapsedParents;
-  }, [collapsedParents]);
+    collapseStateRef.current = collapseState;
+  }, [collapseState]);
+  useEffect(() => {
+    return subscribeTableCollapse(collapseKey, () => {
+      const latest = getTableCollapseState(collapseKey);
+      collapseStateRef.current = latest;
+      setCollapseState(latest);
+    });
+  }, [collapseKey]);
+  const updateCollapseState = useCallback(
+    (updater: (prev: TableCollapseState) => TableCollapseState) => {
+      const next = updater(collapseStateRef.current);
+      collapseStateRef.current = next;
+      setTableCollapseState(collapseKey, next);
+      setCollapseState(next);
+    },
+    [collapseKey],
+  );
 
   const [error, setError] = useState<{ text: string; id?: Id } | null>(null);
   const [pendingRowCounts, setPendingRowCounts] = useState<ReadonlyMap<Id, number>>(() => new Map());
@@ -204,6 +233,9 @@ export function WorkTable({
           select((prev) => reconcileSelectionAfterSingleAction(prev, selectionUpdate.removeId));
           setEditingId((cur) => (cur === selectionUpdate.removeId ? null : cur));
         }
+        if (operation.kind === 'bulk-reparent' && operation.parentId) {
+          expandTableParent(collapseKey, operation.parentId);
+        }
         callbacks?.onSuccess?.();
         const text =
           operation.kind === 'edit'
@@ -262,37 +294,59 @@ export function WorkTable({
   useEffect(() => {
     visibleRef.current = visible;
   }, [visible]);
-  const setParentsCollapsed = useCallback(
-    (parentIds: ReadonlySet<Id>, collapse: boolean) => {
-      const next = new Set(collapsedParentsRef.current);
-      for (const id of parentIds) {
-        if (collapse) next.add(id);
-        else next.delete(id);
-      }
-      collapsedParentsRef.current = next;
-      setCollapsedParents(next);
-      if (!collapse) return;
-      const hiddenChildIds = new Set(
-        visibleRef.current.filter((w) => w.depth === 1 && w.parentId && parentIds.has(w.parentId)).map((w) => w.id),
-      );
-      select((prev) => {
-        const filtered = prev.filter((id) => !hiddenChildIds.has(id));
-        return filtered.length === prev.length ? prev : filtered;
+  const setParentsExpanded = useCallback(
+    (parentIds: ReadonlySet<Id>, expand: boolean) => {
+      updateCollapseState((prev) => {
+        const nextParents = new Set(prev.expandedParents);
+        for (const id of parentIds) {
+          if (expand) nextParents.add(id);
+          else nextParents.delete(id);
+        }
+        return { ...prev, expandedParents: nextParents };
       });
-      setEditingId((cur) => (cur && hiddenChildIds.has(cur) ? null : cur));
     },
-    [select],
+    [updateCollapseState],
   );
   const toggleParent = useCallback(
-    (id: Id) => setParentsCollapsed(new Set([id]), !collapsedParentsRef.current.has(id)),
-    [setParentsCollapsed],
+    (id: Id) => setParentsExpanded(new Set([id]), !collapseStateRef.current.expandedParents.has(id)),
+    [setParentsExpanded],
   );
-  const displayedOrder = useMemo(
-    () => visible.filter((w) => !(w.depth === 1 && w.parentId && collapsedParents.has(w.parentId))).map((w) => w.id),
-    [collapsedParents, visible],
+  const allGroupPaths = useMemo(() => (result.kind === 'grouped' ? collectGroupPaths(result.groups) : []), [result]);
+  const setGroupsExpanded = useCallback(
+    (groupPaths: readonly string[], expand: boolean) => {
+      updateCollapseState((prev) => {
+        const nextGroups = new Set(prev.expandedGroups);
+        for (const path of groupPaths) {
+          if (expand) nextGroups.add(path);
+          else nextGroups.delete(path);
+        }
+        return { ...prev, expandedGroups: nextGroups };
+      });
+    },
+    [updateCollapseState],
   );
+  const toggleGroup = useCallback(
+    (groupPath: string) => setGroupsExpanded([groupPath], !collapseStateRef.current.expandedGroups.has(groupPath)),
+    [setGroupsExpanded],
+  );
+  const displayedOrder = useMemo(() => {
+    if (result.kind === 'grouped') {
+      return flattenDisplayedGroupRows(result.groups, expandedGroups, expandedParents).map((w) => w.id);
+    }
+    return visible.filter((w) => !(w.depth === 1 && w.parentId && !expandedParents.has(w.parentId))).map((w) => w.id);
+  }, [expandedGroups, expandedParents, result, visible]);
   const displayedIds = useMemo(() => new Set(displayedOrder), [displayedOrder]);
-  const selectedIds = useMemo(() => new Set(selected), [selected]);
+  if (editingId !== null && !displayedIds.has(editingId)) {
+    setEditingId(null);
+  }
+  useEffect(() => {
+    if (selected.some((id) => !displayedIds.has(id))) {
+      select((prev) => {
+        const filtered = prev.filter((id) => displayedIds.has(id));
+        return filtered.length === prev.length ? prev : filtered;
+      });
+    }
+  }, [displayedIds, select, selected]);
   const picked = selected.filter((id) => displayedIds.has(id));
   const pickedIds = useMemo(() => {
     const ids = new Set<Id>();
@@ -319,7 +373,8 @@ export function WorkTable({
     }
     return set;
   }, [visible]);
-  const collapsedCount = [...parentsWithChildren].filter((id) => collapsedParents.has(id)).length;
+  const expandedParentCount = [...parentsWithChildren].filter((id) => expandedParents.has(id)).length;
+  const expandedGroupCount = allGroupPaths.filter((path) => expandedGroups.has(path)).length;
   const runBulkUpdate = (operation: BulkUpdateOperation) => {
     const versions = Object.fromEntries(pickedRows.map((row) => [row.id, row.version]));
     run({ kind: 'bulk-update', ids: picked, versions, operation }, undefined, {
@@ -499,8 +554,14 @@ export function WorkTable({
   }, [displayedOrder]);
   const handleRowCheckboxChange = useCallback(
     (id: Id, checked: boolean, shiftKey = lastShiftRef.current) => {
-      const childIds = shiftKey ? [] : visibleRef.current.filter((row) => row.parentId === id).map((row) => row.id);
-      if (checked && childIds.length && collapsedParentsRef.current.has(id)) toggleParent(id);
+      const displayedIdSet = new Set(displayedOrderRef.current);
+      const childRows = shiftKey
+        ? []
+        : visibleRef.current.filter((row) => row.parentId === id && (row.depth === 1 || displayedIdSet.has(row.id)));
+      const childIds = childRows.map((row) => row.id);
+      if (checked && childRows.some((row) => row.depth === 1) && !collapseStateRef.current.expandedParents.has(id)) {
+        toggleParent(id);
+      }
       const { next, anchorId } = applyRowCheckboxSelection(
         selectedRef.current,
         displayedOrderRef.current,
@@ -546,7 +607,7 @@ export function WorkTable({
   }
 
   function rows(items: TableRow[]) {
-    const displayed = items.filter((w) => !(w.depth === 1 && w.parentId && collapsedParents.has(w.parentId)));
+    const displayed = items.filter((w) => !(w.depth === 1 && w.parentId && !expandedParents.has(w.parentId)));
     const sectionIds = displayed.map((w) => w.id);
     return (
       <div className={cn('work-table-scroll scrollbar-subtle md:min-h-0 md:overflow-y-auto')}>
@@ -556,7 +617,7 @@ export function WorkTable({
               {!locked && (
                 <th scope="col" className="work-col-check">
                   <TriCheckbox
-                    state={getSelectionTriState(selectedIds, sectionIds)}
+                    state={getSelectionTriState(pickedIds, sectionIds)}
                     ariaLabel={t('tbl.row.selectAllList')}
                     disabled={bulkPending || sectionIds.length === 0}
                     onToggle={() => select(toggleGroupSelection(selected, sectionIds))}
@@ -572,8 +633,8 @@ export function WorkTable({
                         <button
                           type="button"
                           className={treeButtonClass}
-                          disabled={collapsedCount === 0}
-                          onClick={() => setParentsCollapsed(parentsWithChildren, false)}
+                          disabled={expandedParentCount === parentsWithChildren.size}
+                          onClick={() => setParentsExpanded(parentsWithChildren, true)}
                         >
                           <ChevronsUpDown size={14} aria-hidden="true" />
                           {t('tbl.row.expandAll')}
@@ -582,10 +643,9 @@ export function WorkTable({
                           type="button"
                           className={treeButtonClass}
                           disabled={
-                            collapsedCount === parentsWithChildren.size ||
-                            (editingId !== null && rowById.get(editingId)?.depth === 1)
+                            expandedParentCount === 0 || (editingId !== null && rowById.get(editingId)?.depth === 1)
                           }
-                          onClick={() => setParentsCollapsed(parentsWithChildren, true)}
+                          onClick={() => setParentsExpanded(parentsWithChildren, false)}
                         >
                           <ChevronsDownUp size={14} aria-hidden="true" />
                           {t('tbl.row.collapseAll')}
@@ -620,10 +680,10 @@ export function WorkTable({
                 readOnly={readOnly}
                 locked={locked}
                 pending={bulkPending || pendingRowCounts.has(w.id)}
-                isSelected={selectedIds.has(w.id)}
+                isSelected={pickedIds.has(w.id)}
                 isDetailOpen={activeDetailItemId === w.id}
                 isEditingTitle={editingId === w.id}
-                isCollapsed={collapsedParents.has(w.id)}
+                isCollapsed={!expandedParents.has(w.id)}
                 isContextActive={contextMenu.activeRowId === w.id}
                 isMenuButtonOpen={contextMenu.isButtonOpenFor(w.id)}
                 detailHref={detail}
@@ -650,9 +710,11 @@ export function WorkTable({
     );
   }
 
-  function groups(all: RowGroup<TableRow>[], level: number): ReactNode {
+  function groups(all: RowGroup<TableRow>[], level: number, parentPath: string | null = null): ReactNode {
     const isTopStatusGroup = level === 1 && config.groupBy[0] === 'status';
     return all.map((g) => {
+      const groupPath = joinGroupPath(parentPath, g.key);
+      const isGroupExpanded = expandedGroups.has(groupPath);
       const groupName =
         ['type', 'priority', 'status'].includes(config.groupBy[level - 1]) ||
         ['__empty__', 'unassigned'].includes(g.key)
@@ -660,25 +722,46 @@ export function WorkTable({
           : g.label;
 
       const groupVisibleIds = flatten([g])
-        .filter((w) => !(w.depth === 1 && w.parentId && collapsedParents.has(w.parentId)))
+        .filter((w) => !(w.depth === 1 && w.parentId && !expandedParents.has(w.parentId)))
         .map((w) => w.id);
+      const groupSelectionState = getSelectionTriState(pickedIds, groupVisibleIds);
       return (
-        <details open key={g.key} className="work-group" data-group-level={level}>
-          <summary>
+        <details
+          open={isGroupExpanded}
+          key={groupPath}
+          className="work-group"
+          data-group-level={level}
+          data-group-path={groupPath}
+        >
+          <summary
+            onClick={(event) => {
+              if (event.target instanceof Element && event.target.closest('input, button, label')) return;
+              event.preventDefault();
+              toggleGroup(groupPath);
+            }}
+          >
             {!locked && (
               <span className="mr-1.5 inline-flex align-middle">
                 <TriCheckbox
-                  state={getSelectionTriState(selectedIds, groupVisibleIds)}
+                  state={groupSelectionState}
                   ariaLabel={t('tbl.row.selectGroup', { label: groupName })}
                   disabled={bulkPending || groupVisibleIds.length === 0}
-                  onToggle={() => select(toggleGroupSelection(selected, groupVisibleIds))}
+                  onToggle={() => {
+                    if (groupSelectionState !== 'all') {
+                      const subPaths = collectGroupPaths([g], parentPath);
+                      if (subPaths.some((p) => !collapseStateRef.current.expandedGroups.has(p))) {
+                        setGroupsExpanded(subPaths, true);
+                      }
+                    }
+                    select(toggleGroupSelection(selected, groupVisibleIds));
+                  }}
                 />
               </span>
             )}
             {t('tbl.row.groupHeading', { label: groupName, count: g.count })}
             <GroupSummaryBadge summary={g.summary} />
           </summary>
-          {g.children.length ? groups(g.children, level + 1) : rows(g.rows)}
+          {g.children.length ? groups(g.children, level + 1, groupPath) : rows(g.rows)}
           {allowQuickCreate && isTopStatusGroup && enabledStatuses.has(g.key) && (
             <QuickCreateRow
               groupLabel={groupName}
@@ -773,7 +856,7 @@ export function WorkTable({
         onMenuOpenChange={contextMenu.handleOpenChange}
         menuRow={menuRow}
         menuHasNestedChildren={menuRow ? parentsWithChildren.has(menuRow.id) : false}
-        menuIsCollapsed={menuRow ? collapsedParents.has(menuRow.id) : false}
+        menuIsCollapsed={menuRow ? !expandedParents.has(menuRow.id) : false}
         onOpenDetail={openDrawerItem}
         onEditTitle={setEditingId}
         onToggleChildren={toggleParent}
@@ -851,6 +934,32 @@ export function WorkTable({
         </>
       ) : result.kind === 'grouped' ? (
         <>
+          {allGroupPaths.length > 0 && (
+            <div
+              role="group"
+              aria-label={t('tbl.row.groupControlsAria')}
+              className="mb-1 flex items-center justify-end gap-1"
+            >
+              <button
+                type="button"
+                className={treeButtonClass}
+                disabled={expandedGroupCount === allGroupPaths.length}
+                onClick={() => setGroupsExpanded(allGroupPaths, true)}
+              >
+                <ChevronsUpDown size={14} aria-hidden="true" />
+                {t('tbl.row.expandAllGroups')}
+              </button>
+              <button
+                type="button"
+                className={treeButtonClass}
+                disabled={expandedGroupCount === 0}
+                onClick={() => setGroupsExpanded(allGroupPaths, false)}
+              >
+                <ChevronsDownUp size={14} aria-hidden="true" />
+                {t('tbl.row.collapseAllGroups')}
+              </button>
+            </div>
+          )}
           {groups(result.groups, 1)}
           {tableFooter(allowQuickCreate && config.groupBy[0] !== 'status', result.summary)}
         </>

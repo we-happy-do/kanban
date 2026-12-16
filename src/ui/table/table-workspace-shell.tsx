@@ -14,6 +14,7 @@ import {
   type TableDensity,
 } from './table-density';
 import { TableToolbar, type TableToolbarProps } from './toolbar';
+import { expandTableParent, tableCollapseStorageKey } from './table-collapse-store';
 import { WorkTable, type WorkTableProps } from './work-table';
 
 export type TableWorkspaceShellProps = {
@@ -91,12 +92,25 @@ export function TableWorkspaceShell({ toolbarProps, tableProps }: TableWorkspace
     }
   }
 
+  const collapseKey = tableCollapseStorageKey(tableProps.project.id, tableProps.scope);
+  const createItemWithExpand = useCallback(
+    async (raw: Parameters<TableToolbarProps['createItem']>[0]) => {
+      const res = await toolbarProps.createItem(raw);
+      if (res.ok && raw.parentId) {
+        expandTableParent(collapseKey, raw.parentId);
+      }
+      return res;
+    },
+    [collapseKey, toolbarProps],
+  );
+
   const bulkSelectionActive = !toolbarProps.readOnly && !toolbarProps.archived && selected.length > 0;
 
   return (
     <div className="flex flex-col gap-2 md:min-h-0 md:flex-1" data-density={density}>
       <TableToolbar
         {...toolbarProps}
+        createItem={createItemWithExpand}
         density={density}
         onDensityChange={handleDensityChange}
         selectedParent={selectedParent}
@@ -106,6 +120,7 @@ export function TableWorkspaceShell({ toolbarProps, tableProps }: TableWorkspace
       <WorkTable
         key={tableProps.href}
         {...tableProps}
+        createItem={tableProps.createItem ? createItemWithExpand : undefined}
         selected={selected}
         onSelectedChange={handleSelectedChange}
         selectedParent={selectedParent}

@@ -129,13 +129,15 @@ test('C1 两层父子层级：抽屉建子任务、跨迭代进度、树形表�
   await expect(drawer.locator('.item-hierarchy-row').filter({ hasText: '子任务乙' })).toContainText('迭代 B');
   await expect(drawer.locator('.item-hierarchy-row').filter({ hasText: '子任务乙' })).toContainText('已完成');
 
-  // 2. Tree table view: progress badge + nested child + collapse/expand toggle
+  // 2. Tree table view: progress badge + nested child (collapsed by default) + expand/collapse toggle
   await page.goto(`${web!.url}/projects/${project.id}?scope=${iterA.id}`);
   const parentRow = page.getByRole('row').filter({ has: page.getByRole('link', { name: '父需求验收', exact: true }) });
   const childRowA = page.getByRole('row').filter({ has: page.getByRole('link', { name: '子任务甲', exact: true }) });
   await expect(parentRow.getByLabel('子工作项进度 1/2')).toHaveText('1/2');
-  await expect(childRowA.locator('.work-title-child')).toBeVisible();
+  await expect(childRowA).toHaveCount(0);
 
+  await parentRow.getByRole('button', { name: `展开 ${project.code}-${parent.number} 的子工作项` }).click();
+  await expect(childRowA.locator('.work-title-child')).toBeVisible();
   await parentRow.getByRole('button', { name: `折叠 ${project.code}-${parent.number} 的子工作项` }).click();
   await expect(childRowA).toHaveCount(0);
   await parentRow.getByRole('button', { name: `展开 ${project.code}-${parent.number} 的子工作项` }).click();
@@ -157,6 +159,8 @@ test('C1 两层父子层级：抽屉建子任务、跨迭代进度、树形表�
   await page.getByLabel('第 1 级分组').selectOption('status');
   await page.getByRole('button', { name: '应用', exact: true }).click();
   await expect(page.locator('details.work-group > summary', { hasText: '未开始' })).toBeVisible();
+  await page.getByRole('button', { name: '展开全部分组', exact: true }).click();
+  await parentRow.getByRole('button', { name: `展开 ${project.code}-${parent.number} 的子工作项` }).click();
   await expect(childRowA.locator('.work-title-child')).toBeVisible();
   await expect(childRowA.locator('.work-parent-chip')).toHaveCount(0);
 
@@ -164,6 +168,7 @@ test('C1 两层父子层级：抽屉建子任务、跨迭代进度、树形表�
   const childA = await getItem(actor, project.id, childAId);
   await editItem(actor, project.id, childA.id, childA.version, { statusId: doingStatus.id });
   await page.reload();
+  await page.getByRole('button', { name: '展开全部分组', exact: true }).click();
   await expect(childRowA.locator('.work-parent-chip')).toHaveText(`${project.code}-${parent.number}`);
 
   // 5. Archiving parent displays active child count notice without archiving children
@@ -331,6 +336,7 @@ test('C2 自定义字段：配置、表格与抽屉编辑、筛选分组保存�
   const savedResponse = await page.goto(savedViewUrl);
   expect(savedResponse?.ok()).toBe(true);
   await expect(page.locator('main').getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: '展开全部分组', exact: true }).click();
   await expect(page.getByRole('link', { name: '字段项甲', exact: true })).toBeVisible();
 
   await page.goto(`${web!.url}/projects/${project.id}?item=${itemA.id}`);
