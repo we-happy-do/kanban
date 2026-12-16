@@ -43,8 +43,8 @@ export function SortableColumnHeader({
     <button
       type="button"
       className={cn(
-        'group/sort -mx-1 inline-flex max-w-[calc(100%+0.5rem)] min-w-0 cursor-pointer select-none items-center gap-1 rounded-sm px-1 py-0.5 text-left font-semibold transition-colors hover:text-[var(--ws-text)]',
-        isSorted && 'text-[var(--ws-text)]',
+        'group/sort -mx-1 inline-flex max-w-[calc(100%+0.5rem)] min-w-0 cursor-pointer select-none items-center rounded-sm px-1 py-0.5 text-left font-semibold transition-colors hover:text-[var(--ws-text)]',
+        isSorted && 'gap-1 text-[var(--ws-text)]',
       )}
       aria-label={ariaLabel}
       title={tooltip}
@@ -53,15 +53,15 @@ export function SortableColumnHeader({
       }}
       onClick={(event) => onSortClick(event.shiftKey)}
     >
-      <span className="truncate">{label}</span>
+      <span className="work-table-th-label truncate">{label}</span>
       <span
         className={cn(
-          'inline-flex shrink-0 items-center gap-0.5',
+          'shrink-0 items-center gap-0.5',
           isPrimary
-            ? 'text-[var(--ws-primary)]'
+            ? 'inline-flex text-[var(--ws-primary)]'
             : isSorted
-              ? 'text-[var(--ws-text-secondary)]'
-              : 'text-[var(--ws-text-muted)] opacity-0 transition-opacity group-hover/sort:opacity-75 group-focus-visible/sort:opacity-75',
+              ? 'inline-flex text-[var(--ws-text-secondary)]'
+              : 'ml-0.5 hidden text-[var(--ws-text-muted)] opacity-0 transition-opacity group-hover/sort:inline-flex group-hover/sort:opacity-75 group-focus-visible/sort:inline-flex group-focus-visible/sort:opacity-75',
         )}
         aria-hidden="true"
       >

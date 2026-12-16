@@ -1,5 +1,6 @@
 'use client';
 
+import { Archive, ArchiveRestore, Eye, RotateCcw } from 'lucide-react';
 import Link from 'next/link';
 import { memo, type MouseEvent } from 'react';
 import type { TableMutation } from '@/actions/table';
@@ -11,7 +12,7 @@ import type { Id, ItemType } from '@/shared/contracts';
 import type { CustomFieldDef, Status } from '@/shared/work-item-types';
 import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 import { prefetchItemDetailNow } from '@/ui/item-detail/detail-prefetch';
-import { shouldIgnoreRowClick } from './table-density';
+import { shouldIgnoreRowClick } from './table-storage';
 import { WorkTableCell } from './work-table-cell';
 
 type EditMutation = Extract<Parameters<TableMutation>[0], { kind: 'edit' }>;
@@ -20,6 +21,7 @@ export type WorkTableRowProps = {
   row: TableRow;
   columns: readonly ColumnKey[];
   cellClass: (name: ColumnKey) => string;
+  resizingCol?: ColumnKey | null;
   hasNestedChildren: boolean;
   project: ProjectRef;
   statuses: Status[];
@@ -43,7 +45,7 @@ export type WorkTableRowProps = {
   onRowCheckboxClick: (shiftKey: boolean) => void;
   onRowCheckboxChange: (id: Id, checked: boolean) => void;
   onRowCellToggleSelect: (id: Id, shiftKey: boolean) => void;
-  onContextMenu: (event: MouseEvent<HTMLTableRowElement>, row: TableRow) => void;
+  onContextMenu: (event: MouseEvent<HTMLDivElement>, row: TableRow) => void;
   onToggleParent: (id: Id) => void;
   onStartEditTitle: (id: Id) => void;
   onCancelEditTitle: (id: Id) => void;
@@ -59,10 +61,14 @@ export type WorkTableRowProps = {
   onError: (text: string, id: Id) => void;
 };
 
+const iconActionLinkClass =
+  'work-row-action work-row-action-icon inline-flex size-7 items-center justify-center rounded-[var(--ws-radius-sm)] text-[var(--ws-text-secondary)] no-underline transition-colors hover:bg-[var(--ws-surface-subtle)] hover:text-foreground';
+
 export const WorkTableRow = memo(function WorkTableRow({
   row,
   columns,
   cellClass,
+  resizingCol = null,
   hasNestedChildren,
   project,
   statuses,
@@ -100,37 +106,41 @@ export const WorkTableRow = memo(function WorkTableRow({
   const { t } = useLocale();
   const isRowClickable = !isEditingTitle;
 
-  const handleRowClick = (event: MouseEvent<HTMLTableCellElement>) => {
+  const handleRowClick = (event: MouseEvent<HTMLDivElement>) => {
     if (!isRowClickable) return;
     const hasSelection = typeof window !== 'undefined' && Boolean(window.getSelection()?.toString());
     if (shouldIgnoreRowClick(event.target, hasSelection, event.currentTarget)) return;
     onOpenDetail(row.id);
   };
 
-  const handleTitlePointerDown = (event: MouseEvent<HTMLTableCellElement>) => {
+  const handleTitlePointerDown = (event: MouseEvent<HTMLDivElement>) => {
     if (!isRowClickable || event.button !== 0) return;
     if (shouldIgnoreRowClick(event.target, false, event.currentTarget)) return;
     prefetchItemDetailNow(project.id, row.id);
   };
 
-  const handleSelectionCellMouseDown = (event: MouseEvent<HTMLTableCellElement>) => {
+  const handleSelectionCellMouseDown = (event: MouseEvent<HTMLDivElement>) => {
     if (!locked && event.shiftKey) {
       event.preventDefault();
     }
   };
 
-  const toggleRowSelection = (event: MouseEvent<HTMLTableCellElement>) => {
+  const toggleRowSelection = (event: MouseEvent<HTMLDivElement>) => {
     if (locked) return;
     if (!event.shiftKey && window.getSelection()?.toString()) return;
     onRowCellToggleSelect(row.id, event.shiftKey);
   };
 
+  const actionLabel = archived ? t('tbl.row.restore') : t('tbl.row.archive');
+
   return (
-    <tr
+    <div
+      role="row"
       className={cn(
+        'work-table-row',
         row.depth === 1 ? 'work-row-child' : undefined,
-        'data-[context-active=true]:[&>td]:bg-[var(--ws-surface-hover)]',
-        'data-[detail-open=true]:[&>td]:bg-accent',
+        'data-[context-active=true]:[&>.work-table-td]:bg-[var(--ws-surface-hover)] data-[context-active=true]:[&>.work-table-filler]:bg-[var(--ws-surface-hover)]',
+        'data-[detail-open=true]:[&>.work-table-td]:bg-accent data-[detail-open=true]:[&>.work-table-filler]:bg-accent',
       )}
       data-depth={row.depth}
       data-row-context-target={row.id}
@@ -139,8 +149,9 @@ export const WorkTableRow = memo(function WorkTableRow({
       onContextMenu={(event) => onContextMenu(event, row)}
     >
       {!locked && (
-        <td
-          className="work-col-check"
+        <div
+          role="cell"
+          className="work-table-td work-col-check"
           data-clickable-cell="true"
           onMouseDown={handleSelectionCellMouseDown}
           onClick={(event) => {
@@ -154,11 +165,14 @@ export const WorkTableRow = memo(function WorkTableRow({
             onClick={(e) => onRowCheckboxClick(e.shiftKey)}
             onChange={(e) => onRowCheckboxChange(row.id, e.target.checked)}
           />
-        </td>
+        </div>
       )}
       {columns.map((c) => (
-        <td
+        <div
+          role="cell"
           key={c}
+          data-col-key={c}
+          data-resizing-target={resizingCol === c ? 'true' : undefined}
           className={cellClass(c)}
           data-clickable-cell={(c === 'title' && isRowClickable) || (c === 'number' && !locked) ? 'true' : undefined}
           onMouseDown={c === 'number' ? handleSelectionCellMouseDown : undefined}
@@ -190,19 +204,21 @@ export const WorkTableRow = memo(function WorkTableRow({
             onTypeChange={onTypeChange}
             onError={onError}
           />
-        </td>
+        </div>
       ))}
-      <td className="work-col-action">
+      <div role="cell" className="work-table-td work-col-action">
         {readOnly ? (
           <Link
             href={detailHref(row.id)}
             scroll={false}
             data-detail-guarded="true"
             data-detail-scroll="false"
-            className="work-row-link"
+            aria-label={t('tbl.row.view')}
+            title={t('tbl.row.view')}
+            className={iconActionLinkClass}
             onClick={(event) => onOpenDetailLink(event, row.id)}
           >
-            {t('tbl.row.view')}
+            <Eye size={15} strokeWidth={1.75} aria-hidden="true" />
           </Link>
         ) : archived && !enabledStatuses.get(row.statusId)?.applicableTypes.includes(row.type) ? (
           <Link
@@ -210,17 +226,31 @@ export const WorkTableRow = memo(function WorkTableRow({
             scroll={false}
             data-detail-guarded="true"
             data-detail-scroll="false"
-            className="work-row-link"
+            aria-label={t('tbl.row.chooseRestoreStatus')}
+            title={t('tbl.row.chooseRestoreStatus')}
+            className={iconActionLinkClass}
             onClick={(event) => onOpenDetailLink(event, row.id)}
           >
-            {t('tbl.row.chooseRestoreStatus')}
+            <RotateCcw size={15} strokeWidth={1.75} aria-hidden="true" />
           </Link>
         ) : (
-          <button type="button" className="work-row-action" disabled={pending} onClick={() => onArchiveOrRestore(row)}>
-            {archived ? t('tbl.row.restore') : t('tbl.row.archive')}
+          <button
+            type="button"
+            className="work-row-action work-row-action-icon"
+            aria-label={actionLabel}
+            title={actionLabel}
+            disabled={pending}
+            onClick={() => onArchiveOrRestore(row)}
+          >
+            {archived ? (
+              <ArchiveRestore size={15} strokeWidth={1.75} aria-hidden="true" />
+            ) : (
+              <Archive size={15} strokeWidth={1.75} aria-hidden="true" />
+            )}
           </button>
         )}
-      </td>
-    </tr>
+      </div>
+      <div aria-hidden="true" className="work-table-filler" />
+    </div>
   );
 });

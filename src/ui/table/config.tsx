@@ -16,6 +16,13 @@ export function getColumnLabels(t: T) {
   } as const;
 }
 
+export function getColumnHeaderLabels(t: T) {
+  return {
+    ...getColumnLabels(t),
+    estimateDays: t('tbl.tb.col.estimateDaysShort'),
+  } as const;
+}
+
 export function getTypeLabelsT(t: T) {
   return {
     task: t('tbl.tb.type.task'),

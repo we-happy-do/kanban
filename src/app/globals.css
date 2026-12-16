@@ -211,41 +211,20 @@
     box-shadow: var(--ws-focus-ring);
   }
 
-  [data-density='compact'] {
+  .work-table-section {
     --ws-density-row-height: 40px;
     --ws-density-font-size: 13px;
-    --ws-density-cell-py: 6px;
-    --ws-density-cell-px: 10px;
+    --ws-density-cell-py: 5px;
+    --ws-density-cell-px: 8px;
     --ws-density-control-h: 28px;
     --ws-density-control-font: 12px;
     --ws-density-toggle-size: 24px;
   }
-
-  [data-density='comfortable'] {
-    --ws-density-row-height: 50px;
-    --ws-density-font-size: 14px;
-    --ws-density-cell-py: 10px;
-    --ws-density-cell-px: 12px;
-    --ws-density-control-h: 32px;
-    --ws-density-control-font: 13px;
-    --ws-density-toggle-size: 28px;
-  }
-
-  [data-density='spacious'] {
-    --ws-density-row-height: 60px;
-    --ws-density-font-size: 15px;
-    --ws-density-cell-py: 14px;
-    --ws-density-cell-px: 14px;
-    --ws-density-control-h: 36px;
-    --ws-density-control-font: 14px;
-    --ws-density-toggle-size: 32px;
-  }
 }
 
 @layer utilities {
-  /* Inline table controls share one height, font, border and radius per density */
-  [data-density]
-    .work-table
+  /* Inline table controls share one compact height, font, border and radius */
+  .work-table
     :is(
       [data-slot='select-trigger'],
       [data-slot='combobox-trigger'],
@@ -262,7 +241,7 @@
     font-weight: 500;
   }
 
-  [data-density] .work-table [data-slot='multiselect-trigger'] {
+  .work-table [data-slot='multiselect-trigger'] {
     min-height: var(--ws-density-control-h);
     border: 1px solid var(--ws-border-strong);
     border-radius: var(--ws-radius-sm);
@@ -270,15 +249,15 @@
     font-size: var(--ws-density-control-font);
   }
 
-  [data-density]
-    .work-table
-    tr:not(:hover)
+  .work-table
+    .work-table-row:not(:hover)
     :is(
       [data-slot='select-trigger'],
       [data-slot='combobox-trigger'],
       [data-slot='multiselect-trigger'],
       .ws-date-trigger,
-      .work-cell-number-input
+      .work-cell-number-input,
+      .work-row-action-icon
     ):not(
       :disabled,
       [aria-invalid='true'],
@@ -292,8 +271,7 @@
     box-shadow: none;
   }
 
-  [data-density]
-    .work-table
+  .work-table
     :is(
       [data-slot='select-trigger'],
       [data-slot='combobox-trigger'],
@@ -303,40 +281,96 @@
     background-color: var(--ws-surface-subtle);
   }
 
-  [data-density]
-    .work-table
+  .work-table
     :is(
       [data-slot='select-trigger'],
       [data-slot='combobox-trigger'],
       [data-slot='multiselect-trigger'],
       .ws-date-trigger
     ):is([aria-expanded='true'], [data-popup-open], :has([aria-expanded='true'], [data-popup-open])),
-  [data-density] .work-table :is(.work-cell-number-input:focus, .ws-date-trigger:focus-within) {
+  .work-table :is(.work-cell-number-input:focus, .ws-date-trigger:focus-within) {
     border-color: var(--ws-primary);
     background-color: var(--ws-surface);
   }
 
-  [data-density] .work-quick-create-input,
-  [data-density] .work-table .ws-date-trigger input,
-  [data-density] .work-table .work-cell-number,
-  [data-density] .work-table .work-cell-estimate-text {
+  /* Table-scoped hover-reveal decluttering for select carets and DatePicker chrome */
+  .work-table-td :is([data-slot='select-trigger'], [data-slot='combobox-trigger']) {
+    position: relative;
+  }
+
+  .work-table-td [data-slot='select-caret'] {
+    position: absolute;
+    right: 4px;
+    padding-left: 4px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms ease;
+  }
+
+  .work-table-row:hover .work-table-td [data-slot='select-caret'],
+  .work-table-td
+    :is(
+      [data-slot='select-trigger']:is(:focus-visible, [aria-expanded='true'], [data-popup-open]),
+      [data-slot='combobox-trigger']:is(:focus-visible, [aria-expanded='true'], [data-popup-open])
+    )
+    [data-slot='select-caret'] {
+    opacity: 1;
+    background-color: var(--ws-surface);
+  }
+
+  .work-table-td
+    :is([data-slot='select-trigger'], [data-slot='combobox-trigger']):not(
+      :disabled,
+      [aria-expanded='true'],
+      [data-popup-open]
+    ):hover
+    [data-slot='select-caret'] {
+    background-color: var(--ws-surface-subtle);
+  }
+
+  .work-table-td:not(:hover)
+    .ws-date-trigger:not(:focus-within, :has([aria-expanded='true'], [data-popup-open]))
+    :is([data-slot='date-clear'], [data-slot='date-calendar']) {
+    opacity: 0;
+  }
+
+  .work-table-td:not(:hover)
+    .ws-date-trigger:not(:focus-within, :has([aria-expanded='true'], [data-popup-open]))
+    input {
+    padding-inline: 6px;
+  }
+
+  .work-table-td
+    :is(
+      .ws-date-trigger:hover,
+      .ws-date-trigger:focus-within,
+      .ws-date-trigger:has([aria-expanded='true'], [data-popup-open])
+    )
+    :is([data-slot='date-clear'], [data-slot='date-calendar']) {
+    background-color: var(--ws-surface);
+  }
+
+  .work-table-section .work-quick-create-input,
+  .work-table .ws-date-trigger input,
+  .work-table .work-cell-number,
+  .work-table .work-cell-estimate-text {
     font-size: var(--ws-density-control-font);
   }
 
-  [data-density] .work-table .work-title-edit-btn {
+  .work-table .work-title-edit-btn {
     width: var(--ws-density-toggle-size);
     height: var(--ws-density-toggle-size);
   }
 
   /* Desktop: table scrolls inside its card, so keep the header row visible */
   @media (min-width: 48rem) {
-    .work-table thead th {
+    .work-table-head {
       position: sticky;
       top: 0;
       z-index: 3;
     }
 
-    .work-table thead th.work-table-pinned {
+    .work-table-head .work-table-pinned {
       z-index: 4;
     }
 
@@ -348,6 +382,39 @@
 }
 
 @layer components {
+  /* Column resize handle & full-height drag guide line */
+  .work-col-resize-handle {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 2;
+    width: 7px;
+    height: 100%;
+    cursor: col-resize;
+    touch-action: none;
+  }
+
+  .work-col-resize-handle::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 2px;
+    height: 100%;
+    background: transparent;
+    transition: background-color 120ms ease;
+  }
+
+  .work-col-resize-handle:hover::after,
+  .work-col-resize-handle:focus-visible::after {
+    background: var(--ws-primary);
+  }
+
+  .work-table-section[data-resizing-col] .work-table-th[data-resizing-target='true'],
+  .work-table-section[data-resizing-col] .work-table-td[data-resizing-target='true'] {
+    border-right-color: var(--ws-primary);
+    box-shadow: inset -1px 0 0 var(--ws-primary);
+  }
   /* Refined select chevron & active filter pill for settings/management forms */
   .app-select {
     appearance: none;

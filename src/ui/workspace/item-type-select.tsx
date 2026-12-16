@@ -1,5 +1,6 @@
 'use client';
 
+import { ItemTypeIcon } from './item-icons';
 import { itemTypeDotClass } from './status-colors';
 import { ChevronDown } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -21,6 +22,7 @@ export type ItemTypeSelectProps = {
   disabled?: boolean;
   compact?: boolean;
   lazy?: boolean;
+  iconOnly?: boolean;
   className?: string;
 };
 
@@ -37,27 +39,53 @@ export function ItemTypeSelect({
   disabled = false,
   compact = false,
   lazy = false,
+  iconOnly = false,
   className,
 }: ItemTypeSelectProps) {
   const { t } = useLocale();
   const [activated, setActivated] = useState(false);
   const lazyTriggerRef = useRef<HTMLButtonElement>(null);
   const openedByKeyboardRef = useRef(false);
+  const currentLabel = value ? getTypeLabelsT(t)[value] : (placeholder ?? t('shl.wk.selectType'));
   const triggerClassName = cn(
-    compact ? 'h-7 w-auto min-w-[4.5rem] max-w-full px-2 text-xs' : 'h-9 w-full text-[13px]',
+    iconOnly
+      ? 'h-7 w-7 min-w-0 justify-center gap-0 px-0 text-xs'
+      : compact
+        ? 'h-7 w-full min-w-0 max-w-full px-1.5 text-xs'
+        : 'h-9 w-full text-[13px]',
     className,
   );
-  const triggerInner = value ? (
-    <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+  function renderMarker(item: ItemType) {
+    return iconOnly ? (
+      <ItemTypeIcon type={item} />
+    ) : (
       <span
-        className={cn('size-2 shrink-0 rounded-[2px]', itemTypeDotClass[value])}
-        data-item-type={value}
+        className={cn('size-2 shrink-0 rounded-[2px]', itemTypeDotClass[item])}
+        data-item-type={item}
         aria-hidden="true"
       />
-      <span className="truncate">{getTypeLabelsT(t)[value]}</span>
+    );
+  }
+
+  const triggerInner = value ? (
+    iconOnly ? (
+      <span className="inline-flex items-center justify-center">
+        {renderMarker(value)}
+        <span className="sr-only">{currentLabel}</span>
+      </span>
+    ) : (
+      <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+        {renderMarker(value)}
+        <span className="truncate">{currentLabel}</span>
+      </span>
+    )
+  ) : iconOnly ? (
+    <span className="inline-flex items-center justify-center text-muted-foreground">
+      <span aria-hidden="true">—</span>
+      <span className="sr-only">{currentLabel}</span>
     </span>
   ) : (
-    <span className="truncate text-muted-foreground">{placeholder ?? t('shl.wk.selectType')}</span>
+    <span className="truncate text-muted-foreground">{currentLabel}</span>
   );
 
   if (lazy && !activated) {
@@ -73,8 +101,10 @@ export function ItemTypeSelect({
           aria-expanded={false}
           aria-haspopup="listbox"
           aria-label={ariaLabel}
+          title={iconOnly ? currentLabel : undefined}
           disabled={disabled}
           data-slot="select-trigger"
+          data-icon-only={iconOnly ? 'true' : undefined}
           className={cn(LAZY_TRIGGER_BASE, triggerClassName)}
           onClick={() => {
             if (!disabled) {
@@ -91,10 +121,12 @@ export function ItemTypeSelect({
             }
           }}
         >
-          <span className="truncate">{triggerInner}</span>
-          <span className="flex shrink-0 items-center text-muted-foreground">
-            <ChevronDown className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-          </span>
+          <span className={iconOnly ? 'inline-flex items-center justify-center' : 'truncate'}>{triggerInner}</span>
+          {!iconOnly && (
+            <span data-slot="select-caret" className="flex shrink-0 items-center text-muted-foreground">
+              <ChevronDown className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+            </span>
+          )}
         </button>
       </>
     );
@@ -128,18 +160,21 @@ export function ItemTypeSelect({
           onValueChange(next as ItemType);
         }}
       >
-        <SelectTrigger id={id} aria-label={ariaLabel} className={triggerClassName}>
+        <SelectTrigger
+          id={id}
+          aria-label={ariaLabel}
+          title={iconOnly ? currentLabel : undefined}
+          data-icon-only={iconOnly ? 'true' : undefined}
+          hideCaret={iconOnly}
+          className={triggerClassName}
+        >
           {triggerInner}
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent className={iconOnly ? 'min-w-[7.5rem]' : undefined}>
           {itemTypeOrder.map((itemType) => (
             <SelectItem key={itemType} value={itemType}>
               <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
-                <span
-                  className={cn('size-2 shrink-0 rounded-[2px]', itemTypeDotClass[itemType])}
-                  data-item-type={itemType}
-                  aria-hidden="true"
-                />
+                {renderMarker(itemType)}
                 <span className="truncate">{getTypeLabelsT(t)[itemType]}</span>
               </span>
             </SelectItem>

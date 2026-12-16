@@ -215,8 +215,8 @@ export function MultiSelectCell({ def, selectedIds, ariaLabel, disabled = false,
         title={allSelectedLabels.length > 0 ? allSelectedLabels.join('、') : undefined}
         disabled={disabled}
         className={cn(
-          'relative inline-flex h-7 w-auto max-w-full cursor-pointer flex-nowrap items-center gap-1 overflow-hidden rounded-[var(--ws-radius-sm)] border border-transparent px-1.5 py-0.5 text-left text-[13px] transition-colors hover:border-[var(--ws-border-strong)] hover:bg-card focus-visible:border-[var(--ws-primary)] data-[popup-open]:border-[var(--ws-primary)] data-[popup-open]:bg-card disabled:pointer-events-none disabled:opacity-50',
-          selectedOptions.length === 0 && 'min-w-[3.5rem] text-[var(--ws-text-secondary)]',
+          'relative inline-flex h-7 w-full min-w-0 max-w-full cursor-pointer flex-nowrap items-center gap-1 overflow-hidden rounded-[var(--ws-radius-sm)] border border-transparent px-1.5 py-0.5 text-left text-[13px] transition-colors hover:border-[var(--ws-border-strong)] hover:bg-card focus-visible:border-[var(--ws-primary)] data-[popup-open]:border-[var(--ws-primary)] data-[popup-open]:bg-card disabled:pointer-events-none disabled:opacity-50',
+          selectedOptions.length === 0 && 'text-[var(--ws-text-secondary)]',
         )}
       >
         {selectedOptions.length > 0 ? (

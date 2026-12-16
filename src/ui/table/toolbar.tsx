@@ -1,7 +1,7 @@
 'use client';
 
 import { statusLabel } from '@/shared/i18n/status';
-import { Columns3, Download, MoreHorizontal, Search, SlidersHorizontal, X } from 'lucide-react';
+import { Columns3, Download, ListFilter, MoreHorizontal, Search, X } from 'lucide-react';
 import Link from 'next/link';
 import { useQueryStates } from 'nuqs';
 import { useState, useTransition } from 'react';
@@ -40,9 +40,7 @@ import {
   type GroupCollapseToggleProps,
   type ParentCollapseToggleProps,
 } from './collapse-toggles';
-import { DensitySwitcher } from './density-switcher';
 import { SavedViews } from './saved-views';
-import type { TableDensity } from './table-density';
 import { GroupConfigPopover, SortConfigPopover } from './toolbar-config-popovers';
 import { cloneFilters, packFilters, toggleCustomFieldDraft, toggleValue, type FilterDraft } from './toolbar-filters';
 
@@ -70,10 +68,10 @@ export type TableToolbarProps = {
   updateView: (form: FormData) => Promise<void>;
   removeView: (form: FormData) => Promise<void>;
   createItem: (raw: CreateItemInlineInput) => Promise<CreateItemInlineResult>;
-  density?: TableDensity;
-  onDensityChange?: (next: TableDensity) => void;
   groupCollapse?: GroupCollapseToggleProps;
   parentCollapse?: ParentCollapseToggleProps;
+  hasCustomColumnWidths?: boolean;
+  onResetColumnWidths?: () => void;
   selectedParent?: SelectedParentRef | null;
   /** Whether contextual bulk actions replace the regular toolbar in place. */
   bulkSelectionActive?: boolean;
@@ -166,10 +164,10 @@ export function TableToolbar({
   updateView,
   removeView,
   createItem,
-  density,
-  onDensityChange,
   groupCollapse,
   parentCollapse,
+  hasCustomColumnWidths = false,
+  onResetColumnWidths,
   selectedParent = null,
   bulkSelectionActive = false,
   bulkSlotRef,
@@ -260,7 +258,7 @@ export function TableToolbar({
   return (
     <>
       <div
-        className="ws-toolbar @container relative grid min-h-11 w-full items-center transition-colors [&_.ws-popover-trigger]:gap-1 [&_.ws-popover-trigger]:px-2 @min-[1680px]:[&_.ws-popover-trigger]:gap-1.5 @min-[1680px]:[&_.ws-popover-trigger]:px-3"
+        className="ws-toolbar @container relative grid min-h-11 w-full items-center transition-colors [&_.ws-popover-trigger:not([data-icon-only='true'])]:gap-1 [&_.ws-popover-trigger:not([data-icon-only='true'])]:px-2 @min-[1680px]:[&_.ws-popover-trigger:not([data-icon-only='true'])]:gap-1.5 @min-[1680px]:[&_.ws-popover-trigger:not([data-icon-only='true'])]:px-3"
         role="toolbar"
         aria-label={t('tbl.tb.toolbar')}
       >
@@ -269,8 +267,8 @@ export function TableToolbar({
           inert={bulkSelectionActive || undefined}
           className={cn(
             'col-start-1 row-start-1 flex w-full min-w-0 flex-wrap items-center justify-between gap-1.5 @max-[900px]:gap-1 @min-[1680px]:gap-2.5',
-            '@max-[1260px]:[&_.ws-popover-trigger>svg]:hidden @max-[1260px]:[&_.ws-popover-caret]:hidden @max-[1260px]:[&_.ws-popover-trigger]:px-1.5',
-            '@max-[900px]:[&_.ws-qf-pill]:px-1 @max-[900px]:[&_.ws-qf-pill]:text-xs @max-[900px]:[&_.ws-qf-bar]:gap-0 @max-[900px]:[&_.ws-qf-reset]:px-0.5 @max-[900px]:[&>div]:gap-0.5 @max-[900px]:[&_.ws-popover-trigger]:px-1 @max-[900px]:[&_.ws-popover-trigger]:text-xs @max-[900px]:[&_.ws-btn-primary]:px-1.5 @max-[900px]:[&_.ws-btn-primary]:text-xs @max-[900px]:[&_.ws-btn-primary>svg]:hidden',
+            '@max-[1060px]:[&_.ws-popover-trigger:not([data-icon-only="true"])>svg]:hidden @max-[1060px]:[&_.ws-popover-caret]:hidden @max-[1060px]:[&_.ws-popover-trigger:not([data-icon-only="true"])]:px-1.5',
+            '@max-[900px]:[&_.ws-qf-pill]:px-1 @max-[900px]:[&_.ws-qf-pill]:text-xs @max-[900px]:[&_.ws-qf-bar]:gap-0 @max-[900px]:[&_.ws-qf-reset]:px-0.5 @max-[900px]:[&>div]:gap-0.5 @max-[900px]:[&_.ws-popover-trigger:not([data-icon-only="true"])]:px-1 @max-[900px]:[&_.ws-popover-trigger:not([data-icon-only="true"])]:text-xs @max-[900px]:[&_.ws-btn-primary]:px-1.5 @max-[900px]:[&_.ws-btn-primary]:text-xs @max-[900px]:[&_.ws-btn-primary>svg]:hidden',
             bulkSelectionActive && 'pointer-events-none invisible select-none',
           )}
         >
@@ -341,8 +339,9 @@ export function TableToolbar({
           </div>
           <div className="flex min-w-0 flex-auto flex-wrap items-center gap-1.5 @min-[1680px]:gap-2">
             <WorkspacePopover
+              iconOnly
               label={t('tbl.tb.filter')}
-              icon={<SlidersHorizontal size={14} strokeWidth={1.75} aria-hidden="true" />}
+              icon={<ListFilter size={15} strokeWidth={1.75} aria-hidden="true" />}
               badge={activeFilterCount}
               onDismiss={() => setFilterDraft(cloneFilters(config.filters))}
             >
@@ -456,8 +455,9 @@ export function TableToolbar({
             />
 
             <WorkspacePopover
+              iconOnly
               label={t('tbl.tb.more')}
-              icon={<MoreHorizontal size={14} strokeWidth={1.75} aria-hidden="true" />}
+              icon={<MoreHorizontal size={15} strokeWidth={1.75} aria-hidden="true" />}
               align="right"
               onDismiss={() => setColumnsDraft(cloneColumns(config))}
             >
@@ -531,7 +531,20 @@ export function TableToolbar({
                             ))}
                         </div>
                       )}
-                      <div className="flex justify-end">
+                      <div className="flex items-center justify-end gap-1.5">
+                        {onResetColumnWidths && (
+                          <button
+                            type="button"
+                            className={`${smallBtnClass} mr-auto`}
+                            disabled={!hasCustomColumnWidths}
+                            onClick={() => {
+                              onResetColumnWidths();
+                              close();
+                            }}
+                          >
+                            {t('tbl.tb.cols.resetWidths')}
+                          </button>
+                        )}
                         <button
                           type="button"
                           className={smallPrimaryBtnClass}
@@ -549,15 +562,6 @@ export function TableToolbar({
                       </div>
                     </div>
                   </fieldset>
-
-                  {density && onDensityChange && (
-                    <div className="flex items-center justify-between gap-2 border-t border-border pt-2 @min-[1380px]:hidden">
-                      <span className="text-xs font-semibold text-[var(--ws-text-secondary)]">
-                        {t('tbl.tb.density')}
-                      </span>
-                      <DensitySwitcher value={density} onChange={onDensityChange} />
-                    </div>
-                  )}
 
                   <div className="flex flex-col gap-1 border-t border-border pt-2">
                     <a
@@ -589,11 +593,6 @@ export function TableToolbar({
             </WorkspacePopover>
             <div className="ml-auto flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-1.5 @max-[900px]:gap-1 @min-[1680px]:gap-2">
               {!bulkSelectionActive && collapseToggles}
-              {density && onDensityChange && (
-                <div className="hidden @min-[1380px]:inline-flex">
-                  <DensitySwitcher value={density} onChange={onDensityChange} />
-                </div>
-              )}
               {bulkSelectionActive
                 ? createItemDialog && <span aria-hidden="true" className="inline-block h-9 w-[6.5rem]" />
                 : createItemDialog}

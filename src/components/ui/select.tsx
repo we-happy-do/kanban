@@ -14,7 +14,12 @@ export function Select<Value, Multiple extends boolean | undefined = false>({
 export const SelectGroup = SelectPrimitive.Group;
 export const SelectValue = SelectPrimitive.Value;
 
-export function SelectTrigger({ className, children, ...props }: SelectPrimitive.Trigger.Props) {
+export function SelectTrigger({
+  className,
+  children,
+  hideCaret = false,
+  ...props
+}: SelectPrimitive.Trigger.Props & { hideCaret?: boolean }) {
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
@@ -24,10 +29,12 @@ export function SelectTrigger({ className, children, ...props }: SelectPrimitive
       )}
       {...props}
     >
-      <span className="truncate">{children}</span>
-      <SelectPrimitive.Icon className="flex shrink-0 items-center text-muted-foreground">
-        <ChevronDown className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-      </SelectPrimitive.Icon>
+      <span className={hideCaret ? 'inline-flex items-center justify-center' : 'truncate'}>{children}</span>
+      {!hideCaret && (
+        <SelectPrimitive.Icon data-slot="select-caret" className="flex shrink-0 items-center text-muted-foreground">
+          <ChevronDown className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+        </SelectPrimitive.Icon>
+      )}
     </SelectPrimitive.Trigger>
   );
 }

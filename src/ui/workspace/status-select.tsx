@@ -127,7 +127,7 @@ export function StatusSelect({
   }, [useLazyButton, options, statuses, value, allowEmpty, t]);
 
   const triggerClassName = cn(
-    compact ? 'h-7 w-auto min-w-[5.5rem] max-w-full px-2 text-xs' : 'h-9 w-full text-[13px]',
+    compact ? 'h-7 w-full min-w-0 max-w-full px-1.5 text-xs' : 'h-9 w-full text-[13px]',
     selected?.isDisabledCurrent && 'text-muted-foreground',
     className,
   );
@@ -177,7 +177,7 @@ export function StatusSelect({
           }}
         >
           <span className="truncate">{triggerInner}</span>
-          <span className="flex shrink-0 items-center text-muted-foreground">
+          <span data-slot="select-caret" className="flex shrink-0 items-center text-muted-foreground">
             <ChevronDown className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
           </span>
         </button>

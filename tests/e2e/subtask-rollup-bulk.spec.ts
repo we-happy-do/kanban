@@ -130,7 +130,7 @@ test('select parent to create subtask, roll up estimate days, zero-shift floatin
 
     const expandAll = page.getByRole('button', { name: '展开全部子工作项', exact: true });
     const collapseAll = page.getByRole('button', { name: '收起全部子工作项', exact: true });
-    const children = page.locator('tbody tr[data-depth="1"]');
+    const children = page.locator('.work-table-body .work-table-row[data-depth="1"]');
     await expect(expandAll).toBeVisible();
     await expect(collapseAll).toHaveCount(0);
     await expect(children).toHaveCount(0);

@@ -1,22 +1,3 @@
-import { parseCustomFieldKey, type ColumnKey } from '@/shared/view-config';
-
-const BUILTIN_COLUMN_WIDTH_CLASSES: Record<string, string> = {
-  number: 'w-[96px]',
-  title: 'w-[448px]',
-  status: 'w-[120px]',
-  assignee: 'w-[128px] px-1.5',
-  type: 'w-[96px]',
-  priority: 'w-[96px]',
-  startDate: 'w-[160px] px-1.5',
-  dueDate: 'w-[160px] px-1.5',
-  estimateDays: 'w-[108px]',
-};
-
-export function columnWidthClass(column: ColumnKey): string {
-  if (parseCustomFieldKey(column)) return 'w-[148px]';
-  return BUILTIN_COLUMN_WIDTH_CLASSES[column] ?? 'w-[128px]';
-}
-
 export function ParentToggleIcon({ expanded }: { expanded: boolean }) {
   return (
     <svg

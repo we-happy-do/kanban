@@ -216,29 +216,40 @@ export function MemberCombobox({
   }, [useLazyButton, allOptions, members, currentFormer, value, placeholder, includeUnassigned, t]);
 
   const triggerClassName = cn(
-    compact ? 'h-7 w-auto min-w-[6rem] max-w-full px-2 text-xs' : 'h-9 w-full text-[13px]',
+    compact ? 'h-7 w-full min-w-0 max-w-full px-1.5 text-xs' : 'h-9 w-full text-[13px]',
     selected?.isFormer && 'text-muted-foreground',
     className,
   );
 
-  const triggerInner = (
-    <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
-      {selected?.initial && (
-        <span
-          className={cn(
-            'inline-flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold',
-            selected.isFormer ? 'bg-muted text-muted-foreground' : 'bg-secondary text-foreground',
-          )}
-          aria-hidden="true"
-        >
-          {selected.initial}
+  const compactUnassigned = compact && Boolean(selected?.isUnassigned);
+  const triggerTitle = compact ? (selected ? selected.label : (placeholder ?? t('shl.wk.unassigned'))) : undefined;
+
+  const triggerInner =
+    compactUnassigned && selected ? (
+      <span className="inline-flex min-w-0 items-center truncate">
+        <span aria-hidden="true" className="text-muted-foreground">
+          —
         </span>
-      )}
-      <span className={cn('truncate', !selected && 'text-muted-foreground')}>
-        {selected ? selected.label : (placeholder ?? t('shl.wk.unassigned'))}
+        <span className="sr-only">{selected.label}</span>
       </span>
-    </span>
-  );
+    ) : (
+      <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+        {selected?.initial && (
+          <span
+            className={cn(
+              'inline-flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold',
+              selected.isFormer ? 'bg-muted text-muted-foreground' : 'bg-secondary text-foreground',
+            )}
+            aria-hidden="true"
+          >
+            {selected.initial}
+          </span>
+        )}
+        <span className={cn('truncate', !selected && 'text-muted-foreground')}>
+          {selected ? selected.label : (placeholder ?? t('shl.wk.unassigned'))}
+        </span>
+      </span>
+    );
 
   if (useLazyButton) {
     return (
@@ -253,6 +264,7 @@ export function MemberCombobox({
           aria-expanded={false}
           aria-haspopup="listbox"
           aria-label={ariaLabel}
+          title={triggerTitle}
           disabled={disabled}
           data-slot="combobox-trigger"
           className={cn(LAZY_COMBOBOX_TRIGGER_BASE, triggerClassName)}
@@ -272,7 +284,9 @@ export function MemberCombobox({
           }}
         >
           {triggerInner}
-          <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+          <span data-slot="select-caret" className="flex shrink-0 items-center text-muted-foreground">
+            <ChevronDown className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+          </span>
         </button>
       </>
     );
@@ -320,9 +334,17 @@ export function MemberCombobox({
           onValueChange(next);
         }}
       >
-        <ComboboxTrigger id={id} role="combobox" aria-label={ariaLabel} className={triggerClassName}>
+        <ComboboxTrigger
+          id={id}
+          role="combobox"
+          aria-label={ariaLabel}
+          title={triggerTitle}
+          className={triggerClassName}
+        >
           {triggerInner}
-          <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+          <span data-slot="select-caret" className="flex shrink-0 items-center text-muted-foreground">
+            <ChevronDown className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+          </span>
         </ComboboxTrigger>
         <ComboboxContent className="min-w-[13rem] p-1.5">
           <div className="relative mb-1.5">
