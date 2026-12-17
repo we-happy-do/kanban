@@ -88,9 +88,6 @@ if [[ ! -f ./.env.example ]]; then
   exit 1
 fi
 
-echo '==> 准备测试数据库 (postgres-test)'
-docker compose -f compose.dev.yaml up -d --wait --wait-timeout 60 postgres-test
-
 set -a
 source ./.env.example
 set +a
@@ -101,13 +98,33 @@ if [[ "$skip_build" -eq 0 ]]; then
 
   echo '==> [2/4] 生产构建 (npm run build)'
   npm run build
+else
+  echo '==> [1/3] 静态检查与单元测试 (npm run check)'
+  npm run check
+fi
 
-  echo '==> [3/4] 集成测试 (TEST_WEB_MODE=prod npm run test:integration)'
-  TEST_WEB_MODE=prod npm run test:integration
+TEAM_KANBAN_TEST_LOCK_LABEL="npm run verify" bash scripts/with-test-lock.sh bash -euo pipefail -c '
+  skip_build="$1"
 
-  echo '==> [4/4] 端到端测试 (TEST_WEB_MODE=prod npm run test:e2e)'
-  TEST_WEB_MODE=prod npm run test:e2e
+  echo "==> 准备测试数据库 (postgres-test)"
+  docker compose -f compose.dev.yaml up -d --wait --wait-timeout 60 postgres-test
 
+  if [[ "$skip_build" -eq 0 ]]; then
+    echo "==> [3/4] 集成测试 (TEST_WEB_MODE=prod npm run test:integration)"
+    TEST_WEB_MODE=prod npm run test:integration
+
+    echo "==> [4/4] 端到端测试 (TEST_WEB_MODE=prod npm run test:e2e)"
+    TEST_WEB_MODE=prod npm run test:e2e
+  else
+    echo "==> [2/3] 集成测试 (npm run test:integration)"
+    npm run test:integration
+
+    echo "==> [3/3] 端到端测试 (npm run test:e2e)"
+    npm run test:e2e
+  fi
+' _ "$skip_build"
+
+if [[ "$skip_build" -eq 0 ]]; then
   # Record the verified working-tree Git tree SHA so .husky/pre-push can verify
   # high-risk pushes passed full prod verification without re-running it.
   if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -121,15 +138,6 @@ if [[ "$skip_build" -eq 0 ]]; then
     trap - EXIT
     printf '%s\n' "$verified_tree" > "$stamp_file"
   fi
-else
-  echo '==> [1/3] 静态检查与单元测试 (npm run check)'
-  npm run check
-
-  echo '==> [2/3] 集成测试 (npm run test:integration)'
-  npm run test:integration
-
-  echo '==> [3/3] 端到端测试 (npm run test:e2e)'
-  npm run test:e2e
 fi
 
 echo '==> 全量验证通过'
