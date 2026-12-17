@@ -155,13 +155,15 @@ test('isolates personal views, restricts team edits, falls back after deletion, 
       await memberPage.keyboard.press('Escape');
       await filterTrigger.click();
       await memberPage.getByRole('checkbox', { name: '缺陷', exact: true }).check();
-      await memberPage.getByRole('button', { name: '清空', exact: true }).click();
+      await memberPage.getByRole('dialog').getByRole('button', { name: '清空', exact: true }).click();
+      await expect(memberPage.getByRole('dialog')).toBeHidden();
       await memberPage.getByRole('button', { name: /^分组/ }).click();
       await memberPage.getByLabel('第 1 级分组').selectOption('status');
-      await memberPage.getByRole('button', { name: '清空', exact: true }).click();
+      await memberPage.getByRole('dialog').getByRole('button', { name: '清空', exact: true }).click();
+      await expect(memberPage.getByRole('dialog')).toBeHidden();
       await memberPage.getByRole('button', { name: /^排序/ }).click();
       await memberPage.getByRole('button', { name: '升序', exact: true }).click();
-      await memberPage.getByRole('button', { name: '重置', exact: true }).click();
+      await memberPage.getByRole('dialog').getByRole('button', { name: '重置', exact: true }).click();
       await expect(memberPage.getByRole('dialog')).toBeHidden();
       await expect(memberPage).toHaveURL(urlBeforeDraft);
       await expect(lastItem).toBeVisible();

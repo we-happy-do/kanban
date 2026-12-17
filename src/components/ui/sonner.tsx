@@ -12,8 +12,8 @@ export function Toaster({
   return (
     <SonnerToaster
       position="bottom-right"
-      offset={{ bottom: 16, right: 16 }}
-      mobileOffset={{ bottom: 16, right: 12, left: 12 }}
+      offset={{ bottom: 64, right: 16 }}
+      mobileOffset={{ bottom: 64, right: 12, left: 12 }}
       closeButton
       richColors={false}
       icons={{
