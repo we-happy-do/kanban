@@ -314,10 +314,10 @@ test.describe.serial('P1 workspace layout, desktop scrolling, and permission mat
       await moreDialog.getByRole('button', { name: '应用', exact: true }).click();
       await expect(moreDialog).toHaveCount(0);
 
-      const pinnedTitleCell = page.locator('tbody td.work-table-pinned').first();
+      const pinnedTitleCell = page.locator('.work-table-body .work-table-td.work-table-pinned').first();
       await expect(pinnedTitleCell).toBeVisible();
 
-      const headers = page.locator('.work-table thead th');
+      const headers = page.locator('.work-table-head .work-table-th');
       const selectedColumns = await headers.allTextContents();
       const trigger = page.getByRole('link', { name: /迭代核心任务：/ });
       await expect(trigger).toBeVisible();
@@ -374,8 +374,14 @@ test.describe.serial('P1 workspace layout, desktop scrolling, and permission mat
       expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
-      await page.locator('tbody tr', { hasText: sidePanelExtraA }).getByRole('checkbox').check();
-      await page.locator('tbody tr', { hasText: sidePanelExtraB }).getByRole('checkbox').check();
+      await page
+        .locator('.work-table-body .work-table-row', { hasText: sidePanelExtraA })
+        .getByRole('checkbox')
+        .check();
+      await page
+        .locator('.work-table-body .work-table-row', { hasText: sidePanelExtraB })
+        .getByRole('checkbox')
+        .check();
       const bulkBar = page.getByRole('region', { name: '批量操作' });
       await expect(bulkBar).toContainText('已选 2 项');
       await expect(panel).toBeVisible();
@@ -393,7 +399,9 @@ test.describe.serial('P1 workspace layout, desktop scrolling, and permission mat
       }
 
       // Single top-level selection shows 新建子任务 alongside BulkActionBar without clipping
-      const extraBCheck = page.locator('tbody tr', { hasText: sidePanelExtraB }).getByRole('checkbox');
+      const extraBCheck = page
+        .locator('.work-table-body .work-table-row', { hasText: sidePanelExtraB })
+        .getByRole('checkbox');
       await extraBCheck.uncheck();
       await expect(bulkBar).toContainText('已选 1 项');
       const createSubtaskBox = (await page.getByRole('button', { name: '新建子任务', exact: true }).boundingBox())!;
@@ -414,6 +422,14 @@ test.describe.serial('P1 workspace layout, desktop scrolling, and permission mat
       await expect(panel).toBeVisible();
 
       const tableScroll = page.locator('.work-table-scroll');
+      const titleResizeHandle = page.getByRole('separator', { name: '调整标题列宽' }).first();
+      const needsOverflow = await tableScroll.evaluate((el) => el.scrollWidth <= el.clientWidth);
+      if (needsOverflow) {
+        await titleResizeHandle.focus();
+        for (let step = 0; step < 8; step += 1) {
+          await page.keyboard.press('Shift+ArrowRight');
+        }
+      }
       const containerLeft = (await tableScroll.boundingBox())!.x;
       const scrolledLeft = await tableScroll.evaluate((el) => {
         el.scrollLeft = Math.min(200, el.scrollWidth - el.clientWidth);
@@ -423,6 +439,10 @@ test.describe.serial('P1 workspace layout, desktop scrolling, and permission mat
       const pinnedLeft = (await pinnedTitleCell.boundingBox())!.x;
       expect(Math.abs(pinnedLeft - containerLeft)).toBeLessThanOrEqual(2);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (needsOverflow) {
+        await titleResizeHandle.focus();
+        await page.keyboard.press('Home');
+      }
 
       await panel.getByRole('button', { name: '关闭', exact: true }).click();
       await expect(panel).toHaveCount(0);
@@ -506,8 +526,15 @@ test.describe.serial('P1 workspace layout, desktop scrolling, and permission mat
     await moreDialog.getByRole('checkbox', { name: '冻结标题列', exact: true }).check();
     await moreDialog.getByRole('button', { name: '应用', exact: true }).click();
 
-    const pinnedTitleCell = page.locator('tbody td.work-table-pinned').first();
+    const pinnedTitleCell = page.locator('.work-table-body .work-table-td.work-table-pinned').first();
     await expect(pinnedTitleCell).toBeVisible();
+
+    // Widen title column via keyboard resize handle to verify horizontal scroll keeps frozen title pinned
+    const titleResizeHandle = page.getByRole('separator', { name: '调整标题列宽' }).first();
+    await titleResizeHandle.focus();
+    for (let step = 0; step < 6; step += 1) {
+      await page.keyboard.press('Shift+ArrowRight');
+    }
 
     // Table container scrolls horizontally while frozen title column stays fixed at left edge
     const scrollMetrics = await tableScroll.evaluate((el) => ({
@@ -532,6 +559,8 @@ test.describe.serial('P1 workspace layout, desktop scrolling, and permission mat
     expect(secondScroll).toBeGreaterThan(firstScroll);
     const stickyLeftAtSecond = (await pinnedTitleCell.boundingBox())!.x;
     expect(Math.abs(stickyLeftAtSecond - stickyLeftAtFirst)).toBeLessThanOrEqual(1);
+    await titleResizeHandle.focus();
+    await page.keyboard.press('Home');
     await checkNoPageOverflow();
 
     // Reporting pages wrap wide tables in .ws-scroll-x without page overflow

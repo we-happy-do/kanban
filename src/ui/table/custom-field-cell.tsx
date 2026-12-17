@@ -14,7 +14,7 @@ import { commitInlineCustomNumberValue } from '../workspace/required-field-helpe
 import { formatCustomFieldOptionLabel, MultiSelectCell, splitVisibleMultiSelectOptions } from './multi-select-cell';
 
 const LAZY_SINGLE_TRIGGER_BASE =
-  'inline-flex h-7 w-auto min-w-[5.5rem] max-w-full cursor-pointer items-center justify-between gap-2 rounded-sm border border-input bg-card px-2 text-xs text-foreground transition-colors outline-none select-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-50';
+  'inline-flex h-7 w-full min-w-0 max-w-full cursor-pointer items-center justify-between gap-2 rounded-sm border border-input bg-card px-1.5 text-xs text-foreground transition-colors outline-none select-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:pointer-events-none disabled:opacity-50';
 
 type Props = {
   t?: ReturnType<typeof useLocale>['t'];
@@ -116,7 +116,7 @@ function LazyCustomSingleSelect({
         }}
       >
         <span className="truncate">{triggerInner}</span>
-        <span className="flex shrink-0 items-center text-muted-foreground">
+        <span data-slot="select-caret" className="flex shrink-0 items-center text-muted-foreground">
           <ChevronDown className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
         </span>
       </button>
@@ -152,7 +152,7 @@ function LazyCustomSingleSelect({
         onCommitPatch({ customFields: { [def.id]: nextValue } });
       }}
     >
-      <SelectTrigger aria-label={`${def.name} ${short}`} className="h-7 w-auto min-w-[5.5rem] max-w-full px-2 text-xs">
+      <SelectTrigger aria-label={`${def.name} ${short}`} className="h-7 w-full min-w-0 max-w-full px-1.5 text-xs">
         {triggerInner}
       </SelectTrigger>
       <SelectContent finalFocus={(closeType) => closeType === 'keyboard'}>
@@ -232,7 +232,7 @@ export function CustomFieldCell({ def, row, short, locked, pending, onCommitPatc
         key={row.version}
         type="number"
         step="any"
-        className="work-cell-number-input"
+        className="work-cell-number-input w-full min-w-0"
         aria-label={`${def.name} ${short}`}
         defaultValue={currentText}
         disabled={pending}

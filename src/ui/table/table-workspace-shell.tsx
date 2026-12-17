@@ -5,17 +5,16 @@ import { useQueryStates } from 'nuqs';
 import type { RowGroup } from '@/server/views/queries';
 import type { Id } from '@/shared/contracts';
 import { nextSortAfterHeaderClick } from '@/shared/table-sort';
-import type { BuiltinColumnKey, TableRow } from '@/shared/view-config';
+import type { BuiltinColumnKey, ColumnKey, TableRow } from '@/shared/view-config';
 import type { SelectedParentRef } from '@/ui/workspace/create-item-dialog';
 import { SERVER_QUERY_OPTIONS, workspaceQueryParsers } from '@/ui/workspace/query-parsers';
 import {
-  DEFAULT_TABLE_DENSITY,
-  TABLE_DENSITY_STORAGE_KEY,
-  getSafeLocalStorage,
-  readStoredTableDensity,
-  writeStoredTableDensity,
-  type TableDensity,
-} from './table-density';
+  getColumnWidthsSnapshot,
+  getServerColumnWidthsSnapshot,
+  resetAllStoredColumnWidths,
+  subscribeColumnWidths,
+  updateStoredColumnWidth,
+} from './table-storage';
 import { TableToolbar, type TableToolbarProps } from './toolbar';
 import { withQueryParams } from './toolbar-filters';
 import {
@@ -31,40 +30,23 @@ import {
 import { WorkTable, type WorkTableProps } from './work-table';
 
 export type TableWorkspaceShellProps = {
-  toolbarProps: Omit<TableToolbarProps, 'density' | 'onDensityChange' | 'groupCollapse' | 'parentCollapse'>;
+  toolbarProps: Omit<
+    TableToolbarProps,
+    'hasCustomColumnWidths' | 'onResetColumnWidths' | 'groupCollapse' | 'parentCollapse'
+  >;
   tableProps: WorkTableProps;
 };
-
-const listeners = new Set<() => void>();
-
-function subscribeDensity(listener: () => void): () => void {
-  listeners.add(listener);
-  const onStorage = (event: StorageEvent) => {
-    if (event.key === null || event.key === TABLE_DENSITY_STORAGE_KEY) {
-      listener();
-    }
-  };
-  window.addEventListener('storage', onStorage);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener('storage', onStorage);
-  };
-}
-
-function getDensitySnapshot(): TableDensity {
-  return readStoredTableDensity(getSafeLocalStorage());
-}
-
-function getServerDensitySnapshot(): TableDensity {
-  return DEFAULT_TABLE_DENSITY;
-}
 
 function flattenGroups(groups: readonly RowGroup<TableRow>[]): TableRow[] {
   return groups.flatMap((g) => (g.children.length ? flattenGroups(g.children) : g.rows));
 }
 
 export function TableWorkspaceShell({ toolbarProps, tableProps }: TableWorkspaceShellProps) {
-  const density = useSyncExternalStore(subscribeDensity, getDensitySnapshot, getServerDensitySnapshot);
+  const columnWidths = useSyncExternalStore(
+    subscribeColumnWidths,
+    getColumnWidthsSnapshot,
+    getServerColumnWidthsSnapshot,
+  );
   const [bulkSlot, setBulkSlot] = useState<HTMLDivElement | null>(null);
   const [selectionState, setSelectionState] = useState<{ href: string; ids: Id[] }>({
     href: tableProps.href,
@@ -82,6 +64,25 @@ export function TableWorkspaceShell({ toolbarProps, tableProps }: TableWorkspace
     [tableProps.href],
   );
 
+  const customFieldById = useMemo(
+    () => new Map((tableProps.customFields ?? []).map((field) => [field.id, field])),
+    [tableProps.customFields],
+  );
+
+  const handleCommitColumnWidth = useCallback(
+    (column: ColumnKey, width: number) => {
+      updateStoredColumnWidth(column, width, customFieldById);
+    },
+    [customFieldById],
+  );
+
+  const handleResetColumnWidth = useCallback(
+    (column: ColumnKey) => {
+      updateStoredColumnWidth(column, null, customFieldById);
+    },
+    [customFieldById],
+  );
+
   const allRows = useMemo(() => {
     if (tableProps.result.kind === 'flat') return tableProps.result.items;
     if (tableProps.result.kind === 'grouped') return flattenGroups(tableProps.result.groups);
@@ -97,13 +98,6 @@ export function TableWorkspaceShell({ toolbarProps, tableProps }: TableWorkspace
     if (pickedRows.some((row) => row.id !== candidate.id && row.parentId !== candidate.id)) return null;
     return { id: candidate.id, number: candidate.number, title: candidate.title };
   }, [allRows, selected, toolbarProps.archived, toolbarProps.canCreate, toolbarProps.readOnly]);
-
-  function handleDensityChange(next: TableDensity) {
-    writeStoredTableDensity(next, getSafeLocalStorage());
-    for (const listener of listeners) {
-      listener();
-    }
-  }
 
   const collapseKey = tableCollapseStorageKey(tableProps.project.id, tableProps.scope);
   const [editingSubtask, setEditingSubtask] = useState(false);
@@ -159,7 +153,6 @@ export function TableWorkspaceShell({ toolbarProps, tableProps }: TableWorkspace
     },
     [collapseKey, toolbarProps],
   );
-
   const bulkSelectionActive = !toolbarProps.readOnly && !toolbarProps.archived && selected.length > 0;
   const [, setWorkspaceQuery] = useQueryStates(workspaceQueryParsers, SERVER_QUERY_OPTIONS);
   const handleSortChange = useCallback(
@@ -178,16 +171,17 @@ export function TableWorkspaceShell({ toolbarProps, tableProps }: TableWorkspace
     withQueryParams(tableProps.href, { config: null }),
     { ...tableProps.config, sort: undefined },
   ]);
+  const hasCustomColumnWidths = Object.keys(columnWidths).length > 0;
 
   return (
-    <div className="flex flex-col gap-2 md:min-h-0 md:flex-1" data-density={density}>
+    <div className="flex flex-col gap-2 md:min-h-0 md:flex-1">
       <TableToolbar
         {...toolbarProps}
         createItem={createItemWithExpand}
-        density={density}
-        onDensityChange={handleDensityChange}
         groupCollapse={groupCollapse}
         parentCollapse={parentCollapse}
+        hasCustomColumnWidths={hasCustomColumnWidths}
+        onResetColumnWidths={resetAllStoredColumnWidths}
         selectedParent={selectedParent}
         bulkSelectionActive={bulkSelectionActive}
         bulkSlotRef={setBulkSlot}
@@ -202,6 +196,9 @@ export function TableWorkspaceShell({ toolbarProps, tableProps }: TableWorkspace
         selectedParent={selectedParent}
         bulkSlot={bulkSlot}
         onSortChange={handleSortChange}
+        columnWidths={columnWidths}
+        onCommitColumnWidth={handleCommitColumnWidth}
+        onResetColumnWidth={handleResetColumnWidth}
       />
     </div>
   );

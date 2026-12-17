@@ -19,6 +19,7 @@ import {
   scheduleItemDetailPrefetch,
 } from '@/ui/item-detail/detail-prefetch';
 import { BlockedBadge } from '../workspace/blocked-badge';
+import { ItemTypeIcon, PriorityIcon } from '../workspace/item-icons';
 import { ItemTypeSelect } from '../workspace/item-type-select';
 import { PrioritySelect } from '../workspace/priority-select';
 import { commitInlineDateValue, commitInlineEstimateValue } from '../workspace/required-field-helpers';
@@ -304,11 +305,15 @@ export function WorkTableCell({
       );
     case 'type':
       return locked ? (
-        typeLabels[row.type]
+        <span className="inline-flex items-center justify-center" title={typeLabels[row.type]}>
+          <ItemTypeIcon type={row.type} />
+          <span className="sr-only">{typeLabels[row.type]}</span>
+        </span>
       ) : (
         <ItemTypeSelect
           compact
           lazy
+          iconOnly
           value={row.type}
           ariaLabel={t('tbl.row.type')}
           disabled={pending}
@@ -317,11 +322,15 @@ export function WorkTableCell({
       );
     case 'priority':
       return locked ? (
-        priorityLabels[row.priority]
+        <span className="inline-flex items-center justify-center" title={priorityLabels[row.priority]}>
+          <PriorityIcon priority={row.priority} />
+          <span className="sr-only">{priorityLabels[row.priority]}</span>
+        </span>
       ) : (
         <PrioritySelect
           compact
           lazy
+          iconOnly
           value={row.priority}
           ariaLabel={t('tbl.row.priority')}
           disabled={pending}
@@ -337,6 +346,7 @@ export function WorkTableCell({
       return (
         <DatePicker
           compact
+          placeholder="—"
           className="ws-date-trigger"
           ariaLabel={column === 'startDate' ? t('tbl.row.startDateAria', { key: short }) : t('tbl.row.dueDate')}
           value={current ?? ''}

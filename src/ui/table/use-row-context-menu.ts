@@ -118,7 +118,7 @@ export function useRowContextMenu({ selectedIds, locked }: { selectedIds: Readon
   }, [isMenuOpen]);
 
   const openFromContextMenu = useCallback(
-    (event: MouseEvent<HTMLTableRowElement>, row: TableRow) => {
+    (event: MouseEvent<HTMLElement>, row: TableRow) => {
       if (shouldIgnoreRowContextMenu(event.target)) return;
       event.preventDefault();
       clearPendingSwitch();

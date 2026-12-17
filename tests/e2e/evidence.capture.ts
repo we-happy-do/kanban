@@ -80,7 +80,7 @@ async function captureSingleRoute(
       const pageOverflow = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
       let inputClipPx = 0;
       for (const input of document.querySelectorAll<HTMLInputElement>(
-        'table.work-table input[type="text"], table.work-table input[type="number"]',
+        '.work-table input[type="text"], .work-table input[type="number"]',
       )) {
         if (!input.value || input.offsetParent === null) continue;
         inputClipPx = Math.max(inputClipPx, Math.max(0, input.scrollWidth - input.clientWidth - 1));
@@ -195,7 +195,7 @@ export async function captureVisualEvidence(
           await page.locator('.work-table-scroll').waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
         },
         prepare: async (page) => {
-          await page.locator('tbody tr td.work-col-check input[type="checkbox"]').first().check();
+          await page.locator('.work-table-body .work-table-row .work-col-check input[type="checkbox"]').first().check();
           await page.getByRole('region', { name: '批量操作' }).waitFor({ state: 'visible', timeout: READY_TIMEOUT_MS });
         },
       },

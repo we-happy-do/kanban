@@ -165,7 +165,7 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
 
       // Verify custom violet color actually renders in table StatusSelect (not overridden by started blue)
       await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}`);
-      const defectRow = page.locator('tbody tr').filter({ hasText: '普通待办缺陷' });
+      const defectRow = page.locator('.work-table-body .work-table-row').filter({ hasText: '普通待办缺陷' });
       const tableStatusSelect = defectRow.getByRole('combobox', { name: '状态', exact: true });
       await pickOption(defectRow, '状态', '待验收', true);
       await expect(tableStatusSelect).toHaveAttribute('data-status-color', 'violet');

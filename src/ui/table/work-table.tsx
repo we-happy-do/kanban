@@ -17,7 +17,6 @@ import type { BulkUpdateOperation } from '@/server/work-items/commands';
 import type { CustomFieldDef, Iteration, Status } from '@/shared/work-item-types';
 import type { BuiltinColumnKey, ColumnKey, RowGroup, TableResult, TableRow, ViewConfig } from '@/server/views/queries';
 import { applyRowCheckboxSelection, getSelectionTriState, toggleGroupSelection } from '@/shared/table-selection';
-import { parseCustomFieldKey } from '@/shared/view-config';
 import { isBlockedStatusTransition } from '@/shared/work-item-links';
 import type { SelectedParentRef } from '../workspace/create-item-dialog';
 import {
@@ -28,10 +27,8 @@ import {
 import { pickQuickCreateType, pickRemappedStatus, type ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 import { notifySuccess, notifyWarning } from '../workspace/toast';
 import type { TableMutation } from '@/actions/table';
-import { columnWidthClass } from './hierarchy-icons';
-import { getColumnLabels } from './config';
+import { buildColumnWidthCssVars, type ColumnWidthsMap } from './column-sizing';
 import { QuickCreateRow } from './quick-create-row';
-import { WorkTableHeaderCell } from './sortable-column-header';
 import { reconcileSelectionAfterSingleAction } from './row-context-menu-model';
 import { useRowContextMenu } from './row-context-menu';
 import { TriCheckbox } from './table-controls';
@@ -49,6 +46,8 @@ import {
 import { GroupSummaryBadge, TableSummaryInline } from './table-summary-row';
 import type { TableSummary } from '@/shared/table-summary';
 import { withQueryParams as link } from './toolbar-filters';
+import { useColumnResize } from './use-column-resize';
+import { WorkTableHeader } from './work-table-header';
 import { WorkTableRow } from './work-table-row';
 import {
   WorkTableOverlays,
@@ -57,6 +56,7 @@ import {
   type RemapDialogState,
 } from './work-table-overlays';
 
+const CENTERED_DATA_COLUMNS = new Set<ColumnKey>(['type', 'priority']);
 export type WorkTableProps = {
   project: ProjectRef;
   scope: Scope;
@@ -82,6 +82,9 @@ export type WorkTableProps = {
   /** Toolbar element that hosts the bulk action bar inline; falls back to a floating bar when absent. */
   bulkSlot?: HTMLElement | null;
   onSortChange?: (column: BuiltinColumnKey, multi: boolean) => void;
+  columnWidths?: ColumnWidthsMap;
+  onCommitColumnWidth?: (column: ColumnKey, width: number) => void;
+  onResetColumnWidth?: (column: ColumnKey) => void;
 };
 
 export function WorkTable({
@@ -107,6 +110,9 @@ export function WorkTable({
   selectedParent = null,
   bulkSlot = null,
   onSortChange,
+  columnWidths: controlledColumnWidths,
+  onCommitColumnWidth,
+  onResetColumnWidth,
 }: WorkTableProps) {
   const { t, locale } = useLocale();
   const locked = archived || readOnly;
@@ -438,11 +444,41 @@ export function WorkTable({
   const [quickCreateFallback, setQuickCreateFallback] = useState<QuickCreateFallbackState | null>(null);
   const enabledStatuses = useMemo(() => new Map(statuses.filter((s) => s.enabled).map((s) => [s.id, s])), [statuses]);
   const customFieldById = useMemo(() => new Map(customFields.map((field) => [field.id, field])), [customFields]);
-  const getColumnLabel = (c: ColumnKey): string => {
-    const fieldId = parseCustomFieldKey(c);
-    if (fieldId) return customFieldById.get(fieldId)?.name ?? c;
-    return getColumnLabels(t)[c as BuiltinColumnKey];
-  };
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const [internalWidths, setInternalWidths] = useState<ColumnWidthsMap>({});
+  const effectiveWidths = controlledColumnWidths ?? internalWidths;
+  const handleCommitColumnWidth = useCallback(
+    (column: ColumnKey, width: number) => {
+      if (onCommitColumnWidth) onCommitColumnWidth(column, width);
+      else setInternalWidths((prev) => ({ ...prev, [column]: width }));
+    },
+    [onCommitColumnWidth],
+  );
+  const handleResetColumnWidth = useCallback(
+    (column: ColumnKey) => {
+      if (onResetColumnWidth) onResetColumnWidth(column);
+      else {
+        setInternalWidths((prev) => {
+          if (!(column in prev)) return prev;
+          const next = { ...prev };
+          delete next[column];
+          return next;
+        });
+      }
+    },
+    [onResetColumnWidth],
+  );
+  const { resizingCol, getResizeHandleProps } = useColumnResize({
+    sectionRef,
+    widths: effectiveWidths,
+    customFieldById,
+    onCommitWidth: handleCommitColumnWidth,
+    onResetWidth: handleResetColumnWidth,
+  });
+  const gridStyleVars = useMemo(
+    () => buildColumnWidthCssVars(columns, effectiveWidths, !locked, customFieldById),
+    [columns, effectiveWidths, locked, customFieldById],
+  );
 
   const quickCreateParentLabel = selectedParent ? `${project.code}-${selectedParent.number}` : undefined;
 
@@ -588,7 +624,12 @@ export function WorkTable({
 
   const cellClass = useCallback(
     (name: ColumnKey) =>
-      `${columnWidthClass(name)}${name === 'title' ? ` work-title${config.titlePinned ? ' work-table-pinned' : ''}` : ''}`,
+      cn(
+        'work-table-td',
+        name === 'title' && 'work-title',
+        name === 'title' && config.titlePinned && 'work-table-pinned',
+        CENTERED_DATA_COLUMNS.has(name) && 'work-col-center',
+      ),
     [config.titlePinned],
   );
 
@@ -616,41 +657,28 @@ export function WorkTable({
     const sectionIds = displayed.map((w) => w.id);
     return (
       <div className={cn('work-table-scroll scrollbar-subtle md:min-h-0 md:overflow-y-auto')}>
-        <table className="work-table">
-          <thead>
-            <tr>
-              {!locked && (
-                <th scope="col" className="work-col-check">
-                  <TriCheckbox
-                    state={getSelectionTriState(pickedIds, sectionIds)}
-                    ariaLabel={t('tbl.row.selectAllList')}
-                    disabled={bulkPending || sectionIds.length === 0}
-                    onToggle={() => select(toggleGroupSelection(selected, sectionIds))}
-                  />
-                </th>
-              )}
-              {columns.map((c) => (
-                <WorkTableHeaderCell
-                  key={c}
-                  column={c}
-                  label={getColumnLabel(c)}
-                  className={cellClass(c)}
-                  sort={config.sort}
-                  onSortChange={onSortChange}
-                />
-              ))}
-              <th scope="col" className="work-col-action">
-                {t('tbl.row.actions')}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
+        <div role="table" aria-label={t('tbl.row.tableAria')} className="work-table">
+          <WorkTableHeader
+            columns={columns}
+            locked={locked}
+            titlePinned={config.titlePinned}
+            selectionState={getSelectionTriState(pickedIds, sectionIds)}
+            selectionDisabled={bulkPending || sectionIds.length === 0}
+            onToggleSelectAll={() => select(toggleGroupSelection(selected, sectionIds))}
+            sort={config.sort}
+            onSortChange={onSortChange}
+            customFieldById={customFieldById}
+            resizingCol={resizingCol}
+            getResizeHandleProps={getResizeHandleProps}
+          />
+          <div role="rowgroup" className="work-table-body">
             {displayed.map((w) => (
               <WorkTableRow
                 key={w.id}
                 row={w}
                 columns={columns}
                 cellClass={cellClass}
+                resizingCol={resizingCol}
                 hasNestedChildren={parentsWithChildren.has(w.id)}
                 project={project}
                 statuses={statuses}
@@ -686,8 +714,8 @@ export function WorkTable({
                 onError={handleCellError}
               />
             ))}
-          </tbody>
-        </table>
+          </div>
+        </div>
       </div>
     );
   }
@@ -759,9 +787,12 @@ export function WorkTable({
 
   return (
     <section
+      ref={sectionRef}
       aria-label={t('tbl.row.tableAria')}
       tabIndex={-1}
       data-detail-fallback-focus=""
+      data-resizing-col={resizingCol ?? undefined}
+      style={gridStyleVars}
       className={cn(
         'work-table-section md:min-h-0 md:flex-1',
         result.kind === 'grouped' && 'scrollbar-subtle md:overflow-y-auto',

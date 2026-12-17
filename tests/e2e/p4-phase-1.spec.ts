@@ -201,7 +201,7 @@ test.describe.serial('P4 Phase 1: schedule estimates & /stats analytics dashboar
       await expect(dialog).toBeHidden();
       await expect(page.getByRole('link', { name: '排期与工时验收任务', exact: true })).toBeVisible();
 
-      const row = page.locator('table.work-table tbody tr').filter({ hasText: '排期与工时验收任务' });
+      const row = page.locator('.work-table-body .work-table-row').filter({ hasText: '排期与工时验收任务' });
       const startInput = row.getByLabel('计划开始 SCH-1', { exact: true });
       const dueInput = row.getByLabel('截止日期', { exact: true });
       const estimateInput = row.getByLabel('预估人天 SCH-1', { exact: true });
@@ -222,7 +222,7 @@ test.describe.serial('P4 Phase 1: schedule estimates & /stats analytics dashboar
       await expect(page.getByLabel('预估人天 SCH-2', { exact: true })).toHaveValue('1.25');
 
       // 1c. Table schedule cells share the range calendar with auto-advance, inline clear, and clear-all
-      const row2 = page.locator('table.work-table tbody tr').filter({ hasText: '细粒度人天验收任务' });
+      const row2 = page.locator('.work-table-body .work-table-row').filter({ hasText: '细粒度人天验收任务' });
       const row2Start = row2.getByLabel('计划开始 SCH-2', { exact: true });
       const row2Due = row2.getByLabel('截止日期', { exact: true });
       await row2Start.click();
@@ -291,7 +291,7 @@ test.describe.serial('P4 Phase 1: schedule estimates & /stats analytics dashboar
         (res) => res.request().method() === 'POST' && res.status() === 200,
       );
       await page
-        .locator('table.work-table tbody tr')
+        .locator('.work-table-body .work-table-row')
         .filter({ hasText: '细粒度人天验收任务' })
         .getByRole('button', { name: '清除开始', exact: true })
         .click();

@@ -231,8 +231,12 @@ test.describe.serial('P7B: 工作项关联依赖、阻塞软提醒与时间线�
     await drawer.getByRole('button', { name: '关闭', exact: true }).click();
     await expect(drawer).toHaveCount(0);
 
-    const rowB = page.locator('tr', { has: page.getByRole('link', { name: itemB.title, exact: true }) });
-    const rowA = page.locator('tr', { has: page.getByRole('link', { name: itemA.title, exact: true }) });
+    const rowB = page.locator('.work-table-body [role="row"]', {
+      has: page.getByRole('link', { name: itemB.title, exact: true }),
+    });
+    const rowA = page.locator('.work-table-body [role="row"]', {
+      has: page.getByRole('link', { name: itemA.title, exact: true }),
+    });
     await expect(rowB).toContainText('阻塞 1');
     await expect(rowA).not.toContainText('阻塞 1');
 

@@ -11,8 +11,8 @@ import { listItemChildren } from '../../src/server/work-items/hierarchy';
 import { listStatuses, saveIteration } from '../../src/server/work-items/settings';
 
 async function expectTableStableY(page: Page, action: () => Promise<void>, tolerancePx = 1): Promise<void> {
-  const table = page.locator('.work-table-scroll table').first();
-  const firstRow = table.locator('tbody tr').first();
+  const table = page.locator('.work-table-scroll .work-table').first();
+  const firstRow = table.locator('.work-table-body .work-table-row').first();
   const beforeTable = await table.boundingBox();
   const beforeRow = await firstRow.boundingBox();
   expect(beforeTable).not.toBeNull();
@@ -99,8 +99,8 @@ test('three groups, reorder, pin, inline title edit, conflict, archive/restore a
     await page.getByRole('button', { name: '应用', exact: true }).click();
     const pinnedHeader = page.getByRole('columnheader', { name: '标题' }).first();
     await expect(pinnedHeader).toHaveCSS('position', 'sticky');
-    await expect(pinnedHeader).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-    const pinnedCell = page.locator('.work-table tbody td.work-table-pinned').first();
+    await expect(pinnedHeader).toHaveCSS('background-color', 'rgb(246, 249, 252)');
+    const pinnedCell = page.locator('.work-table-body .work-table-td.work-table-pinned').first();
     await expect(pinnedCell).toHaveCSS('position', 'sticky');
     await expect(pinnedCell).toHaveCSS('background-color', 'rgb(255, 255, 255)');
 
@@ -290,18 +290,18 @@ test('table cells: only title opens detail, number and checkbox cells toggle sel
     await expect(checkbox).not.toBeChecked();
 
     // Blank area of the checkbox cell also toggles selection without navigating
-    await row.locator('td.work-col-check').click({ position: { x: 2, y: 2 } });
+    await row.locator('.work-col-check').click({ position: { x: 2, y: 2 } });
     await expect(checkbox).toBeChecked();
-    await row.locator('td.work-col-check').click({ position: { x: 2, y: 2 } });
+    await row.locator('.work-col-check').click({ position: { x: 2, y: 2 } });
     await expect(checkbox).not.toBeChecked();
 
     // Non-title cells do not navigate
-    await row.locator('td.work-col-action').click({ position: { x: 2, y: 2 } });
+    await row.locator('.work-col-action').click({ position: { x: 2, y: 2 } });
     expect(page.url()).toBe(listUrl);
 
     // Title cell opens detail
     await row
-      .locator('td')
+      .locator('.work-table-td')
       .filter({ has: page.locator('.work-title-view') })
       .click({ position: { x: 2, y: 2 } });
     await expect.poll(() => page.url()).not.toBe(listUrl);
@@ -430,13 +430,11 @@ test('table layout stays vertically stable across toolbar and selection interact
     ]) {
       await page.setViewportSize(viewport);
       await page.goto(`${web.url}/projects/${p.id}`);
-      await page.evaluate(() => window.localStorage.removeItem('kanban:table-density'));
+      await page.evaluate(() => window.localStorage.removeItem('kanban:table-column-widths'));
       await page.reload();
       await expect(page.getByRole('link', { name: firstTitle, exact: true })).toBeVisible();
 
-      const densityRoot = page.locator('[data-density]').first();
-      await expect(densityRoot).toHaveAttribute('data-density', 'compact');
-      const compactRowBox = await page.locator('.work-table tbody tr').first().boundingBox();
+      const compactRowBox = await page.locator('.work-table-body .work-table-row').first().boundingBox();
       expect(compactRowBox).not.toBeNull();
       expect(compactRowBox!.height).toBeGreaterThanOrEqual(38);
       expect(compactRowBox!.height).toBeLessThanOrEqual(45);
@@ -518,53 +516,20 @@ test('table layout stays vertically stable across toolbar and selection interact
         await page.keyboard.press('Escape');
       });
 
-      // 8. Three densities persist across reload; at 1280px density lives inside keyboard-accessible 更多 menu
+      // 8. Compact-only layout has no density switcher and stays vertically stable on row hover
       if (viewport.width === 1280 || viewport.width === 1920) {
-        const inMoreMenu = viewport.width < 1440;
-        const setDensity = async (label: '紧凑' | '舒适' | '宽松') => {
-          if (inMoreMenu) {
-            const moreBtn = toolbar.getByRole('button', { name: '更多', exact: true });
-            await moreBtn.focus();
-            await page.keyboard.press('Enter');
-            const switcher = page.locator('[data-slot="popover-content"]').getByRole('group', { name: '显示密度' });
-            await expect(switcher).toBeVisible();
-            await switcher.getByRole('button', { name: label, exact: true }).click();
-            await page.keyboard.press('Escape');
-          } else {
-            await toolbar
-              .getByRole('group', { name: '显示密度' })
-              .getByRole('button', { name: label, exact: true })
-              .click();
-          }
-        };
-
-        for (const [value, label] of [
-          ['comfortable', '舒适'],
-          ['spacious', '宽松'],
-          ['compact', '紧凑'],
-        ] as const) {
-          await setDensity(label);
-          await expect(densityRoot).toHaveAttribute('data-density', value);
-          await page.reload();
-          await expect(densityRoot).toHaveAttribute('data-density', value);
-          if (value !== 'compact') {
-            const title = page.getByRole('link', { name: firstTitle, exact: true });
-            await toolbar.hover();
-            const nextRowY = () => check2.evaluate((el) => el.getBoundingClientRect().top);
-            const idleY = await nextRowY();
-            const idleHeight = await title.evaluate((el) => el.clientHeight);
-            await title.hover();
-            if (viewport.width === 1280) {
-              expect(await title.evaluate((el) => el.clientHeight)).toBeGreaterThan(idleHeight);
-            }
-            expect(await nextRowY()).toBe(idleY);
-            await toolbar.hover();
-            await title.focus();
-            await page.keyboard.press('Tab');
-            await expect(page.getByRole('button', { name: '编辑标题 STBL-1' })).toBeFocused();
-            expect(await nextRowY()).toBe(idleY);
-          }
-        }
+        await expect(toolbar.getByRole('group', { name: '显示密度' })).toHaveCount(0);
+        const title = page.getByRole('link', { name: firstTitle, exact: true });
+        await toolbar.hover();
+        const nextRowY = () => check2.evaluate((el) => el.getBoundingClientRect().top);
+        const idleY = await nextRowY();
+        await title.hover();
+        expect(await nextRowY()).toBe(idleY);
+        await toolbar.hover();
+        await title.focus();
+        await page.keyboard.press('Tab');
+        await expect(page.getByRole('button', { name: '编辑标题 STBL-1' })).toBeFocused();
+        expect(await nextRowY()).toBe(idleY);
 
         // 9. With inline detail open and 1 top-level row selected, BulkActionBar + 新建子任务 stay unclipped
         //    and Escape dismisses inline detail first without wiping bulk selection.
@@ -687,15 +652,15 @@ test('table hover widths, row retraction, detail-open toolbar stability, and fli
 
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.goto(`${web.url}/projects/${p.id}?config=${allCols}`);
-    const row0 = page.locator('.work-table tbody tr').nth(0);
-    const row1 = page.locator('.work-table tbody tr').nth(1);
-    const row2 = page.locator('.work-table tbody tr').nth(2);
+    const row0 = page.locator('.work-table-body .work-table-row').nth(0);
+    const row1 = page.locator('.work-table-body .work-table-row').nth(1);
+    const row2 = page.locator('.work-table-body .work-table-row').nth(2);
 
     // 1. All hovered inline controls fit inside their td padding box (including DatePicker, Estimate, MultiSelect)
     await row0.hover();
     const row0Violations = await row0.evaluate((tr) => {
       const issues: string[] = [];
-      for (const td of tr.querySelectorAll('td')) {
+      for (const td of tr.querySelectorAll('.work-table-td')) {
         const ctrl = td.querySelector<HTMLElement>(
           '[data-slot="select-trigger"], [data-slot="combobox-trigger"], [data-slot="multiselect-trigger"], .ws-date-trigger, .work-cell-number-input',
         );
@@ -722,7 +687,7 @@ test('table hover widths, row retraction, detail-open toolbar stability, and fli
       await row.hover();
       const trigger = row.getByRole('combobox', { name: '负责人', exact: true });
       const before = (await trigger.boundingBox())!;
-      const tdBox = (await trigger.locator('xpath=ancestor::td[1]').boundingBox())!;
+      const tdBox = (await trigger.locator('xpath=ancestor::*[@role="cell"][1]').boundingBox())!;
       expect(before.x + before.width).toBeLessThanOrEqual(tdBox.x + tdBox.width + 1);
       await trigger.click();
       const during = (await row.getByRole('combobox', { name: '负责人', exact: true }).boundingBox())!;
@@ -770,11 +735,11 @@ test('table hover widths, row retraction, detail-open toolbar stability, and fli
         await expect(page.getByRole('region', { name: '工作项详情' })).toBeVisible();
       }
       await expectTableStableY(page, async () => {
-        await page.locator('.work-table tbody tr').nth(0).locator('.work-cell-number').click();
+        await page.locator('.work-table-body .work-table-row').nth(0).locator('.work-cell-number').click();
         await expect(page.getByRole('region', { name: '批量操作' })).toBeVisible();
       });
       await expectTableStableY(page, async () => {
-        await page.locator('.work-table tbody tr').nth(1).locator('.work-cell-number').click();
+        await page.locator('.work-table-body .work-table-row').nth(1).locator('.work-cell-number').click();
         await expect(page.getByRole('region', { name: '批量操作' })).toContainText('已选 2 项');
       });
       await expectTableStableY(page, async () => {
@@ -920,9 +885,9 @@ test('table continuous interactions: per-row pending, number shift-select, colla
     await page.goto(`${web.url}/projects/${p.id}?config=${allCols}`);
     await page.getByRole('button', { name: '展开全部子工作项', exact: true }).click();
 
-    const row0 = page.locator('.work-table tbody tr').nth(0);
-    const row1 = page.locator('.work-table tbody tr').nth(1);
-    const row2 = page.locator('.work-table tbody tr').nth(2);
+    const row0 = page.locator('.work-table-body .work-table-row').nth(0);
+    const row1 = page.locator('.work-table-body .work-table-row').nth(1);
+    const row2 = page.locator('.work-table-body .work-table-row').nth(2);
 
     // #5: compact density multi-select with 4 tags stays single-line with +3 overflow badge
     const row0Box = (await row0.boundingBox())!;
@@ -971,13 +936,17 @@ test('table continuous interactions: per-row pending, number shift-select, colla
     await expect(page.getByRole('region', { name: '批量操作' })).toContainText('已选 1 项');
     await row0.locator('.work-tree-toggle').click();
     await expect(page.getByRole('region', { name: '批量操作' })).toHaveCount(0);
-    await expect(page.locator('.work-table tbody tr')).toHaveCount(2);
+    await expect(page.locator('.work-table-body .work-table-row')).toHaveCount(2);
 
     // #4: inline title edit auto-closes when clicking another row's status dropdown or opening detail drawer
     await row0.hover();
     await page.getByRole('button', { name: '编辑标题 CONT-1' }).click();
     await expect(page.getByLabel('标题输入 CONT-1')).toBeVisible();
-    await page.locator('.work-table tbody tr').nth(1).getByRole('combobox', { name: '状态', exact: true }).click();
+    await page
+      .locator('.work-table-body .work-table-row')
+      .nth(1)
+      .getByRole('combobox', { name: '状态', exact: true })
+      .click();
     await expect(page.getByLabel('标题输入 CONT-1')).toHaveCount(0);
     await expect(page.getByRole('option', { name: '进行中', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
@@ -1008,7 +977,7 @@ test('table continuous interactions: per-row pending, number shift-select, colla
 
     // 修改同一行的其他字段也应保留标题草稿。
     const moduleSelect = page
-      .locator('.work-table tbody tr')
+      .locator('.work-table-body .work-table-row')
       .nth(1)
       .getByRole('combobox', { name: /^所属模块 / });
     await moduleSelect.click();
@@ -1034,7 +1003,7 @@ test('table continuous interactions: per-row pending, number shift-select, colla
       },
     );
     try {
-      await page.locator('.work-table tbody tr').nth(1).getByRole('link').first().click();
+      await page.locator('.work-table-body .work-table-row').nth(1).getByRole('link').first().click();
       const confirmDialog = page.getByRole('alertdialog');
       await expect(confirmDialog).toBeVisible();
       await confirmDialog.getByRole('button', { name: /放弃/ }).click();
@@ -1138,7 +1107,9 @@ test('table default collapse, in-memory persistence across tabs, reload reset, g
     const subtaskCheckbox = page.getByLabel(`选中 ${p.code}-${parent.number + 1}`);
     await subtaskCheckbox.check();
     await expect(page.getByRole('region', { name: '批量操作' })).toContainText('已选 1 项');
-    const numberHeader = page.locator('details.work-group[open] thead th').filter({ hasText: '编号' });
+    const numberHeader = page.locator('details.work-group[open] .work-table-head .work-table-th').filter({
+      hasText: '编号',
+    });
     await numberHeader.getByRole('button').click();
     await expect(numberHeader).toHaveAttribute('aria-sort', 'descending');
     await expect(subtaskRow).toBeVisible();
@@ -1258,13 +1229,13 @@ test('table default collapse, in-memory persistence across tabs, reload reset, g
     await page.getByRole('button', { name: '升序', exact: true }).click();
     await expect(resetSortBtn).toBeEnabled();
     await page.getByRole('button', { name: '应用', exact: true }).click();
-    await expect(page.locator('.work-table tbody tr').first()).toContainText('进行中独立任务');
+    await expect(page.locator('.work-table-body .work-table-row').first()).toContainText('进行中独立任务');
 
     await page.getByRole('button', { name: /^排序/ }).click();
     await expect(resetSortBtn).toBeEnabled();
     await resetSortBtn.click();
     await expect(resetSortBtn).toBeHidden();
-    await expect(page.locator('.work-table tbody tr').first()).toContainText('折叠父任务');
+    await expect(page.locator('.work-table-body .work-table-row').first()).toContainText('折叠父任务');
   } finally {
     try {
       await web?.close();
@@ -1307,14 +1278,14 @@ test('table column header click and Shift+click multi-column sorting sync with t
     await context.addCookies([{ name: SESSION_COOKIE, value: (await login('root', password)).secret, url: web.url }]);
     await page.goto(`${web.url}/projects/${p.id}`);
 
-    const numberTh = page.locator('.work-table thead th').filter({ hasText: '编号' });
-    const priorityTh = page.locator('.work-table thead th').filter({ hasText: '优先级' });
-    const dueDateTh = page.locator('.work-table thead th').filter({ hasText: '截止日期' });
+    const numberTh = page.locator('.work-table .work-table-head .work-table-th').filter({ hasText: '编号' });
+    const priorityTh = page.locator('.work-table .work-table-head .work-table-th').filter({ hasText: '优先级' });
+    const dueDateTh = page.locator('.work-table .work-table-head .work-table-th').filter({ hasText: '截止日期' });
     const sortToolbarBtn = page.getByRole('button', { name: /^排序/ });
 
     // Default sort (number asc) is visibly indicated without a rank badge
     await expect(numberTh).toHaveAttribute('aria-sort', 'ascending');
-    await expect(page.locator('.work-table thead [data-sort-rank]')).toHaveCount(0);
+    await expect(page.locator('.work-table .work-table-head [data-sort-rank]')).toHaveCount(0);
     await expect(sortToolbarBtn).toContainText('1');
 
     const draft = page.locator('.work-quick-create-input');
@@ -1329,8 +1300,8 @@ test('table column header click and Shift+click multi-column sorting sync with t
     await priorityTh.getByRole('button').click();
     await expect(priorityTh).toHaveAttribute('aria-sort', 'ascending');
     await expect(numberTh).toHaveAttribute('aria-sort', 'none');
-    await expect(page.locator('.work-table thead [data-sort-rank]')).toHaveCount(0);
-    await expect(page.locator('.work-table tbody tr').nth(0)).toContainText('低优晚截止');
+    await expect(page.locator('.work-table .work-table-head [data-sort-rank]')).toHaveCount(0);
+    await expect(page.locator('.work-table-body .work-table-row').nth(0)).toContainText('低优晚截止');
 
     await expect(draft).toHaveValue('未提交的任务');
     await expect(priorityTh.getByRole('button')).toBeFocused();
@@ -1343,26 +1314,26 @@ test('table column header click and Shift+click multi-column sorting sync with t
     await expect(priorityTh.locator('[data-sort-rank="1"]')).toBeVisible();
     await expect(dueDateTh.locator('[data-sort-rank="2"]')).toBeVisible();
     await expect(sortToolbarBtn).toContainText('2');
-    await expect(page.locator('.work-table tbody tr').nth(1)).toContainText('紧急早截止');
-    await expect(page.locator('.work-table tbody tr').nth(2)).toContainText('紧急晚截止');
+    await expect(page.locator('.work-table-body .work-table-row').nth(1)).toContainText('紧急早截止');
+    await expect(page.locator('.work-table-body .work-table-row').nth(2)).toContainText('紧急晚截止');
 
     // Shift+click on 截止日期 again -> flips dueDate in place to desc (#2)
     await dueDateTh.getByRole('button').click({ modifiers: ['Shift'] });
     await expect(dueDateTh.locator('[data-sort-rank="2"]')).toBeVisible();
     await expect(dueDateTh.getByRole('button')).toHaveAttribute('aria-label', /降序/);
-    await expect(page.locator('.work-table tbody tr').nth(1)).toContainText('紧急晚截止');
-    await expect(page.locator('.work-table tbody tr').nth(2)).toContainText('紧急早截止');
+    await expect(page.locator('.work-table-body .work-table-row').nth(1)).toContainText('紧急晚截止');
+    await expect(page.locator('.work-table-body .work-table-row').nth(2)).toContainText('紧急早截止');
 
     // Normal click on primary column 优先级 in multi-sort -> drops secondary and flips to priority desc
     await priorityTh.getByRole('button').click();
     await expect(priorityTh).toHaveAttribute('aria-sort', 'descending');
-    await expect(page.locator('.work-table thead [data-sort-rank]')).toHaveCount(0);
+    await expect(page.locator('.work-table .work-table-head [data-sort-rank]')).toHaveCount(0);
     await expect(sortToolbarBtn).toContainText('1');
-    await expect(page.locator('.work-table tbody tr').nth(2)).toContainText('低优晚截止');
+    await expect(page.locator('.work-table-body .work-table-row').nth(2)).toContainText('低优晚截止');
 
     // 同一轮操作中追加排序，不等待第一次导航返回。
-    await page.locator('.work-table thead').evaluate((head) => {
-      const headers = Array.from(head.querySelectorAll('th'));
+    await page.locator('.work-table .work-table-head').evaluate((head) => {
+      const headers = Array.from(head.querySelectorAll('.work-table-th'));
       const button = (label: string) => headers.find((th) => th.textContent?.includes(label))!.querySelector('button')!;
       button('截止日期').click();
       button('优先级').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
@@ -1389,7 +1360,7 @@ test('table column header click and Shift+click multi-column sorting sync with t
       const applyBtn = Array.from(popover?.querySelectorAll('button') ?? []).find(
         (btn) => btn.textContent?.trim() === '应用',
       );
-      const dueBtn = Array.from(document.querySelectorAll('.work-table thead th'))
+      const dueBtn = Array.from(document.querySelectorAll('.work-table .work-table-head .work-table-th'))
         .find((th) => th.textContent?.includes('截止日期'))
         ?.querySelector('button');
       applyBtn?.click();
@@ -1397,9 +1368,9 @@ test('table column header click and Shift+click multi-column sorting sync with t
     });
     await expect(dueDateTh).toHaveAttribute('aria-sort', 'ascending');
     await expect(page.getByRole('button', { name: /^筛选/ })).toContainText('1');
-    await expect(page.locator('.work-table tbody tr')).toHaveCount(2);
-    await expect(page.locator('.work-table tbody tr').nth(0)).toContainText('紧急早截止');
-    await expect(page.locator('.work-table tbody tr').nth(1)).toContainText('紧急晚截止');
+    await expect(page.locator('.work-table-body .work-table-row')).toHaveCount(2);
+    await expect(page.locator('.work-table-body .work-table-row').nth(0)).toContainText('紧急早截止');
+    await expect(page.locator('.work-table-body .work-table-row').nth(1)).toContainText('紧急晚截止');
   } finally {
     try {
       await web?.close();
