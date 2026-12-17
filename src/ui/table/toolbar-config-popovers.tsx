@@ -112,8 +112,12 @@ export function GroupConfigPopover({
             <button
               type="button"
               className={smallBtnClass}
-              disabled={groupDraft.length === 0}
-              onClick={() => setGroupDraft([])}
+              disabled={groupBy.length === 0 && groupDraft.length === 0}
+              onClick={() => {
+                setGroupDraft([]);
+                if (groupBy.length > 0) onApply([]);
+                close();
+              }}
             >
               {t('tbl.tb.clear')}
             </button>
@@ -236,8 +240,13 @@ export function SortConfigPopover({ configKey, sort, builtinColumns, columnLabel
             <button
               type="button"
               className={smallBtnClass}
-              disabled={isDefaultSort(sortDraft)}
-              onClick={() => setSortDraft(defaultView.sort.map((s) => ({ ...s })))}
+              disabled={isDefaultSort(sort) && isDefaultSort(sortDraft)}
+              onClick={() => {
+                const nextSort = defaultView.sort.map((s) => ({ ...s }));
+                setSortDraft(nextSort);
+                if (!isDefaultSort(sort)) onApply(nextSort);
+                close();
+              }}
             >
               {t('tbl.tb.reset')}
             </button>

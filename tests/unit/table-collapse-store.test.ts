@@ -7,6 +7,8 @@ import {
   joinGroupPath,
   resetTableCollapseStoreForTest,
   setTableCollapseState,
+  setTableGroupsExpanded,
+  setTableParentsExpanded,
   subscribeTableCollapse,
   tableCollapseStorageKey,
 } from '@/ui/table/table-collapse-store';
@@ -26,41 +28,41 @@ describe('table-collapse-store', () => {
     );
   });
 
-  it('defaults to empty expanded sets (all collapsed)', () => {
+  it('defaults to collapsed parents and expanded groups', () => {
     const state = getTableCollapseState('proj-1:backlog');
     expect(state.expandedParents.size).toBe(0);
-    expect(state.expandedGroups.size).toBe(0);
+    expect(state.collapsedGroups.size).toBe(0);
   });
 
-  it('persists expanded parents and groups per key and isolates other keys', () => {
+  it('persists expanded parents and collapsed groups per key and isolates other keys', () => {
     const keyA = tableCollapseStorageKey('proj-1', { kind: 'backlog' });
     const keyB = tableCollapseStorageKey('proj-1', { kind: 'iteration', iterationId: 'iter-1' });
 
     setTableCollapseState(keyA, {
       expandedParents: new Set(['parent-1']),
-      expandedGroups: new Set(['status:todo', joinGroupPath('status:todo', 'priority:high')]),
+      collapsedGroups: new Set(['status:todo', joinGroupPath('status:todo', 'priority:high')]),
     });
 
     const restoredA = getTableCollapseState(keyA);
     expect([...restoredA.expandedParents]).toEqual(['parent-1']);
-    expect([...restoredA.expandedGroups]).toEqual(['status:todo', 'status:todo\0priority:high']);
+    expect([...restoredA.collapsedGroups]).toEqual(['status:todo', 'status:todo\0priority:high']);
 
     const restoredB = getTableCollapseState(keyB);
     expect(restoredB.expandedParents.size).toBe(0);
-    expect(restoredB.expandedGroups.size).toBe(0);
+    expect(restoredB.collapsedGroups.size).toBe(0);
   });
 
   it('returns defensive copies so external mutation cannot corrupt stored state', () => {
     const key = 'proj-1:backlog';
     const parents = new Set(['p1']);
     const groups = new Set(['g1']);
-    setTableCollapseState(key, { expandedParents: parents, expandedGroups: groups });
+    setTableCollapseState(key, { expandedParents: parents, collapsedGroups: groups });
     parents.add('p2');
     groups.add('g2');
 
     const stored = getTableCollapseState(key);
     expect([...stored.expandedParents]).toEqual(['p1']);
-    expect([...stored.expandedGroups]).toEqual(['g1']);
+    expect([...stored.collapsedGroups]).toEqual(['g1']);
   });
 
   it('collects unique multi-level group paths even when sibling groups share child keys', () => {
@@ -91,12 +93,12 @@ describe('table-collapse-store', () => {
   it('clears all stored entries on reset', () => {
     setTableCollapseState('proj-1:backlog', {
       expandedParents: new Set(['p1']),
-      expandedGroups: new Set(['g1']),
+      collapsedGroups: new Set(['g1']),
     });
     resetTableCollapseStoreForTest();
     const state = getTableCollapseState('proj-1:backlog');
     expect(state.expandedParents.size).toBe(0);
-    expect(state.expandedGroups.size).toBe(0);
+    expect(state.collapsedGroups.size).toBe(0);
   });
 
   it('excludes rows inside collapsed groups and collapsed parents when flattening displayed rows', () => {
@@ -122,21 +124,34 @@ describe('table-collapse-store', () => {
       },
     ];
 
-    expect(flattenDisplayedGroupRows(groups, new Set(), new Set()).map((r) => r.id)).toEqual([]);
+    // Default: all groups expanded, parents collapsed
+    expect(flattenDisplayedGroupRows(groups, new Set(), new Set()).map((r) => r.id)).toEqual(['p1', 'p2']);
+    // Collapse doing group, keep todo expanded, parents collapsed
+    expect(flattenDisplayedGroupRows(groups, new Set(['status:doing']), new Set()).map((r) => r.id)).toEqual(['p1']);
+    // Collapse doing group, expand parent p1
+    expect(flattenDisplayedGroupRows(groups, new Set(['status:doing']), new Set(['p1'])).map((r) => r.id)).toEqual([
+      'p1',
+      'c1',
+    ]);
+    // Collapse all top-level groups
     expect(
-      flattenDisplayedGroupRows(
-        groups,
-        new Set(['status:todo', joinGroupPath('status:todo', 'priority:high')]),
-        new Set(),
-      ).map((r) => r.id),
-    ).toEqual(['p1']);
-    expect(
-      flattenDisplayedGroupRows(
-        groups,
-        new Set(['status:todo', joinGroupPath('status:todo', 'priority:high')]),
-        new Set(['p1']),
-      ).map((r) => r.id),
-    ).toEqual(['p1', 'c1']);
+      flattenDisplayedGroupRows(groups, new Set(['status:todo', 'status:doing']), new Set(['p1'])).map((r) => r.id),
+    ).toEqual([]);
+  });
+
+  it('toggles batches of parents and groups via helper functions', () => {
+    const key = 'proj-1:backlog';
+    setTableGroupsExpanded(key, ['status:todo', 'status:doing'], false);
+    expect([...getTableCollapseState(key).collapsedGroups]).toEqual(['status:todo', 'status:doing']);
+
+    setTableGroupsExpanded(key, ['status:todo'], true);
+    expect([...getTableCollapseState(key).collapsedGroups]).toEqual(['status:doing']);
+
+    setTableParentsExpanded(key, ['p1', 'p2'], true);
+    expect([...getTableCollapseState(key).expandedParents]).toEqual(['p1', 'p2']);
+
+    setTableParentsExpanded(key, ['p1'], false);
+    expect([...getTableCollapseState(key).expandedParents]).toEqual(['p2']);
   });
 
   it('notifies subscribers only for the matching storage key when expanding a parent', () => {

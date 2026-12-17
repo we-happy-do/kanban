@@ -1,6 +1,5 @@
 'use client';
 
-import { ChevronsDownUp, ChevronsUpDown } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, startTransition, type ReactNode } from 'react';
@@ -58,9 +57,6 @@ import {
   type RemapDialogState,
 } from './work-table-overlays';
 
-const treeButtonClass =
-  'inline-flex h-6 cursor-pointer items-center gap-1 rounded-sm px-1.5 text-xs font-normal text-primary enabled:hover:bg-muted disabled:cursor-default disabled:text-muted-foreground';
-
 export type WorkTableProps = {
   project: ProjectRef;
   scope: Scope;
@@ -80,6 +76,7 @@ export type WorkTableProps = {
   createItem?: (raw: CreateItemInlineInput) => Promise<CreateItemInlineResult>;
   selected?: Id[];
   onSelectedChange?: (next: Id[]) => void;
+  onEditingSubtaskChange?: (editing: boolean) => void;
   /** When exactly one top-level item is selected, quick create adds subtasks under it. */
   selectedParent?: SelectedParentRef | null;
   /** Toolbar element that hosts the bulk action bar inline; falls back to a floating bar when absent. */
@@ -106,6 +103,7 @@ export function WorkTable({
   createItem,
   selected: controlledSelected,
   onSelectedChange,
+  onEditingSubtaskChange,
   selectedParent = null,
   bulkSlot = null,
   onSortChange,
@@ -137,7 +135,7 @@ export function WorkTable({
   );
   const collapseKey = tableCollapseStorageKey(project.id, scope);
   const [collapseState, setCollapseState] = useState<TableCollapseState>(() => getTableCollapseState(collapseKey));
-  const { expandedParents, expandedGroups } = collapseState;
+  const { expandedParents, collapsedGroups } = collapseState;
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
   const [bulkEditPreset, setBulkEditPreset] = useState<BulkEditPresetState | null>(null);
   const [moveDialog, setMoveDialog] = useState<MoveDialogState>({
@@ -314,30 +312,29 @@ export function WorkTable({
     (id: Id) => setParentsExpanded(new Set([id]), !collapseStateRef.current.expandedParents.has(id)),
     [setParentsExpanded],
   );
-  const allGroupPaths = useMemo(() => (result.kind === 'grouped' ? collectGroupPaths(result.groups) : []), [result]);
   const setGroupsExpanded = useCallback(
     (groupPaths: readonly string[], expand: boolean) => {
       updateCollapseState((prev) => {
-        const nextGroups = new Set(prev.expandedGroups);
+        const nextCollapsed = new Set(prev.collapsedGroups);
         for (const path of groupPaths) {
-          if (expand) nextGroups.add(path);
-          else nextGroups.delete(path);
+          if (expand) nextCollapsed.delete(path);
+          else nextCollapsed.add(path);
         }
-        return { ...prev, expandedGroups: nextGroups };
+        return { ...prev, collapsedGroups: nextCollapsed };
       });
     },
     [updateCollapseState],
   );
   const toggleGroup = useCallback(
-    (groupPath: string) => setGroupsExpanded([groupPath], !collapseStateRef.current.expandedGroups.has(groupPath)),
+    (groupPath: string) => setGroupsExpanded([groupPath], collapseStateRef.current.collapsedGroups.has(groupPath)),
     [setGroupsExpanded],
   );
   const displayedOrder = useMemo(() => {
     if (result.kind === 'grouped') {
-      return flattenDisplayedGroupRows(result.groups, expandedGroups, expandedParents).map((w) => w.id);
+      return flattenDisplayedGroupRows(result.groups, collapsedGroups, expandedParents).map((w) => w.id);
     }
     return visible.filter((w) => !(w.depth === 1 && w.parentId && !expandedParents.has(w.parentId))).map((w) => w.id);
-  }, [expandedGroups, expandedParents, result, visible]);
+  }, [collapsedGroups, expandedParents, result, visible]);
   const displayedIds = useMemo(() => new Set(displayedOrder), [displayedOrder]);
   if (editingId !== null && !displayedIds.has(editingId)) {
     setEditingId(null);
@@ -376,8 +373,13 @@ export function WorkTable({
     }
     return set;
   }, [visible]);
-  const expandedParentCount = [...parentsWithChildren].filter((id) => expandedParents.has(id)).length;
-  const expandedGroupCount = allGroupPaths.filter((path) => expandedGroups.has(path)).length;
+  const isEditingSubtask = editingId !== null && rowById.get(editingId)?.depth === 1;
+  useEffect(() => {
+    onEditingSubtaskChange?.(isEditingSubtask);
+    return () => {
+      onEditingSubtaskChange?.(false);
+    };
+  }, [isEditingSubtask, onEditingSubtaskChange]);
   const runBulkUpdate = (operation: BulkUpdateOperation) => {
     const versions = Object.fromEntries(pickedRows.map((row) => [row.id, row.version]));
     run({ kind: 'bulk-update', ids: picked, versions, operation }, undefined, {
@@ -635,32 +637,6 @@ export function WorkTable({
                   className={cellClass(c)}
                   sort={config.sort}
                   onSortChange={onSortChange}
-                  trailing={
-                    c === 'title' && parentsWithChildren.size > 0 ? (
-                      <>
-                        <button
-                          type="button"
-                          className={treeButtonClass}
-                          disabled={expandedParentCount === parentsWithChildren.size}
-                          onClick={() => setParentsExpanded(parentsWithChildren, true)}
-                        >
-                          <ChevronsUpDown size={14} aria-hidden="true" />
-                          {t('tbl.row.expandAll')}
-                        </button>
-                        <button
-                          type="button"
-                          className={treeButtonClass}
-                          disabled={
-                            expandedParentCount === 0 || (editingId !== null && rowById.get(editingId)?.depth === 1)
-                          }
-                          onClick={() => setParentsExpanded(parentsWithChildren, false)}
-                        >
-                          <ChevronsDownUp size={14} aria-hidden="true" />
-                          {t('tbl.row.collapseAll')}
-                        </button>
-                      </>
-                    ) : undefined
-                  }
                 />
               ))}
               <th scope="col" className="work-col-action">
@@ -720,7 +696,7 @@ export function WorkTable({
     const isTopStatusGroup = level === 1 && config.groupBy[0] === 'status';
     return all.map((g) => {
       const groupPath = joinGroupPath(parentPath, g.key);
-      const isGroupExpanded = expandedGroups.has(groupPath);
+      const isGroupExpanded = !collapsedGroups.has(groupPath);
       const groupName =
         ['type', 'priority', 'status'].includes(config.groupBy[level - 1]) ||
         ['__empty__', 'unassigned'].includes(g.key)
@@ -755,7 +731,7 @@ export function WorkTable({
                   onToggle={() => {
                     if (groupSelectionState !== 'all') {
                       const subPaths = collectGroupPaths([g], parentPath);
-                      if (subPaths.some((p) => !collapseStateRef.current.expandedGroups.has(p))) {
+                      if (subPaths.some((p) => collapseStateRef.current.collapsedGroups.has(p))) {
                         setGroupsExpanded(subPaths, true);
                       }
                     }
@@ -940,32 +916,6 @@ export function WorkTable({
         </>
       ) : result.kind === 'grouped' ? (
         <>
-          {allGroupPaths.length > 0 && (
-            <div
-              role="group"
-              aria-label={t('tbl.row.groupControlsAria')}
-              className="mb-1 flex items-center justify-end gap-1"
-            >
-              <button
-                type="button"
-                className={treeButtonClass}
-                disabled={expandedGroupCount === allGroupPaths.length}
-                onClick={() => setGroupsExpanded(allGroupPaths, true)}
-              >
-                <ChevronsUpDown size={14} aria-hidden="true" />
-                {t('tbl.row.expandAllGroups')}
-              </button>
-              <button
-                type="button"
-                className={treeButtonClass}
-                disabled={expandedGroupCount === 0}
-                onClick={() => setGroupsExpanded(allGroupPaths, false)}
-              >
-                <ChevronsDownUp size={14} aria-hidden="true" />
-                {t('tbl.row.collapseAllGroups')}
-              </button>
-            </div>
-          )}
           {groups(result.groups, 1)}
           {tableFooter(allowQuickCreate && config.groupBy[0] !== 'status', result.summary)}
         </>

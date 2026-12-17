@@ -312,7 +312,24 @@ export function BoardToolbar({
                   <button
                     type="button"
                     className="ws-btn board-btn-sm"
-                    onClick={() => setFilterDraft({ assignees: [], types: [], priorities: [], customFields: {} })}
+                    disabled={
+                      activeFilterCount === 0 &&
+                      filterDraft.assignees.length === 0 &&
+                      filterDraft.types.length === 0 &&
+                      filterDraft.priorities.length === 0 &&
+                      Object.values(filterDraft.customFields).every((values) => values.length === 0)
+                    }
+                    onClick={() => {
+                      const emptyDraft: BoardFilterDraft = {
+                        assignees: [],
+                        types: [],
+                        priorities: [],
+                        customFields: {},
+                      };
+                      setFilterDraft(emptyDraft);
+                      if (activeFilterCount > 0) applyBoardFilters(emptyDraft);
+                      close();
+                    }}
                   >
                     {t('shl.bd.tb.clear')}
                   </button>

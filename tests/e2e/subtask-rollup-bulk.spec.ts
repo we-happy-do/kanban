@@ -128,28 +128,33 @@ test('select parent to create subtask, roll up estimate days, zero-shift floatin
     const parentBRow = page.getByRole('row', { name: /父任务 Beta/ });
     await expect(parentBRow.locator('[data-rolled-up="true"]')).toHaveText(/^4\.5\s*汇总$/);
 
-    const expandAll = page.getByRole('button', { name: '全部展开', exact: true });
-    const collapseAll = page.getByRole('button', { name: '全部收起', exact: true });
+    const expandAll = page.getByRole('button', { name: '展开全部子工作项', exact: true });
+    const collapseAll = page.getByRole('button', { name: '收起全部子工作项', exact: true });
     const children = page.locator('tbody tr[data-depth="1"]');
-    await expect(collapseAll).toBeDisabled();
-    await expect(expandAll).toBeEnabled();
+    await expect(expandAll).toBeVisible();
+    await expect(collapseAll).toHaveCount(0);
     await expect(children).toHaveCount(0);
 
     await expandAll.click();
-    await expect(expandAll).toBeDisabled();
+    await expect(collapseAll).toBeVisible();
+    await expect(expandAll).toHaveCount(0);
     await expect(children).toHaveCount(3);
     await expect(page.getByRole('link', { name: '子任务 一' })).toBeVisible();
     await expect(page.getByRole('link', { name: '子任务 二' })).toBeVisible();
 
     await parentBRow.getByRole('checkbox').check();
+    await expect(page.getByRole('region', { name: '批量操作' })).toContainText('已选 3 项');
     await collapseAll.click();
-    await expect(children).toHaveCount(0);
-    await expect(collapseAll).toBeDisabled();
     await expect(parentBRow.getByRole('checkbox')).toBeChecked();
     await expect(page.getByRole('region', { name: '批量操作' })).toContainText('已选 1 项');
+    await expect(children).toHaveCount(0);
+    await expect(expandAll).toBeVisible();
+
     await parentBRow.locator('.work-tree-toggle').click();
     await expect(children).toHaveCount(2);
-    await expect(collapseAll).toBeEnabled();
+    await expect(collapseAll).toBeVisible();
+    await collapseAll.click();
+    await expect(children).toHaveCount(0);
     await expandAll.click();
     await expect(children).toHaveCount(3);
     await expect(children.locator('input:checked')).toHaveCount(0);
