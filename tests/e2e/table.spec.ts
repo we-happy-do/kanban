@@ -1135,6 +1135,15 @@ test('table default collapse, in-memory persistence across tabs, reload reset, g
     const subtaskCheckbox = page.getByLabel(`选中 ${p.code}-${parent.number + 1}`);
     await subtaskCheckbox.check();
     await expect(page.getByRole('region', { name: '批量操作' })).toContainText('已选 1 项');
+    const numberHeader = page.locator('details.work-group[open] thead th').filter({ hasText: '编号' });
+    await numberHeader.getByRole('button').click();
+    await expect(numberHeader).toHaveAttribute('aria-sort', 'descending');
+    await expect(subtaskRow).toBeVisible();
+    await expect(subtaskCheckbox).not.toBeChecked();
+    await expect(page.getByRole('region', { name: '批量操作' })).toHaveCount(0);
+    await numberHeader.getByRole('button').click();
+    await expect(numberHeader).toHaveAttribute('aria-sort', 'ascending');
+    await subtaskCheckbox.check();
     await pickOption(subtaskRow, '状态', doing.name, true);
     await expect(subtaskRow).toHaveCount(0);
     await expect(page.getByRole('region', { name: '批量操作' })).toHaveCount(0);
@@ -1231,6 +1240,141 @@ test('table default collapse, in-memory persistence across tabs, reload reset, g
     await expect(resetSortBtn).toBeDisabled();
     await page.getByRole('button', { name: '应用', exact: true }).click();
     await expect(page.locator('.work-table tbody tr').first()).toContainText('折叠父任务');
+  } finally {
+    try {
+      await web?.close();
+    } finally {
+      await clean();
+    }
+  }
+});
+
+test('table column header click and Shift+click multi-column sorting sync with toolbar', async ({ page, context }) => {
+  const clean = await withTestDatabase();
+  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
+  try {
+    const password = 'Table header sort 2026!';
+    const actor = {
+      kind: 'user' as const,
+      ...(await bootstrapAdmin({ login: 'root', displayName: '工作区管理员', password })),
+    };
+    const p = await createProject(actor, { code: 'SORT', name: '列头排序项目', adminUserId: actor.userId });
+    await createItem(actor, p.id, {
+      title: '低优晚截止',
+      scope: { kind: 'backlog' },
+      priority: 'low',
+      dueDate: '2026-12-20',
+    });
+    await createItem(actor, p.id, {
+      title: '紧急晚截止',
+      scope: { kind: 'backlog' },
+      priority: 'urgent',
+      dueDate: '2026-12-25',
+    });
+    await createItem(actor, p.id, {
+      title: '紧急早截止',
+      scope: { kind: 'backlog' },
+      priority: 'urgent',
+      dueDate: '2026-12-10',
+    });
+
+    web = await startTestWeb();
+    await context.addCookies([{ name: SESSION_COOKIE, value: (await login('root', password)).secret, url: web.url }]);
+    await page.goto(`${web.url}/projects/${p.id}`);
+
+    const numberTh = page.locator('.work-table thead th').filter({ hasText: '编号' });
+    const priorityTh = page.locator('.work-table thead th').filter({ hasText: '优先级' });
+    const dueDateTh = page.locator('.work-table thead th').filter({ hasText: '截止日期' });
+    const sortToolbarBtn = page.getByRole('button', { name: /^排序/ });
+
+    // Default sort (number asc) is visibly indicated without a rank badge
+    await expect(numberTh).toHaveAttribute('aria-sort', 'ascending');
+    await expect(page.locator('.work-table thead [data-sort-rank]')).toHaveCount(0);
+    await expect(sortToolbarBtn).toContainText('1');
+
+    const draft = page.locator('.work-quick-create-input');
+    await draft.fill('未提交的任务');
+    const scroller = page.locator('.work-table-scroll').first();
+    const offset = await scroller.evaluate((el) => {
+      el.scrollLeft = 100;
+      return el.scrollLeft;
+    });
+
+    // Single click on 优先级 -> sole sort (priority asc)
+    await priorityTh.getByRole('button').click();
+    await expect(priorityTh).toHaveAttribute('aria-sort', 'ascending');
+    await expect(numberTh).toHaveAttribute('aria-sort', 'none');
+    await expect(page.locator('.work-table thead [data-sort-rank]')).toHaveCount(0);
+    await expect(page.locator('.work-table tbody tr').nth(0)).toContainText('低优晚截止');
+
+    await expect(draft).toHaveValue('未提交的任务');
+    await expect(priorityTh.getByRole('button')).toBeFocused();
+    expect(await scroller.evaluate((el) => el.scrollLeft)).toBe(offset);
+
+    // Shift+click on 截止日期 -> multi-sort (priority asc #1, dueDate asc #2)
+    await dueDateTh.getByRole('button').click({ modifiers: ['Shift'] });
+    await expect(priorityTh).toHaveAttribute('aria-sort', 'ascending');
+    await expect(dueDateTh).toHaveAttribute('aria-sort', 'none');
+    await expect(priorityTh.locator('[data-sort-rank="1"]')).toBeVisible();
+    await expect(dueDateTh.locator('[data-sort-rank="2"]')).toBeVisible();
+    await expect(sortToolbarBtn).toContainText('2');
+    await expect(page.locator('.work-table tbody tr').nth(1)).toContainText('紧急早截止');
+    await expect(page.locator('.work-table tbody tr').nth(2)).toContainText('紧急晚截止');
+
+    // Shift+click on 截止日期 again -> flips dueDate in place to desc (#2)
+    await dueDateTh.getByRole('button').click({ modifiers: ['Shift'] });
+    await expect(dueDateTh.locator('[data-sort-rank="2"]')).toBeVisible();
+    await expect(dueDateTh.getByRole('button')).toHaveAttribute('aria-label', /降序/);
+    await expect(page.locator('.work-table tbody tr').nth(1)).toContainText('紧急晚截止');
+    await expect(page.locator('.work-table tbody tr').nth(2)).toContainText('紧急早截止');
+
+    // Normal click on primary column 优先级 in multi-sort -> drops secondary and flips to priority desc
+    await priorityTh.getByRole('button').click();
+    await expect(priorityTh).toHaveAttribute('aria-sort', 'descending');
+    await expect(page.locator('.work-table thead [data-sort-rank]')).toHaveCount(0);
+    await expect(sortToolbarBtn).toContainText('1');
+    await expect(page.locator('.work-table tbody tr').nth(2)).toContainText('低优晚截止');
+
+    // 同一轮操作中追加排序，不等待第一次导航返回。
+    await page.locator('.work-table thead').evaluate((head) => {
+      const headers = Array.from(head.querySelectorAll('th'));
+      const button = (label: string) => headers.find((th) => th.textContent?.includes(label))!.querySelector('button')!;
+      button('截止日期').click();
+      button('优先级').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+    });
+    await expect(dueDateTh.locator('[data-sort-rank="1"]')).toBeVisible();
+    await expect(priorityTh.locator('[data-sort-rank="2"]')).toBeVisible();
+
+    // 选中父项并输入子工作项草稿后点击列头排序，应清空选区与子项草稿，避免误建为顶层项。
+    const parentCheckbox = page.getByLabel(`选中 ${p.code}-1`);
+    await parentCheckbox.check();
+    const subtaskDraft = page.getByLabel(`在 ${p.code}-1 下快速新建子任务`);
+    await expect(subtaskDraft).toHaveValue('');
+    await subtaskDraft.fill('不应误建为顶层项');
+    await numberTh.getByRole('button').click();
+    await expect(numberTh).toHaveAttribute('aria-sort', 'ascending');
+    await expect(parentCheckbox).not.toBeChecked();
+    await expect(page.getByLabel('快速新建工作项')).toHaveValue('');
+
+    // 应用筛选后不等服务端返回立即点击列头排序，应保留待提交筛选而非覆盖回旧配置。
+    await page.getByRole('button', { name: /^筛选/ }).click();
+    await page.getByRole('checkbox', { name: '紧急', exact: true }).check();
+    await page.evaluate(() => {
+      const popover = document.querySelector('[data-slot="popover-content"]');
+      const applyBtn = Array.from(popover?.querySelectorAll('button') ?? []).find(
+        (btn) => btn.textContent?.trim() === '应用',
+      );
+      const dueBtn = Array.from(document.querySelectorAll('.work-table thead th'))
+        .find((th) => th.textContent?.includes('截止日期'))
+        ?.querySelector('button');
+      applyBtn?.click();
+      dueBtn?.click();
+    });
+    await expect(dueDateTh).toHaveAttribute('aria-sort', 'ascending');
+    await expect(page.getByRole('button', { name: /^筛选/ })).toContainText('1');
+    await expect(page.locator('.work-table tbody tr')).toHaveCount(2);
+    await expect(page.locator('.work-table tbody tr').nth(0)).toContainText('紧急早截止');
+    await expect(page.locator('.work-table tbody tr').nth(1)).toContainText('紧急晚截止');
   } finally {
     try {
       await web?.close();

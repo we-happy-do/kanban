@@ -9,7 +9,7 @@ const BUILTIN_COLUMN_WIDTH_CLASSES: Record<string, string> = {
   priority: 'w-[96px]',
   startDate: 'w-[160px] px-1.5',
   dueDate: 'w-[160px] px-1.5',
-  estimateDays: 'w-[92px]',
+  estimateDays: 'w-[108px]',
 };
 
 export function columnWidthClass(column: ColumnKey): string {
