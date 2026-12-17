@@ -1,10 +1,13 @@
 'use client';
 
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { useQueryStates } from 'nuqs';
 import type { RowGroup } from '@/server/views/queries';
 import type { Id } from '@/shared/contracts';
-import type { TableRow } from '@/shared/view-config';
+import { nextSortAfterHeaderClick } from '@/shared/table-sort';
+import type { BuiltinColumnKey, TableRow } from '@/shared/view-config';
 import type { SelectedParentRef } from '@/ui/workspace/create-item-dialog';
+import { SERVER_QUERY_OPTIONS, workspaceQueryParsers } from '@/ui/workspace/query-parsers';
 import {
   DEFAULT_TABLE_DENSITY,
   TABLE_DENSITY_STORAGE_KEY,
@@ -14,6 +17,7 @@ import {
   type TableDensity,
 } from './table-density';
 import { TableToolbar, type TableToolbarProps } from './toolbar';
+import { withQueryParams } from './toolbar-filters';
 import { expandTableParent, tableCollapseStorageKey } from './table-collapse-store';
 import { WorkTable, type WorkTableProps } from './work-table';
 
@@ -105,6 +109,23 @@ export function TableWorkspaceShell({ toolbarProps, tableProps }: TableWorkspace
   );
 
   const bulkSelectionActive = !toolbarProps.readOnly && !toolbarProps.archived && selected.length > 0;
+  const [, setWorkspaceQuery] = useQueryStates(workspaceQueryParsers, SERVER_QUERY_OPTIONS);
+  const handleSortChange = useCallback(
+    (column: BuiltinColumnKey, multi: boolean) => {
+      void setWorkspaceQuery(({ config }) => {
+        const current = config ?? tableProps.config;
+        const sort = nextSortAfterHeaderClick(current.sort, column, { multi });
+        return { config: { ...current, sort }, cursor: null };
+      });
+    },
+    [setWorkspaceQuery, tableProps.config],
+  );
+
+  // 仅排序变化时保留滚动位置、焦点和普通快速创建草稿（切换或丢失父项时由 QuickCreateRow 清空草稿）。
+  const tableKey = JSON.stringify([
+    withQueryParams(tableProps.href, { config: null }),
+    { ...tableProps.config, sort: undefined },
+  ]);
 
   return (
     <div className="flex flex-col gap-2 md:min-h-0 md:flex-1" data-density={density}>
@@ -118,13 +139,14 @@ export function TableWorkspaceShell({ toolbarProps, tableProps }: TableWorkspace
         bulkSlotRef={setBulkSlot}
       />
       <WorkTable
-        key={tableProps.href}
+        key={tableKey}
         {...tableProps}
         createItem={tableProps.createItem ? createItemWithExpand : undefined}
         selected={selected}
         onSelectedChange={handleSelectedChange}
         selectedParent={selectedParent}
         bulkSlot={bulkSlot}
+        onSortChange={handleSortChange}
       />
     </div>
   );

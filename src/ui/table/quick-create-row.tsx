@@ -16,6 +16,11 @@ export function QuickCreateRow({ groupLabel, parentLabel, disabled, onSubmit }: 
   const { t } = useLocale();
   const subject = parentLabel ? t('tbl.row.quickCreateSubtask', { parent: parentLabel }) : t('tbl.row.quickCreate');
   const [title, setTitle] = useState('');
+  const [prevParentLabel, setPrevParentLabel] = useState(parentLabel);
+  if (prevParentLabel !== parentLabel) {
+    setPrevParentLabel(parentLabel);
+    setTitle('');
+  }
   const inputRef = useRef<HTMLInputElement>(null);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {

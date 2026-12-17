@@ -32,6 +32,7 @@ import type { TableMutation } from '@/actions/table';
 import { columnWidthClass } from './hierarchy-icons';
 import { getColumnLabels } from './config';
 import { QuickCreateRow } from './quick-create-row';
+import { WorkTableHeaderCell } from './sortable-column-header';
 import { reconcileSelectionAfterSingleAction } from './row-context-menu-model';
 import { useRowContextMenu } from './row-context-menu';
 import { TriCheckbox } from './table-controls';
@@ -83,6 +84,7 @@ export type WorkTableProps = {
   selectedParent?: SelectedParentRef | null;
   /** Toolbar element that hosts the bulk action bar inline; falls back to a floating bar when absent. */
   bulkSlot?: HTMLElement | null;
+  onSortChange?: (column: BuiltinColumnKey, multi: boolean) => void;
 };
 
 export function WorkTable({
@@ -106,6 +108,7 @@ export function WorkTable({
   onSelectedChange,
   selectedParent = null,
   bulkSlot = null,
+  onSortChange,
 }: WorkTableProps) {
   const { t, locale } = useLocale();
   const locked = archived || readOnly;
@@ -625,11 +628,16 @@ export function WorkTable({
                 </th>
               )}
               {columns.map((c) => (
-                <th scope="col" key={c} className={cellClass(c)}>
-                  {c === 'title' && parentsWithChildren.size > 0 ? (
-                    <div className="flex items-center justify-between">
-                      {getColumnLabel(c)}
-                      <div className="-my-1 flex gap-1">
+                <WorkTableHeaderCell
+                  key={c}
+                  column={c}
+                  label={getColumnLabel(c)}
+                  className={cellClass(c)}
+                  sort={config.sort}
+                  onSortChange={onSortChange}
+                  trailing={
+                    c === 'title' && parentsWithChildren.size > 0 ? (
+                      <>
                         <button
                           type="button"
                           className={treeButtonClass}
@@ -650,12 +658,10 @@ export function WorkTable({
                           <ChevronsDownUp size={14} aria-hidden="true" />
                           {t('tbl.row.collapseAll')}
                         </button>
-                      </div>
-                    </div>
-                  ) : (
-                    getColumnLabel(c)
-                  )}
-                </th>
+                      </>
+                    ) : undefined
+                  }
+                />
               ))}
               <th scope="col" className="work-col-action">
                 {t('tbl.row.actions')}
