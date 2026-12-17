@@ -1,0 +1,45 @@
+{
+  "strictness": 2,
+  "rules": [
+    {
+      "id": "ui-overlays-and-escape-lifecycle",
+      "rule": "审查浮层、弹窗、菜单与快捷键闭环：1）嵌套浮层/下拉菜单/日期控件的 Escape 或点击外部关闭不得冒泡误关外层抽屉或弹窗；2）未在弹窗内承接错误（错误由页面横幅/Toast 呈现）或会触发 redirect() 的确认弹窗，必须在提交前或 try/finally 中确保关闭，避免失败时遮挡页面错误提示或重定向后残留；3）工具栏同级浮层/下拉菜单切换应一步切开，清空/重置后按预期收起。",
+      "scope": ["src/ui/**", "src/components/ui/**", "src/app/**/*.tsx"]
+    },
+    {
+      "id": "ui-draft-and-local-state-lifecycle",
+      "rule": "审查未保存草稿与局部状态的生命周期：异步返回、item.version 递增、筛选/排序/路由切换或缓存回退（如 lastDetail）时，不得静默清空未保存草稿、让已放弃的草稿复活、或让草稿脱离原关联上下文（如父项被清空后误建成顶层任务）；手动输入与弹层暂存值并存时须共用单一数据源并在提交后清空暂存。",
+      "scope": ["src/ui/**", "src/components/ui/**", "src/app/**/*.tsx"]
+    },
+    {
+      "id": "ui-concurrent-view-and-mutation-state",
+      "rule": "审查并发视图操作与异步写操作：更新 URL query 或视图配置（筛选、分组、排序、列设置）必须基于最新 pending state（函数式更新），禁止展开旧 props 快照覆盖尚未返回的操作；异步写操作须有 pending 禁态防重复提交，乐观更新失败必须回滚。",
+      "scope": ["src/ui/**", "src/components/ui/**", "src/app/**/*.tsx"]
+    },
+    {
+      "id": "ui-scroll-and-focus-preservation",
+      "rule": "审查原地操作的滚动位置与焦点保持：列表或设置页内的原地变更（保存、上下移、切换状态、增删行）不得无故触发整页重载或滚动跳顶；异步请求完成后恢复焦点前，必须检查 document.activeElement 是否已被用户移至其他输入控件，禁止打断用户输入。",
+      "scope": ["src/ui/**", "src/components/ui/**", "src/app/**/*.tsx"]
+    },
+    {
+      "id": "ui-static-layout-occlusion-and-sizing",
+      "rule": "审查代码可静态推演的遮挡、抖动与尺寸计算：凡改动 z-index、绝对定位覆盖层、hover/focus 显隐元素或 JS 尺寸测量（ResizeObserver / measureText / scrollWidth），重点检查：1）透明热区或上层覆盖层是否拦截下层可交互元素；2）测量目标是否被自身输出撑开导致只能变宽不能缩回；3）hover/focus 露出操作按钮是否引起文本换行和行高抖动；4）自适应列宽是否漏算边框、内边距及编辑态图标占位。",
+      "scope": ["src/ui/**", "src/components/ui/**", "src/app/**/*.tsx", "src/app/globals.css"]
+    },
+    {
+      "id": "ui-readonly-empty-and-uncontrolled-sync",
+      "rule": "审查只读边界、空态与非受控表单同步：1）归档/只读态禁用写操作时，不得用外层 fieldset disabled 锁死纯浏览切换（如 Tab）；2）服务端刷新或模板应用改值后，检查 defaultValue 或局部 state 是否滞留旧值（缺 key 或同步逻辑）；3）空态或默认态下的清空、重置按钮应禁用且不发无效请求。",
+      "scope": ["src/ui/**", "src/components/ui/**", "src/app/**/*.tsx"]
+    },
+    {
+      "id": "ui-i18n-stable-identifiers",
+      "rule": "审查中英文双语与稳定标识分离：筛选值、排序键、状态比较与 URL 参数必须使用语言无关的稳定标识（ID / enum key），仅在展示层做 zh-CN / en 翻译，避免切换语言后过滤出空列表或自定义/默认状态名展示错乱。",
+      "scope": ["src/ui/**", "src/components/ui/**", "src/app/**/*.tsx"]
+    },
+    {
+      "id": "ui-review-signal-boundary",
+      "rule": "反噪音边界：本仓库仅支持 1280×800 与 1920×1080 桌面浏览器，不要求手机/移动端适配；请仅报告能从代码推演出明确交互缺陷、状态错误或操作中断的问题，忽略移动端适配建议、纯主观视觉/文案偏好，以及已由 ESLint、TypeScript、css-layers.test.ts 和 architecture-guards.test.ts 覆盖的格式、颜色令牌与分层规范问题。",
+      "scope": ["src/ui/**", "src/components/ui/**", "src/app/**/*.tsx", "src/app/globals.css"]
+    }
+  ]
+}
