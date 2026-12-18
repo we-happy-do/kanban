@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: 团队项目管理 · 只读 API
+  title: TraceBoard · 只读 API
   version: 1.0.0
   description: 项目令牌仅能读取自身项目。工作项、评论与事件默认每页 50 项；请原样传递下一页游标及原筛选条件。
 servers:

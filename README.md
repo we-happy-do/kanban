@@ -1,5 +1,5 @@
 <div align="center">
-  <h1>TraceBoard (Team Kanban)</h1>
+  <h1>TraceBoard</h1>
   <p><strong>Lightweight self-hosted desktop Kanban &amp; sprint workspace for small teams (5–30 people).</strong></p>
   <p>Built on a <strong>"Just-Enough"</strong> design philosophy — run cleanly on a single node with zero ops bloat, focusing on backlogs, sprint boards, grouped tables, timeline scheduling, and team capacity without enterprise clutter.</p>
 
@@ -50,7 +50,7 @@ Requires **Node.js 24 LTS** and **Docker Compose**.
 ### Option 1: Interactive TUI Console (Fastest Local Start)
 
 ```sh
-git clone https://github.com/we-happy-do/kanban.git && cd kanban
+git clone https://github.com/we-happy-do/traceboard.git && cd traceboard
 bash setup.sh   # or: fish setup.fish
 ```
 
@@ -59,7 +59,7 @@ The interactive `@clack/prompts` console starts PostgreSQL (`55432`), runs migra
 ### Option 2: Single-Node Production HTTPS (Docker + Caddy)
 
 ```sh
-git clone https://github.com/we-happy-do/kanban.git && cd kanban
+git clone https://github.com/we-happy-do/traceboard.git && cd traceboard
 # Configure DATABASE_URL, POSTGRES_PASSWORD, and HTTPS APP_BASE_URL in .env
 docker compose up -d --build
 ```

@@ -9,7 +9,7 @@
 1. 在部署目录创建仅部署操作者可读的 `.env`（例如 `chmod 600 .env`）。配置：
 
    ```dotenv
-   APP_BASE_URL=https://kanban.example.com
+   APP_BASE_URL=https://traceboard.example.com
    POSTGRES_USER=kanban
    POSTGRES_DB=kanban
    POSTGRES_PASSWORD=<生成的高熵随机密码>

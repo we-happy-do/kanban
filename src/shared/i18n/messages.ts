@@ -8,13 +8,13 @@ import { en as shellEn, zh as shellZh } from './shell';
 export type Locale = 'zh-CN' | 'en';
 
 const baseZh = {
-  'app.title': '团队项目管理',
+  'app.title': 'TraceBoard',
   'app.localeSwitchTo': 'Switch to English',
   'app.localeShort': 'EN',
 
   // Auth & Login
   'auth.loginTitle': '登录',
-  'auth.loginSubtitle': '团队项目管理',
+  'auth.loginSubtitle': 'TraceBoard · 团队项目管理',
   'auth.loginNoteLine1': '首次使用临时凭据登录后，请设置新密码。',
   'auth.loginNoteLine2': '如需重置凭据，请联系工作区管理员。',
   'auth.loginLabel': '登录名',
@@ -190,13 +190,13 @@ const baseZh = {
 } as const;
 
 const baseEn: Record<keyof typeof baseZh, string> = {
-  'app.title': 'TraceBoard · Team Kanban',
+  'app.title': 'TraceBoard',
   'app.localeSwitchTo': '切换到简体中文',
   'app.localeShort': '中',
 
   // Auth & Login
   'auth.loginTitle': 'Sign in',
-  'auth.loginSubtitle': 'TraceBoard · Self-Hosted Team Kanban',
+  'auth.loginSubtitle': 'TraceBoard · Self-Hosted Sprint Workspace',
   'auth.loginNoteLine1': 'Signing in with a temporary credential requires setting a new password.',
   'auth.loginNoteLine2': 'Contact your workspace administrator to reset credentials.',
   'auth.loginLabel': 'Username',

@@ -24,7 +24,7 @@ async function main(): Promise<number> {
     return 1;
   }
 
-  intro(' 团队项目管理 · 管理员密码配置 ');
+  intro(' TraceBoard · 管理员密码配置 ');
 
   if (mode === 'init') {
     note('首次初始化本地开发库，将创建工作区管理员账户：admin（本地管理员）。', '首次配置');

@@ -72,11 +72,11 @@ node skills/traceboard-cli/tb.mjs reports changes --from 2026-12-11T00:00:00+08:
 
 ### `fetch` 调用示例
 
-在受控终端或秘密存储中提供 `KANBAN_TOKEN`，不要将密钥写入脚本：
+在受控终端或秘密存储中提供 `TRACEBOARD_TOKEN`，不要将密钥写入脚本：
 
 ```js
-const { KANBAN_TOKEN, KANBAN_URL, PROJECT_ID, ITERATION_ID } = process.env;
-if (!KANBAN_TOKEN || !KANBAN_URL || !PROJECT_ID || !ITERATION_ID) throw new Error('Missing configuration');
+const { TRACEBOARD_TOKEN, TRACEBOARD_URL, PROJECT_ID, ITERATION_ID } = process.env;
+if (!TRACEBOARD_TOKEN || !TRACEBOARD_URL || !PROJECT_ID || !ITERATION_ID) throw new Error('Missing configuration');
 
 const now = Date.now();
 const query = new URLSearchParams({
@@ -85,8 +85,8 @@ const query = new URLSearchParams({
   to: new Date(now).toISOString(),
 });
 const res = await fetch(
-  new URL(`/api/v1/projects/${PROJECT_ID}/iterations/${ITERATION_ID}/change-summary?${query}`, KANBAN_URL),
-  { headers: { Authorization: `Bearer ${KANBAN_TOKEN}` } },
+  new URL(`/api/v1/projects/${PROJECT_ID}/iterations/${ITERATION_ID}/change-summary?${query}`, TRACEBOARD_URL),
+  { headers: { Authorization: `Bearer ${TRACEBOARD_TOKEN}` } },
 );
 if (!res.ok) throw new Error(`HTTP ${res.status}`);
 console.log(await res.json());

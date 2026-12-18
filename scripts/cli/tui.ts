@@ -407,7 +407,7 @@ export async function runTui(options: { repoRoot: string; configPath?: string })
     ? path.resolve(repoRoot, options.configPath)
     : path.join(repoRoot, 'config.json');
 
-  intro(' 团队项目管理 · 运维控制台 ');
+  intro(' TraceBoard · 运维控制台 ');
 
   while (true) {
     const { file, resolved, built, serverStatus, configError } = await renderStatusPanel(repoRoot, configPath);
