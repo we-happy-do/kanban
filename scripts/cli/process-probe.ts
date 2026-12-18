@@ -211,8 +211,15 @@ export function hasOtherWorktreeRef(
   resolvedCwd: string,
   realpathFn: (p: string) => string,
 ): boolean {
-  let stripped = args;
-  for (const m of args.matchAll(/(?:^|[\s"'=])(\/[^\s"'=]*\/\.worktrees\/[^/\s"'=]+)/g)) {
+  const normalizedArgs = args.replace(/(^|[\s"'=])file:\/\/(\/[^\s"'=]+)/g, (_full, sep: string, rawPath: string) => {
+    try {
+      return `${sep}${decodeURIComponent(rawPath)}`;
+    } catch {
+      return `${sep}${rawPath}`;
+    }
+  });
+  let stripped = normalizedArgs;
+  for (const m of normalizedArgs.matchAll(/(?:^|[\s"'=])(\/[^\s"'=]*\/\.worktrees\/[^/\s"'=]+)/g)) {
     const wtPath = safeRealpath(m[1], realpathFn);
     if (wtPath !== realCwd && wtPath !== resolvedCwd) return true;
     stripped = stripPathAtBoundary(stripped, m[1]);

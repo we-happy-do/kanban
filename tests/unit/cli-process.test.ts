@@ -765,4 +765,28 @@ describe('cli-process: real child lock cleanup, SIGTERM graceful stop & SIGKILL 
     expect(summary).toContain(':3000');
     expect(summary).toContain('dev 锁');
   });
+
+  it('recognizes file:// tsx --import paths belonging to the same worktree while still isolating other worktrees', () => {
+    const thisWt = '/repo/.worktrees/feat-a';
+    const otherWt = '/repo/.worktrees/feat-b';
+    const deps = createMockDeps({
+      psLines: [
+        `50100 1 node --require ${thisWt}/node_modules/tsx/dist/preflight.cjs --import file://${thisWt}/node_modules/tsx/dist/loader.mjs ${thisWt}/scripts/dev-server.ts start`,
+        `50101 50100 next-server (v16.4.6)`,
+        `50200 1 node --require ${otherWt}/node_modules/tsx/dist/preflight.cjs --import file://${otherWt}/node_modules/tsx/dist/loader.mjs ${otherWt}/scripts/dev-server.ts start`,
+        `50201 50200 next-server (v16.4.6)`,
+      ],
+      procCwds: {
+        50100: thisWt,
+        50101: `${thisWt}/.next/standalone`,
+        50200: otherWt,
+        50201: `${otherWt}/.next/standalone`,
+      },
+      lsofListenOutput: 'p50101\nn*:43101\np50201\nn*:43102\n',
+    });
+
+    const status = inspectWorkspaceServers(thisWt, { deps });
+    expect(status.running).toBe(true);
+    expect(status.instances.map((i) => i.pid)).toEqual([50101]);
+  });
 });
