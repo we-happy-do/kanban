@@ -1,4 +1,5 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
@@ -10,6 +11,16 @@ import {
   TbError,
   type TbCommandResult,
 } from '@/server/tb/types';
+
+const FORBIDDEN_PROFILE_NAMES = new Set(['__proto__', 'prototype', 'constructor']);
+const PROFILE_NAME_RE = /^[A-Za-z0-9._-]{1,64}$/;
+
+function assertValidProfileName(name: string): void {
+  if (!name) throw new TbError('INVALID_INPUT', '参数 --profile 不能为空');
+  if (FORBIDDEN_PROFILE_NAMES.has(name) || !PROFILE_NAME_RE.test(name)) {
+    throw new TbError('INVALID_INPUT', `无效的档案名称 "${name}"（仅支持 1-64 位字母、数字、.、_、-）`);
+  }
+}
 
 export type TbRemoteProfile = {
   url: string;
@@ -60,18 +71,42 @@ export function loadTbConfig(env: Record<string, string | undefined> = process.e
   if (!parsed.success) {
     throw new TbError('INVALID_INPUT', `配置文件 ${filePath} 格式无效`);
   }
-  return parsed.data;
+  const cleanProfiles: Record<string, TbRemoteProfile> = {};
+  for (const [name, entry] of Object.entries(parsed.data.profiles)) {
+    if (FORBIDDEN_PROFILE_NAMES.has(name)) continue;
+    cleanProfiles[name] = entry;
+  }
+  return {
+    ...(parsed.data.defaultProfile !== undefined ? { defaultProfile: parsed.data.defaultProfile } : {}),
+    profiles: cleanProfiles,
+  };
 }
 
 export function saveTbConfig(config: TbConfigFile, env: Record<string, string | undefined> = process.env): string {
   const filePath = resolveTbConfigPath(env);
   const dir = path.dirname(filePath);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  writeFileSync(filePath, `${JSON.stringify(config, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
   try {
-    chmodSync(filePath, 0o600);
+    chmodSync(dir, 0o700);
   } catch {
     // Best-effort on filesystems without POSIX chmod
+  }
+  const tmpPath = path.join(dir, `.tb.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
+  try {
+    writeFileSync(tmpPath, `${JSON.stringify(config, null, 2)}\n`, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    try {
+      chmodSync(tmpPath, 0o600);
+    } catch {
+      // Best-effort on filesystems without POSIX chmod
+    }
+    renameSync(tmpPath, filePath);
+  } catch (error) {
+    try {
+      unlinkSync(tmpPath);
+    } catch {
+      // Ignore cleanup failure
+    }
+    throw error;
   }
   return filePath;
 }
@@ -90,7 +125,7 @@ export function resolveProfileFromConfig(
   }
   const targetName = profileName ?? config.defaultProfile;
   if (!targetName) return null;
-  const profile = config.profiles[targetName];
+  const profile = Object.hasOwn(config.profiles, targetName) ? config.profiles[targetName] : undefined;
   if (!profile) {
     throw new TbError('NOT_FOUND', `配置 ${configPath} 中找不到档案 "${targetName}"`, {
       availableProfiles: Object.keys(config.profiles),
@@ -238,7 +273,7 @@ export function runConfigCommand(
     case 'set': {
       assertAllowedFlags(flags, ['profile', 'url', 'host', 'port', 'protocol', 'token', 'default']);
       const name = (getStringFlag(flags, 'profile') ?? 'default').trim();
-      if (!name) throw new TbError('INVALID_INPUT', '参数 --profile 不能为空');
+      assertValidProfileName(name);
       const url = normalizeRemoteUrl(flags);
       const token = requireStringFlag(flags, 'token').trim();
       const setDefault = getBoolFlag(flags, 'default');
@@ -269,7 +304,7 @@ export function runConfigCommand(
       assertAllowedFlags(flags, ['profile']);
       const name = requireStringFlag(flags, 'profile').trim();
       const existing = loadTbConfig(env);
-      if (!existing || !existing.profiles[name]) {
+      if (!existing || !Object.hasOwn(existing.profiles, name)) {
         throw new TbError('NOT_FOUND', `找不到远程配置档案：${name}`);
       }
       const next: TbConfigFile = { ...existing, defaultProfile: name };
@@ -285,7 +320,7 @@ export function runConfigCommand(
       assertAllowedFlags(flags, ['profile']);
       const name = requireStringFlag(flags, 'profile').trim();
       const existing = loadTbConfig(env);
-      if (!existing || !existing.profiles[name]) {
+      if (!existing || !Object.hasOwn(existing.profiles, name)) {
         throw new TbError('NOT_FOUND', `找不到远程配置档案：${name}`);
       }
       const rest = { ...existing.profiles };

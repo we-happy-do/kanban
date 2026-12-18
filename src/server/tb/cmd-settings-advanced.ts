@@ -121,11 +121,12 @@ export async function runSettingsWorkflow(args: readonly string[], ctx: TbComman
       switch (subAction) {
         case 'list': {
           assertAllowedFlags(ctx.flags, ['project']);
-          const projectId = ctx.remote
-            ? (await resolveProjectForContext(ctx)).id
-            : getStringFlag(ctx.flags, 'project')
-              ? (await resolveProjectRef(ctx.actor, requireStringFlag(ctx.flags, 'project'))).id
-              : undefined;
+          const projectId =
+            ctx.remote?.kind === 'project'
+              ? (await resolveProjectForContext(ctx)).id
+              : getStringFlag(ctx.flags, 'project')
+                ? (await resolveProjectRef(ctx.actor, requireStringFlag(ctx.flags, 'project'))).id
+                : undefined;
           const templates = await listWorkflowTemplates(ctx.actor, projectId);
           return {
             command: 'settings workflow templates list',
@@ -139,7 +140,7 @@ export async function runSettingsWorkflow(args: readonly string[], ctx: TbComman
           const name = requireStringFlag(ctx.flags, 'name');
           const description = getStringFlag(ctx.flags, 'description');
           const shared = getBoolFlag(ctx.flags, 'shared');
-          if (ctx.remote && shared) {
+          if (ctx.remote?.kind === 'project' && shared) {
             throw new TbError('FORBIDDEN', '单项目远程令牌不支持创建工作区共享工作流模板');
           }
           const template = await saveWorkflowTemplate(ctx.actor, project.id, {
@@ -155,13 +156,14 @@ export async function runSettingsWorkflow(args: readonly string[], ctx: TbComman
         }
         case 'update': {
           assertAllowedFlags(ctx.flags, ['project', 'template-id', 'name', 'description']);
-          const projectId = ctx.remote
-            ? (await resolveProjectForContext(ctx)).id
-            : getStringFlag(ctx.flags, 'project')
-              ? (await resolveProjectRef(ctx.actor, requireStringFlag(ctx.flags, 'project'))).id
-              : undefined;
+          const projectId =
+            ctx.remote?.kind === 'project'
+              ? (await resolveProjectForContext(ctx)).id
+              : getStringFlag(ctx.flags, 'project')
+                ? (await resolveProjectRef(ctx.actor, requireStringFlag(ctx.flags, 'project'))).id
+                : undefined;
           const templateId = requireStringFlag(ctx.flags, 'template-id');
-          if (ctx.remote) {
+          if (ctx.remote?.kind === 'project') {
             const visible = await listWorkflowTemplates(ctx.actor, projectId);
             const target = visible.find((t) => t.id === templateId);
             if (!target || target.projectId !== projectId) {
@@ -184,13 +186,14 @@ export async function runSettingsWorkflow(args: readonly string[], ctx: TbComman
         }
         case 'delete': {
           assertAllowedFlags(ctx.flags, ['project', 'template-id']);
-          const projectId = ctx.remote
-            ? (await resolveProjectForContext(ctx)).id
-            : getStringFlag(ctx.flags, 'project')
-              ? (await resolveProjectRef(ctx.actor, requireStringFlag(ctx.flags, 'project'))).id
-              : undefined;
+          const projectId =
+            ctx.remote?.kind === 'project'
+              ? (await resolveProjectForContext(ctx)).id
+              : getStringFlag(ctx.flags, 'project')
+                ? (await resolveProjectRef(ctx.actor, requireStringFlag(ctx.flags, 'project'))).id
+                : undefined;
           const templateId = requireStringFlag(ctx.flags, 'template-id');
-          if (ctx.remote) {
+          if (ctx.remote?.kind === 'project') {
             const visible = await listWorkflowTemplates(ctx.actor, projectId);
             const target = visible.find((t) => t.id === templateId);
             if (!target || target.projectId !== projectId) {

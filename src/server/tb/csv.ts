@@ -124,6 +124,12 @@ const BUILTIN_HEADER_ALIASES: Record<string, string> = {
   iteration: 'scope',
   父任务: 'parent',
   parent: 'parent',
+  外部编号: 'externalKey',
+  externalkey: 'externalKey',
+  external_key: 'externalKey',
+  外部链接: 'externalUrl',
+  externalurl: 'externalUrl',
+  external_url: 'externalUrl',
 };
 
 export function normalizeCsvRecord(record: Record<string, string>): Record<string, unknown> {
@@ -131,7 +137,12 @@ export function normalizeCsvRecord(record: Record<string, string>): Record<strin
   const customFields: Record<string, unknown> = {};
   for (const [rawKey, rawValue] of Object.entries(record)) {
     const key = rawKey.trim();
-    const mapped = BUILTIN_HEADER_ALIASES[key] ?? BUILTIN_HEADER_ALIASES[key.toLowerCase()];
+    const lowerKey = key.toLowerCase();
+    const mapped = Object.hasOwn(BUILTIN_HEADER_ALIASES, key)
+      ? BUILTIN_HEADER_ALIASES[key]
+      : Object.hasOwn(BUILTIN_HEADER_ALIASES, lowerKey)
+        ? BUILTIN_HEADER_ALIASES[lowerKey]
+        : undefined;
     if (mapped) {
       if (rawValue !== '') normalized[mapped] = rawValue;
     } else if (rawValue !== '') {

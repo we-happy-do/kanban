@@ -206,6 +206,9 @@ export async function runItemsBatchCommand(action: string, ctx: TbCommandContext
       const archived = getBoolFlag(ctx.flags, 'archived');
       const search = getStringFlag(ctx.flags, 'search');
       const outPath = getStringFlag(ctx.flags, 'out');
+      if (outPath !== undefined && !outPath.trim()) {
+        throw new TbError('INVALID_INPUT', '参数 --out 需要提供有效的文件路径');
+      }
       const config = defaultView;
 
       if (outPath && !ctx.writeFile) {

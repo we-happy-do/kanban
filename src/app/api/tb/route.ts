@@ -1,14 +1,18 @@
 import { z } from 'zod';
+import { configuredAppUrl, isPrivateLanOrLoopbackHost } from '@/server/accounts/auth';
 import { requireTbBearer } from '@/server/integrations/tokens';
 import { dispatchTbCommand, toTbError } from '@/server/tb/dispatch';
 import { getBoolFlag, parseArgs, TbError, type TbCommandContext, type TbErrorCode } from '@/server/tb/types';
 
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
 const noStore = { 'cache-control': 'no-store' };
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+
+const noNulString = z.string().refine((value) => !value.includes('\u0000'), '包含非法空字节');
 
 const requestBodySchema = z.object({
-  argv: z.array(z.string()).max(256),
-  stdin: z.string().optional(),
+  argv: z.array(noNulString).max(256),
+  stdin: noNulString.optional(),
 });
 
 const statusByCode: Record<TbErrorCode, number> = {
@@ -23,6 +27,45 @@ const statusByCode: Record<TbErrorCode, number> = {
 
 function jsonResponse(body: unknown, status = 200, extraHeaders: Record<string, string> = {}) {
   return Response.json(body, { status, headers: { ...noStore, ...extraHeaders } });
+}
+
+function parseSafeRequestOrigin(rawUrl: string): URL | null {
+  try {
+    const url = new URL(rawUrl);
+    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || !url.hostname || url.origin === 'null') {
+      return null;
+    }
+    if (
+      url.protocol === 'http:' &&
+      process.env.NODE_ENV === 'production' &&
+      !(process.env.ALLOW_INSECURE_LAN_HTTP === '1' && isPrivateLanOrLoopbackHost(url.hostname))
+    ) {
+      return null;
+    }
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+function resolveTbBaseUrl(request: Request): string | undefined {
+  let configured: URL | null = null;
+  try {
+    configured = configuredAppUrl();
+  } catch {
+    configured = null;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    return configured?.origin;
+  }
+  if (configured && !LOOPBACK_HOSTS.has(configured.hostname.toLowerCase())) {
+    return configured.origin;
+  }
+  const requestOrigin = parseSafeRequestOrigin(request.url);
+  if (requestOrigin && (!configured || !LOOPBACK_HOSTS.has(requestOrigin.hostname.toLowerCase()))) {
+    return requestOrigin.origin;
+  }
+  return configured?.origin ?? requestOrigin?.origin;
 }
 
 class PayloadTooLargeError extends Error {
@@ -81,6 +124,7 @@ export async function POST(request: Request) {
 
     const parsed = parseArgs(parsedBody.data.argv);
     const stdinContent = parsedBody.data.stdin ?? '';
+    const baseUrl = resolveTbBaseUrl(request);
     const cmdCtx: TbCommandContext = {
       actor: { kind: 'user', userId: auth.issuerUserId },
       actorLogin: auth.issuerLogin,
@@ -89,12 +133,22 @@ export async function POST(request: Request) {
       flags: parsed.flags,
       multiFlags: parsed.multiFlags,
       stdinText: async () => stdinContent,
-      remote: {
-        tokenId: auth.tokenId,
-        projectId: auth.projectId,
-        scope: auth.scope,
-        allowComments: auth.allowComments,
-      },
+      ...(baseUrl ? { baseUrl } : {}),
+      remote:
+        auth.kind === 'workspace'
+          ? {
+              kind: 'workspace',
+              tokenId: auth.tokenId,
+              scope: auth.scope,
+              allowComments: auth.allowComments,
+            }
+          : {
+              kind: 'project',
+              tokenId: auth.tokenId,
+              projectId: auth.projectId,
+              scope: auth.scope,
+              allowComments: auth.allowComments,
+            },
     };
 
     const result = await dispatchTbCommand(parsed, cmdCtx);
@@ -111,13 +165,17 @@ export async function POST(request: Request) {
     }
     const tbError = toTbError(caught);
     const status = statusByCode[tbError.code] ?? 500;
+    if (tbError.code === 'INTERNAL') {
+      console.error('[api/tb] internal error:', caught);
+    }
+    const message = tbError.code === 'INTERNAL' ? '服务端内部错误' : tbError.message;
     return jsonResponse(
       {
         ok: false,
         error: {
           code: tbError.code,
-          message: tbError.message,
-          ...(tbError.details !== undefined ? { details: tbError.details } : {}),
+          message,
+          ...(tbError.code !== 'INTERNAL' && tbError.details !== undefined ? { details: tbError.details } : {}),
         },
       },
       status,

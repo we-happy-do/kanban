@@ -33,6 +33,8 @@ function buildEditPatch(row: PreparedRow, resolvedParentId: Id | null | undefine
     ...(row.dueDate !== undefined ? { dueDate: row.dueDate } : {}),
     ...(row.estimateDays !== undefined ? { estimateDays: row.estimateDays } : {}),
     ...(resolvedParentId !== undefined ? { parentId: resolvedParentId } : {}),
+    ...(row.externalKey !== undefined ? { externalKey: row.externalKey } : {}),
+    ...(row.externalUrl !== undefined ? { externalUrl: row.externalUrl } : {}),
     ...(row.customFields !== undefined ? { customFields: row.customFields } : {}),
   };
 }
@@ -50,7 +52,34 @@ function buildCreateInput(row: PreparedRow, resolvedParentId: Id | null | undefi
     ...(row.dueDate !== undefined ? { dueDate: row.dueDate } : {}),
     ...(row.estimateDays !== undefined ? { estimateDays: row.estimateDays } : {}),
     ...(resolvedParentId !== undefined ? { parentId: resolvedParentId } : {}),
+    ...(row.externalKey !== undefined ? { externalKey: row.externalKey } : {}),
+    ...(row.externalUrl !== undefined ? { externalUrl: row.externalUrl } : {}),
     ...(row.customFields !== undefined ? { customFields: row.customFields } : {}),
+  };
+}
+
+type ImportCommitResult = {
+  row: number;
+  ref?: string;
+  action: 'create' | 'update';
+  key: string;
+  externalKey: string | null;
+  item: WorkItem;
+};
+
+function toCommitResult(
+  row: PreparedRow,
+  projectCode: string,
+  action: 'create' | 'update',
+  item: WorkItem,
+): ImportCommitResult {
+  return {
+    row: row.rowNumber,
+    ref: row.ref,
+    action,
+    key: `${projectCode}-${item.number}`,
+    externalKey: item.externalKey,
+    item,
   };
 }
 
@@ -99,13 +128,16 @@ export async function runItemsImport(
     prepared,
     ordered: executeOrder,
     errors: allErrors,
+    allConflict,
   } = await prepareImportRows(actor, project, options);
   const toCreate = prepared.filter((r) => r.action === 'create').length;
   const toUpdate = prepared.filter((r) => r.action === 'update').length;
 
   if (options.dryRun) {
     if (allErrors.length > 0) {
-      throw new TbError('INVALID_INPUT', `导入预检发现 ${allErrors.length} 处错误`, {
+      const code = allConflict ? 'CONFLICT' : 'INVALID_INPUT';
+      const suffix = allErrors.length === 1 ? `：${allErrors[0]!.message}` : '';
+      throw new TbError(code, `导入预检发现 ${allErrors.length} 处错误${suffix}`, {
         total,
         toCreate,
         toUpdate,
@@ -122,7 +154,9 @@ export async function runItemsImport(
   }
 
   if (allErrors.length > 0 && !options.continueOnError) {
-    throw new TbError('INVALID_INPUT', `导入预检失败（${allErrors.length} 处错误），未写入任何数据`, {
+    const code = allConflict ? 'CONFLICT' : 'INVALID_INPUT';
+    const suffix = allErrors.length === 1 ? `：${allErrors[0]!.message}` : '';
+    throw new TbError(code, `导入预检失败（${allErrors.length} 处错误），未写入任何数据${suffix}`, {
       total,
       toCreate,
       toUpdate,
@@ -134,30 +168,17 @@ export async function runItemsImport(
 
   if (!options.continueOnError) {
     const results = await withProjectWriteTx(actor, project.id, 'write', async (client) => {
-      const committed: Array<{ row: number; ref?: string; action: 'create' | 'update'; key: string; item: WorkItem }> =
-        [];
+      const committed: ImportCommitResult[] = [];
       for (const row of executeOrder) {
         const resolvedParentId = row.parentRef ? (createdByRef.get(row.parentRef) ?? null) : row.parentId;
         if (row.action === 'create') {
           const item = await createItemInTx(client, actor, project.id, buildCreateInput(row, resolvedParentId));
           if (row.ref) createdByRef.set(row.ref, item.id);
-          committed.push({
-            row: row.rowNumber,
-            ref: row.ref,
-            action: 'create',
-            key: `${project.code}-${item.number}`,
-            item,
-          });
+          committed.push(toCommitResult(row, project.code, 'create', item));
         } else {
           const item = await applyImportUpdateRowInTx(client, actor, project.id, row, resolvedParentId);
           if (row.ref) createdByRef.set(row.ref, item.id);
-          committed.push({
-            row: row.rowNumber,
-            ref: row.ref,
-            action: 'update',
-            key: `${project.code}-${item.number}`,
-            item,
-          });
+          committed.push(toCommitResult(row, project.code, 'update', item));
         }
       }
       return committed;
@@ -173,7 +194,7 @@ export async function runItemsImport(
     };
   }
 
-  const succeeded: Array<{ row: number; ref?: string; action: 'create' | 'update'; key: string; item: WorkItem }> = [];
+  const succeeded: ImportCommitResult[] = [];
   const failed: ImportRowError[] = [...allErrors];
   for (const row of executeOrder) {
     try {
@@ -188,25 +209,13 @@ export async function runItemsImport(
       if (row.action === 'create') {
         const item = await createItem(actor, project.id, buildCreateInput(row, resolvedParentId));
         if (row.ref) createdByRef.set(row.ref, item.id);
-        succeeded.push({
-          row: row.rowNumber,
-          ref: row.ref,
-          action: 'create',
-          key: `${project.code}-${item.number}`,
-          item,
-        });
+        succeeded.push(toCommitResult(row, project.code, 'create', item));
       } else {
         const item = await withProjectWriteTx(actor, project.id, 'write', (client) =>
           applyImportUpdateRowInTx(client, actor, project.id, row, resolvedParentId),
         );
         if (row.ref) createdByRef.set(row.ref, item.id);
-        succeeded.push({
-          row: row.rowNumber,
-          ref: row.ref,
-          action: 'update',
-          key: `${project.code}-${item.number}`,
-          item,
-        });
+        succeeded.push(toCommitResult(row, project.code, 'update', item));
       }
     } catch (error) {
       failed.push({

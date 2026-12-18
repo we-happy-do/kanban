@@ -1,9 +1,10 @@
 import { DomainError } from '@/shared/contracts';
-import { withTbRemoteTxContext } from '@/server/projects/access';
+import { withTbRemoteTxContext, type TbRemoteTxContext } from '@/server/projects/access';
 import { runAccountsCommand } from './cmd-accounts';
 import { runItemsCommand } from './cmd-items';
 import { runLinksCommand, runViewsCommand } from './cmd-links-views';
 import { runProjectsCommand } from './cmd-projects';
+import { runReportsCommand } from './cmd-reports';
 import { runSettingsFields, runSettingsTemplates, runSettingsWorkflow } from './cmd-settings-advanced';
 import {
   runSettingsIterations,
@@ -12,6 +13,7 @@ import {
   runSettingsStatuses,
   runSettingsTokens,
 } from './cmd-settings-core';
+import { runTokensCommand } from './cmd-tokens';
 import { enforceRemotePolicy } from './remote-policy';
 import { mapDomainError, TbError, type TbCommandContext, type TbCommandResult, type TbParsedArgs } from './types';
 
@@ -30,11 +32,15 @@ async function executeTbCommand(parsed: TbParsedArgs, ctx: TbCommandContext): Pr
     case 'projects':
       return runProjectsCommand(action, ctx);
     case 'items':
-      return runItemsCommand(action, ctx);
+      return runItemsCommand(action, ctx, rest);
     case 'links':
       return runLinksCommand(action, ctx);
     case 'views':
       return runViewsCommand(action, ctx);
+    case 'reports':
+      return runReportsCommand(action, ctx);
+    case 'tokens':
+      return runTokensCommand(action, ctx);
     case 'settings':
       switch (action) {
         case 'show':
@@ -67,14 +73,21 @@ async function executeTbCommand(parsed: TbParsedArgs, ctx: TbCommandContext): Pr
 export async function dispatchTbCommand(parsed: TbParsedArgs, ctx: TbCommandContext): Promise<TbCommandResult> {
   if (ctx.remote) {
     enforceRemotePolicy(parsed, ctx.remote);
-    return withTbRemoteTxContext(
-      {
-        tokenId: ctx.remote.tokenId,
-        projectId: ctx.remote.projectId,
-        issuerUserId: ctx.actor.userId,
-      },
-      () => executeTbCommand(parsed, ctx),
-    );
+    const txCtx: TbRemoteTxContext =
+      ctx.remote.kind === 'workspace'
+        ? {
+            kind: 'workspace',
+            tokenId: ctx.remote.tokenId,
+            scope: ctx.remote.scope,
+            issuerUserId: ctx.actor.userId,
+          }
+        : {
+            kind: 'project',
+            tokenId: ctx.remote.tokenId,
+            projectId: ctx.remote.projectId,
+            issuerUserId: ctx.actor.userId,
+          };
+    return withTbRemoteTxContext(txCtx, () => executeTbCommand(parsed, ctx));
   }
   return executeTbCommand(parsed, ctx);
 }
