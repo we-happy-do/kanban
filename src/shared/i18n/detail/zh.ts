@@ -229,4 +229,6 @@ export const zh = {
   'dtl.ed.archiveHint': '移出默认列表，可随时恢复',
   'dtl.ed.archiveDirtyHint': '请先保存或放弃当前修改后再归档',
   'dtl.ed.archive': '归档工作项',
+  'dtl.ed.externalKey': '外部编号',
+  'dtl.ed.externalSource': '外部来源',
 } as const;

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Actor, Id } from '@/shared/contracts';
+import { configuredAppUrl } from '@/server/accounts/auth';
 import { db } from '@/server/db';
 import { LOCAL_ADMIN_LOGIN } from '@/server/projects/access';
 import { TbError, type TbDbTarget } from '@/server/tb/types';
@@ -85,6 +86,31 @@ export function resolveDatabaseUrl(
   const fromExample = parseDotEnvFile(path.join(repoRoot, '.env.example')).DATABASE_URL?.trim();
   if (fromExample) return fromExample;
   throw new TbError('INVALID_INPUT', '未找到 DATABASE_URL，请设置环境变量或在项目根目录配置 .env');
+}
+
+export function resolveLocalAppBaseUrl(options?: {
+  repoRoot?: string;
+  env?: Record<string, string | undefined>;
+}): string | undefined {
+  const repoRoot = options?.repoRoot ?? process.cwd();
+  const env = options?.env ?? process.env;
+  const dotEnv = parseDotEnvFile(path.join(repoRoot, '.env'));
+  const rawUrl = env.APP_BASE_URL?.trim() || dotEnv.APP_BASE_URL?.trim();
+  if (!rawUrl) return undefined;
+  const allowInsecureLan = (env.ALLOW_INSECURE_LAN_HTTP ?? dotEnv.ALLOW_INSECURE_LAN_HTTP) === '1';
+  const allowInsecureDev = (env.ALLOW_INSECURE_DEV_ORIGIN ?? dotEnv.ALLOW_INSECURE_DEV_ORIGIN) === '1';
+  const rawEnv = env.NODE_ENV;
+  const envName: 'development' | 'production' | 'test' =
+    rawEnv === 'production' || rawEnv === 'test' || rawEnv === 'development'
+      ? rawEnv
+      : allowInsecureLan
+        ? 'production'
+        : 'development';
+  try {
+    return configuredAppUrl(rawUrl, envName, allowInsecureDev, allowInsecureLan).origin;
+  } catch {
+    return undefined;
+  }
 }
 
 type AccountLookupRow = {

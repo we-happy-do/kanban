@@ -5,10 +5,15 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import type { Id } from '@/shared/contracts';
-import { AdminCreateCloseContext } from './admin-create-project-form';
+import {
+  AdminCreateCloseContext,
+  AdminCreatePendingContext,
+  AdminCreateProtectBackdropContext,
+} from './admin-create-project-form';
 import { useLocale } from '@/ui/i18n/locale-context';
 
-export type AdminSection = 'accounts' | 'projects';
+export type AdminSection = 'accounts' | 'projects' | 'tokens';
+const ADMIN_SECTIONS: readonly AdminSection[] = ['accounts', 'projects', 'tokens'];
 
 export type AdminBrowserRow = {
   id: Id;
@@ -48,23 +53,43 @@ function escapeSelectorValue(value: string): string {
   return typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(value) : value;
 }
 
+function parseSectionFromSearch(search: string): AdminSection {
+  const raw = new URLSearchParams(search).get('section');
+  if (raw === 'projects' || raw === 'tokens') return raw;
+  return 'accounts';
+}
+
 export function AdminBrowser({ initialSection = 'accounts', sections }: AdminBrowserProps) {
   const { t } = useLocale();
   const [section, setSection] = useState<AdminSection>(initialSection);
+  const [prevInitialSection, setPrevInitialSection] = useState<AdminSection>(initialSection);
   const [queryBySection, setQueryBySection] = useState<Record<AdminSection, string>>({
     accounts: '',
     projects: '',
+    tokens: '',
   });
   const [stateBySection, setStateBySection] = useState<Record<AdminSection, string>>({
     accounts: 'all',
     projects: 'all',
+    tokens: 'all',
   });
   const [selectedId, setSelectedId] = useState<Id | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [createPending, setCreatePending] = useState(false);
+  const [createProtectBackdrop, setCreateProtectBackdrop] = useState(false);
+
+  function handleCreateOpenChange(nextOpen: boolean) {
+    if (!nextOpen && createPending) return;
+    setCreateOpen(nextOpen);
+    if (!nextOpen) setCreateProtectBackdrop(false);
+  }
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const accountsTabRef = useRef<HTMLButtonElement | null>(null);
-  const projectsTabRef = useRef<HTMLButtonElement | null>(null);
+  const tabRefs = useRef<Record<AdminSection, HTMLButtonElement | null>>({
+    accounts: null,
+    projects: null,
+    tokens: null,
+  });
   const prevOpenIdRef = useRef<Id | null>(null);
   const lastSectionBeforeCloseRef = useRef<AdminSection>(initialSection);
 
@@ -112,19 +137,58 @@ export function AdminBrowser({ initialSection = 'accounts', sections }: AdminBro
     return () => cancelAnimationFrame(frame);
   }, [activeId, section]);
 
+  if (prevInitialSection !== initialSection) {
+    setPrevInitialSection(initialSection);
+    if (initialSection !== section) {
+      setSection(initialSection);
+      setSelectedId(null);
+      setCreateOpen(false);
+      setCreateProtectBackdrop(false);
+    }
+  }
+
+  useEffect(() => {
+    function handlePopState() {
+      if (createPending) return;
+      const next = parseSectionFromSearch(window.location.search);
+      setSelectedId(null);
+      setCreateOpen(false);
+      setCreateProtectBackdrop(false);
+      setSection(next);
+    }
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [createPending]);
+
   function switchSection(nextSection: AdminSection) {
-    if (nextSection === section) return;
+    if (nextSection === section || createPending) return;
     setSelectedId(null);
     setCreateOpen(false);
+    setCreateProtectBackdrop(false);
     setSection(nextSection);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (nextSection === 'accounts') {
+        url.searchParams.delete('section');
+      } else {
+        url.searchParams.set('section', nextSection);
+      }
+      const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+      const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      if (nextUrl !== currentUrl) {
+        window.history.pushState(null, '', nextUrl);
+      }
+    }
   }
 
   function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, currentTab: AdminSection) {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
-    const nextTab: AdminSection = currentTab === 'accounts' ? 'projects' : 'accounts';
+    const index = ADMIN_SECTIONS.indexOf(currentTab);
+    const delta = event.key === 'ArrowRight' ? 1 : -1;
+    const nextTab = ADMIN_SECTIONS[(index + delta + ADMIN_SECTIONS.length) % ADMIN_SECTIONS.length]!;
     switchSection(nextTab);
-    (nextTab === 'accounts' ? accountsTabRef : projectsTabRef).current?.focus();
+    tabRefs.current[nextTab]?.focus();
   }
 
   function updateQuery(nextQuery: string) {
@@ -159,13 +223,15 @@ export function AdminBrowser({ initialSection = 'accounts', sections }: AdminBro
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div role="tablist" aria-label={t('adm.browser.tablistAria')} className="report-segment">
-          {(['accounts', 'projects'] as const).map((key) => {
+          {ADMIN_SECTIONS.map((key) => {
             const cfg = sections[key];
             const selected = section === key;
             return (
               <button
                 key={key}
-                ref={key === 'accounts' ? accountsTabRef : projectsTabRef}
+                ref={(node) => {
+                  tabRefs.current[key] = node;
+                }}
                 type="button"
                 role="tab"
                 id={`admin-tab-${key}`}
@@ -328,30 +394,46 @@ export function AdminBrowser({ initialSection = 'accounts', sections }: AdminBro
       </Sheet>
 
       {current.createSlot && (
-        <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <Dialog
+          open={createOpen}
+          preventClose={createPending}
+          disablePointerDismissal={createPending || createProtectBackdrop}
+          onOpenChange={handleCreateOpenChange}
+        >
           <DialogContent
-            className={section === 'projects' ? 'w-[min(42rem,calc(100vw-2rem))]' : 'w-[min(32rem,calc(100vw-2rem))]'}
+            className={
+              section === 'projects'
+                ? 'w-[min(42rem,calc(100vw-2rem))]'
+                : section === 'tokens'
+                  ? 'w-[min(36rem,calc(100vw-2rem))]'
+                  : 'w-[min(32rem,calc(100vw-2rem))]'
+            }
           >
             {createOpen && (
-              <AdminCreateCloseContext.Provider value={() => setCreateOpen(false)}>
-                <DialogHeader>
-                  <div>
-                    <DialogTitle>{current.createTitle ?? current.createLabel}</DialogTitle>
-                    {current.createDescription && (
-                      <DialogDescription className="mt-0.5">{current.createDescription}</DialogDescription>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    className="ws-btn px-2"
-                    aria-label={t('adm.browser.closeDialogAria')}
-                    onClick={() => setCreateOpen(false)}
-                  >
-                    <X size={15} strokeWidth={1.75} aria-hidden="true" />
-                  </button>
-                </DialogHeader>
-                <div className="max-h-[calc(100vh-8rem)] overflow-y-auto px-5 py-4">{current.createSlot}</div>
-              </AdminCreateCloseContext.Provider>
+              <AdminCreatePendingContext.Provider value={setCreatePending}>
+                <AdminCreateProtectBackdropContext.Provider value={setCreateProtectBackdrop}>
+                  <AdminCreateCloseContext.Provider value={() => handleCreateOpenChange(false)}>
+                    <DialogHeader>
+                      <div>
+                        <DialogTitle>{current.createTitle ?? current.createLabel}</DialogTitle>
+                        {current.createDescription && (
+                          <DialogDescription className="mt-0.5">{current.createDescription}</DialogDescription>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="ws-btn px-2"
+                        aria-label={t('adm.browser.closeDialogAria')}
+                        disabled={createPending}
+                        onClick={() => handleCreateOpenChange(false)}
+                      >
+                        <X size={15} strokeWidth={1.75} aria-hidden="true" />
+                      </button>
+                    </DialogHeader>
+                    <div className="max-h-[calc(100vh-8rem)] overflow-y-auto px-5 py-4">{current.createSlot}</div>
+                  </AdminCreateCloseContext.Provider>
+                </AdminCreateProtectBackdropContext.Provider>
+              </AdminCreatePendingContext.Provider>
             )}
           </DialogContent>
         </Dialog>

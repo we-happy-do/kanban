@@ -1,13 +1,16 @@
 import { TbError, getBoolFlag, getStringFlag, type TbParsedArgs, type TbRemoteContext } from './types';
 
-const REMOTE_READ_COMMANDS = new Set([
+const PROJECT_READ_COMMANDS = new Set([
   'projects list',
   'projects get',
   'items list',
   'items get',
   'items export',
+  'items comments list',
   'links list',
   'views list',
+  'reports changes',
+  'reports analytics',
   'settings show',
   'settings iterations list',
   'settings statuses list',
@@ -19,7 +22,9 @@ const REMOTE_READ_COMMANDS = new Set([
   'settings tokens list',
 ]);
 
-const REMOTE_WRITE_COMMANDS = new Set([
+const WORKSPACE_READ_COMMANDS = new Set([...PROJECT_READ_COMMANDS, 'accounts list', 'reports workload']);
+
+const PROJECT_WRITE_COMMANDS = new Set([
   'projects update',
   'projects archive',
   'projects unarchive',
@@ -59,6 +64,8 @@ const REMOTE_WRITE_COMMANDS = new Set([
   'settings templates set',
 ]);
 
+const WORKSPACE_WRITE_COMMANDS = new Set([...PROJECT_WRITE_COMMANDS, 'projects create']);
+
 const FORBIDDEN_REMOTE_FLAGS = ['target', 'as', 'url', 'token', 'out'] as const;
 const ALWAYS_JSON_OR_FILE_FLAGS = ['input', 'op', 'clone-options'] as const;
 const FIELDS_JSON_COMMANDS = new Set(['items create', 'items update']);
@@ -76,6 +83,9 @@ export function resolveCanonicalCommandKey(positionals: readonly string[]): stri
       return `settings workflow templates ${sub2 ?? ''}`.trim();
     }
     return `settings ${action ?? ''} ${sub1 ?? ''}`.trim();
+  }
+  if (resource === 'items' && action === 'comments') {
+    return `items comments ${sub1 ?? ''}`.trim();
   }
   return `${resource} ${action ?? ''}`.trim();
 }
@@ -107,19 +117,26 @@ export function enforceRemotePolicy(parsed: TbParsedArgs, remote: TbRemoteContex
     }
   }
 
-  if (REMOTE_READ_COMMANDS.has(commandKey)) {
+  const readCommands = remote.kind === 'workspace' ? WORKSPACE_READ_COMMANDS : PROJECT_READ_COMMANDS;
+  if (readCommands.has(commandKey)) {
     return;
   }
 
-  if (REMOTE_WRITE_COMMANDS.has(commandKey)) {
+  const writeCommands = remote.kind === 'workspace' ? WORKSPACE_WRITE_COMMANDS : PROJECT_WRITE_COMMANDS;
+  if (writeCommands.has(commandKey)) {
     if (remote.scope !== 'read_write') {
       throw new TbError('FORBIDDEN', `当前令牌为仅读权限（read_only），不允许执行写命令：${commandKey}`);
     }
-    if (commandKey === 'settings workflow templates create' && getBoolFlag(parsed.flags, 'shared')) {
+    if (
+      remote.kind === 'project' &&
+      commandKey === 'settings workflow templates create' &&
+      getBoolFlag(parsed.flags, 'shared')
+    ) {
       throw new TbError('FORBIDDEN', '单项目远程令牌不支持创建工作区共享工作流模板（--shared）');
     }
     return;
   }
 
-  throw new TbError('FORBIDDEN', `单项目远程令牌不允许执行该命令：${commandKey}`);
+  const tokenLabel = remote.kind === 'workspace' ? '全局远程令牌' : '单项目远程令牌';
+  throw new TbError('FORBIDDEN', `${tokenLabel}不允许执行该命令：${commandKey}`);
 }

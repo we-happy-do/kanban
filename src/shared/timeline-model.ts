@@ -14,7 +14,7 @@ export type TimelineGroupBy = (typeof timelineGroupBys)[number];
 /** Timeline work item projection consumed by geometry and UI modules. */
 export type TimelineItem = Omit<
   WorkItem,
-  'description' | 'archivedAt' | 'projectId' | 'priority' | 'scope' | 'createdAt'
+  'description' | 'archivedAt' | 'projectId' | 'priority' | 'scope' | 'createdAt' | 'externalKey' | 'externalUrl'
 > &
   Partial<Pick<WorkItem, 'projectId' | 'priority' | 'scope' | 'createdAt'>> & {
     statusName: string;

@@ -65,11 +65,9 @@ const projectInput = z
 
 const projectRoleScope = new AsyncLocalStorage<Map<string, Promise<ProjectRole | null>>>();
 
-export type TbRemoteTxContext = {
-  tokenId: Id;
-  projectId: Id;
-  issuerUserId: Id;
-};
+export type TbRemoteTxContext =
+  | { kind: 'workspace'; tokenId: Id; scope: TokenScope; issuerUserId: Id }
+  | { kind: 'project'; tokenId: Id; projectId: Id; issuerUserId: Id };
 
 const tbRemoteTxScope = new AsyncLocalStorage<TbRemoteTxContext>();
 
@@ -77,10 +75,48 @@ export function withTbRemoteTxContext<T>(ctx: TbRemoteTxContext, fn: () => Promi
   return tbRemoteTxScope.run(ctx, fn);
 }
 
-export async function assertTbRemoteWriteTokenInTx(client: PoolClient, projectId: Id): Promise<void> {
-  const remote = tbRemoteTxScope.getStore();
-  if (!remote) return;
-  if (remote.projectId !== projectId) {
+export function isWorkspaceRemoteTx(): boolean {
+  return tbRemoteTxScope.getStore()?.kind === 'workspace';
+}
+
+async function assertWorkspaceRemoteWriteTokenInTx(
+  client: PoolClient,
+  remote: Extract<TbRemoteTxContext, { kind: 'workspace' }>,
+): Promise<void> {
+  const {
+    rows: [row],
+  } = await client.query<{
+    scope: TokenScope;
+    issuerActiveWorkspaceAdmin: boolean;
+  }>(
+    `select t.scope,
+            (a.workspace_admin and a.disabled_at is null and a.password_hash is not null) as "issuerActiveWorkspaceAdmin"
+     from workspace_tokens t
+     join accounts a on a.id = t.issued_by
+     where t.id = $1
+       and t.issued_by = $2
+       and t.revoked_at is null
+       and t.expires_at > clock_timestamp()
+     for share of t, a`,
+    [remote.tokenId, remote.issuerUserId],
+  );
+  if (!row) {
+    throw new DomainError('unauthenticated', '全局令牌已吊销或过期');
+  }
+  if (row.scope !== 'read_write') {
+    throw new DomainError('forbidden', '当前令牌为仅读权限，不允许执行写操作');
+  }
+  if (!row.issuerActiveWorkspaceAdmin) {
+    throw new DomainError('forbidden', '全局令牌签发者已不再是活跃工作区管理员');
+  }
+}
+
+async function assertProjectRemoteWriteTokenInTx(
+  client: PoolClient,
+  remote: Extract<TbRemoteTxContext, { kind: 'project' }>,
+  projectId?: Id,
+): Promise<void> {
+  if (projectId !== undefined && remote.projectId !== projectId) {
     throw new DomainError('forbidden', '单项目远程令牌不允许写入其他项目');
   }
   const {
@@ -102,7 +138,7 @@ export async function assertTbRemoteWriteTokenInTx(client: PoolClient, projectId
        and t.revoked_at is null
        and t.expires_at > clock_timestamp()
      for share of t`,
-    [remote.tokenId, projectId, remote.issuerUserId],
+    [remote.tokenId, remote.projectId, remote.issuerUserId],
   );
   if (!row) {
     throw new DomainError('unauthenticated', '项目令牌已吊销或过期');
@@ -113,6 +149,16 @@ export async function assertTbRemoteWriteTokenInTx(client: PoolClient, projectId
   if (!row.issuerActive || !row.issuerIsAdmin) {
     throw new DomainError('forbidden', '令牌签发者已不再是该项目的活跃管理员');
   }
+}
+
+export async function assertTbRemoteWriteTokenInTx(client: PoolClient, projectId?: Id): Promise<void> {
+  const remote = tbRemoteTxScope.getStore();
+  if (!remote) return;
+  if (remote.kind === 'workspace') {
+    await assertWorkspaceRemoteWriteTokenInTx(client, remote);
+    return;
+  }
+  await assertProjectRemoteWriteTokenInTx(client, remote, projectId);
 }
 
 /**
@@ -134,6 +180,11 @@ export async function requireProject(
   if (actor.kind === 'token') {
     if (actor.projectId !== projectId) throw new DomainError('not_found');
     if (permission !== 'read') throw new DomainError('forbidden');
+    return;
+  }
+  if (tbRemoteTxScope.getStore()?.kind === 'workspace') {
+    const { rowCount } = await sql.query('select 1 from projects where id=$1', [projectId]);
+    if (!rowCount) throw new DomainError('not_found');
     return;
   }
   const store = sql === db ? projectRoleScope.getStore() : undefined;
@@ -202,6 +253,15 @@ export async function listVisibleProjects(
     return rows.map(mapProjectRow);
   }
   const includeArchived = options?.includeArchived ?? false;
+  if (tbRemoteTxScope.getStore()?.kind === 'workspace') {
+    const { rows } = await db.query<ProjectDbRow>(
+      `select ${projectColumns}
+       from projects
+       ${includeArchived ? '' : 'where archived_at is null'}
+       order by archived_at is not null asc, code asc`,
+    );
+    return rows.map(mapProjectRow);
+  }
   const { rows } = await db.query<ProjectDbRow>(
     `select ${projectColumnsWithAlias('p')}
      from projects p
@@ -251,6 +311,7 @@ export async function requireWorkspaceAdmin(actor: Actor, sql: Queryer = db) {
 
 export async function lockWorkspace(client: PoolClient) {
   await client.query('select id from workspace for update');
+  await assertTbRemoteWriteTokenInTx(client);
 }
 
 export async function requireActiveAccount(client: PoolClient, userId: Id) {

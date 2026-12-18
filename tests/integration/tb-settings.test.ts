@@ -173,6 +173,25 @@ describe('tb settings commands across all 8 project settings panels', () => {
     expect(statusSaved.code).toBe(0);
     const statusId = statusSaved.payload.data.status.id as string;
 
+    for (const badTypes of ['', ',']) {
+      const badStatusTypes = await invokeTb([
+        'settings',
+        'statuses',
+        'save',
+        '--project',
+        projectCode,
+        '--name',
+        '非法类型状态',
+        '--category',
+        'started',
+        '--types',
+        badTypes,
+      ]);
+      expect(badStatusTypes.code).toBe(1);
+      expect(badStatusTypes.payload.ok).toBe(false);
+      expect(badStatusTypes.payload.error.code).toBe('INVALID_INPUT');
+    }
+
     const statusDisabled = await invokeTb([
       'settings',
       'statuses',

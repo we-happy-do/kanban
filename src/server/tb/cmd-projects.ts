@@ -40,7 +40,7 @@ export async function runProjectsCommand(action: string | undefined, ctx: TbComm
     case 'list': {
       assertAllowedFlags(ctx.flags, ['include-archived']);
       const includeArchived = getBoolFlag(ctx.flags, 'include-archived');
-      if (ctx.remote) {
+      if (ctx.remote?.kind === 'project') {
         const bound = await getProject(ctx.actor, ctx.remote.projectId);
         const projects = includeArchived || !bound.archivedAt ? [bound] : [];
         return {

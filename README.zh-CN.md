@@ -22,7 +22,7 @@
 - **「刚刚好（Just-Enough）」设计哲学**：
   - **只做高频刚需，克制不膨胀**：聚焦待办池、迭代看板、分组多维表格、时间线排期、子任务与依赖阻塞、自定义字段与成员人力负载——不多塞用不上的企业审批流、多租户或重型开放平台。
   - **桌面端优先，不妥协信息密度**：专注 `1280×800` 与 `1920×1080` 桌面浏览器，不为了手机小屏牺牲表格与看板的操作效率。
-  - **本地优先与受控单项目边界**：日常部署、数据维护与批量管理优先通过 `npm run tb` CLI 完成（支持本机直连，或在私网部署下经受控单项目端点 `POST /api/tb` 使用显式签发的单项目 `read_write` 令牌执行）；`/api/v1/*` 保持严格只读，永不泄露邮箱、登录名、任务描述与凭据。
+  - **OpenCode 第一公民与受控内网边界**：跨项目风险巡检、外部需求/缺陷按 `externalKey` 幂等同步与项目维护优先使用零依赖独立客户端 `skills/traceboard-cli/tb.mjs` + 工作区全局令牌（在「工作区管理 → 全局令牌」签发，经 `POST /api/tb` 跨项目执行；部署机本地直连数据库则用 `npm run tb`）；旧单项目 `project_tokens` 保持兼容，`/api/v1/*` 保持严格只读，永不泄露邮箱、登录名、任务描述与凭据。
 
 ---
 
@@ -66,21 +66,21 @@ docker compose up -d --build
 
 HTTPS 配置、初始化引导与灾备恢复演练见 [单机部署、初始化与备份恢复手册](docs/deployment.md)。如需搭建带自动填充演示账号与定时重置的公开演示环境，请参考 `compose.demo.yaml`。
 
-### 管理员业务 CLI（本地直连与内网远程双模式）
+### OpenCode 与业务 CLI（独立远程客户端 + 本地直连）
 
-面向管理员与编码 Agent（如 OpenCode）的日常批处理操作，项目提供双模式业务 CLI `npm run tb`（100% 复用 `src/server/` 业务校验与单事务保护）：支持在部署机直连本地数据库，或在内网部署中配置单项目令牌经受控端点 `POST /api/tb` 远程执行（实时并在写入事务内复核签发者仍为活跃项目管理员且锁定单项目；公网暴露时建议在反向代理层限制 `/api/tb` 访问）：
+面向 OpenCode 与团队成员日常使用，TraceBoard 提供零依赖 Node.js 24 单文件客户端 `skills/traceboard-cli/tb.mjs`——**无需克隆完整代码库或执行 `npm install`**，复制 `skills/traceboard-cli/`（或通过 `npx skills add <owner>/<repo> --skill traceboard-cli` 安装）并配置一次服务地址与「**工作区管理 → 全局令牌**」签发的全局令牌，即可跨全部项目检索到期/阻塞任务、读取 `assigneeLogin` 与直达 `url` 配合内网 TM 通知、按 `externalKey` 幂等导入、查看变更/迭代/负荷报表及维护项目设置（部署机本地直连数据库可使用仓库内的 `npm run tb -- --local`；`POST /api/tb` 在写入事务内实时复核令牌及签发者权限，且远程一律禁止签发/吊销令牌、建账号与删项目；公网暴露时建议在反向代理层限制 `/api/tb` 访问）：
 
 ```sh
-npm run tb -- projects list --json
-npm run tb -- items import --project PROJ --scope backlog --file ./tasks.json --dry-run --json
-npm run tb -- settings show --project PROJ --json
+node skills/traceboard-cli/tb.mjs config set --profile default --url https://tb.lan --token "<SECRET>" --default --json
+node skills/traceboard-cli/tb.mjs items list --open --due-in-days 3 --include-overdue --json
+node skills/traceboard-cli/tb.mjs items import --project PROJ --scope backlog --file ./tasks.json --dry-run --json
 ```
 
-完整命令与 OpenCode 使用范式见 [TraceBoard CLI 技能手册](skills/traceboard-cli/SKILL.md)（支持 `npx skills add <owner>/<repo> --skill traceboard-cli` 直接安装；服务启停、数据库与 TUI 控制台继续由 `npm run cli` 负责）。
+完整命令、全局令牌与 OpenCode 标准工作流范式见 [TraceBoard CLI 技能手册](skills/traceboard-cli/SKILL.md) 与 [AI 与 OpenCode 集成指南](docs/ai-integration.md)（服务启停、数据库与 TUI 控制台继续由 `npm run cli` 负责）。
 
 ### 可选：项目级只读 JSON API
 
-如需用外部脚本查询项目进度与统计，可在 **项目设置 → AI 只读令牌** 签发带有效期的 Bearer 令牌并访问 `/api/v1/*`（严格只读、评论按令牌显式开启）。详见 [只读 JSON API 接入](docs/ai-integration.md) 与 [OpenAPI 3.1](docs/api/openapi.yaml)。
+如需用外部脚本按单项目读取只读进度与统计，可在 **项目设置 → AI 只读令牌** 签发单项目 Bearer 令牌并访问冻结的 `/api/v1/*` 端点（严格只读、评论按令牌显式开启，不可跨项目或读取登录名/邮箱/任务描述）。详见 [AI 与 OpenCode 集成指南](docs/ai-integration.md) 与 [OpenAPI 3.1](docs/api/openapi.yaml)。
 
 ---
 
@@ -101,7 +101,7 @@ npm run verify    # 全量门禁：check + standalone 构建 + 集成测试 + Pl
 
 - **仅面向桌面端**（`1280×800` 与 `1920×1080`）：不为移动端妥协高密度表格与迭代看板的交互体验。
 - **不做臃肿的企业级重型套件**：不堆砌多租户、复杂审批流或重型远程协议层（已移除远程 MCP 服务端）。
-- **不建设重型公网开放写平台**：`/api/v1/*` 严格只读；受控的 `POST /api/tb` 仅面向小团队内网/私网单项目令牌维护（公网部署应在反向代理层限制 `/api/tb` 来源或仅签发 `read_only` 令牌），不提供跨项目或工作区级远程写能力。
+- **不建设重型公网开放写平台**：`/api/v1/*` 严格只读并保持冻结；受控的 `POST /api/tb` 仅面向小团队内网/私网维护（支持工作区全局令牌与兼容单项目令牌，但一律禁止远程建账号、删项目及签发/吊销令牌；公网部署应在反向代理层限制 `/api/tb` 来源或仅签发 `read_only` 令牌）。
 
 ---
 

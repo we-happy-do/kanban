@@ -8,6 +8,8 @@ import { domainLabel } from '@/shared/i18n/domain';
 import { useLocale } from '@/ui/i18n/locale-context';
 
 export const AdminCreateCloseContext = createContext<(() => void) | null>(null);
+export const AdminCreatePendingContext = createContext<((pending: boolean) => void) | null>(null);
+export const AdminCreateProtectBackdropContext = createContext<((protect: boolean) => void) | null>(null);
 
 export type AdminCreateAccountOption = {
   id: Id;

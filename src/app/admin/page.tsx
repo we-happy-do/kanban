@@ -5,24 +5,41 @@ import { requirePageActor } from '@/actions/session';
 import { getRequestLocale } from '@/app/locale';
 import { translate, type MessageKey } from '@/shared/i18n';
 import { canAdministerWorkspace, listWorkspaceAccounts, listWorkspaceProjects } from '@/server/accounts/admin';
+import { listWorkspaceTokens } from '@/server/integrations/workspace-tokens';
 import { listWorkflowTemplates } from '@/server/work-items/templates';
-import { AdminBrowser, type AdminBrowserRow, type AdminBrowserSectionConfig } from '@/ui/management/admin-browser';
+import {
+  AdminBrowser,
+  type AdminBrowserRow,
+  type AdminBrowserSectionConfig,
+  type AdminSection,
+} from '@/ui/management/admin-browser';
 import { AdminCreateProjectForm } from '@/ui/management/admin-create-project-form';
 import { AdminProjectRow, ProjectBadgeIcon } from '@/ui/management/admin-project-row';
+import {
+  AdminTokenDetails,
+  AdminTokenIssueForm,
+  AdminTokenSummary,
+  type AdminTokenView,
+} from '@/ui/management/admin-token-forms';
 import { AppTopBar } from '@/ui/shell/app-topbar';
 import { AdminAccountActions, AdminForm } from './form';
 
-export default async function AdminPage() {
+export default async function AdminPage({ searchParams }: { searchParams?: Promise<{ section?: string }> }) {
   const actor = await requirePageActor();
   const locale = await getRequestLocale();
   const t = (key: MessageKey, params?: Record<string, string | number>) => translate(locale, key, params);
   const admin = await canAdministerWorkspace(actor);
   if (!admin) notFound();
-  const [accounts, projects, templates] = await Promise.all([
+  const [accounts, projects, templates, workspaceTokens, resolvedParams] = await Promise.all([
     listWorkspaceAccounts(actor),
     listWorkspaceProjects(actor),
     listWorkflowTemplates(actor),
+    listWorkspaceTokens(actor),
+    searchParams ?? Promise.resolve<{ section?: string }>({}),
   ]);
+  const initialSection: AdminSection =
+    resolvedParams.section === 'tokens' ? 'tokens' : resolvedParams.section === 'projects' ? 'projects' : 'accounts';
+  const nowMs = new Date().getTime();
   const people = accounts.filter((a) => a.active);
   const readyById = new Map(accounts.map((a) => [a.id, a.ready]));
   const select = (label: string, readyOnly = false, excludeIds?: ReadonlySet<string>) => (
@@ -242,7 +259,38 @@ export default async function AdminPage() {
     };
   });
 
-  const sections: Record<'accounts' | 'projects', AdminBrowserSectionConfig> = {
+  const tokenRows: AdminBrowserRow[] = workspaceTokens.map((token) => {
+    const isRevoked = Boolean(token.revokedAt);
+    const isExpired = !isRevoked && token.expiresAt.getTime() <= nowMs;
+    const state = isRevoked ? 'revoked' : isExpired ? 'expired' : 'active';
+    const stateLabel = isRevoked
+      ? t('adm.tok.stateRevoked')
+      : isExpired
+        ? t('adm.tok.stateExpired')
+        : t('adm.tok.stateActive');
+    const view: AdminTokenView = {
+      id: token.id,
+      name: token.name,
+      issuedBy: token.issuedBy,
+      issuedByLogin: token.issuedByLogin,
+      createdAt: token.createdAt.toISOString(),
+      expiresAt: token.expiresAt.toISOString(),
+      revokedAt: token.revokedAt ? token.revokedAt.toISOString() : null,
+      allowComments: token.allowComments,
+      scope: token.scope,
+      state,
+    };
+    return {
+      id: token.id,
+      label: token.name,
+      search: `${token.name} ${token.issuedBy} ${token.issuedByLogin} ${stateLabel}`,
+      state,
+      summary: <AdminTokenSummary token={view} />,
+      actions: <AdminTokenDetails token={view} />,
+    };
+  });
+
+  const sections: Record<AdminSection, AdminBrowserSectionConfig> = {
     accounts: {
       section: 'accounts',
       tabLabel: t('adm.page.accTab'),
@@ -332,13 +380,41 @@ export default async function AdminPage() {
       emptyText: t('adm.page.prjEmpty'),
       emptyFilterText: t('adm.page.prjEmptyFilter'),
     },
+    tokens: {
+      section: 'tokens',
+      tabLabel: t('adm.page.tokTab'),
+      rows: tokenRows,
+      columnHeaders: [
+        t('adm.page.tokColName'),
+        t('adm.page.tokColScope'),
+        t('adm.page.tokColIssuer'),
+        t('adm.page.colStatus'),
+      ],
+      searchLabel: t('adm.page.tokSearch'),
+      searchPlaceholder: t('adm.page.tokSearchPh'),
+      stateFilterLabel: t('adm.page.tokFilter'),
+      stateOptions: [
+        { value: 'active', label: t('adm.tok.stateActive') },
+        { value: 'expired', label: t('adm.tok.stateExpired') },
+        { value: 'revoked', label: t('adm.tok.stateRevoked') },
+      ],
+      createLabel: t('adm.page.tokCreate'),
+      createTitle: t('adm.page.tokCreate'),
+      createDescription: t('adm.page.tokCreateDesc'),
+      createSlot: <AdminTokenIssueForm />,
+      drawerSubtitle: t('adm.page.tokDrawer'),
+      footerSummaryUnit: t('adm.page.tokUnit'),
+      footerNote: t('adm.page.tokFooter'),
+      emptyText: t('adm.page.tokEmpty'),
+      emptyFilterText: t('adm.page.tokEmptyFilter'),
+    },
   };
 
   return (
     <WorkspaceFrame actor={actor} canAdmin={admin}>
       <AppTopBar title={t('adm.browser.title')} />
       <main className="app-container">
-        <AdminBrowser sections={sections} />
+        <AdminBrowser initialSection={initialSection} sections={sections} />
       </main>
     </WorkspaceFrame>
   );

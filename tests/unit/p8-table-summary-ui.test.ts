@@ -103,6 +103,8 @@ function makeRow(overrides: Partial<TableRow> & Pick<TableRow, 'id' | 'number' |
     estimateDays: null,
     scope: { kind: 'backlog' },
     parentId: null,
+    externalKey: null,
+    externalUrl: null,
     parentNumber: null,
     parentArchived: false,
     blockedByCount: 0,

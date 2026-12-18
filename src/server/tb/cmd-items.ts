@@ -1,12 +1,12 @@
-import type { Scope } from '@/shared/contracts';
-import { defaultView } from '@/shared/view-config';
-import { allMatchingRows, type BuiltinColumnKey, type ViewConfig } from '@/server/views/queries';
+import { listItemComments } from '@/server/work-items/comments';
 import { archiveItem, createItem, editItem, restoreItem } from '@/server/work-items/commands';
 import { loadItemDetailPayload } from '@/server/work-items/detail';
-import { listIterations } from '@/server/work-items/settings';
 import type { WorkItemEditPatch } from '@/server/work-items/types';
 import { runItemsBatchCommand } from './cmd-items-batch';
+import { runItemsListQuery } from './items-query';
 import {
+  buildItemWebUrl,
+  loadLoginsByUserIds,
   parseItemTypeValue,
   parsePriorityValue,
   resolveAssigneeRef,
@@ -18,7 +18,6 @@ import {
 } from './resolve';
 import {
   assertAllowedFlags,
-  getBoolFlag,
   getIntFlag,
   getStringFlag,
   readJsonInput,
@@ -28,9 +27,12 @@ import {
   type TbCommandResult,
 } from './types';
 
-function parseEstimateDays(raw: string | number | null | undefined): number | null | undefined {
+function parseEstimateDays(raw: unknown): number | null | undefined {
   if (raw === undefined) return undefined;
   if (raw === null) return null;
+  if (typeof raw !== 'string' && typeof raw !== 'number') {
+    throw new TbError('INVALID_INPUT', '预估人天必须是数字、字符串或 null');
+  }
   const s = String(raw).trim().toLowerCase();
   if (!s || s === 'none' || s === 'null') return null;
   const n = Number(s);
@@ -38,78 +40,99 @@ function parseEstimateDays(raw: string | number | null | undefined): number | nu
   return n;
 }
 
-function parseNullableDate(raw: string | null | undefined): string | null | undefined {
+function parseNullableDate(raw: unknown, label = '日期'): string | null | undefined {
   if (raw === undefined) return undefined;
   if (raw === null) return null;
+  if (typeof raw !== 'string') {
+    throw new TbError('INVALID_INPUT', `${label}必须是字符串或 null`);
+  }
   const s = raw.trim().toLowerCase();
   if (!s || s === 'none' || s === 'null') return null;
   return raw.trim();
 }
 
-export async function runItemsCommand(action: string | undefined, ctx: TbCommandContext): Promise<TbCommandResult> {
+function assertPlainObject(value: unknown, label: string): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new TbError('INVALID_INPUT', `${label} 必须是 JSON 对象`);
+  }
+  return value as Record<string, unknown>;
+}
+
+async function readJsonObjectInput(
+  raw: string,
+  ctx: TbCommandContext,
+  label: string,
+): Promise<Record<string, unknown>> {
+  return assertPlainObject(await readJsonInput<unknown>(raw, ctx), label);
+}
+
+function parseExternalInputValue(
+  flagRaw: string | undefined,
+  body: Record<string, unknown>,
+  camelKey: string,
+  snakeKey: string,
+  label: string,
+): string | null | undefined {
+  if (flagRaw !== undefined) {
+    const trimmed = flagRaw.trim();
+    const lowered = trimmed.toLowerCase();
+    return !trimmed || lowered === 'none' || lowered === 'null' ? null : trimmed;
+  }
+  const hasCamel = Object.hasOwn(body, camelKey);
+  const hasSnake = Object.hasOwn(body, snakeKey);
+  if (!hasCamel && !hasSnake) return undefined;
+  const raw = hasCamel ? body[camelKey] : body[snakeKey];
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  if (typeof raw !== 'string') {
+    throw new TbError('INVALID_INPUT', `${label}必须是字符串或 null`);
+  }
+  const trimmed = raw.trim();
+  const lowered = trimmed.toLowerCase();
+  return !trimmed || lowered === 'none' || lowered === 'null' ? null : trimmed;
+}
+
+export async function runItemsCommand(
+  action: string | undefined,
+  ctx: TbCommandContext,
+  rest: readonly string[] = [],
+): Promise<TbCommandResult> {
   switch (action) {
-    case 'list': {
-      assertAllowedFlags(ctx.flags, [
-        'project',
-        'scope',
-        'search',
-        'type',
-        'status',
-        'assignee',
-        'priority',
-        'archived',
-        'sort',
-        'limit',
-      ]);
+    case 'list':
+      return runItemsListQuery(ctx);
+
+    case 'comments': {
+      const subAction = rest[0];
+      if (subAction !== 'list') {
+        throw new TbError('INVALID_INPUT', `不支持的 items comments 子命令：${subAction ?? '(空)'}（仅支持 list）`);
+      }
+      assertAllowedFlags(ctx.flags, ['project', 'item', 'cursor', 'limit']);
+      if (ctx.remote && !ctx.remote.allowComments) {
+        throw new TbError('FORBIDDEN', '当前远程令牌未开启评论读取权限（allowComments）');
+      }
       const project = await resolveProjectForContext(ctx);
-      const scopeRaw = getStringFlag(ctx.flags, 'scope') ?? 'backlog';
-      const search = getStringFlag(ctx.flags, 'search');
-      const archived = getBoolFlag(ctx.flags, 'archived');
+      const ref = await resolveItemRef(project.id, project.code, requireStringFlag(ctx.flags, 'item'));
+      const cursor = getStringFlag(ctx.flags, 'cursor');
       const limit = getIntFlag(ctx.flags, 'limit');
-
-      const filters: ViewConfig['filters'] = {};
-      const typeFlag = getStringFlag(ctx.flags, 'type');
-      if (typeFlag) filters.types = [parseItemTypeValue(typeFlag)];
-      const statusFlag = getStringFlag(ctx.flags, 'status');
-      if (statusFlag) filters.statusIds = [(await resolveStatusRef(ctx.actor, project.id, statusFlag)).id];
-      const assigneeFlag = getStringFlag(ctx.flags, 'assignee');
-      if (assigneeFlag) {
-        const assigneeId = await resolveAssigneeRef(ctx.actor, project.id, assigneeFlag);
-        filters.assignees = [assigneeId ?? 'unassigned'];
+      if (limit !== undefined && (limit < 1 || limit > 50)) {
+        throw new TbError('INVALID_INPUT', '参数 --limit 必须是 1~50 的整数');
       }
-      const priorityFlag = getStringFlag(ctx.flags, 'priority');
-      if (priorityFlag) filters.priorities = [parsePriorityValue(priorityFlag)];
-
-      const sortFlag = getStringFlag(ctx.flags, 'sort');
-      const sort: ViewConfig['sort'] = [];
-      if (sortFlag) {
-        const [col, dir] = sortFlag.split(':');
-        if (!col || (dir !== 'asc' && dir !== 'desc')) {
-          throw new TbError('INVALID_INPUT', '参数 --sort 格式应为 <column:asc|desc>');
-        }
-        sort.push({ key: col as BuiltinColumnKey, direction: dir });
-      }
-
-      const config: ViewConfig = { ...defaultView, filters, ...(sort.length > 0 ? { sort } : {}) };
-
-      let scopes: Scope[];
-      if (scopeRaw.trim().toLowerCase() === 'all') {
-        const iters = await listIterations(ctx.actor, project.id);
-        scopes = [{ kind: 'backlog' }, ...iters.map((i): Scope => ({ kind: 'iteration', iterationId: i.id }))];
-      } else {
-        scopes = [await resolveScopeRef(ctx.actor, project.id, scopeRaw)];
-      }
-
-      const rows = [];
-      for (const scope of scopes) {
-        const part = await allMatchingRows(ctx.actor, project.id, scope, { config, search, archived });
-        rows.push(...part);
-      }
-      const sliced = limit !== undefined && limit >= 0 ? rows.slice(0, limit) : rows;
+      const page = await listItemComments(ctx.actor, project.id, ref.id, { cursor, limit });
+      const authorLogins = await loadLoginsByUserIds([...new Set(page.items.map((c) => c.author.id))]);
+      const items = page.items.map((c) => ({
+        ...c,
+        author: { ...c.author, login: authorLogins.get(c.author.id) ?? '' },
+      }));
       return {
-        command: 'items list',
-        data: { project, total: rows.length, items: sliced },
-        summary: `共 ${rows.length} 条工作项（返回 ${sliced.length} 条）`,
+        command: 'items comments list',
+        data: {
+          project,
+          itemId: ref.id,
+          shortNumber: `${project.code}-${ref.number}`,
+          items,
+          nextCursor: page.nextCursor,
+        },
+        summary: `${project.code}-${ref.number} 共返回 ${items.length} 条评论`,
       };
     }
 
@@ -119,10 +142,41 @@ export async function runItemsCommand(action: string | undefined, ctx: TbCommand
       const ref = await resolveItemRef(project.id, project.code, requireStringFlag(ctx.flags, 'item'));
       const includeComments = ctx.remote ? ctx.remote.allowComments : true;
       const detail = await loadItemDetailPayload(ctx.actor, project.id, ref.id, undefined, { includeComments });
+      const shortNumber = `${project.code}-${detail.item.number}`;
+      const assigneeLogin = detail.item.assigneeId
+        ? ((await loadLoginsByUserIds([detail.item.assigneeId])).get(detail.item.assigneeId) ?? null)
+        : null;
+      const statusName = detail.statuses.find((s) => s.id === detail.item.statusId)?.name ?? null;
+      const assigneeName = detail.item.assigneeId
+        ? (detail.members.find((m) => m.id === detail.item.assigneeId)?.displayName ?? null)
+        : null;
+      const detailScope = detail.item.scope;
+      const iterationName =
+        detailScope.kind === 'iteration'
+          ? (detail.iterations.find((it) => it.id === detailScope.iterationId)?.name ?? null)
+          : null;
+      const url = buildItemWebUrl(ctx, project.id, detail.item.id);
+      const item = {
+        ...detail.item,
+        projectCode: project.code,
+        projectName: project.name,
+        shortNumber,
+        statusName,
+        assigneeName,
+        assigneeLogin,
+        iterationName,
+        url,
+      };
       return {
         command: 'items get',
-        data: detail,
-        summary: `${project.code}-${detail.item.number} ${detail.item.title}`,
+        data: {
+          ...detail,
+          item,
+          shortNumber,
+          assigneeLogin,
+          url,
+        },
+        summary: `${shortNumber} ${detail.item.title}`,
       };
     }
 
@@ -140,12 +194,14 @@ export async function runItemsCommand(action: string | undefined, ctx: TbCommand
         'estimate-days',
         'parent',
         'description',
+        'external-key',
+        'external-url',
         'fields',
         'input',
       ]);
       const project = await resolveProjectForContext(ctx);
       const inputFlag = getStringFlag(ctx.flags, 'input');
-      const body = inputFlag ? await readJsonInput<Record<string, unknown>>(inputFlag, ctx) : {};
+      const body = inputFlag ? await readJsonObjectInput(inputFlag, ctx, '--input') : {};
 
       const title = getStringFlag(ctx.flags, 'title') ?? (typeof body.title === 'string' ? body.title : undefined);
       if (!title?.trim()) throw new TbError('INVALID_INPUT', '缺少工作项标题 --title');
@@ -173,27 +229,38 @@ export async function runItemsCommand(action: string | undefined, ctx: TbCommand
         getStringFlag(ctx.flags, 'priority') ?? (typeof body.priority === 'string' ? body.priority : undefined);
       const priority = priorityRaw ? parsePriorityValue(priorityRaw) : undefined;
 
-      const startDate = parseNullableDate(
-        getStringFlag(ctx.flags, 'start-date') ?? (body.startDate as string | null | undefined),
-      );
-      const dueDate = parseNullableDate(
-        getStringFlag(ctx.flags, 'due-date') ?? (body.dueDate as string | null | undefined),
-      );
-      const estimateDays = parseEstimateDays(
-        getStringFlag(ctx.flags, 'estimate-days') ?? (body.estimateDays as string | number | null | undefined),
-      );
+      const startDate = parseNullableDate(getStringFlag(ctx.flags, 'start-date') ?? body.startDate, '开始日期');
+      const dueDate = parseNullableDate(getStringFlag(ctx.flags, 'due-date') ?? body.dueDate, '截止日期');
+      const estimateDays = parseEstimateDays(getStringFlag(ctx.flags, 'estimate-days') ?? body.estimateDays);
       const parentRaw =
         getStringFlag(ctx.flags, 'parent') ?? (typeof body.parent === 'string' ? body.parent : undefined);
       const parentId = parentRaw ? (await resolveItemRef(project.id, project.code, parentRaw)).id : undefined;
       const description =
         getStringFlag(ctx.flags, 'description') ??
         (typeof body.description === 'string' ? body.description : undefined);
+      const externalKey = parseExternalInputValue(
+        getStringFlag(ctx.flags, 'external-key'),
+        body,
+        'externalKey',
+        'external_key',
+        '外部编号',
+      );
+      const externalUrl = parseExternalInputValue(
+        getStringFlag(ctx.flags, 'external-url'),
+        body,
+        'externalUrl',
+        'external_url',
+        '外部链接',
+      );
 
       const fieldsFlag = getStringFlag(ctx.flags, 'fields');
       const rawFields = fieldsFlag
-        ? await readJsonInput<Record<string, unknown>>(fieldsFlag, ctx)
-        : ((body.customFields as Record<string, unknown> | undefined) ??
-          (body.fields as Record<string, unknown> | undefined));
+        ? await readJsonObjectInput(fieldsFlag, ctx, '--fields')
+        : body.customFields !== undefined
+          ? assertPlainObject(body.customFields, 'customFields')
+          : body.fields !== undefined
+            ? assertPlainObject(body.fields, 'fields')
+            : undefined;
       const customFields = rawFields ? await resolveCustomFieldPatch(ctx.actor, project.id, rawFields) : undefined;
 
       const item = await createItem(ctx.actor, project.id, {
@@ -208,6 +275,8 @@ export async function runItemsCommand(action: string | undefined, ctx: TbCommand
         ...(estimateDays !== undefined ? { estimateDays } : {}),
         ...(parentId ? { parentId } : {}),
         ...(description !== undefined ? { description } : {}),
+        ...(externalKey !== undefined ? { externalKey } : {}),
+        ...(externalUrl !== undefined ? { externalUrl } : {}),
         ...(customFields ? { customFields } : {}),
       });
       return {
@@ -232,6 +301,8 @@ export async function runItemsCommand(action: string | undefined, ctx: TbCommand
         'estimate-days',
         'parent',
         'description',
+        'external-key',
+        'external-url',
         'fields',
         'input',
       ]);
@@ -239,7 +310,7 @@ export async function runItemsCommand(action: string | undefined, ctx: TbCommand
       const ref = await resolveItemRef(project.id, project.code, requireStringFlag(ctx.flags, 'item'));
       const version = getIntFlag(ctx.flags, 'version') ?? ref.version;
       const inputFlag = getStringFlag(ctx.flags, 'input');
-      const body = inputFlag ? await readJsonInput<Record<string, unknown>>(inputFlag, ctx) : {};
+      const body = inputFlag ? await readJsonObjectInput(inputFlag, ctx, '--input') : {};
 
       const patch: WorkItemEditPatch = {};
       const title = getStringFlag(ctx.flags, 'title') ?? (typeof body.title === 'string' ? body.title : undefined);
@@ -274,6 +345,22 @@ export async function runItemsCommand(action: string | undefined, ctx: TbCommand
         getStringFlag(ctx.flags, 'description') ??
         (typeof body.description === 'string' ? body.description : undefined);
       if (description !== undefined) patch.description = description;
+      const externalKey = parseExternalInputValue(
+        getStringFlag(ctx.flags, 'external-key'),
+        body,
+        'externalKey',
+        'external_key',
+        '外部编号',
+      );
+      if (externalKey !== undefined) patch.externalKey = externalKey;
+      const externalUrl = parseExternalInputValue(
+        getStringFlag(ctx.flags, 'external-url'),
+        body,
+        'externalUrl',
+        'external_url',
+        '外部链接',
+      );
+      if (externalUrl !== undefined) patch.externalUrl = externalUrl;
 
       const parentFlag = getStringFlag(ctx.flags, 'parent');
       if (parentFlag !== undefined) {
@@ -291,9 +378,12 @@ export async function runItemsCommand(action: string | undefined, ctx: TbCommand
 
       const fieldsFlag = getStringFlag(ctx.flags, 'fields');
       const rawFields = fieldsFlag
-        ? await readJsonInput<Record<string, unknown>>(fieldsFlag, ctx)
-        : ((body.customFields as Record<string, unknown> | undefined) ??
-          (body.fields as Record<string, unknown> | undefined));
+        ? await readJsonObjectInput(fieldsFlag, ctx, '--fields')
+        : body.customFields !== undefined
+          ? assertPlainObject(body.customFields, 'customFields')
+          : body.fields !== undefined
+            ? assertPlainObject(body.fields, 'fields')
+            : undefined;
       if (rawFields) {
         patch.customFields = await resolveCustomFieldPatch(ctx.actor, project.id, rawFields);
       }
@@ -333,7 +423,7 @@ export async function runItemsCommand(action: string | undefined, ctx: TbCommand
     default:
       throw new TbError(
         'INVALID_INPUT',
-        `不支持的 items 子命令：${action ?? '(空)'}（支持 list | get | create | update | bulk-update | move | reparent | archive | restore | import | export）`,
+        `不支持的 items 子命令：${action ?? '(空)'}（支持 list | get | comments list | create | update | bulk-update | move | reparent | archive | restore | import | export）`,
       );
   }
 }

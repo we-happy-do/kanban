@@ -41,19 +41,23 @@ INSERT INTO projects(id,code,name) VALUES ('0b72f875-de96-43ef-8878-2a843e763846
 INSERT INTO project_tokens(id,project_id,name,digest,issued_by,expires_at) VALUES
  ('c3938a49-8eb6-4cc2-ba4c-ffaa3df07f47','0b72f875-de96-43ef-8878-2a843e763846','Saved AI token','test-token-digest',
   'a913a000-e540-4a6a-bf86-911dee4c8171',clock_timestamp()+interval '1 day');
+INSERT INTO workspace_tokens(id,name,digest,scope,allow_comments,issued_by,expires_at) VALUES
+ ('d4938a49-8eb6-4cc2-ba4c-ffaa3df07f48','Saved global token','test-ws-token-digest','read_write',true,
+  'a913a000-e540-4a6a-bf86-911dee4c8171',clock_timestamp()+interval '1 day');
 SQL
 ./scripts/backup.sh "$source_project" restore_test "$work/source.dump"
 sql "$source_project" <<'SQL'
 DELETE FROM user_sessions;
 UPDATE project_tokens SET revoked_at=clock_timestamp();
+UPDATE workspace_tokens SET revoked_at=clock_timestamp();
 UPDATE accounts SET temp_digest=null,temp_expires=null WHERE login='pending';
 SQL
 
 docker compose -p "$target_project" up -d --wait postgres >/dev/null
 ./scripts/restore.sh "$target_project" restore_test "$work/source.dump" "$work/empty.dump" --apply
-actual=$(sql "$target_project" -c "select (select count(*) from user_sessions), (select count(*) from project_tokens where revoked_at is null), (select count(*) from project_tokens), (select count(*) from accounts where temp_digest is not null), (select count(*) from projects)")
-if [[ $actual != '0|0|1|0|1' || ! -s $work/empty.dump ]]; then
-  printf 'Expected sessions|active tokens|token metadata|pending credentials|projects = 0|0|1|0|1, got %s\n' "$actual" >&2
+actual=$(sql "$target_project" -c "select (select count(*) from user_sessions), (select count(*) from project_tokens where revoked_at is null), (select count(*) from project_tokens), (select count(*) from workspace_tokens where revoked_at is null), (select count(*) from workspace_tokens), (select count(*) from accounts where temp_digest is not null), (select count(*) from projects)")
+if [[ $actual != '0|0|1|0|1|0|1' || ! -s $work/empty.dump ]]; then
+  printf 'Expected sessions|active project tokens|project token metadata|active workspace tokens|workspace token metadata|pending credentials|projects = 0|0|1|0|1|0|1, got %s\n' "$actual" >&2
   exit 1
 fi
 printf 'Restore invalidates outstanding credentials and retains token metadata and project data.\n'

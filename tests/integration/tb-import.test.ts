@@ -689,4 +689,402 @@ describe('tb items import (JSON, CSV, dry-run, atomic rollback, continue-on-erro
     );
     expect(clearStartAndMoveDue.code).toBe(0);
   });
+
+  it('idempotently_upserts_by_external_key_preserves_untouched_fields_and_blocks_archived_or_duplicate_keys', async () => {
+    const statuses = await listStatuses(actor, projectId);
+    const started = statuses.find((s) => s.name === '进行中')!;
+
+    // 1. First items import with externalKey + externalUrl creates 1 item
+    const firstImport = await invokeTb(
+      ['items', 'import', '--project', projectCode, '--scope', 'backlog', '--file', '-', '--format', 'json'],
+      JSON.stringify([
+        {
+          externalKey: 'REQ-100',
+          externalUrl: 'https://pm.lan/100',
+          title: '初版需求',
+          priority: 'high',
+        },
+      ]),
+    );
+    expect(firstImport.code).toBe(0);
+    expect(firstImport.payload.data.created).toBe(1);
+    expect(firstImport.payload.data.updated).toBe(0);
+    expect(firstImport.payload.data.results[0].externalKey).toBe('REQ-100');
+    const createdItem = firstImport.payload.data.results[0].item;
+    expect(createdItem.externalKey).toBe('REQ-100');
+    expect(createdItem.externalUrl).toBe('https://pm.lan/100');
+
+    // 2. Update board fields via ext:REQ-100
+    const boardUpdate = await invokeTb([
+      'items',
+      'update',
+      '--project',
+      projectCode,
+      '--item',
+      'ext:REQ-100',
+      '--status',
+      '进行中',
+      '--due-date',
+      '2026-12-25',
+      '--assignee',
+      'root',
+    ]);
+    expect(boardUpdate.code).toBe(0);
+    expect(boardUpdate.payload.data.item.statusId).toBe(started.id);
+    expect(boardUpdate.payload.data.item.dueDate).toBe('2026-12-25');
+
+    // 3. Re-import with only externalKey + title: updates title, preserves status/dueDate/priority/externalUrl/assignee
+    const secondImport = await invokeTb(
+      ['items', 'import', '--project', projectCode, '--scope', 'backlog', '--file', '-', '--format', 'json'],
+      JSON.stringify([{ externalKey: 'REQ-100', title: '更新后需求' }]),
+    );
+    expect(secondImport.code).toBe(0);
+    expect(secondImport.payload.data.created).toBe(0);
+    expect(secondImport.payload.data.updated).toBe(1);
+    expect(secondImport.payload.data.results[0].externalKey).toBe('REQ-100');
+    const updatedItem = secondImport.payload.data.results[0].item;
+    expect(updatedItem.id).toBe(createdItem.id);
+    expect(updatedItem.title).toBe('更新后需求');
+    expect(updatedItem.statusId).toBe(started.id);
+    expect(updatedItem.dueDate).toBe('2026-12-25');
+    expect(updatedItem.priority).toBe('high');
+    expect(updatedItem.externalUrl).toBe('https://pm.lan/100');
+
+    // 4. items get --item ext:REQ-100 returns externalKey, shortNumber, assigneeLogin, url
+    const got = await invokeTb(['items', 'get', '--project', projectCode, '--item', 'ext:REQ-100']);
+    expect(got.code).toBe(0);
+    expect(got.payload.data.item.externalKey).toBe('REQ-100');
+    expect(got.payload.data.item.externalUrl).toBe('https://pm.lan/100');
+    expect(got.payload.data.shortNumber).toBe(`${projectCode}-${createdItem.number}`);
+    expect(got.payload.data.assigneeLogin).toBe('root');
+    expect(got.payload.data.url).toMatch(new RegExp(`/projects/${projectId}/items/${createdItem.id}$`));
+    expect(got.payload.data.item.shortNumber).toBe(`${projectCode}-${createdItem.number}`);
+    expect(got.payload.data.item.assigneeLogin).toBe('root');
+    expect(got.payload.data.item.url).toBe(got.payload.data.url);
+
+    // 5. Duplicate externalKey within the same batch fails preflight with zero writes
+    const dupImport = await invokeTb(
+      ['items', 'import', '--project', projectCode, '--scope', 'backlog', '--file', '-', '--format', 'json'],
+      JSON.stringify([
+        { externalKey: 'DUP-1', title: '重复一' },
+        { externalKey: 'DUP-1', title: '重复二' },
+        { externalKey: 'DUP-CLEAN', title: '同批不应写入' },
+      ]),
+    );
+    expect(dupImport.code).toBe(1);
+    expect(dupImport.payload.error.code).toBe('INVALID_INPUT');
+    expect(JSON.stringify(dupImport.payload.error)).toContain('DUP-1');
+    const probeClean = await invokeTb(['items', 'get', '--project', projectCode, '--item', 'ext:DUP-CLEAN']);
+    expect(probeClean.code).toBe(1);
+    expect(probeClean.payload.error.code).toBe('NOT_FOUND');
+
+    // 6. Archive ext:REQ-100, then re-importing externalKey REQ-100 fails preflight with CONFLICT and creates no duplicate
+    const archived = await invokeTb(['items', 'archive', '--project', projectCode, '--item', 'ext:REQ-100']);
+    expect(archived.code).toBe(0);
+
+    const archivedReimport = await invokeTb(
+      ['items', 'import', '--project', projectCode, '--scope', 'backlog', '--file', '-', '--format', 'json'],
+      JSON.stringify([
+        { externalKey: 'REQ-100', title: '不应重建已归档外部单' },
+        { externalKey: 'REQ-AFTER-ARCHIVED', title: '同批不应写入' },
+      ]),
+    );
+    expect(archivedReimport.code).toBe(1);
+    expect(archivedReimport.payload.error.code).toBe('CONFLICT');
+    expect(JSON.stringify(archivedReimport.payload.error)).toContain('已归档');
+
+    const checkNoDup = await invokeTb([
+      'items',
+      'list',
+      '--project',
+      projectCode,
+      '--scope',
+      'backlog',
+      '--archived',
+      '--search',
+      '不应重建已归档外部单',
+    ]);
+    expect(checkNoDup.code).toBe(0);
+    expect(checkNoDup.payload.data.items).toHaveLength(0);
+
+    // 7. CSV import with 外部编号,外部链接,标题 headers works idempotently
+    const csvCreate = '外部编号,外部链接,标题\nREQ-CSV-1,https://pm.lan/csv-1,CSV外部需求\n';
+    const csvRes1 = await invokeTb(
+      ['items', 'import', '--project', projectCode, '--scope', 'backlog', '--file', '-', '--format', 'csv'],
+      csvCreate,
+    );
+    expect(csvRes1.code).toBe(0);
+    expect(csvRes1.payload.data.created).toBe(1);
+    expect(csvRes1.payload.data.updated).toBe(0);
+    expect(csvRes1.payload.data.results[0].externalKey).toBe('REQ-CSV-1');
+
+    const csvUpdate = '外部编号,外部链接,标题\nREQ-CSV-1,,CSV外部需求-更新\n';
+    const csvRes2 = await invokeTb(
+      ['items', 'import', '--project', projectCode, '--scope', 'backlog', '--file', '-', '--format', 'csv'],
+      csvUpdate,
+    );
+    expect(csvRes2.code).toBe(0);
+    expect(csvRes2.payload.data.created).toBe(0);
+    expect(csvRes2.payload.data.updated).toBe(1);
+    expect(csvRes2.payload.data.results[0].item.title).toBe('CSV外部需求-更新');
+    expect(csvRes2.payload.data.results[0].item.externalUrl).toBe('https://pm.lan/csv-1');
+  });
+
+  it('supports_external_key_and_url_on_items_create_update_and_import_modes', async () => {
+    // 1. CLI create & update with --external-key / --external-url and none clearing
+    const cliCreate = await invokeTb([
+      'items',
+      'create',
+      '--project',
+      projectCode,
+      '--scope',
+      'backlog',
+      '--title',
+      'CLI外部编号创建',
+      '--external-key',
+      'CLI-101',
+      '--external-url',
+      'https://pm.lan/cli-101',
+    ]);
+    expect(cliCreate.code).toBe(0);
+    expect(cliCreate.payload.data.item.externalKey).toBe('CLI-101');
+    expect(cliCreate.payload.data.item.externalUrl).toBe('https://pm.lan/cli-101');
+
+    const unassignedGet = await invokeTb(['items', 'get', '--project', projectCode, '--item', 'ext:CLI-101']);
+    expect(unassignedGet.code).toBe(0);
+    expect(unassignedGet.payload.data.assigneeLogin).toBeNull();
+
+    const clearUrl = await invokeTb([
+      'items',
+      'update',
+      '--project',
+      projectCode,
+      '--item',
+      'ext:CLI-101',
+      '--external-url',
+      'none',
+    ]);
+    expect(clearUrl.code).toBe(0);
+    expect(clearUrl.payload.data.item.externalKey).toBe('CLI-101');
+    expect(clearUrl.payload.data.item.externalUrl).toBeNull();
+
+    const clearKey = await invokeTb([
+      'items',
+      'update',
+      '--project',
+      projectCode,
+      '--item',
+      'ext:CLI-101',
+      '--external-key',
+      'null',
+    ]);
+    expect(clearKey.code).toBe(0);
+    expect(clearKey.payload.data.item.externalKey).toBeNull();
+
+    // 2. --input JSON support for externalKey / externalUrl
+    const inputCreate = await invokeTb([
+      'items',
+      'create',
+      '--project',
+      projectCode,
+      '--scope',
+      'backlog',
+      '--input',
+      JSON.stringify({ title: 'Input外部编号', externalKey: 'CLI-102', externalUrl: 'https://pm.lan/cli-102' }),
+    ]);
+    expect(inputCreate.code).toBe(0);
+    expect(inputCreate.payload.data.item.externalKey).toBe('CLI-102');
+
+    // 3. create-only / update-only mode enforcement + snake_case aliases
+    const createOnlyFail = await invokeTb(
+      [
+        'items',
+        'import',
+        '--project',
+        projectCode,
+        '--scope',
+        'backlog',
+        '--file',
+        '-',
+        '--format',
+        'json',
+        '--mode',
+        'create-only',
+      ],
+      JSON.stringify([{ external_key: 'CLI-102', title: '不允许create-only更新' }]),
+    );
+    expect(createOnlyFail.code).toBe(1);
+    expect(createOnlyFail.payload.error.code).toBe('INVALID_INPUT');
+
+    const updateOnlyFail = await invokeTb(
+      [
+        'items',
+        'import',
+        '--project',
+        projectCode,
+        '--scope',
+        'backlog',
+        '--file',
+        '-',
+        '--format',
+        'json',
+        '--mode',
+        'update-only',
+      ],
+      JSON.stringify([{ externalKey: 'CLI-MISSING', title: '不存在的外部编号' }]),
+    );
+    expect(updateOnlyFail.code).toBe(1);
+
+    const updateOnlyOk = await invokeTb(
+      [
+        'items',
+        'import',
+        '--project',
+        projectCode,
+        '--scope',
+        'backlog',
+        '--file',
+        '-',
+        '--format',
+        'json',
+        '--mode',
+        'update-only',
+      ],
+      JSON.stringify([{ external_key: 'CLI-102', external_url: 'https://pm.lan/cli-102-v2', title: 'Input已更新' }]),
+    );
+    expect(updateOnlyOk.code).toBe(0);
+    expect(updateOnlyOk.payload.data.updated).toBe(1);
+    expect(updateOnlyOk.payload.data.results[0].item.externalUrl).toBe('https://pm.lan/cli-102-v2');
+  });
+
+  it('catches_archived_key_externalKey_collision_duplicate_target_bom_and_row_limit_in_preflight', async () => {
+    // Seed two active items and one archived item
+    const seed = await invokeTb(
+      ['items', 'import', '--project', projectCode, '--scope', 'backlog', '--file', '-', '--format', 'json'],
+      JSON.stringify([
+        { title: '预检样本A', externalKey: 'PF-A' },
+        { title: '预检样本B', externalKey: 'PF-B' },
+        { title: '预检归档样本C', externalKey: 'PF-C' },
+      ]),
+    );
+    expect(seed.code).toBe(0);
+    const keyA = seed.payload.data.results[0].key as string;
+    const keyB = seed.payload.data.results[1].key as string;
+    const keyC = seed.payload.data.results[2].key as string;
+
+    const archRes = await invokeTb(['items', 'archive', '--project', projectCode, '--item', keyC]);
+    expect(archRes.code).toBe(0);
+
+    // 1. Updating archived item by key fails in --dry-run with CONFLICT
+    const archivedKeyDry = await invokeTb(
+      [
+        'items',
+        'import',
+        '--project',
+        projectCode,
+        '--scope',
+        'backlog',
+        '--file',
+        '-',
+        '--format',
+        'json',
+        '--dry-run',
+      ],
+      JSON.stringify([{ key: keyC, title: '尝试更新已归档项' }]),
+    );
+    expect(archivedKeyDry.code).toBe(1);
+    expect(archivedKeyDry.payload.error.code).toBe('CONFLICT');
+
+    // 2. Updating keyB while assigning keyA's externalKey fails in --dry-run with CONFLICT
+    const collisionDry = await invokeTb(
+      [
+        'items',
+        'import',
+        '--project',
+        projectCode,
+        '--scope',
+        'backlog',
+        '--file',
+        '-',
+        '--format',
+        'json',
+        '--dry-run',
+      ],
+      JSON.stringify([{ key: keyB, externalKey: 'PF-A', title: '撞外部编号' }]),
+    );
+    expect(collisionDry.code).toBe(1);
+    expect(collisionDry.payload.error.code).toBe('CONFLICT');
+
+    // 3. Same batch targeting the same existing item via key + externalKey fails in --dry-run with CONFLICT
+    const dupTargetDry = await invokeTb(
+      [
+        'items',
+        'import',
+        '--project',
+        projectCode,
+        '--scope',
+        'backlog',
+        '--file',
+        '-',
+        '--format',
+        'json',
+        '--dry-run',
+      ],
+      JSON.stringify([
+        { key: keyA, title: '第一次命中A' },
+        { externalKey: 'PF-A', title: '第二次命中A' },
+      ]),
+    );
+    expect(dupTargetDry.code).toBe(1);
+    expect(dupTargetDry.payload.error.code).toBe('CONFLICT');
+
+    // 4. UTF-8 BOM prefixed JSON imports cleanly
+    const bomDry = await invokeTb(
+      ['items', 'import', '--project', projectCode, '--scope', 'backlog', '--file', '-', '--dry-run'],
+      `\uFEFF${JSON.stringify([{ title: '带 BOM 的 JSON 行' }])}`,
+    );
+    expect(bomDry.code).toBe(0);
+    expect(bomDry.payload.data.toCreate).toBe(1);
+
+    // 5. Non-object JSON array element rejected cleanly with INVALID_INPUT
+    const badElem = await invokeTb(
+      [
+        'items',
+        'import',
+        '--project',
+        projectCode,
+        '--scope',
+        'backlog',
+        '--file',
+        '-',
+        '--format',
+        'json',
+        '--dry-run',
+      ],
+      '[null]',
+    );
+    expect(badElem.code).toBe(1);
+    expect(badElem.payload.error.code).toBe('INVALID_INPUT');
+
+    // 6. Batch exceeding 1000 rows rejected with INVALID_INPUT
+    const tooMany = Array.from({ length: 1001 }, (_, idx) => ({ title: `Row ${idx + 1}` }));
+    const overLimit = await invokeTb(
+      [
+        'items',
+        'import',
+        '--project',
+        projectCode,
+        '--scope',
+        'backlog',
+        '--file',
+        '-',
+        '--format',
+        'json',
+        '--dry-run',
+      ],
+      JSON.stringify(tooMany),
+    );
+    expect(overLimit.code).toBe(1);
+    expect(overLimit.payload.error.code).toBe('INVALID_INPUT');
+  });
 });

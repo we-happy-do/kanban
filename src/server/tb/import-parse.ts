@@ -1,25 +1,30 @@
 import type { Actor, Id, ItemType, Priority, Scope } from '@/shared/contracts';
 import { isCustomFieldValueEmpty } from '@/shared/work-item-types';
-import { db } from '@/server/db';
 import { getProject } from '@/server/projects/access';
 import { listProjectItemTemplates } from '@/server/projects/item-templates';
-import { getItem } from '@/server/work-items/commands';
 import { assertNoRequiredBuiltinCleared } from '@/server/work-items/custom-field-mutations';
 import { listCustomFields } from '@/server/work-items/custom-fields';
-import { requireScope } from '@/server/work-items/settings';
 import { createItemSchema, editItemPatchSchema, sameScope, type CustomFieldPatch } from '@/server/work-items/types';
 import { normalizeCsvRecord, parseCsv } from './csv';
-import { validateImportRequiredFields } from './import-preflight';
+import {
+  assertScopeWritableFromCache,
+  loadImportPreflightCache,
+  parseImportExternalField,
+  resolveAssigneeFromCache,
+  resolveImportRowTarget,
+  resolveScopeFromCache,
+  validateImportRequiredFields,
+} from './import-preflight';
 import {
   parseItemTypeValue,
   parsePriorityValue,
-  resolveAssigneeRef,
   resolveCustomFieldPatch,
   resolveItemRef,
-  resolveScopeRef,
-  resolveStatusRef,
+  resolveStatusRefFromList,
 } from './resolve';
-import { TbError } from './types';
+import { TbError, type TbErrorCode } from './types';
+
+export const MAX_IMPORT_ROWS = 1000;
 
 export type ImportMode = 'upsert' | 'create-only' | 'update-only';
 export type ImportFormat = 'auto' | 'json' | 'csv';
@@ -62,6 +67,8 @@ export type PreparedRow = {
   dueDate?: string | null;
   estimateDays?: number | null;
   parentId?: Id | null;
+  externalKey?: string | null;
+  externalUrl?: string | null;
   customFields?: CustomFieldPatch;
 };
 
@@ -135,33 +142,52 @@ function parseRawRows(
   format: ImportFormat,
   sourcePath: string,
 ): { rows: Record<string, unknown>[]; effectiveFormat: 'json' | 'csv' } {
+  const cleanText = rawText.replace(/^\uFEFF/, '');
+  const trimmedStart = cleanText.trimStart();
   const effectiveFormat: 'json' | 'csv' =
     format !== 'auto'
       ? format
       : sourcePath.toLowerCase().endsWith('.csv')
         ? 'csv'
-        : rawText.trimStart().startsWith('[') || rawText.trimStart().startsWith('{')
+        : trimmedStart.startsWith('[') || trimmedStart.startsWith('{')
           ? 'json'
           : 'csv';
 
   if (effectiveFormat === 'csv') {
-    return { rows: parseCsv(rawText).map(normalizeCsvRecord), effectiveFormat };
+    const rows = parseCsv(cleanText).map(normalizeCsvRecord);
+    if (rows.length > MAX_IMPORT_ROWS) {
+      throw new TbError('INVALID_INPUT', `单次导入最多支持 ${MAX_IMPORT_ROWS} 行，当前为 ${rows.length} 行`);
+    }
+    return { rows, effectiveFormat };
   }
 
   let parsed: unknown;
   try {
-    parsed = JSON.parse(rawText);
+    parsed = JSON.parse(cleanText);
   } catch (error) {
     throw new TbError(
       'INVALID_INPUT',
       `JSON 导入文件解析失败：${error instanceof Error ? error.message : String(error)}`,
     );
   }
-  if (Array.isArray(parsed)) return { rows: parsed as Record<string, unknown>[], effectiveFormat };
-  if (parsed && typeof parsed === 'object' && Array.isArray((parsed as { items?: unknown }).items)) {
-    return { rows: (parsed as { items: Record<string, unknown>[] }).items, effectiveFormat };
+  const rawList: unknown[] | null = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === 'object' && Array.isArray((parsed as { items?: unknown }).items)
+      ? (parsed as { items: unknown[] }).items
+      : null;
+  if (!rawList) {
+    throw new TbError('INVALID_INPUT', 'JSON 导入内容必须是数组或包含 items 数组的对象');
   }
-  throw new TbError('INVALID_INPUT', 'JSON 导入内容必须是数组或包含 items 数组的对象');
+  if (rawList.length > MAX_IMPORT_ROWS) {
+    throw new TbError('INVALID_INPUT', `单次导入最多支持 ${MAX_IMPORT_ROWS} 行，当前为 ${rawList.length} 行`);
+  }
+  for (let idx = 0; idx < rawList.length; idx += 1) {
+    const item = rawList[idx];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new TbError('INVALID_INPUT', `第 ${idx + 1} 行导入记录必须是 JSON 对象`);
+    }
+  }
+  return { rows: rawList as Record<string, unknown>[], effectiveFormat };
 }
 
 function parseOptionalNumber(raw: unknown): number | null | undefined {
@@ -188,17 +214,30 @@ export async function prepareImportRows(
   prepared: PreparedRow[];
   ordered: PreparedRow[];
   errors: ImportRowError[];
+  allConflict: boolean;
 }> {
   const { rows: rawRows, effectiveFormat } = parseRawRows(options.rawText, options.format, options.sourcePath);
-  const [projectMeta, defs, itemTemplates] = await Promise.all([
+  const candidateExternalKeys: string[] = [];
+  for (const raw of rawRows) {
+    const rawKey = Object.hasOwn(raw, 'externalKey') ? raw.externalKey : raw.external_key;
+    if (typeof rawKey === 'string') {
+      const trimmed = rawKey.trim();
+      if (trimmed) candidateExternalKeys.push(trimmed);
+    }
+  }
+  const [projectMeta, defs, itemTemplates, preflightCache] = await Promise.all([
     getProject(actor, project.id),
     listCustomFields(actor, project.id),
     listProjectItemTemplates(actor, project.id),
+    loadImportPreflightCache(actor, project.id, candidateExternalKeys),
   ]);
   const requiredBuiltinFields = projectMeta.requiredBuiltinFields;
   const defsById = new Map(defs.map((d) => [d.id, d]));
   const requiredCustomFields = defs.filter((d) => d.enabled && d.required);
   const preflightErrors: ImportRowError[] = [];
+  const preflightCodes: TbErrorCode[] = [];
+  const seenExternalKeys = new Map<string, number>();
+  const seenExistingItemIds = new Map<Id, number>();
   const prepared: PreparedRow[] = [];
 
   for (let i = 0; i < rawRows.length; i += 1) {
@@ -216,33 +255,37 @@ export async function prepareImportRows(
               ? String(raw.number).trim()
               : undefined;
 
-      let action: 'create' | 'update' = itemKey ? 'update' : 'create';
-      if (options.mode === 'create-only') {
-        if (itemKey) {
-          throw new TbError('INVALID_INPUT', 'create-only 模式下不允许包含已有编号/id');
+      const externalKey = parseImportExternalField(raw, 'externalKey', 'external_key', 'externalKey');
+      const externalUrl = parseImportExternalField(raw, 'externalUrl', 'external_url', 'externalUrl');
+      const nonEmptyExternalKey = typeof externalKey === 'string' ? externalKey : undefined;
+      if (nonEmptyExternalKey) {
+        const prevRow = seenExternalKeys.get(nonEmptyExternalKey);
+        if (prevRow !== undefined) {
+          throw new TbError(
+            'INVALID_INPUT',
+            `批次内存在重复的外部编号 "${nonEmptyExternalKey}"（首次出现在第 ${prevRow} 行）`,
+          );
         }
-        action = 'create';
-      } else if (options.mode === 'update-only' && !itemKey) {
-        throw new TbError('INVALID_INPUT', 'update-only 模式下每行必须提供 id / key / number');
+        seenExternalKeys.set(nonEmptyExternalKey, rowNumber);
       }
 
-      let existing: PreparedRow['existing'];
-      if (action === 'update' && itemKey) {
-        const refObj = await resolveItemRef(project.id, project.code, itemKey);
-        const item = await getItem(actor, project.id, refObj.id);
-        const childRes = await db.query(
-          'select 1 from work_items where project_id=$1 and parent_id=$2 and archived_at is null limit 1',
-          [project.id, item.id],
-        );
-        existing = {
-          id: item.id,
-          number: item.number,
-          version: item.version,
-          scope: item.scope,
-          startDate: item.startDate,
-          dueDate: item.dueDate,
-          hasActiveChildren: Boolean(childRes.rowCount),
-        };
+      const { action, existing } = await resolveImportRowTarget(
+        actor,
+        project,
+        options.mode,
+        itemKey,
+        nonEmptyExternalKey,
+        preflightCache,
+      );
+      if (existing) {
+        const prevRow = seenExistingItemIds.get(existing.id);
+        if (prevRow !== undefined) {
+          throw new TbError(
+            'CONFLICT',
+            `批次内重复更新同一工作项 ${project.code}-${existing.number}（首次出现在第 ${prevRow} 行）`,
+          );
+        }
+        seenExistingItemIds.set(existing.id, rowNumber);
       }
 
       const title = typeof raw.title === 'string' ? raw.title.trim() : undefined;
@@ -254,24 +297,24 @@ export async function prepareImportRows(
         typeof raw.scope === 'string' ? raw.scope : typeof raw.iteration === 'string' ? raw.iteration : undefined;
       const scopeExplicit = Boolean(rawScope && rawScope.trim());
       const scope = scopeExplicit
-        ? await resolveScopeRef(actor, project.id, rawScope)
+        ? resolveScopeFromCache(preflightCache, rawScope)
         : (existing?.scope ?? options.defaultScope);
 
       if (action === 'create' || (scopeExplicit && existing && !sameScope(existing.scope, scope))) {
-        await requireScope(project.id, scope, { writable: true });
+        assertScopeWritableFromCache(preflightCache, scope);
       }
 
       const type =
         raw.type !== undefined && String(raw.type).trim() !== '' ? parseItemTypeValue(String(raw.type)) : undefined;
       const statusId =
         raw.status !== undefined && String(raw.status).trim() !== ''
-          ? (await resolveStatusRef(actor, project.id, String(raw.status), { itemType: type })).id
+          ? resolveStatusRefFromList(preflightCache.statuses, String(raw.status), { itemType: type }).id
           : undefined;
       const assigneeId =
         raw.assignee !== undefined
           ? raw.assignee === null
             ? null
-            : await resolveAssigneeRef(actor, project.id, String(raw.assignee))
+            : resolveAssigneeFromCache(preflightCache, String(raw.assignee))
           : undefined;
       const priority =
         raw.priority !== undefined && String(raw.priority).trim() !== ''
@@ -321,6 +364,8 @@ export async function prepareImportRows(
         ...(dueDate !== undefined ? { dueDate } : {}),
         ...(estimateDays !== undefined ? { estimateDays } : {}),
         ...(parentId !== undefined ? { parentId } : {}),
+        ...(externalKey !== undefined ? { externalKey } : {}),
+        ...(externalUrl !== undefined ? { externalUrl } : {}),
         ...(customFields !== undefined ? { customFields } : {}),
       };
       const checked =
@@ -380,12 +425,15 @@ export async function prepareImportRows(
         dueDate,
         estimateDays,
         parentId,
+        externalKey,
+        externalUrl,
         customFields,
       });
     } catch (error) {
+      preflightCodes.push(error instanceof TbError ? error.code : 'INVALID_INPUT');
       preflightErrors.push({
         row: rowNumber,
-        field: 'row',
+        field: error instanceof TbError && error.code === 'CONFLICT' ? 'externalKey' : 'row',
         message: error instanceof Error ? error.message : String(error),
       });
     }
@@ -404,5 +452,10 @@ export async function prepareImportRows(
     prepared: requiredCheck.validOrdered,
     ordered: requiredCheck.validOrdered,
     errors: [...preflightErrors, ...topo.errors, ...requiredCheck.errors],
+    allConflict:
+      preflightErrors.length > 0 &&
+      topo.errors.length === 0 &&
+      requiredCheck.errors.length === 0 &&
+      preflightCodes.every((code) => code === 'CONFLICT'),
   };
 }

@@ -51,7 +51,23 @@ export default async function TokensPage({ params }: { params: Promise<{ project
 
       <main className="app-container">
         <div className="app-status-banner app-status-banner-warn mgmt-tokens-banner">
-          <span>{translate(locale, 'tokens.banner')}</span>
+          <span className="leading-relaxed">{translate(locale, 'tokens.banner')}</span>
+          <p className="m-0 w-full border-t border-warning-border pt-2 text-xs leading-relaxed">
+            {workspaceAdmin ? (
+              <>
+                {translate(locale, 'tokens.globalHintAdmin')}
+                <Link
+                  href="/admin?section=tokens"
+                  className="font-semibold text-primary underline underline-offset-2 hover:text-[var(--ws-primary-hover)]"
+                >
+                  {translate(locale, 'tokens.globalHintLink')}
+                </Link>
+                {translate(locale, 'tokens.globalHintAdminSuffix')}
+              </>
+            ) : (
+              translate(locale, 'tokens.globalHintMember')
+            )}
+          </p>
         </div>
 
         <section className="app-card mgmt-tokens-issue-card">

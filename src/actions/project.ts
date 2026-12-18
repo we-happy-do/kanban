@@ -141,7 +141,7 @@ export async function createItemInline(
 export async function saveItem(projectId: Id, itemId: Id, version: number, form: FormData) {
   await withProtectedForm(
     async (actor) => {
-      const fields = parse(fieldsSchema, {
+      const fields = parse(fieldsSchema.omit({ externalKey: true, externalUrl: true }), {
         title: text(form, 'title'),
         description: text(form, 'description'),
         type: text(form, 'type'),

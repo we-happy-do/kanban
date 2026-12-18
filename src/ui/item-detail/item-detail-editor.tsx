@@ -40,6 +40,7 @@ import {
   useDetailNavigation,
 } from './detail-navigation';
 import { invalidateItemDetailCache } from './detail-prefetch';
+import { ExternalSourceField } from './external-source-field';
 import { HierarchySection } from './hierarchy-section';
 import { ReadonlyRailFields } from './readonly-rail-fields';
 import { ItemDetailTabs, type DetailTabKey } from './item-detail-tabs';
@@ -827,6 +828,7 @@ export function ItemDetailEditor({
                       </div>
                     </div>
                     {schedulePicker}
+                    <ExternalSourceField externalKey={item.externalKey} externalUrl={item.externalUrl} />
                   </div>
                   <CustomFieldsSection
                     baseId={baseId}

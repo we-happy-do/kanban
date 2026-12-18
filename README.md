@@ -22,7 +22,7 @@
 - **"Just-Enough" design philosophy**:
   - **High-frequency essentials only**: Backlogs, sprint boards, grouped tables, timeline schedules, parent/child rollups, blocking dependencies, custom fields, and member capacity — no bloated enterprise approval workflows, multi-tenancy, or heavy remote integration platforms.
   - **Desktop-first without compromise**: Designed for `1280×800` and `1920×1080` desktop browsers so dense tables and boards stay fast and clear.
-  - **Local-first &amp; scoped single-project boundary**: Deployment, administration, and bulk maintenance run via `npm run tb` CLI (local direct DB access, or private-network single-project execution via `POST /api/tb` using an explicit `read_write` project token); `/api/v1/*` stays strictly read-only and never exposes emails, login names, task descriptions, or credentials.
+  - **OpenCode-first &amp; controlled private-network boundary**: Cross-project inspection, `externalKey`-idempotent sync, and project maintenance run primarily through the zero-dependency standalone client `skills/traceboard-cli/tb.mjs` with a workspace global token (issued under **Workspace Admin → Global Tokens** and executed via `POST /api/tb`), while host-local direct DB access uses `npm run tb`; legacy single-project `project_tokens` remain supported, and `/api/v1/*` stays strictly read-only without exposing emails, login names, task descriptions, or credentials.
 
 ---
 
@@ -66,21 +66,21 @@ docker compose up -d --build
 
 See [Deployment, Bootstrap &amp; Backup Runbook](docs/deployment.md) for HTTPS setup and disaster-recovery drills. For public English demo hosting (with auto-fill credentials &amp; periodic reset), see `compose.demo.yaml`.
 
-### Admin Business CLI (Local Direct &amp; Private-Network Remote Modes)
+### OpenCode &amp; Business CLI (Standalone Remote Client + Local Direct)
 
-For administrators and coding agents (e.g. OpenCode), TraceBoard ships a dual-mode business CLI `npm run tb` (reusing `src/server/` transactions and validation): run directly against the local database on the host, or target a single project over a private network via `POST /api/tb` using an explicit `read_write` project token (locked to one project, re-verifying token validity and active project-admin issuer inside every write transaction; restrict `/api/tb` at your reverse proxy if exposed publicly):
+For OpenCode and everyday team automation, TraceBoard provides a zero-dependency standalone Node.js 24 client `skills/traceboard-cli/tb.mjs` — **no repository clone or `npm install` required**. Copy `skills/traceboard-cli/` (or install via `npx skills add <owner>/<repo> --skill traceboard-cli`), configure once with your server URL and a global token issued under **Workspace Admin → Global Tokens**, and run cross-project due/blocked queries (returning `assigneeLogin` and direct web `url` for internal messaging notifications), `externalKey`-idempotent imports, change/analytics/workload reports, and project settings maintenance (host-local direct DB operations use `npm run tb -- --local` inside the repository; `POST /api/tb` re-verifies token validity and active admin issuers inside every write transaction, and blocks remote token management, account creation, and project deletion; restrict `/api/tb` at your reverse proxy if exposed publicly):
 
 ```sh
-npm run tb -- projects list --json
-npm run tb -- items import --project PROJ --scope backlog --file ./tasks.json --dry-run --json
-npm run tb -- settings show --project PROJ --json
+node skills/traceboard-cli/tb.mjs config set --profile default --url https://tb.lan --token "<SECRET>" --default --json
+node skills/traceboard-cli/tb.mjs items list --open --due-in-days 3 --include-overdue --json
+node skills/traceboard-cli/tb.mjs items import --project PROJ --scope backlog --file ./tasks.json --dry-run --json
 ```
 
-See the [TraceBoard CLI Skill Guide](skills/traceboard-cli/SKILL.md) for full commands and OpenCode workflows (installable via `npx skills add <owner>/<repo> --skill traceboard-cli`; `npm run cli` remains dedicated to server/DB/TUI operations).
+See the [TraceBoard CLI Skill Guide](skills/traceboard-cli/SKILL.md) and [AI &amp; OpenCode Integration Guide](docs/ai-integration.md) for full commands and OpenCode workflows (`npm run cli` remains dedicated to server/DB/TUI operations).
 
 ### Optional: Project-Scoped Read-Only JSON API
 
-For read-only reporting scripts, project admins can issue named, expiring Bearer tokens under **Project Settings → AI Read-Only Tokens** and query `/api/v1/*` (strictly read-only; comment access is opt-in per token). See [Read-Only JSON API Guide](docs/ai-integration.md) and [OpenAPI 3.1](docs/api/openapi.yaml).
+For single-project read-only reporting scripts, project admins can issue named, expiring Bearer tokens under **Project Settings → AI Read-Only Tokens** and query the frozen `/api/v1/*` endpoints (strictly read-only; comment access is opt-in per token; never returns login names, emails, or descriptions). See [AI &amp; OpenCode Integration Guide](docs/ai-integration.md) and [OpenAPI 3.1](docs/api/openapi.yaml).
 
 ---
 
@@ -101,7 +101,7 @@ npm run verify    # full gate: check + standalone build + integration tests + Pl
 
 - **Desktop-first only** (`1280×800` and `1920×1080`): No mobile UI compromises on dense tables or sprint boards.
 - **Not a bloated enterprise suite**: No multi-tenancy, heavy approval engines, or remote protocol layers (remote MCP server removed).
-- **No public write API platform**: `/api/v1/*` stays strictly read-only; the controlled `POST /api/tb` endpoint is scoped to private-network single-project maintenance tokens (for public deployments, restrict `/api/tb` at the reverse proxy or only issue `read_only` tokens) and never exposes workspace-wide or cross-project writes.
+- **No public write API platform**: `/api/v1/*` stays strictly read-only and frozen; the controlled `POST /api/tb` endpoint is scoped to private-network maintenance (supporting workspace global tokens and legacy single-project tokens, while always blocking remote token issuance/revocation, account creation, and project deletion; for public deployments, restrict `/api/tb` at the reverse proxy or only issue `read_only` tokens).
 
 ---
 

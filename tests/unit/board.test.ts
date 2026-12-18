@@ -35,6 +35,8 @@ const row = (id: string, extra: Partial<TableRow> = {}): TableRow => ({
   projectId: 'project',
   scope: { kind: 'backlog' },
   parentId: null,
+  externalKey: null,
+  externalUrl: null,
   parentNumber: null,
   parentArchived: false,
   childProgress: null,

@@ -90,6 +90,7 @@ const errors: Record<string, string> = {
   '无法修改状态，请检查目标状态。': 'Check the target status.',
   '无法加载父工作项候选列表。': 'Could not load parent items.',
   '无法找到可用的账户或项目。': 'Account or project unavailable.',
+  '无法找到可用的账户、项目或令牌。': 'Account, project, or token unavailable.',
   '无法撤销，请检查权限或刷新页面。': 'Could not revoke the token. Check permissions or refresh.',
   '无法操作：名称冲突，或操作后没有已设置密码的有效管理员。':
     'Check for duplicate names and keep at least one active admin with a password.',

@@ -26,6 +26,7 @@ trap 'rm -f -- "$sql"' EXIT
 {
   printf '\nDELETE FROM public.user_sessions;\n'
   printf 'UPDATE public.project_tokens SET revoked_at = clock_timestamp() WHERE revoked_at IS NULL;\n'
+  printf 'UPDATE public.workspace_tokens SET revoked_at = clock_timestamp() WHERE revoked_at IS NULL;\n'
   printf 'UPDATE public.accounts SET temp_digest = NULL, temp_expires = NULL WHERE temp_digest IS NOT NULL;\n'
 } >> "$sql"
 "${compose[@]}" exec -T postgres sh -ec 'exec psql -X -q -U "$POSTGRES_USER" -d "$1" --single-transaction --set=ON_ERROR_STOP=1 --file=-' sh "$db" < "$sql" >/dev/null

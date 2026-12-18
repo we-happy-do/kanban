@@ -23,6 +23,8 @@ function makeWorkItem(overrides: Partial<WorkItem> = {}): WorkItem {
     assigneeId: 'user-1',
     scope: { kind: 'backlog' },
     parentId: null,
+    externalKey: null,
+    externalUrl: null,
     startDate: '2026-12-01',
     dueDate: '2026-12-10',
     estimateDays: 2.5,

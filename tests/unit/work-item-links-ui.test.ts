@@ -84,6 +84,8 @@ function makeWorkItem(overrides: Partial<WorkItem> = {}): WorkItem {
     estimateDays: null,
     scope: { kind: 'backlog' },
     parentId: null,
+    externalKey: null,
+    externalUrl: null,
     archivedAt: null,
     version: 1,
     createdAt: '2026-12-10T00:00:00.000Z',

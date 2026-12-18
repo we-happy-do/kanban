@@ -2,15 +2,15 @@ import {
   DomainError,
   statusCategorySchema,
   statusColorSchema,
-  tokenScopeSchema,
+  type Id,
   type ItemType,
   type StatusCategory,
   type StatusColor,
-  type TokenScope,
 } from '@/shared/contracts';
+import { db } from '@/server/db';
 import { addProjectMember, setProjectMembership, supplementProjectAdmin } from '@/server/accounts/admin';
 import { issueToken, listTokens, revokeToken } from '@/server/integrations/tokens';
-import { listProjectMembers } from '@/server/projects/access';
+import { listProjectMembers, type ProjectMember } from '@/server/projects/access';
 import { loadProjectWorkspaceMeta } from '@/server/projects/workspace-meta';
 import { getRolloverPreview, rolloverIteration, type RolloverTarget } from '@/server/work-items/rollover';
 import {
@@ -24,19 +24,21 @@ import {
   setStatusEnabled,
 } from '@/server/work-items/settings';
 import { listWorkflowTemplates } from '@/server/work-items/templates';
+import { splitCommaValues } from './items-query-filters';
 import {
   parseItemTypeValue,
+  parseTokenScope,
   resolveAccountRef,
   resolveItemRef,
   resolveIterationRef,
   resolveProjectForContext,
   resolveProjectMemberRef,
   resolveStatusRef,
+  resolveTokenExpiresAt,
 } from './resolve';
 import {
   assertAllowedFlags,
   getBoolFlag,
-  getIntFlag,
   getStringFlag,
   requireStringFlag,
   TbError,
@@ -66,13 +68,23 @@ function parseStatusColor(raw: string | undefined): StatusColor | null | undefin
   return parsed.data;
 }
 
-function parseTokenScope(raw: string | undefined): TokenScope {
-  if (raw === undefined) return 'read_only';
-  const parsed = tokenScopeSchema.safeParse(raw.trim().toLowerCase());
-  if (!parsed.success) {
-    throw new TbError('INVALID_INPUT', `不支持的令牌权限：${raw}（仅支持 read_only | read_write）`);
-  }
-  return parsed.data;
+async function enrichProjectMembersWithAccounts(
+  members: ProjectMember[],
+): Promise<Array<ProjectMember & { login: string; email: string | null }>> {
+  if (members.length === 0) return [];
+  const { rows } = await db.query<{ id: Id; login: string; email: string | null }>(
+    'select id, login, email from accounts where id = any($1::uuid[])',
+    [members.map((m) => m.id)],
+  );
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return members.map((member) => {
+    const account = byId.get(member.id);
+    return {
+      ...member,
+      login: account?.login ?? '',
+      email: account?.email ?? null,
+    };
+  });
 }
 
 export async function runSettingsShow(ctx: TbCommandContext): Promise<TbCommandResult> {
@@ -279,13 +291,10 @@ export async function runSettingsStatuses(action: string | undefined, ctx: TbCom
       const category = categoryFlag ? parseStatusCategory(categoryFlag) : existing?.category;
       const color = parseStatusColor(getStringFlag(ctx.flags, 'color'));
       const typesFlag = getStringFlag(ctx.flags, 'types');
-      const applicableTypes: ItemType[] | undefined = typesFlag
-        ? typesFlag
-            .split(',')
-            .map((t) => t.trim())
-            .filter(Boolean)
-            .map(parseItemTypeValue)
-        : undefined;
+      const applicableTypes: ItemType[] | undefined =
+        typesFlag !== undefined
+          ? [...new Set(splitCommaValues(typesFlag, 'types').map(parseItemTypeValue))]
+          : undefined;
       const status = await saveStatus(ctx.actor, project.id, {
         ...(existing ? { id: existing.id } : {}),
         name,
@@ -348,7 +357,7 @@ export async function runSettingsMembers(action: string | undefined, ctx: TbComm
     case 'list': {
       assertAllowedFlags(ctx.flags, ['project']);
       const project = await resolveProjectForContext(ctx);
-      const members = await listProjectMembers(ctx.actor, project.id);
+      const members = await enrichProjectMembersWithAccounts(await listProjectMembers(ctx.actor, project.id));
       return { command: 'settings members list', data: { members }, summary: `共 ${members.length} 位项目成员` };
     }
     case 'add': {
@@ -356,7 +365,7 @@ export async function runSettingsMembers(action: string | undefined, ctx: TbComm
       const project = await resolveProjectForContext(ctx);
       const userFlag = requireStringFlag(ctx.flags, 'user');
       let login = userFlag;
-      if (!ctx.remote) {
+      if (ctx.remote?.kind !== 'project') {
         try {
           login = (await resolveAccountRef(ctx.actor, userFlag)).login;
         } catch (error) {
@@ -429,9 +438,7 @@ export async function runSettingsTokens(action: string | undefined, ctx: TbComma
       const name = requireStringFlag(ctx.flags, 'name');
       const scope = parseTokenScope(getStringFlag(ctx.flags, 'scope'));
       const allowComments = getBoolFlag(ctx.flags, 'allow-comments');
-      const expiresAtFlag = getStringFlag(ctx.flags, 'expires-at');
-      const expiresInDays = getIntFlag(ctx.flags, 'expires-in-days') ?? 90;
-      const expiresAt = expiresAtFlag ?? new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000).toISOString();
+      const expiresAt = resolveTokenExpiresAt(ctx.flags);
       const token = await issueToken(ctx.actor, project.id, { name, expiresAt, allowComments, scope });
       const scopeLabel = scope === 'read_write' ? '读写令牌' : '仅读令牌';
       return {

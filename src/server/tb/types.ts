@@ -43,12 +43,20 @@ export type TbParsedArgs = {
   multiFlags: Record<string, string[]>;
 };
 
-export type TbRemoteContext = {
-  tokenId: Id;
-  projectId: Id;
-  scope: TokenScope;
-  allowComments: boolean;
-};
+export type TbRemoteContext =
+  | {
+      kind: 'workspace';
+      tokenId: Id;
+      scope: TokenScope;
+      allowComments: boolean;
+    }
+  | {
+      kind: 'project';
+      tokenId: Id;
+      projectId: Id;
+      scope: TokenScope;
+      allowComments: boolean;
+    };
 
 export type TbCommandContext = {
   actor: Extract<Actor, { kind: 'user' }>;
@@ -58,6 +66,7 @@ export type TbCommandContext = {
   flags: Record<string, string | boolean>;
   multiFlags: Record<string, string[]>;
   stdinText: () => Promise<string>;
+  baseUrl?: string;
   remote?: TbRemoteContext;
   readFile?: (filePath: string) => string;
   writeFile?: (filePath: string, content: string) => void;
@@ -84,6 +93,15 @@ const BOOLEAN_FLAGS = new Set([
   'stdin',
   'local',
   'default',
+  'open',
+  'overdue',
+  'include-overdue',
+  'blocked',
+  'unassigned',
+  'unscheduled',
+  'unestimated',
+  'include-archived-projects',
+  'only-overloaded',
 ]);
 
 export function parseArgs(argv: readonly string[]): TbParsedArgs {

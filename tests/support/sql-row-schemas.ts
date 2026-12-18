@@ -110,6 +110,13 @@ export const workItemSchema = z.strictObject({
   estimateDays: z.number().finite().min(0).max(999).nullable(),
   scope: scopeSchema,
   parentId: idSchema.nullable(),
+  externalKey: z.string().min(1).max(128).nullable(),
+  externalUrl: z
+    .string()
+    .min(1)
+    .max(1000)
+    .refine((v) => /^https?:\/\//.test(v))
+    .nullable(),
   version: versionSchema,
   archivedAt: isoDateTimeSchema.nullable(),
   createdAt: isoDateTimeSchema,
