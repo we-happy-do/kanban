@@ -57,6 +57,8 @@ function makeTableRow(id: string, number: number, parentId: string | null = null
     estimateDays: null,
     scope: { kind: 'backlog' },
     parentId,
+    externalKey: null,
+    externalUrl: null,
     parentNumber: null,
     parentArchived: false,
     childProgress: null,

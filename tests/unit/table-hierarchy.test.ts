@@ -23,6 +23,8 @@ const makeRow = (id: string, number: number, extra: Partial<TableRow> = {}): Tab
   estimateDays: null,
   scope: { kind: 'backlog' },
   parentId: null,
+  externalKey: null,
+  externalUrl: null,
   parentNumber: null,
   parentArchived: false,
   childProgress: null,

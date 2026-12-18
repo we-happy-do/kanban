@@ -130,7 +130,8 @@ export async function loadItemDetailDynamic(
                 w.status_id as "statusId", s.category as "statusCategory", w.assignee_id as "assigneeId",
                 w.priority, w.start_date::text as "startDate", w.due_date::text as "dueDate",
                 w.estimate_days as "estimateDays", w.iteration_id as "iterationId",
-                w.parent_id as "parentId", w.version, w.archived_at as "archivedAt", w.created_at as "createdAt"
+                w.parent_id as "parentId", w.external_key as "externalKey", w.external_url as "externalUrl",
+                w.version, w.archived_at as "archivedAt", w.created_at as "createdAt"
          from work_items w
          join statuses s on s.project_id = w.project_id and s.id = w.status_id
          where w.project_id = $1 and w.id = $2

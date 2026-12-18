@@ -271,6 +271,8 @@ describe('P8 8-color tags, board helpers, and active filter bar', () => {
       estimateDays: null,
       scope: { kind: 'backlog' },
       parentId: null,
+      externalKey: null,
+      externalUrl: null,
       parentNumber: null,
       parentArchived: false,
       blockedByCount: 0,

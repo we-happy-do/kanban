@@ -12,6 +12,7 @@ import {
 import { db } from '../db';
 import { digest, opaque, validSecret } from '../accounts/passwords';
 import { requireProject, withProjectWriteTx } from '../projects/access';
+import { authenticateWorkspaceToken, type WorkspaceTokenAuth } from './workspace-tokens';
 
 const tokenInput = z.object({
   name: z.string().trim().min(1).max(120),
@@ -89,17 +90,22 @@ export async function authenticateToken(secret: string): Promise<Extract<Actor, 
   return token ? { kind: 'token', ...token } : null;
 }
 
-export type TbTokenAuth = {
-  tokenId: Id;
-  projectId: Id;
-  scope: TokenScope;
-  allowComments: boolean;
-  issuerUserId: Id;
-  issuerLogin: string;
-};
+export type TbTokenAuth =
+  | WorkspaceTokenAuth
+  | {
+      kind: 'project';
+      tokenId: Id;
+      projectId: Id;
+      scope: TokenScope;
+      allowComments: boolean;
+      issuerUserId: Id;
+      issuerLogin: string;
+    };
 
 export async function authenticateTbToken(secret: string): Promise<TbTokenAuth> {
   if (!validSecret(secret)) throw new DomainError('unauthenticated');
+  const workspaceAuth = await authenticateWorkspaceToken(secret);
+  if (workspaceAuth) return workspaceAuth;
   const {
     rows: [row],
   } = await db.query<{
@@ -133,6 +139,7 @@ export async function authenticateTbToken(secret: string): Promise<TbTokenAuth> 
     throw new DomainError('forbidden', '令牌签发者已不再是该项目的活跃管理员');
   }
   return {
+    kind: 'project',
     tokenId: row.tokenId,
     projectId: row.projectId,
     scope: row.scope,

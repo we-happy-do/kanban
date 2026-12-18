@@ -13,7 +13,13 @@ import type { ProjectWorkflowConfig } from '@/shared/workflow-helpers';
 import { db } from '../db';
 import type { SavedView } from '../views/preferences';
 import { typeDefaultsFrom } from '../work-items/workflow-invariants';
-import { LOCAL_ADMIN_LOGIN, type ProjectMember, type ProjectRef, type ProjectRole } from './access';
+import {
+  isWorkspaceRemoteTx,
+  LOCAL_ADMIN_LOGIN,
+  type ProjectMember,
+  type ProjectRef,
+  type ProjectRole,
+} from './access';
 
 type RawProjectJson = Omit<ProjectRef, 'archivedAt' | 'requiredBuiltinFields'> & {
   archivedAt: string | null;
@@ -88,19 +94,27 @@ export async function loadProjectWorkspaceMeta(
   if (!idSchema.safeParse(projectId).success) throw new DomainError('not_found');
   const includeViews = options.includeViews ?? false;
   const includeItemTemplates = options.includeItemTemplates ?? false;
+  const workspaceRemote = isWorkspaceRemoteTx();
 
   const {
     rows: [row],
   } = await db.query<MetaRow>(
     `with access as (
-       select m.role, a.workspace_admin as "workspaceAdmin"
-       from project_members m
-       join accounts a on a.id = m.user_id
-       where m.project_id = $1
-         and m.user_id = $2
-         and m.exited_at is null
+       select
+         case when $7::boolean and a.workspace_admin then 'admin'::text else m.role end as role,
+         a.workspace_admin as "workspaceAdmin"
+       from accounts a
+       left join project_members m
+         on m.project_id = $1
+        and m.user_id = a.id
+        and m.exited_at is null
+       where a.id = $2
          and a.disabled_at is null
          and a.password_hash is not null
+         and (
+           ($7::boolean and a.workspace_admin)
+           or (not $7::boolean and m.role is not null)
+         )
      )
      select
        access.role,
@@ -226,7 +240,15 @@ export async function loadProjectWorkspaceMeta(
          where v.project_id = $1 and (v.owner_id is null or v.owner_id = $2)
        ), '[]'::jsonb) else '[]'::jsonb end as views
      from access`,
-    [projectId, actor.userId, LOCAL_ADMIN_LOGIN, itemTypeSchema.options, includeItemTemplates, includeViews],
+    [
+      projectId,
+      actor.userId,
+      LOCAL_ADMIN_LOGIN,
+      itemTypeSchema.options,
+      includeItemTemplates,
+      includeViews,
+      workspaceRemote,
+    ],
   );
 
   if (!row || !row.project) throw new DomainError('not_found');

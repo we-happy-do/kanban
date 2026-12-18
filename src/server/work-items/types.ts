@@ -81,7 +81,7 @@ export const bulkUpdateSchema = z
 export const workItemSelect = `w.id,w.project_id as "projectId",w.number,w.title,w.description,w.type,w.status_id as "statusId",
  s.category as "statusCategory",w.assignee_id as "assigneeId",w.priority,w.start_date::text as "startDate",w.due_date::text as "dueDate",
  w.estimate_days as "estimateDays",w.iteration_id as "iterationId",
- w.parent_id as "parentId",w.version,w.archived_at as "archivedAt",w.created_at as "createdAt"`;
+ w.parent_id as "parentId",w.external_key as "externalKey",w.external_url as "externalUrl",w.version,w.archived_at as "archivedAt",w.created_at as "createdAt"`;
 export const workItemFrom = 'work_items w join statuses s on s.project_id=w.project_id and s.id=w.status_id';
 export type WorkItemRow = Omit<WorkItem, 'scope' | 'archivedAt' | 'createdAt' | 'estimateDays'> & {
   estimateDays: string | number | null;

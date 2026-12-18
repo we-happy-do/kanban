@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { PoolClient } from 'pg';
+import { DatabaseError, type PoolClient } from 'pg';
 import { z } from 'zod';
 import {
   type Actor,
@@ -125,6 +125,17 @@ function assertDateOrder(startDate: string | null, dueDate: string | null) {
   }
 }
 
+function mapExternalKeyConflict(error: unknown): never {
+  if (
+    error instanceof DatabaseError &&
+    error.code === '23505' &&
+    error.constraint === 'work_items_project_external_key_uidx'
+  ) {
+    throw new DomainError('conflict', '该外部编号在当前项目中已存在');
+  }
+  throw error;
+}
+
 export type CreateItemInput = Partial<WorkItemFields> & {
   title: string;
   scope: Scope;
@@ -157,26 +168,30 @@ export async function createItemInTx(
     [projectId],
   );
   const id = randomUUID();
-  await client.query(
-    `insert into work_items(id,project_id,number,title,description,type,status_id,assignee_id,priority,start_date,due_date,estimate_days,iteration_id,parent_id)
-    values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-    [
-      id,
-      projectId,
-      counter.last_number,
-      input.title,
-      description,
-      itemType,
-      statusId,
-      input.assigneeId ?? null,
-      input.priority ?? 'normal',
-      input.startDate ?? null,
-      input.dueDate ?? null,
-      input.estimateDays ?? null,
-      scopeId(input.scope),
-      input.parentId ?? null,
-    ],
-  );
+  await client
+    .query(
+      `insert into work_items(id,project_id,number,title,description,type,status_id,assignee_id,priority,start_date,due_date,estimate_days,iteration_id,parent_id,external_key,external_url)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+      [
+        id,
+        projectId,
+        counter.last_number,
+        input.title,
+        description,
+        itemType,
+        statusId,
+        input.assigneeId ?? null,
+        input.priority ?? 'normal',
+        input.startDate ?? null,
+        input.dueDate ?? null,
+        input.estimateDays ?? null,
+        scopeId(input.scope),
+        input.parentId ?? null,
+        input.externalKey ?? null,
+        input.externalUrl ?? null,
+      ],
+    )
+    .catch(mapExternalKeyConflict);
   const after = await readItem(client, projectId, id);
   const cfPatch = input.parentId
     ? await cfMutations.inheritParentRequiredCustomFieldsInTx(client, projectId, input.parentId, input.customFields)
@@ -236,7 +251,9 @@ export async function editItemInTx(
     startDate = set('startDate'),
     dueDate = set('dueDate'),
     estimateDays = set('estimateDays'),
-    description = set('description');
+    description = set('description'),
+    externalKey = set('externalKey'),
+    externalUrl = set('externalUrl');
   assertDateOrder(startDate, dueDate);
   if (patch.estimateDays !== undefined && estimateDays !== before.estimateDays) {
     const hasActiveChildren = await client.query(
@@ -259,24 +276,28 @@ export async function editItemInTx(
   if (options?.enforceRequired)
     await cfMutations.assertAllRequiredFieldsPresentInTx(client, projectId, id, nextBuiltin);
   if (!builtinChanged && !customFieldsChanged) return before;
-  await client.query(
-    `update work_items set title=$3,description=$4,type=$5,status_id=$6,assignee_id=$7,priority=$8,start_date=$9,due_date=$10,estimate_days=$11,parent_id=$12,version=version+1
-    where project_id=$1 and id=$2`,
-    [
-      projectId,
-      id,
-      set('title'),
-      description,
-      type,
-      statusId,
-      assigneeId,
-      set('priority'),
-      startDate,
-      dueDate,
-      estimateDays,
-      parentId,
-    ],
-  );
+  await client
+    .query(
+      `update work_items set title=$3,description=$4,type=$5,status_id=$6,assignee_id=$7,priority=$8,start_date=$9,due_date=$10,estimate_days=$11,parent_id=$12,external_key=$13,external_url=$14,version=version+1
+      where project_id=$1 and id=$2`,
+      [
+        projectId,
+        id,
+        set('title'),
+        description,
+        type,
+        statusId,
+        assigneeId,
+        set('priority'),
+        startDate,
+        dueDate,
+        estimateDays,
+        parentId,
+        externalKey,
+        externalUrl,
+      ],
+    )
+    .catch(mapExternalKeyConflict);
   const after = await readItem(client, projectId, id);
   const kinds: EventKind[] = [];
   if (statusId !== before.statusId) kinds.push('status');

@@ -74,6 +74,8 @@ function makeRow(overrides: Partial<TableRow> = {}): TableRow {
     priority: 'normal',
     scope: { kind: 'backlog' },
     parentId: null,
+    externalKey: null,
+    externalUrl: null,
     parentNumber: null,
     parentArchived: false,
     childProgress: null,

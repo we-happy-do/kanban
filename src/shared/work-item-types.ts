@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   idSchema,
   itemTypeSchema,
+  postgresText,
   prioritySchema,
   type Id,
   type ItemType,
@@ -75,6 +76,8 @@ export type WorkItemFields = {
   startDate: string | null;
   dueDate: string | null;
   estimateDays: number | null;
+  externalKey: string | null;
+  externalUrl: string | null;
 };
 
 type BuiltinRequiredFieldsInput = Pick<
@@ -149,6 +152,20 @@ export type Status = {
 export type Iteration = { id: Id; name: string; startsOn: string; endsOn: string; archivedAt: string | null };
 export type ItemProgress = { completed: number; total: number };
 
+/** Returns the trimmed `http(s)` URL with lowercase scheme if valid and free of whitespace/backslashes, otherwise `null`. */
+export function toSafeHttpUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!/^https?:\/\/[^/\\\s]/i.test(trimmed) || /[\s\\]/.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.hostname.length === 0) return null;
+    return trimmed.replace(/^https?:\/\//i, (scheme) => scheme.toLowerCase());
+  } catch {
+    return null;
+  }
+}
+
 export const fieldsSchema = z.strictObject({
   title: z.string().trim().min(1).max(240),
   description: z.string().max(50_000),
@@ -164,6 +181,14 @@ export const fieldsSchema = z.strictObject({
     .min(0)
     .max(999)
     .refine((n) => Math.round(n * 100) / 100 === n)
+    .nullable(),
+  externalKey: postgresText.trim().min(1).max(128).nullable(),
+  externalUrl: postgresText
+    .trim()
+    .min(1)
+    .max(1000)
+    .refine((v) => toSafeHttpUrl(v) !== null)
+    .transform((v) => toSafeHttpUrl(v)!)
     .nullable(),
 });
 export const versionSchema = z.number().int().min(1).max(2_147_483_647);
