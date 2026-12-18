@@ -1,5 +1,5 @@
 <div align="center">
-  <h1>TraceBoard（团队看板）</h1>
+  <h1>TraceBoard</h1>
   <p><strong>专为 5–30 人小团队私有部署打造的轻量级桌面看板与迭代工作区。</strong></p>
   <p>坚持「刚刚好」的设计哲学——一台服务器、零重型运维负担，把待办池、迭代看板、分组表格、时间线排期与团队人力负载做到清晰顺手，拒绝臃肿的企业级大而全。</p>
 
@@ -50,7 +50,7 @@
 ### 方式一：交互式 TUI 控制台（最快本地启动）
 
 ```sh
-git clone https://github.com/we-happy-do/kanban.git && cd kanban
+git clone https://github.com/we-happy-do/traceboard.git && cd traceboard
 bash setup.sh   # 或：fish setup.fish
 ```
 
@@ -59,7 +59,7 @@ bash setup.sh   # 或：fish setup.fish
 ### 方式二：单机生产 HTTPS 部署（Docker + Caddy）
 
 ```sh
-git clone https://github.com/we-happy-do/kanban.git && cd kanban
+git clone https://github.com/we-happy-do/traceboard.git && cd traceboard
 # 在 .env 中配置 DATABASE_URL、POSTGRES_PASSWORD 与 HTTPS APP_BASE_URL
 docker compose up -d --build
 ```
