@@ -236,4 +236,6 @@ export const en: Record<keyof typeof zh, string> = {
   'dtl.ed.archiveHint': 'Removed from default lists; can be restored anytime',
   'dtl.ed.archiveDirtyHint': 'Save or discard unsaved changes before archiving',
   'dtl.ed.archive': 'Archive work item',
+  'dtl.ed.externalKey': 'External ID',
+  'dtl.ed.externalSource': 'External source',
 };

@@ -38,7 +38,7 @@ export const ACTION_PERMISSION_MATRIX: Record<string, Record<string, ActionPermi
       authTier: 'workspace-admin',
       archivedPolicy: 'n/a',
       domainTarget:
-        'src/server/accounts/admin.ts#createAccount,resetAccount,disableAccount,setWorkspaceAdmin,supplementProjectAdmin;src/server/projects/access.ts#createProject',
+        'src/server/accounts/admin.ts#createAccount,resetAccount,disableAccount,setWorkspaceAdmin,supplementProjectAdmin;src/server/projects/access.ts#createProject;src/server/integrations/workspace-tokens.ts#issueWorkspaceToken,revokeWorkspaceToken',
     },
   },
   'src/actions/attachments.ts': {

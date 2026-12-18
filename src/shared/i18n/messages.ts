@@ -183,6 +183,10 @@ const baseZh = {
   'tokens.revokeConfirmTitle': '确认撤销令牌',
   'tokens.revokeConfirmDesc': '撤销令牌{name}后，使用该令牌的所有 API 与远程 CLI 请求将立即失效，且无法恢复。',
   'tokens.revokeConfirmBtn': '确认撤销',
+  'tokens.globalHintAdmin': '如需跨全部项目供 OpenCode 使用，可前往 ',
+  'tokens.globalHintLink': '工作区管理 → 全局令牌',
+  'tokens.globalHintAdminSuffix': ' 签发。',
+  'tokens.globalHintMember': '如需跨全部项目供 OpenCode 使用，请联系工作区管理员前往「工作区管理 → 全局令牌」签发。',
 } as const;
 
 const baseEn: Record<keyof typeof baseZh, string> = {
@@ -362,6 +366,11 @@ const baseEn: Record<keyof typeof baseZh, string> = {
   'tokens.revokeConfirmDesc':
     'Revoking token{name} immediately invalidates all API and remote CLI requests using it. This action cannot be undone.',
   'tokens.revokeConfirmBtn': 'Confirm Revoke',
+  'tokens.globalHintAdmin': 'For cross-project OpenCode access, visit ',
+  'tokens.globalHintLink': 'Workspace Admin → Global Tokens',
+  'tokens.globalHintAdminSuffix': ' to issue a global token.',
+  'tokens.globalHintMember':
+    'For cross-project OpenCode access, ask a workspace admin to issue a global token under Workspace Admin → Global Tokens.',
 };
 
 export const zhCNMessages = {
