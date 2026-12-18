@@ -4,7 +4,7 @@
 
 - **适用规模**：面向 **5–30 人小团队的私有部署**，单机即可稳定运行，零额外运维负担。
 - **「刚刚好（Just-Enough）」设计哲学**：功能、协议与架构都以“小团队日常高频真实需求”为唯一标尺，**坚决反对过度设计**。不照搬大型企业级套件（不做多租户、复杂审批流、重型远程开放平台），不为假设的远期需求提前堆砌额外协议层或冗余表结构。
-- **本地优先与单项目内网远程边界**：管理员日常批量导入、任务与项目设置维护优先走 **`npm run tb` CLI**（本地直连 `src/server/` 业务层，或在配置 `TB_URL` + 单项目 `TB_TOKEN` 时经受控端点 `POST /api/tb` 内网远程执行；`read_write` 令牌实时校验签发者仍为活跃项目管理员且锁定单项目）；不再维护或新增远程 MCP 协议层，现有 `/api/v1/*` 只读 API 保持冻结稳定。
+- **OpenCode 第一公民与受控内网远程边界**：团队与 OpenCode 日常跨项目巡检、按 `externalKey` 幂等同步外部需求/缺陷以及项目维护优先走零依赖独立客户端 **`skills/traceboard-cli/tb.mjs`**（无需克隆仓库，配置服务地址与「工作区管理 → 全局令牌」签发的全局 `workspace_tokens` 后经受控端点 `POST /api/tb` 跨项目执行；部署机本地直连 `src/server/` 业务层使用 `npm run tb -- --local`）。`POST /api/tb` 写操作在事务内加锁并实时复核签发者仍为活跃管理员，且远程一律禁止签发/吊销令牌、建账号与删项目；兼容原有单项目 `project_tokens`（锁定单项目），不再维护或新增远程 MCP 协议层，现有 `/api/v1/*` 只读 API 保持冻结稳定。
 
 ## 架构分层地图
 
@@ -54,6 +54,6 @@
 - `docs/superpowers/specs/2026-12-03-p2-app-pages-style-design.md`：P2 页面壳层与 `--ws-*` 令牌
 - `docs/superpowers/specs/2026-12-06-high-trust-ai-engineering-design.md`：高可信 AI 工程基建与 6 层架构
 - `docs/api/openapi.yaml`：`/api/v1/*` 只读契约与白名单
-- `docs/ai-integration.md`：只读令牌与 `/api/v1/*` 只读 JSON API 说明
+- `docs/ai-integration.md`：OpenCode 全局令牌（`tb.mjs` / `POST /api/tb`）与 `/api/v1/*` 只读 JSON API 说明
 - `docs/deployment.md`：Docker Compose + Caddy HTTPS 部署与恢复演练
 - `docs/verification-workflow.md`：按风险分级的内循环验证工作流与 Verifier 模板
