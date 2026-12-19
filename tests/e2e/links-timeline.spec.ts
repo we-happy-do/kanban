@@ -1,13 +1,10 @@
-import { desktopViewports, wideDesktop } from './evidence-routes';
+import { desktopViewports } from './evidence-routes';
 import { expect, test, type Page } from '@playwright/test';
-import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
-import { login, SESSION_COOKIE } from '../../src/server/accounts/auth';
-import { createProject } from '../../src/server/projects/access';
+import { createAccount, setProjectMembership } from '../../src/server/accounts/admin';
+import { SESSION_COOKIE } from '../../src/server/accounts/auth';
 import { resolveTimezone, todayInTimezone } from '../../src/server/reporting/timezone';
 import { createItem } from '../../src/server/work-items/commands';
-import { listStatuses, saveIteration } from '../../src/server/work-items/settings';
-import { startTestWeb } from '../support/fixtures';
-import { withTestDatabase } from '../support/setup-db';
+import { createE2eContext, expectNoPageOverflow, type E2eContext } from '../support/e2e-harness';
 
 const PASSWORD = 'P7B Links Timeline e2e password 2026!';
 const MS_PER_DAY = 86_400_000;
@@ -17,15 +14,10 @@ function addIsoDays(isoDate: string, deltaDays: number): string {
   return new Date(Date.UTC(y, m - 1, d) + deltaDays * MS_PER_DAY).toISOString().slice(0, 10);
 }
 
-async function expectNoOverflow(page: Page) {
-  await expect
-    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
-    .toBeLessThanOrEqual(0);
-}
+const expectNoOverflow = (page: Page) => expectNoPageOverflow(page, true);
 
 test.describe.serial('P7B: 工作项关联依赖、阻塞软提醒与时间线排期视图 E2E', () => {
-  let clean: (() => Promise<void>) | undefined;
-  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
+  let e2e: E2eContext;
 
   let adminSecret = '';
   let projectId = '';
@@ -44,136 +36,123 @@ test.describe.serial('P7B: 工作项关联依赖、阻塞软提醒与时间线�
   let itemBacklogD!: { id: string; number: number; title: string };
 
   test.beforeAll(async () => {
-    clean = await withTestDatabase();
-    try {
-      const root = {
-        kind: 'user' as const,
-        ...(await bootstrapAdmin({ login: 'p7b_admin', displayName: '管理员张三', password: PASSWORD })),
-      };
-      adminSecret = (await login('p7b_admin', PASSWORD)).secret;
+    e2e = await createE2eContext({
+      login: 'p7b_admin',
+      displayName: '管理员张三',
+      password: PASSWORD,
+      seed: async (s) => {
+        const root = s.actor;
+        adminSecret = s.session;
+        const bob = await createAccount(root, { login: 'p7b_bob', displayName: '成员李四' });
+        const project = await s.makeProject({ code: projectCode, name: '关联与时间线项目' });
+        projectId = project.id;
+        await setProjectMembership(root, project.id, bob.userId, 'member');
 
-      const bob = await createAccount(root, { login: 'p7b_bob', displayName: '成员李四' });
+        todayIso = todayInTimezone(resolveTimezone());
+        iterId = (
+          await s.makeSprint(project.id, {
+            name: 'P7B 验收迭代',
+            startsOn: addIsoDays(todayIso, -6),
+            endsOn: addIsoDays(todayIso, 20),
+          })
+        ).id;
+        emptyPastIterId = (
+          await s.makeSprint(project.id, {
+            name: 'P7B 历史空迭代',
+            startsOn: addIsoDays(todayIso, -60),
+            endsOn: addIsoDays(todayIso, -40),
+          })
+        ).id;
+        const iterScope = { kind: 'iteration' as const, iterationId: iterId };
 
-      const project = await createProject(root, {
-        code: projectCode,
-        name: '关联与时间线项目',
-        adminUserId: root.userId,
-      });
-      projectId = project.id;
-      await setProjectMembership(root, project.id, bob.userId, 'member');
+        const statuses = await s.getStatuses(project.id);
+        const todo = statuses.find((st) => st.category === 'unstarted')!;
+        const doing = statuses.find((st) => st.category === 'started')!;
+        statusDoingName = doing.name;
 
-      todayIso = todayInTimezone(resolveTimezone());
-      const iteration = await saveIteration(root, project.id, {
-        name: 'P7B 验收迭代',
-        startsOn: addIsoDays(todayIso, -6),
-        endsOn: addIsoDays(todayIso, 20),
-      });
-      iterId = iteration.id;
-      const emptyPastIteration = await saveIteration(root, project.id, {
-        name: 'P7B 历史空迭代',
-        startsOn: addIsoDays(todayIso, -60),
-        endsOn: addIsoDays(todayIso, -40),
-      });
-      emptyPastIterId = emptyPastIteration.id;
-      const iterScope = { kind: 'iteration' as const, iterationId: iterId };
+        parentP = await createItem(root, project.id, {
+          title: '需求父项 P',
+          type: 'requirement',
+          scope: iterScope,
+          statusId: todo.id,
+          assigneeId: root.userId,
+          estimateDays: 10,
+        });
 
-      const statuses = await listStatuses(root, project.id);
-      const todo = statuses.find((s) => s.category === 'unstarted')!;
-      const doing = statuses.find((s) => s.category === 'started')!;
-      statusDoingName = doing.name;
+        childP1 = await createItem(root, project.id, {
+          title: '父项子任务 P1',
+          type: 'task',
+          scope: iterScope,
+          parentId: parentP.id,
+          statusId: todo.id,
+          assigneeId: bob.userId,
+          startDate: addIsoDays(todayIso, -3),
+          dueDate: addIsoDays(todayIso, 1),
+          estimateDays: 4,
+        });
 
-      parentP = await createItem(root, project.id, {
-        title: '需求父项 P',
-        type: 'requirement',
-        scope: iterScope,
-        statusId: todo.id,
-        assigneeId: root.userId,
-        estimateDays: 10,
-      });
+        itemA = await createItem(root, project.id, {
+          title: '前置依赖任务 A',
+          type: 'task',
+          scope: iterScope,
+          statusId: todo.id,
+          assigneeId: root.userId,
+          startDate: addIsoDays(todayIso, -4),
+          dueDate: addIsoDays(todayIso, 2),
+          estimateDays: 6,
+        });
 
-      childP1 = await createItem(root, project.id, {
-        title: '父项子任务 P1',
-        type: 'task',
-        scope: iterScope,
-        parentId: parentP.id,
-        statusId: todo.id,
-        assigneeId: bob.userId,
-        startDate: addIsoDays(todayIso, -3),
-        dueDate: addIsoDays(todayIso, 1),
-        estimateDays: 4,
-      });
+        itemB = await createItem(root, project.id, {
+          title: '受阻主任务 B',
+          type: 'task',
+          scope: iterScope,
+          statusId: todo.id,
+          assigneeId: bob.userId,
+          startDate: addIsoDays(todayIso, -1),
+          dueDate: addIsoDays(todayIso, 3),
+          estimateDays: 5,
+        });
 
-      itemA = await createItem(root, project.id, {
-        title: '前置依赖任务 A',
-        type: 'task',
-        scope: iterScope,
-        statusId: todo.id,
-        assigneeId: root.userId,
-        startDate: addIsoDays(todayIso, -4),
-        dueDate: addIsoDays(todayIso, 2),
-        estimateDays: 6,
-      });
+        itemC = await createItem(root, project.id, {
+          title: '普通关联任务 C',
+          type: 'task',
+          scope: iterScope,
+          statusId: todo.id,
+          assigneeId: root.userId,
+          startDate: addIsoDays(todayIso, 4),
+          dueDate: addIsoDays(todayIso, 6),
+          estimateDays: 3,
+        });
 
-      itemB = await createItem(root, project.id, {
-        title: '受阻主任务 B',
-        type: 'task',
-        scope: iterScope,
-        statusId: todo.id,
-        assigneeId: bob.userId,
-        startDate: addIsoDays(todayIso, -1),
-        dueDate: addIsoDays(todayIso, 3),
-        estimateDays: 5,
-      });
+        itemU = await createItem(root, project.id, {
+          title: '待排期任务 U',
+          type: 'task',
+          scope: iterScope,
+          statusId: todo.id,
+          assigneeId: bob.userId,
+          estimateDays: 3,
+        });
 
-      itemC = await createItem(root, project.id, {
-        title: '普通关联任务 C',
-        type: 'task',
-        scope: iterScope,
-        statusId: todo.id,
-        assigneeId: root.userId,
-        startDate: addIsoDays(todayIso, 4),
-        dueDate: addIsoDays(todayIso, 6),
-        estimateDays: 3,
-      });
-
-      itemU = await createItem(root, project.id, {
-        title: '待排期任务 U',
-        type: 'task',
-        scope: iterScope,
-        statusId: todo.id,
-        assigneeId: bob.userId,
-        estimateDays: 3,
-      });
-
-      itemBacklogD = await createItem(root, project.id, {
-        title: '循环校验待办 D',
-        type: 'task',
-        scope: { kind: 'backlog' },
-        statusId: todo.id,
-        assigneeId: root.userId,
-      });
-
-      web = await startTestWeb();
-    } catch (error) {
-      await web?.close().catch(() => undefined);
-      await clean?.().catch(() => undefined);
-      throw error;
-    }
+        itemBacklogD = await createItem(root, project.id, {
+          title: '循环校验待办 D',
+          type: 'task',
+          scope: { kind: 'backlog' },
+          statusId: todo.id,
+          assigneeId: root.userId,
+        });
+      },
+    });
   });
 
   test.afterAll(async () => {
-    try {
-      await web?.close();
-    } finally {
-      await clean?.();
-    }
+    await e2e?.close();
   });
 
   test('1. 工作项关联依赖、环形依赖校验、表格/看板阻塞徽章与软提醒状态流转', async ({ context, page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: e2e.url }]);
 
-    await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}`);
+    await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterId}`);
     await page.getByRole('link', { name: itemB.title, exact: true }).click();
     await page.waitForURL(new RegExp(`item=${itemB.id}`));
 
@@ -288,9 +267,9 @@ test.describe.serial('P7B: 工作项关联依赖、阻塞软提醒与时间线�
 
   test('2. 时间线排期、父项包络、一键排期、依赖冲突连线、拖拽平移/拉伸、分组与刻度切换', async ({ context, page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: e2e.url }]);
 
-    await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}`);
+    await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterId}`);
     await page.getByRole('link', { name: '时间线', exact: true }).click();
     await page.waitForURL(/tab=timeline/);
 
@@ -420,42 +399,12 @@ test.describe.serial('P7B: 工作项关联依赖、阻塞软提醒与时间线�
     await expect(drawer.locator('input[name="dueDate"]')).toHaveValue(expectedResizedEnd);
   });
 
-  test('3. 时间线页及抽屉在 1280×800 与 1920×1080 双视口零横向溢出', async ({ context, page }) => {
-    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
-
-    // Desktop 1280x800
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&tab=timeline`);
-    await expect(page.getByRole('region', { name: '时间线排期' })).toBeVisible();
-    await expectNoOverflow(page);
-
-    await page.locator(`[data-timeline-bar="${itemB.id}"] [role="button"]`).click();
-    const drawer = page.locator('section.item-drawer-panel[role="dialog"]');
-    await expect(drawer).toBeVisible();
-    await expectNoOverflow(page);
-
-    // Wide 1920x1080
-    await page.setViewportSize(wideDesktop);
-    await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&tab=timeline`);
-    await expect(page.getByRole('region', { name: '时间线排期' })).toBeVisible();
-    await expectNoOverflow(page);
-
-    await page
-      .getByRole('region', { name: '时间线排期' })
-      .getByRole('button', { name: new RegExp(itemB.title) })
-      .first()
-      .click();
-    await expect(drawer).toBeVisible();
-    await expect(drawer).toContainText(`${projectCode}-${itemB.number}`);
-    await expectNoOverflow(page);
-  });
-
-  test('4. 定位今天后任务列仍可见、日周刻度切换与无今日空迭代新建', async ({ context, page }) => {
-    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+  test('3. 定位今天后任务列仍可见、日周刻度切换、抽屉双视口零溢出与无今日空迭代新建', async ({ context, page }) => {
+    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: e2e.url }]);
 
     for (const viewport of desktopViewports) {
       await page.setViewportSize(viewport);
-      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&tab=timeline&scale=day`);
+      await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterId}&tab=timeline&scale=day`);
 
       const grid = page.getByRole('region', { name: '时间线排期' });
       await expect(grid).toBeVisible();
@@ -487,8 +436,18 @@ test.describe.serial('P7B: 工作项关联依赖、阻塞软提醒与时间线�
       await expect(grid.getByText('编号 / 标题')).toBeInViewport();
       await expectNoOverflow(page);
 
+      const barBtn = page.locator(`[data-timeline-bar="${itemB.id}"] [role="button"]`);
+      await barBtn.scrollIntoViewIfNeeded();
+      await barBtn.click();
+      const drawer = page.locator('section.item-drawer-panel[role="dialog"]');
+      await expect(drawer).toBeVisible();
+      await expect(drawer).toContainText(`${projectCode}-${itemB.number}`);
+      await expectNoOverflow(page);
+      await drawer.getByRole('button', { name: '关闭', exact: true }).click();
+      await expect(drawer).toHaveCount(0);
+
       // 不包含今天的空迭代：无今日刻度语义、定位按钮禁用，但保留新建入口
-      await page.goto(`${web!.url}/projects/${projectId}?scope=${emptyPastIterId}&tab=timeline&scale=day`);
+      await page.goto(`${e2e.url}/projects/${projectId}?scope=${emptyPastIterId}&tab=timeline&scale=day`);
       await expect(grid).toBeVisible();
       await expect(grid.locator('[aria-current="date"]')).toHaveCount(0);
       await expect(page.getByRole('button', { name: '今天', exact: true })).toBeDisabled();
@@ -498,7 +457,7 @@ test.describe.serial('P7B: 工作项关联依赖、阻塞软提醒与时间线�
 
     // 在空迭代中实际通过工具栏新建入口创建工作项
     await page.setViewportSize(desktopViewports[0]);
-    await page.goto(`${web!.url}/projects/${projectId}?scope=${emptyPastIterId}&tab=timeline&scale=day`);
+    await page.goto(`${e2e.url}/projects/${projectId}?scope=${emptyPastIterId}&tab=timeline&scale=day`);
     await page.getByRole('button', { name: '新建工作项' }).click();
     const createDialog = page.getByRole('dialog', { name: '新建工作项' });
     await expect(createDialog).toBeVisible();

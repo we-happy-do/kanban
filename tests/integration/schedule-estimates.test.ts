@@ -1,11 +1,8 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { DomainError, type Actor, type Id, type Scope } from '@/shared/contracts';
-import { withTestDatabase } from '../support/setup-db';
-import { bootstrapAdmin } from '../../src/server/accounts/admin';
-import { createProject } from '../../src/server/projects/access';
+import type { Actor, Id, Scope } from '@/shared/contracts';
+import { BACKLOG_SCOPE as backlog, createIntegrationEnv, expectDomainError } from '../support/integration-env';
 
-const backlog: Scope = { kind: 'backlog' };
-let cleanup: () => Promise<void>;
+let env: Awaited<ReturnType<typeof createIntegrationEnv>>;
 let actor: Actor;
 let commands: typeof import('../../src/server/work-items/commands');
 let events: typeof import('../../src/server/work-items/events');
@@ -13,44 +10,24 @@ let hierarchy: typeof import('../../src/server/work-items/hierarchy');
 let sequence = 0;
 
 beforeAll(async () => {
-  cleanup = await withTestDatabase();
-  const { userId } = await bootstrapAdmin({
+  env = await createIntegrationEnv({
     login: 'root',
     displayName: '管理员',
     password: 'Schedule estimates tests 2026!',
   });
-  actor = { kind: 'user', userId };
+  actor = env.actor;
   commands = await import('../../src/server/work-items/commands');
   events = await import('../../src/server/work-items/events');
   hierarchy = await import('../../src/server/work-items/hierarchy');
 });
 
 afterAll(async () => {
-  await cleanup?.();
+  await env?.cleanup();
 });
 
-const project = async (): Promise<Id> =>
-  (
-    await createProject(actor, {
-      name: '排期项目',
-      code: `SCH${++sequence}`,
-      adminUserId: actor.kind === 'user' ? actor.userId : '',
-    })
-  ).id;
-
-async function expectInvalidDomainError(run: () => Promise<unknown>, messageIncludes?: string) {
-  let caught: unknown;
-  try {
-    await run();
-  } catch (error) {
-    caught = error;
-  }
-  expect(caught).toBeInstanceOf(DomainError);
-  expect((caught as DomainError).code).toBe('invalid');
-  if (messageIncludes) {
-    expect((caught as DomainError).message).toContain(messageIncludes);
-  }
-}
+const project = async (): Promise<Id> => (await env.makeProject({ name: '排期项目', code: `SCH${++sequence}` })).id;
+const expectInvalidDomainError = (run: () => Promise<unknown>, messageIncludes?: string) =>
+  expectDomainError(run(), 'invalid', messageIncludes);
 
 test('creates_and_edits_schedule_dates_and_estimate_days', async () => {
   const p = await project();

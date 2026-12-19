@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import type { Actor, Id, ItemType } from '@/shared/contracts';
+import type { Id, ItemType } from '@/shared/contracts';
 import { db } from '../../src/server/db';
 import { changePassword, login } from '../../src/server/accounts/auth';
 import {
@@ -11,7 +11,7 @@ import {
   saveWorkflowTemplate,
   updateWorkflowTemplate,
 } from '../../src/server/work-items/templates';
-import { createAccount, supplementProjectAdmin, bootstrapAdmin } from '../../src/server/accounts/admin';
+import { createAccount, supplementProjectAdmin } from '../../src/server/accounts/admin';
 import { createProject } from '../../src/server/projects/access';
 import {
   archiveItem,
@@ -28,24 +28,19 @@ import {
   saveWorkflowRules,
   setTypeDefaultStatus,
 } from '../../src/server/work-items/workflows';
-import { withTestDatabase } from '../support/setup-db';
-let cleanup: () => Promise<void>;
-let actor: Extract<Actor, { kind: 'user' }>;
+import { createIntegrationEnv, type UserActor } from '../support/integration-env';
+
+let env: Awaited<ReturnType<typeof createIntegrationEnv>>;
+let actor: UserActor;
 beforeAll(async () => {
-  cleanup = await withTestDatabase();
-  const { userId } = await bootstrapAdmin({ login: 'root', displayName: '管理员', password: 'Workflow tests 2026!' });
-  actor = { kind: 'user', userId };
+  env = await createIntegrationEnv({ login: 'root', displayName: '管理员', password: 'Workflow tests 2026!' });
+  actor = env.actor;
 });
-afterAll(async () => await cleanup?.());
+afterAll(async () => await env?.cleanup());
 async function fixture(code: string) {
-  const { id: p } = await createProject(actor, { name: '类型规则', code, adminUserId: actor.userId });
-  const statuses = await listStatuses(actor, p);
-  return {
-    p,
-    open: statuses.find((s) => s.isDefault)!,
-    doing: statuses.find((s) => s.category === 'started')!,
-    done: statuses.find((s) => s.category === 'completed')!,
-  };
+  const { id: p } = await env.makeProject({ name: '类型规则', code });
+  const { all, started: doing, completed: done } = await env.getStatuses(p);
+  return { p, open: all.find((s) => s.isDefault)!, doing, done };
 }
 function item(p: Id, type: ItemType, statusId?: Id) {
   return createItem(actor, p, { title: '待跟进', scope: { kind: 'backlog' }, type, statusId });

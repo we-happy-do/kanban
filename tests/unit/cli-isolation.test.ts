@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { isPrivateLanOrLoopbackHost } from '@/server/accounts/auth';
+import { captureAsyncError, captureError } from '../support/cli-helpers';
 import { adminInit, adminResetPassword, adminStatus } from '../../scripts/cli/admin';
 import {
   assertDbMutationAllowed,
@@ -32,24 +33,6 @@ function createTempEnvDir(envExampleContent?: string): string {
     writeFileSync(path.join(dir, '.env.example'), envExampleContent, 'utf8');
   }
   return dir;
-}
-
-function captureError(fn: () => unknown): unknown {
-  try {
-    fn();
-    return undefined;
-  } catch (error) {
-    return error;
-  }
-}
-
-async function captureAsyncError(fn: () => Promise<unknown>): Promise<unknown> {
-  try {
-    await fn();
-    return undefined;
-  } catch (error) {
-    return error;
-  }
 }
 
 describe('cli-isolation: target database resolution', () => {

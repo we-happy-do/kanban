@@ -1,34 +1,29 @@
 import { beforeAll, afterAll, expect, test } from 'vitest';
-import { withTestDatabase } from '../support/setup-db';
-import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
-import { createProject } from '../../src/server/projects/access';
+import { createAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { archiveItem, createItem, editItem, moveItems } from '../../src/server/work-items/commands';
-import { listStatuses, saveIteration } from '../../src/server/work-items/settings';
 import { db } from '../../src/server/db';
+import { BACKLOG_SCOPE as backlog, createIntegrationEnv, type UserActor } from '../support/integration-env';
 
-let clean: () => Promise<void>;
-let actor: { kind: 'user'; userId: string };
+let env: Awaited<ReturnType<typeof createIntegrationEnv>>;
+let actor: UserActor;
 let stats: typeof import('../../src/server/reporting/members');
 let changes: typeof import('../../src/server/reporting/changes');
-const backlog = { kind: 'backlog' } as const;
 const range = { from: '2026-01-01T00:00:00Z', to: '2090-01-01T00:00:00Z' };
 beforeAll(async () => {
-  clean = await withTestDatabase();
-  actor = {
-    kind: 'user',
-    ...(await bootstrapAdmin({ login: 'root', displayName: '管理者', password: 'Reporting test password 2026!' })),
-  };
+  env = await createIntegrationEnv({ login: 'root', displayName: '管理者', password: 'Reporting test password 2026!' });
+  actor = env.actor;
   stats = await import('../../src/server/reporting/members');
   changes = await import('../../src/server/reporting/changes');
 });
 afterAll(async () => {
-  await clean?.();
+  await env?.cleanup();
 });
 async function scenario(code: string) {
-  const { id: p } = await createProject(actor, { code, name: '项目', adminUserId: actor.userId });
-  const { id: i } = await saveIteration(actor, p, { name: '迭代', startsOn: '2026-01-01', endsOn: '2026-01-07' });
-  const [open, , done] = await listStatuses(actor, p);
-  return { p, i, scope: { kind: 'iteration', iterationId: i } as const, open, done };
+  const { id: p } = await env.makeProject({ code, name: '项目' });
+  const sprint = await env.makeSprint(p, { name: '迭代', startsOn: '2026-01-01', endsOn: '2026-01-07' });
+  const { all } = await env.getStatuses(p);
+  const [open, , done] = all;
+  return { p, i: sprint.id, scope: sprint.scope, open, done };
 }
 
 test('stats_default_to_tasks_and_match_drilldown', async () => {

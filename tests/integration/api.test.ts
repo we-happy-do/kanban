@@ -222,6 +222,13 @@ test('api_and_mcp_list_items_project_custom_fields_with_historical_labels', asyn
   });
   const [oldOpt, webOpt] = singleField.options;
 
+  const multiField = await saveCustomField(actor, projectId, {
+    name: '影响端',
+    fieldType: 'multi_select',
+    options: [{ label: 'Web' }, { label: '移动端' }],
+  });
+  const [webEnd, mobileEnd] = multiField.options;
+
   const numField = await saveCustomField(actor, projectId, {
     name: '预估工时',
     fieldType: 'number',
@@ -231,16 +238,18 @@ test('api_and_mcp_list_items_project_custom_fields_with_historical_labels', asyn
   await editItem(actor, projectId, item.id, item.version, {
     customFields: {
       [singleField.id]: oldOpt.id,
+      [multiField.id]: [webEnd.id, mobileEnd.id],
       [numField.id]: 5.5,
     },
   });
 
-  // Soft-disable oldOpt (still referenced by item)
+  // Soft-disable oldOpt and numField (both still referenced by item)
   await saveCustomField(actor, projectId, {
     id: singleField.id,
     name: '客户来源',
     options: [{ id: webOpt.id, label: webOpt.label, enabled: true }],
   });
+  await saveCustomField(actor, projectId, { id: numField.id, name: '预估工时', enabled: false });
 
   const expectedCustomFields = [
     {
@@ -249,6 +258,13 @@ test('api_and_mcp_list_items_project_custom_fields_with_historical_labels', asyn
       type: 'single_select',
       value: oldOpt.id,
       displayValue: '历史渠道',
+    },
+    {
+      fieldId: multiField.id,
+      name: '影响端',
+      type: 'multi_select',
+      value: [webEnd.id, mobileEnd.id],
+      displayValue: 'Web、移动端',
     },
     {
       fieldId: numField.id,

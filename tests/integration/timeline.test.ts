@@ -17,8 +17,8 @@ vi.mock('next/cache', () => ({ revalidatePath: (...args: unknown[]) => mockReval
 vi.mock('next/navigation', () => ({ redirect: (url: string) => mockRedirect(url), notFound: vi.fn() }));
 
 import { updateTimelineScheduleAction } from '@/actions/timeline';
-import { bootstrapAdmin, createAccount, disableAccount, setProjectMembership } from '@/server/accounts/admin';
-import { changePassword, configuredAppUrl, login, requireBusinessActor, SESSION_COOKIE } from '@/server/accounts/auth';
+import { bootstrapAdmin, disableAccount, setProjectMembership } from '@/server/accounts/admin';
+import { configuredAppUrl, login, requireBusinessActor, SESSION_COOKIE } from '@/server/accounts/auth';
 import { db } from '@/server/db';
 import { authenticateToken, issueToken } from '@/server/integrations/tokens';
 import { createProject } from '@/server/projects/access';
@@ -29,13 +29,12 @@ import { archiveItem, createItem, editItem } from '@/server/work-items/commands'
 import { saveCustomField } from '@/server/work-items/custom-fields';
 import { createWorkItemLink } from '@/server/work-items/links';
 import { listStatuses, saveIteration, setIterationArchived } from '@/server/work-items/settings';
-import { DomainError, type Actor, type Id, type Scope } from '@/shared/contracts';
+import { DomainError, type Actor, type Id } from '@/shared/contracts';
 import { TIMELINE_MAX_ITEMS } from '@/shared/timeline-model';
+import { BACKLOG_SCOPE as backlog, iterationScope, seedReadyUser as seedUser } from '../support/integration-env';
 import { withTestDatabase } from '../support/setup-db';
 
 const PASSWORD = 'Timeline-integration-password-2026!';
-const backlog: Scope = { kind: 'backlog' };
-const iterationScope = (iterationId: Id): Scope => ({ kind: 'iteration', iterationId });
 
 let release: (() => Promise<void>) | undefined;
 let currentCookie = '';
@@ -47,14 +46,8 @@ async function seedWorkspaceAdmin() {
   const actor = await requireBusinessActor(temp.secret);
   return { userId, actor, cookie: temp.secret };
 }
-
-async function seedReadyUser(admin: Actor, loginName: string, displayName: string) {
-  const { userId, credential } = await createAccount(admin, { login: loginName, displayName });
-  const temp = await login(loginName, credential);
-  const ready = await changePassword(temp.secret, PASSWORD);
-  const actor = await requireBusinessActor(ready.secret);
-  return { userId, actor, cookie: ready.secret };
-}
+const seedReadyUser = (admin: Actor, loginName: string, displayName: string) =>
+  seedUser(admin, loginName, displayName, PASSWORD);
 
 beforeEach(async () => {
   release = await withTestDatabase();

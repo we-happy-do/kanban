@@ -1,45 +1,39 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { withTestDatabase } from '../support/setup-db';
-import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
-import { changePassword, login } from '../../src/server/accounts/auth';
-import { createProject } from '../../src/server/projects/access';
 import { archiveItem, createItem, editItem, getItem, moveItems } from '../../src/server/work-items/commands';
 import { listItemEvents } from '../../src/server/work-items/events';
-import {
-  listIterations,
-  listStatuses,
-  saveIteration,
-  setIterationArchived,
-} from '../../src/server/work-items/settings';
+import { listIterations, saveIteration, setIterationArchived } from '../../src/server/work-items/settings';
 import { getIterationChangeSummary } from '../../src/server/reporting/changes';
 import { getRolloverPreview, rolloverIteration } from '../../src/server/work-items/rollover';
 import { db } from '../../src/server/db';
+import { createIntegrationEnv, type UserActor } from '../support/integration-env';
 
-let clean: () => Promise<void>;
-let admin: { kind: 'user'; userId: string };
-let member: { kind: 'user'; userId: string };
+let env: Awaited<ReturnType<typeof createIntegrationEnv>>;
+let admin: UserActor;
+let member: UserActor;
 const range = { from: '2026-01-01T00:00:00Z', to: '2090-01-01T00:00:00Z' };
 
 beforeAll(async () => {
-  clean = await withTestDatabase();
-  admin = {
-    kind: 'user',
-    ...(await bootstrapAdmin({ login: 'rollover-admin', displayName: '项目管理员', password: 'Rollover test 2026!' })),
-  };
-  const m = await createAccount(admin, { login: 'rollover-member', displayName: '普通成员' });
-  const initialSession = await login('rollover-member', m.credential);
-  await changePassword(initialSession.secret, 'Rollover member pass 2026!');
-  member = { kind: 'user', userId: m.userId };
+  env = await createIntegrationEnv({
+    login: 'rollover-admin',
+    displayName: '项目管理员',
+    password: 'Rollover test 2026!',
+  });
+  admin = env.actor;
+  member = (await env.createReadyUser('rollover-member', '普通成员', { password: 'Rollover member pass 2026!' })).actor;
 });
 
 afterAll(async () => {
-  await clean?.();
+  await env?.cleanup();
 });
 
 async function setupProject(code: string) {
-  const { id: projectId } = await createProject(admin, { code, name: `结转项目 ${code}`, adminUserId: admin.userId });
-  await setProjectMembership(admin, projectId, member.userId, 'member');
-  const [open, doing, done] = await listStatuses(admin, projectId);
+  const { id: projectId } = await env.makeProject({
+    code,
+    name: `结转项目 ${code}`,
+    members: [{ userId: member.userId }],
+  });
+  const { all } = await env.getStatuses(projectId);
+  const [open, doing, done] = all;
   return { projectId, open, doing, done };
 }
 

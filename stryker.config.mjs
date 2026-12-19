@@ -2,7 +2,7 @@ const config = {
   packageManager: 'npm',
   mutate: ['src/shared/**/*.ts', 'src/lib/**/*.ts'],
   testRunner: 'vitest',
-  testFiles: ['tests/unit/**/*.test.ts'],
+  testFiles: ['tests/unit/**/*.test.{ts,tsx}'],
   checkers: [],
   coverageAnalysis: 'perTest',
   incremental: true,

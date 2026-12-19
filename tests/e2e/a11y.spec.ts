@@ -1,217 +1,167 @@
 import { wideDesktop } from './evidence-routes';
-import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
-import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
-import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
-import { createProject } from '../../src/server/projects/access';
+import { expect, test } from '@playwright/test';
+import { setProjectMembership } from '../../src/server/accounts/admin';
+import { SESSION_COOKIE } from '../../src/server/accounts/auth';
 import { upsertMemberMonthCapacity } from '../../src/server/reporting/capacity';
 import { monthBounds, todayInTimezone } from '../../src/server/reporting/timezone';
 import { createItem, editItem } from '../../src/server/work-items/commands';
 import { addChecklistItem, createComment, updateChecklistItem } from '../../src/server/work-items/comments';
-import { listStatuses, saveIteration, saveStatus } from '../../src/server/work-items/settings';
-import { startTestWeb } from '../support/fixtures';
-import { withTestDatabase } from '../support/setup-db';
+import { saveStatus } from '../../src/server/work-items/settings';
+import { createE2eContext, expectNoSeriousA11yViolations, type E2eContext } from '../support/e2e-harness';
 
 const password = 'A11y gate password 2026!';
 
-function formatA11yViolations(
-  label: string,
-  violations: Awaited<ReturnType<AxeBuilder['analyze']>>['violations'],
-): string {
-  if (violations.length === 0) return '';
-  const details = violations
-    .map((v) => {
-      const nodes = v.nodes
-        .map((n) => `    - target: ${n.target.join(' ')}\n      summary: ${n.failureSummary ?? '(none)'}`)
-        .join('\n');
-      return `[${v.impact}] ${v.id}: ${v.help} (${v.helpUrl})\n${nodes}`;
-    })
-    .join('\n\n');
-  return `WCAG 2 A/AA violations on ${label}:\n\n${details}`;
-}
-
-async function expectNoSeriousA11yViolations(page: Page, label: string) {
-  const scan = async () => {
-    await expect(page).toHaveTitle(/\S+/);
-    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).exclude('.chart-canvas').analyze();
-    return results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
-  };
-  let seriousOrCritical = await scan();
-  if (seriousOrCritical.length === 1 && seriousOrCritical[0]?.id === 'document-title') {
-    seriousOrCritical = await scan();
-  }
-  expect(seriousOrCritical, formatA11yViolations(label, seriousOrCritical)).toEqual([]);
-}
-
 test.describe.serial('WCAG 2 A/AA automated accessibility gate across core routes', () => {
-  let clean: (() => Promise<void>) | undefined;
-  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
+  let e2e: E2eContext;
   let adminSecret = '';
   let projectId = '';
   let activeIterId = '';
   let parentItemId = '';
 
   test.beforeAll(async () => {
-    clean = await withTestDatabase();
-    try {
-      const root = {
-        kind: 'user' as const,
-        ...(await bootstrapAdmin({ login: 'a11y_admin', displayName: '无障碍巡检管理员', password })),
-      };
-      adminSecret = (await login('a11y_admin', password)).secret;
+    e2e = await createE2eContext({
+      login: 'a11y_admin',
+      displayName: '无障碍巡检管理员',
+      password,
+      seed: async (s) => {
+        const root = s.actor;
+        adminSecret = s.session;
+        const member = await s.createReadyUser('a11y_member', '协作研发成员');
+        const project = await s.makeProject({ code: 'A11Y', name: '无障碍巡检项目' });
+        projectId = project.id;
+        await setProjectMembership(root, project.id, member.userId, 'member');
 
-      const member = await createAccount(root, { login: 'a11y_member', displayName: '协作研发成员' });
-      await changePassword((await login('a11y_member', member.credential)).secret, password);
+        const currentMonth = todayInTimezone('Asia/Shanghai').slice(0, 7);
+        const { monthStart, monthEnd } = monthBounds(currentMonth);
+        const activeIter = await s.makeSprint(project.id, {
+          name: '当前巡检迭代',
+          startsOn: monthStart,
+          endsOn: monthEnd,
+        });
+        activeIterId = activeIter.id;
 
-      const project = await createProject(root, {
-        code: 'A11Y',
-        name: '无障碍巡检项目',
-        adminUserId: root.userId,
-      });
-      projectId = project.id;
-      await setProjectMembership(root, project.id, member.userId, 'member');
+        // Configure 4 custom-colored statuses
+        const initialStatuses = await s.getStatuses(project.id);
+        const unstarted = initialStatuses.find((s) => s.category === 'unstarted')!;
+        const started = initialStatuses.find((s) => s.category === 'started')!;
+        const completed = initialStatuses.find((s) => s.category === 'completed')!;
 
-      const currentMonth = todayInTimezone('Asia/Shanghai').slice(0, 7);
-      const { monthStart, monthEnd } = monthBounds(currentMonth);
+        await saveStatus(root, project.id, { id: unstarted.id, name: unstarted.name, color: 'slate' });
+        await saveStatus(root, project.id, { id: started.id, name: started.name, color: 'blue' });
+        await saveStatus(root, project.id, { id: completed.id, name: completed.name, color: 'emerald' });
+        const reviewStatus = await saveStatus(root, project.id, {
+          name: '待验收',
+          category: 'started',
+          color: 'violet',
+        });
 
-      const activeIter = await saveIteration(root, project.id, {
-        name: '当前巡检迭代',
-        startsOn: monthStart,
-        endsOn: monthEnd,
-      });
-      activeIterId = activeIter.id;
+        // Seed parent/child items with schedule & estimates
+        const parent = await createItem(root, project.id, {
+          title: '核心视觉与无障碍升级主需求',
+          type: 'requirement',
+          description: [
+            '- [x] 父级任务',
+            '  - 子步骤一',
+            '  - 子步骤二',
+            '- [ ] 待验收任务',
+            '',
+            '| 维度 | 桌面端 | 移动端 |',
+            '| --- | --- | --- |',
+            '| 溢出 | 0px | 0px |',
+            '',
+            '```ts',
+            'export const gate = "wcag-2-aa";',
+            '```',
+          ].join('\n'),
+          scope: { kind: 'iteration', iterationId: activeIter.id },
+          statusId: started.id,
+          priority: 'high',
+          assigneeId: root.userId,
+          startDate: monthStart,
+          dueDate: monthEnd,
+          estimateDays: 6,
+        });
+        parentItemId = parent.id;
 
-      // Configure 4 custom-colored statuses
-      const initialStatuses = await listStatuses(root, project.id);
-      const unstarted = initialStatuses.find((s) => s.category === 'unstarted')!;
-      const started = initialStatuses.find((s) => s.category === 'started')!;
-      const completed = initialStatuses.find((s) => s.category === 'completed')!;
+        await createItem(root, project.id, {
+          title: '子任务：完成看板状态色条与对比度核验',
+          type: 'task',
+          parentId: parent.id,
+          scope: { kind: 'iteration', iterationId: activeIter.id },
+          statusId: reviewStatus.id,
+          priority: 'normal',
+          assigneeId: member.userId,
+          startDate: monthStart,
+          dueDate: monthEnd,
+          estimateDays: 3,
+        });
 
-      await saveStatus(root, project.id, { id: unstarted.id, name: unstarted.name, color: 'slate' });
-      await saveStatus(root, project.id, { id: started.id, name: started.name, color: 'blue' });
-      await saveStatus(root, project.id, { id: completed.id, name: completed.name, color: 'emerald' });
-      const reviewStatus = await saveStatus(root, project.id, {
-        name: '待验收',
-        category: 'started',
-        color: 'violet',
-      });
+        const childDone = await createItem(root, project.id, {
+          title: '子任务：补充离线字体与焦点样式回归',
+          type: 'task',
+          parentId: parent.id,
+          scope: { kind: 'iteration', iterationId: activeIter.id },
+          statusId: unstarted.id,
+          priority: 'low',
+          assigneeId: member.userId,
+          startDate: monthStart,
+          dueDate: monthEnd,
+          estimateDays: 2,
+        });
+        await editItem(root, project.id, childDone.id, childDone.version, { statusId: completed.id });
 
-      // Seed parent/child items with schedule & estimates
-      const parent = await createItem(root, project.id, {
-        title: '核心视觉与无障碍升级主需求',
-        type: 'requirement',
-        description: [
-          '- [x] 父级任务',
-          '  - 子步骤一',
-          '  - 子步骤二',
-          '- [ ] 待验收任务',
-          '',
-          '| 维度 | 桌面端 | 移动端 |',
-          '| --- | --- | --- |',
-          '| 溢出 | 0px | 0px |',
-          '',
-          '```ts',
-          'export const gate = "wcag-2-aa";',
-          '```',
-        ].join('\n'),
-        scope: { kind: 'iteration', iterationId: activeIter.id },
-        statusId: started.id,
-        priority: 'high',
-        assigneeId: root.userId,
-        startDate: monthStart,
-        dueDate: monthEnd,
-        estimateDays: 6,
-      });
-      parentItemId = parent.id;
+        await createItem(root, project.id, {
+          title: '待办池排期调研项',
+          type: 'defect',
+          scope: { kind: 'backlog' },
+          statusId: unstarted.id,
+          priority: 'urgent',
+          assigneeId: root.userId,
+        });
 
-      await createItem(root, project.id, {
-        title: '子任务：完成看板状态色条与对比度核验',
-        type: 'task',
-        parentId: parent.id,
-        scope: { kind: 'iteration', iterationId: activeIter.id },
-        statusId: reviewStatus.id,
-        priority: 'normal',
-        assigneeId: member.userId,
-        startDate: monthStart,
-        dueDate: monthEnd,
-        estimateDays: 3,
-      });
+        // Seed comments and checklist on parent item
+        await createComment(root, project.id, parent.id, {
+          body: '已启动全站 WCAG 2 AA 对比度与键盘可访问性检查。',
+          mentionedUserIds: [member.userId],
+        });
+        const check1 = await addChecklistItem(root, project.id, parent.id, { title: '核验主按钮与徽章对比度' });
+        await updateChecklistItem(root, project.id, parent.id, check1.id, { completed: true });
+        await addChecklistItem(root, project.id, parent.id, { title: '核验浮层与抽屉 ARIA 语义' });
 
-      const childDone = await createItem(root, project.id, {
-        title: '子任务：补充离线字体与焦点样式回归',
-        type: 'task',
-        parentId: parent.id,
-        scope: { kind: 'iteration', iterationId: activeIter.id },
-        statusId: unstarted.id,
-        priority: 'low',
-        assigneeId: member.userId,
-        startDate: monthStart,
-        dueDate: monthEnd,
-        estimateDays: 2,
-      });
-      await editItem(root, project.id, childDone.id, childDone.version, { statusId: completed.id });
-
-      await createItem(root, project.id, {
-        title: '待办池排期调研项',
-        type: 'defect',
-        scope: { kind: 'backlog' },
-        statusId: unstarted.id,
-        priority: 'urgent',
-        assigneeId: root.userId,
-      });
-
-      // Seed comments and checklist on parent item
-      await createComment(root, project.id, parent.id, {
-        body: '已启动全站 WCAG 2 AA 对比度与键盘可访问性检查。',
-        mentionedUserIds: [member.userId],
-      });
-      const check1 = await addChecklistItem(root, project.id, parent.id, { title: '核验主按钮与徽章对比度' });
-      await updateChecklistItem(root, project.id, parent.id, check1.id, { completed: true });
-      await addChecklistItem(root, project.id, parent.id, { title: '核验浮层与抽屉 ARIA 语义' });
-
-      // Seed workload capacity override
-      await upsertMemberMonthCapacity(root, {
-        userId: member.userId,
-        month: currentMonth,
-        availableDays: 18,
-        note: '休假 3 天',
-      });
-
-      web = await startTestWeb();
-    } catch (error) {
-      await web?.close().catch(() => undefined);
-      await clean?.().catch(() => undefined);
-      throw error;
-    }
+        // Seed workload capacity override
+        await upsertMemberMonthCapacity(root, {
+          userId: member.userId,
+          month: currentMonth,
+          availableDays: 18,
+          note: '休假 3 天',
+        });
+      },
+    });
   });
 
   test.afterAll(async () => {
-    try {
-      await web?.close();
-    } finally {
-      await clean?.();
-    }
+    await e2e?.close();
   });
 
   test('1. /login has zero critical/serious WCAG 2 AA violations', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto(`${web!.url}/login`);
+    await page.goto(`${e2e.url}/login`);
     await expect(page.locator('.app-auth-card')).toBeVisible();
     await expectNoSeriousA11yViolations(page, '/login');
   });
 
   test('2. /projects has zero critical/serious WCAG 2 AA violations', async ({ context, page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
-    await page.goto(`${web!.url}/projects`);
+    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: e2e.url }]);
+    await page.goto(`${e2e.url}/projects`);
     await expect(page.locator('.projects-grid')).toBeVisible();
     await expectNoSeriousA11yViolations(page, '/projects');
   });
 
   test('3. /my-tasks has zero critical/serious WCAG 2 AA violations', async ({ context, page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
-    await page.goto(`${web!.url}/my-tasks`);
+    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: e2e.url }]);
+    await page.goto(`${e2e.url}/my-tasks`);
     await expect(page.locator('.ws-page')).toBeVisible();
     await expectNoSeriousA11yViolations(page, '/my-tasks');
   });
@@ -221,10 +171,10 @@ test.describe.serial('WCAG 2 A/AA automated accessibility gate across core route
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: e2e.url }]);
 
     // Default table state
-    await page.goto(`${web!.url}/projects/${projectId}?scope=${activeIterId}`);
+    await page.goto(`${e2e.url}/projects/${projectId}?scope=${activeIterId}`);
     await expect(page.locator('.work-table-scroll')).toBeVisible();
     await expectNoSeriousA11yViolations(page, '/projects/<id> (table default)');
 
@@ -238,7 +188,7 @@ test.describe.serial('WCAG 2 A/AA automated accessibility gate across core route
     await expect(filterDialog).toHaveCount(0);
 
     // Open right detail drawer ?item=<id> state
-    await page.goto(`${web!.url}/projects/${projectId}?scope=${activeIterId}&item=${parentItemId}`);
+    await page.goto(`${e2e.url}/projects/${projectId}?scope=${activeIterId}&item=${parentItemId}`);
     await expect(page.getByRole('region', { name: '工作项详情' })).toBeVisible();
     await expectNoSeriousA11yViolations(page, '/projects/<id>?item=<id> (detail drawer open)');
 
@@ -263,24 +213,24 @@ test.describe.serial('WCAG 2 A/AA automated accessibility gate across core route
 
   test('5. /projects/<id>?tab=board has zero critical/serious WCAG 2 AA violations', async ({ context, page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
-    await page.goto(`${web!.url}/projects/${projectId}?scope=${activeIterId}&tab=board`);
+    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: e2e.url }]);
+    await page.goto(`${e2e.url}/projects/${projectId}?scope=${activeIterId}&tab=board`);
     await expect(page.locator('.board-card').first()).toBeVisible();
     await expectNoSeriousA11yViolations(page, '/projects/<id>?tab=board');
   });
 
   test('6. /projects/<id>/stats has zero critical/serious WCAG 2 AA violations', async ({ context, page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
-    await page.goto(`${web!.url}/projects/${projectId}/stats?scope=${activeIterId}`);
+    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: e2e.url }]);
+    await page.goto(`${e2e.url}/projects/${projectId}/stats?scope=${activeIterId}`);
     await expect(page.locator('.ws-header')).toBeVisible();
     await expectNoSeriousA11yViolations(page, '/projects/<id>/stats');
   });
 
   test('7. /projects/<id>/changes has zero critical/serious WCAG 2 AA violations', async ({ context, page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
-    await page.goto(`${web!.url}/projects/${projectId}/changes?scope=${activeIterId}`);
+    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: e2e.url }]);
+    await page.goto(`${e2e.url}/projects/${projectId}/changes?scope=${activeIterId}`);
     await expect(page.locator('.ws-header')).toBeVisible();
     await expectNoSeriousA11yViolations(page, '/projects/<id>/changes');
 
@@ -302,8 +252,8 @@ test.describe.serial('WCAG 2 A/AA automated accessibility gate across core route
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
-    await page.goto(`${web!.url}/workload`);
+    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: e2e.url }]);
+    await page.goto(`${e2e.url}/workload`);
     await expect(page.getByRole('heading', { level: 1, name: '团队人力总览' })).toBeVisible();
     await expectNoSeriousA11yViolations(page, '/workload (overview)');
 
@@ -319,13 +269,13 @@ test.describe.serial('WCAG 2 A/AA automated accessibility gate across core route
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: e2e.url }]);
 
-    await page.goto(`${web!.url}/projects/${projectId}/settings`);
+    await page.goto(`${e2e.url}/projects/${projectId}/settings`);
     await expect(page.locator('.ws-page')).toBeVisible();
     await expectNoSeriousA11yViolations(page, '/projects/<id>/settings');
 
-    await page.goto(`${web!.url}/admin`);
+    await page.goto(`${e2e.url}/admin`);
     await expect(page.locator('.ws-page')).toBeVisible();
     await expectNoSeriousA11yViolations(page, '/admin');
   });

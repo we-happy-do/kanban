@@ -29,8 +29,7 @@ import { saveWorkloadItemAction } from '@/actions/workload';
 import type { Actor, Scope } from '@/shared/contracts';
 import { CUSTOM_FIELD_EMPTY_FILTER, type Filters } from '@/shared/view-config';
 import type { BuiltinRequiredFieldKey, WorkItemEditPatch } from '@/shared/work-item-types';
-import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
-import { changePassword, configuredAppUrl, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
+import { configuredAppUrl, SESSION_COOKIE } from '../../src/server/accounts/auth';
 import { db, withQueryCounter } from '../../src/server/db';
 import { createProject, getProject } from '../../src/server/projects/access';
 import { withProjectWriteTx } from '../../src/server/projects/access';
@@ -45,51 +44,44 @@ import {
   saveRequiredBuiltinFields,
 } from '../../src/server/work-items/custom-fields';
 import { listStatuses, saveIteration } from '../../src/server/work-items/settings';
-import { withTestDatabase } from '../support/setup-db';
+import { BACKLOG_SCOPE as backlog, createIntegrationEnv } from '../support/integration-env';
 
-const backlog: Scope = { kind: 'backlog' };
+let env: Awaited<ReturnType<typeof createIntegrationEnv>>;
 let adminSessionSecret = '';
-
-let cleanup: () => Promise<void>;
 let actor: Actor;
 let memberActor: Actor;
+let memberUserId: string;
 let adminUserId: string;
 let sequence = 0;
 
 beforeAll(async () => {
-  cleanup = await withTestDatabase();
-  const root = await bootstrapAdmin({
+  env = await createIntegrationEnv({
     login: 'p8-req-root',
     displayName: '管理员',
     password: 'P8 required fields 2026!',
   });
-  adminUserId = root.userId;
-  actor = { kind: 'user', userId: root.userId };
-  adminSessionSecret = (await login('p8-req-root', 'P8 required fields 2026!')).secret;
+  adminUserId = env.userId;
+  actor = env.actor;
+  adminSessionSecret = await env.signIn();
   mockCookieGet.mockImplementation((name: string) =>
     name === SESSION_COOKIE ? { value: adminSessionSecret } : undefined,
   );
   mockHeaderGet.mockImplementation((name: string) => (name === 'origin' ? configuredAppUrl().origin : null));
-  const member = await createAccount(actor, { login: 'p8-req-member', displayName: '普通成员' });
-  await changePassword((await login('p8-req-member', member.credential)).secret, 'P8 required fields 2026!');
-  memberActor = { kind: 'user', userId: member.userId };
+  const member = await env.createReadyUser('p8-req-member', '普通成员');
+  memberActor = member.actor;
+  memberUserId = member.userId;
 });
 
 afterAll(async () => {
-  await cleanup?.();
+  await env?.cleanup();
 });
 
-async function createTestProject() {
-  const project = await createProject(actor, {
+const createTestProject = () =>
+  env.makeProject({
     name: `必填字段测试项目-${++sequence}`,
     code: `P8R${sequence}`,
-    adminUserId,
+    members: [{ userId: memberUserId }],
   });
-  if (memberActor.kind === 'user') {
-    await setProjectMembership(actor, project.id, memberActor.userId, 'member');
-  }
-  return project;
-}
 
 test('saveRequiredBuiltinFields enforces admin & active project, deduplicates and persists canonical order', async () => {
   const project = await createTestProject();

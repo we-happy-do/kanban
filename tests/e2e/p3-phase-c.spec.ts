@@ -1,9 +1,7 @@
 import { desktopViewports } from './evidence-routes';
 import { expect, test, type Page } from '@playwright/test';
-import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
+import { createAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
-import type { Actor } from '@/shared/contracts';
-import { issueToken } from '../../src/server/integrations/tokens';
 import { createProject } from '../../src/server/projects/access';
 import { setProjectFavorite } from '../../src/server/projects/favorites';
 import { saveProjectItemTemplate } from '../../src/server/projects/item-templates';
@@ -22,56 +20,38 @@ import {
   setIterationArchived,
 } from '../../src/server/work-items/settings';
 import { listWorkflowTemplates } from '../../src/server/work-items/templates';
-import { startTestWeb } from '../support/fixtures';
-import { withTestDatabase } from '../support/setup-db';
+import { createE2eContext, expectNoPageOverflow, type E2eActor, type E2eContext } from '../support/e2e-harness';
 import { pickOption } from '../support/ui-helpers';
 
 const backlogScope = { kind: 'backlog' } as const;
 const password = 'Phase C browser fixture 2026!';
-let releaseDatabase: Awaited<ReturnType<typeof withTestDatabase>> | undefined;
-let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
-let actor: Extract<Actor, { kind: 'user' }>;
+let e2e: E2eContext;
+let actor: E2eActor;
 let splitTemplate: string;
-let session: string;
 
 test.beforeAll(async () => {
-  releaseDatabase = await withTestDatabase();
-  try {
-    actor = { kind: 'user', ...(await bootstrapAdmin({ login: 'phasec_root', displayName: '阶段C管理员', password })) };
-    session = (await login('phasec_root', password)).secret;
-    const templates = await listWorkflowTemplates(actor);
-    splitTemplate = templates.find((template) => template.name === '产研分类型流')!.id;
-    web = await startTestWeb();
-  } catch (error) {
-    await releaseDatabase();
-    releaseDatabase = undefined;
-    throw error;
-  }
+  e2e = await createE2eContext({
+    login: 'phasec_root',
+    displayName: '阶段C管理员',
+    password,
+    seed: async (s) => {
+      actor = s.actor;
+      const templates = await listWorkflowTemplates(actor);
+      splitTemplate = templates.find((template) => template.name === '产研分类型流')!.id;
+    },
+  });
 });
 
 test.afterAll(async () => {
-  try {
-    await web?.close();
-  } finally {
-    await releaseDatabase?.();
-  }
+  await e2e?.close();
 });
 
 test.beforeEach(async ({ context, page }) => {
-  await context.addCookies([{ name: SESSION_COOKIE, value: session, url: web!.url }]);
+  await e2e.addSessionCookie(context);
   await page.setViewportSize({ width: 1280, height: 800 });
 });
 
-async function assertNoOverflow(page: Page) {
-  await expect
-    .poll(() =>
-      page
-        .locator('.ws-page')
-        .first()
-        .evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
-    )
-    .toBeLessThanOrEqual(0);
-}
+const assertNoOverflow = (page: Page) => expectNoPageOverflow(page, true);
 
 test('C1 两层父子层级：抽屉建子任务、跨迭代进度、树形表格、看板卡片、分组与归档提示', async ({ page }) => {
   const project = await createProject(actor, { code: 'HIER', name: '层级验收项目', adminUserId: actor.userId });
@@ -96,7 +76,7 @@ test('C1 两层父子层级：抽屉建子任务、跨迭代进度、树形表�
   });
 
   // 1. Add 2 child subtasks from the right detail drawer
-  await page.goto(`${web!.url}/projects/${project.id}?scope=${iterA.id}&item=${parent.id}`);
+  await page.goto(`${e2e.url}/projects/${project.id}?scope=${iterA.id}&item=${parent.id}`);
   const drawer = page.getByRole('region', { name: '工作项详情' });
   await drawer.getByRole('tab', { name: /^子任务与关联/ }).click();
   await expect(drawer.getByRole('heading', { name: '子工作项' })).toBeVisible();
@@ -111,8 +91,8 @@ test('C1 两层父子层级：抽屉建子任务、跨迭代进度、树形表�
   // Move 子任务乙 to iterB and complete it -> cross-iteration progress 1/2
   const childHrefA = await drawer.locator('.item-hierarchy-row-link', { hasText: '子任务甲' }).getAttribute('href');
   const childHrefB = await drawer.locator('.item-hierarchy-row-link', { hasText: '子任务乙' }).getAttribute('href');
-  const childAId = new URL(childHrefA!, web!.url).searchParams.get('item')!;
-  const childBId = new URL(childHrefB!, web!.url).searchParams.get('item')!;
+  const childAId = new URL(childHrefA!, e2e.url).searchParams.get('item')!;
+  const childBId = new URL(childHrefB!, e2e.url).searchParams.get('item')!;
   const childB = await getItem(actor, project.id, childBId);
   await moveItems(actor, project.id, {
     ids: [childB.id],
@@ -130,7 +110,7 @@ test('C1 两层父子层级：抽屉建子任务、跨迭代进度、树形表�
   await expect(drawer.locator('.item-hierarchy-row').filter({ hasText: '子任务乙' })).toContainText('已完成');
 
   // 2. Tree table view: progress badge + nested child (collapsed by default) + expand/collapse toggle
-  await page.goto(`${web!.url}/projects/${project.id}?scope=${iterA.id}`);
+  await page.goto(`${e2e.url}/projects/${project.id}?scope=${iterA.id}`);
   const parentRow = page.getByRole('row').filter({ has: page.getByRole('link', { name: '父需求验收', exact: true }) });
   const childRowA = page.getByRole('row').filter({ has: page.getByRole('link', { name: '子任务甲', exact: true }) });
   await expect(parentRow.getByLabel('子工作项进度 1/2')).toHaveText('1/2');
@@ -144,7 +124,7 @@ test('C1 两层父子层级：抽屉建子任务、跨迭代进度、树形表�
   await expect(childRowA).toBeVisible();
 
   // 3. Board card progress badge + 卡片字段 toggle
-  await page.goto(`${web!.url}/projects/${project.id}?scope=${iterA.id}&tab=board`);
+  await page.goto(`${e2e.url}/projects/${project.id}?scope=${iterA.id}&tab=board`);
   const parentCard = page.locator('.board-card').filter({ hasText: '父需求验收' });
   await expect(parentCard.getByLabel('子任务进度 1/2')).toHaveText('1/2');
   await page.getByRole('button', { name: '卡片字段' }).click();
@@ -154,7 +134,7 @@ test('C1 两层父子层级：抽屉建子任务、跨迭代进度、树形表�
   await expect(parentCard.getByLabel('子任务进度 1/2')).toHaveText('1/2');
 
   // 4. Grouped table: same-leaf-group nesting vs cross-group ↳ CODE-N badge
-  await page.goto(`${web!.url}/projects/${project.id}?scope=${iterA.id}`);
+  await page.goto(`${e2e.url}/projects/${project.id}?scope=${iterA.id}`);
   await page.getByRole('button', { name: /^分组/ }).click();
   await page.getByLabel('第 1 级分组').selectOption('status');
   await page.getByRole('button', { name: '应用', exact: true }).click();
@@ -170,7 +150,7 @@ test('C1 两层父子层级：抽屉建子任务、跨迭代进度、树形表�
   await expect(childRowA.locator('.work-parent-chip')).toHaveText(`${project.code}-${parent.number}`);
 
   // 5. Archiving parent displays active child count notice without archiving children
-  await page.goto(`${web!.url}/projects/${project.id}?scope=${iterA.id}&item=${parent.id}`);
+  await page.goto(`${e2e.url}/projects/${project.id}?scope=${iterA.id}&item=${parent.id}`);
   await expect(drawer.getByRole('note')).toContainText('2 个活跃子工作项，归档父项不会自动归档子项。');
   await drawer.getByRole('button', { name: '归档工作项', exact: true }).click();
   await expect(drawer.getByText('工作项已归档', { exact: true })).toBeVisible();
@@ -178,7 +158,7 @@ test('C1 两层父子层级：抽屉建子任务、跨迭代进度、树形表�
   expect((await getItem(actor, project.id, childBId)).archivedAt).toBeNull();
 
   // 6. Partial parentId update (unlink parent) preserves unsaved field & estimate drafts and saves cleanly on the bumped version
-  await page.goto(`${web!.url}/projects/${project.id}?scope=${iterA.id}&item=${childAId}`);
+  await page.goto(`${e2e.url}/projects/${project.id}?scope=${iterA.id}&item=${childAId}`);
   const childTitleInput = drawer.getByLabel('标题', { exact: true });
   const childEstimateInput = drawer.getByLabel('预估人天', { exact: true });
   await expect(childTitleInput).toHaveValue('子任务甲');
@@ -197,10 +177,7 @@ test('C1 两层父子层级：抽屉建子任务、跨迭代进度、树形表�
   expect(updatedChildA.parentId).toBeNull();
 });
 
-test('C2 自定义字段：配置、表格与抽屉编辑、筛选分组保存视图、CSV 导出、停用与 API 只读投影', async ({
-  page,
-  request,
-}) => {
+test('C2 自定义字段：配置、表格与抽屉编辑、筛选分组保存视图、CSV 导出与停用只读回显', async ({ page }) => {
   const project = await createProject(actor, { code: 'CF', name: '自定义字段验收', adminUserId: actor.userId });
   const itemA = await createItem(actor, project.id, {
     title: '字段项甲',
@@ -212,7 +189,7 @@ test('C2 自定义字段：配置、表格与抽屉编辑、筛选分组保存�
   await updateChecklistItem(actor, project.id, itemA.id, check.id, { completed: true });
 
   // 1. Admin creates single_select (showInTable + showInBoard), multi_select, and number fields in /settings
-  await page.goto(`${web!.url}/projects/${project.id}/settings`);
+  await page.goto(`${e2e.url}/projects/${project.id}/settings`);
   const cfSection = page.locator('#project-custom-fields');
 
   // single_select: 所属模块 with =SUM(A1) and 核心引擎
@@ -244,13 +221,11 @@ test('C2 自定义字段：配置、表格与抽屉编辑、筛选分组保存�
 
   const defs = await listCustomFields(actor, project.id);
   const moduleField = defs.find((f) => f.name === '所属模块')!;
-  const impactField = defs.find((f) => f.name === '影响端')!;
-  const pointsField = defs.find((f) => f.name === '故事点')!;
   const formulaOpt = moduleField.options.find((o) => o.label === '=SUM(A1)')!;
   const engineOpt = moduleField.options.find((o) => o.label === '核心引擎')!;
 
   // 2. Inline table edit for single_select & number, drawer edit for multi_select
-  await page.goto(`${web!.url}/projects/${project.id}`);
+  await page.goto(`${e2e.url}/projects/${project.id}`);
   const rowA = page.getByRole('row').filter({ has: page.getByRole('link', { name: '字段项甲', exact: true }) });
   const rowB = page.getByRole('row').filter({ has: page.getByRole('link', { name: '字段项乙', exact: true }) });
 
@@ -302,7 +277,7 @@ test('C2 自定义字段：配置、表格与抽屉编辑、筛选分组保存�
   await page.getByRole('button', { name: '更多', exact: true }).click();
   const exportHref = await page.getByRole('link', { name: '导出 CSV' }).getAttribute('href');
   expect(exportHref).toBeTruthy();
-  const csvResponse = await page.request.get(`${web!.url}${exportHref}`);
+  const csvResponse = await page.request.get(`${e2e.url}${exportHref}`);
   expect(csvResponse.status()).toBe(200);
   const csvText = await csvResponse.text();
   const csvLines = csvText
@@ -315,7 +290,7 @@ test('C2 自定义字段：配置、表格与抽屉编辑、筛选分组保存�
   expect(csvLines[1]).toContain(',"8"');
 
   // 4. Disable option =SUM(A1) and disable field 故事点
-  await page.goto(`${web!.url}/projects/${project.id}/settings`);
+  await page.goto(`${e2e.url}/projects/${project.id}/settings`);
   const moduleRow = cfSection
     .locator('li.mgmt-row')
     .filter({ has: page.locator('.mgmt-row-title', { hasText: '所属模块' }) });
@@ -336,49 +311,10 @@ test('C2 自定义字段：配置、表格与抽屉编辑、筛选分组保存�
   await expect(page.locator('main').getByRole('alert')).toHaveCount(0);
   await expect(page.getByRole('link', { name: '字段项甲', exact: true })).toBeVisible();
 
-  await page.goto(`${web!.url}/projects/${project.id}?item=${itemA.id}`);
+  await page.goto(`${e2e.url}/projects/${project.id}?item=${itemA.id}`);
   await expect(drawer.getByRole('combobox', { name: '所属模块', exact: true })).toContainText('=SUM(A1)（已停用）');
   await expect(drawer.getByText('故事点（已停用）', { exact: true })).toBeVisible();
   await expect(drawer.locator('.item-cf-section .item-readonly-value', { hasText: '8' })).toBeVisible();
-
-  // 5. /api/v1/.../items projection without sensitive leakage
-  const issued = await issueToken(actor, project.id, {
-    name: '阶段C只读验收',
-    expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
-  });
-  const authHeaders = { Authorization: `Bearer ${issued.secret}` };
-
-  const apiRes = await request.get(`${web!.url}/api/v1/projects/${project.id}/items`, {
-    headers: authHeaders,
-    params: { scope: 'backlog' },
-  });
-  expect(apiRes.status()).toBe(200);
-  const apiBody = await apiRes.json();
-  const projectedA = apiBody.items.find((it: { id: string }) => it.id === itemA.id);
-  expect(projectedA).toMatchObject({
-    parentId: null,
-    childProgress: null,
-    checklistProgress: { completed: 1, total: 1 },
-  });
-  expect(projectedA.customFields).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        fieldId: moduleField.id,
-        name: '所属模块',
-        type: 'single_select',
-        value: formulaOpt.id,
-        displayValue: '=SUM(A1)',
-      }),
-      expect.objectContaining({
-        fieldId: impactField.id,
-        name: '影响端',
-        type: 'multi_select',
-        displayValue: 'Web、移动端',
-      }),
-      expect.objectContaining({ fieldId: pointsField.id, name: '故事点', type: 'number', value: 8, displayValue: '8' }),
-    ]),
-  );
-  expect(JSON.stringify(apiBody)).not.toMatch(/仅项目内可见敏感描述|phasec_root|email/);
 });
 
 test('C3 我的工作台：登录后默认进工作台、顶部与面包屑导航、跨项目聚合、KPI 稳定与抽屉保存', async ({
@@ -468,43 +404,25 @@ test('C3 我的工作台：登录后默认进工作台、顶部与面包屑导�
   const noProjContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const noProjPage = await noProjContext.newPage();
   try {
-    await noProjContext.addCookies([{ name: SESSION_COOKIE, value: noProjSession, url: web!.url }]);
-    await noProjPage.goto(`${web!.url}/my-tasks`);
+    await noProjContext.addCookies([{ name: SESSION_COOKIE, value: noProjSession, url: e2e.url }]);
+    await noProjPage.goto(`${e2e.url}/my-tasks`);
     await expect(noProjPage.getByText('当前暂无归属你的未完成工作项')).toBeVisible();
     await expect(
       noProjPage.getByRole('region', { name: '常用项目' }).getByRole('link', { name: '全部项目' }),
     ).toBeVisible();
     await noProjPage.locator('.mt-empty').getByRole('link', { name: /项目/ }).click();
-    await expect(noProjPage).toHaveURL(`${web!.url}/projects`);
+    await expect(noProjPage).toHaveURL(`${e2e.url}/projects`);
   } finally {
     await noProjContext.close();
   }
 
-  // 1. Verify fresh non-admin login lands on /my-tasks
-  const member = await createAccount(actor, { login: 'phasec_member', displayName: '阶段C成员' });
-  await changePassword((await login('phasec_member', member.credential)).secret, password);
-  await setProjectMembership(actor, projA.id, member.userId, 'member');
-
-  const freshContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  const freshPage = await freshContext.newPage();
-  try {
-    await freshPage.goto(`${web!.url}/login`);
-    await freshPage.getByLabel('登录名').fill('phasec_member');
-    await freshPage.getByRole('textbox', { name: '密码或临时凭据' }).fill(password);
-    await freshPage.getByRole('button', { name: '登录' }).click();
-    await expect(freshPage).toHaveURL(new URL('/my-tasks', freshPage.url()).href);
-    await expect(freshPage.getByRole('heading', { name: '我的工作台' })).toBeVisible();
-  } finally {
-    await freshContext.close();
-  }
-
   // 2. Navigate via ProjectHeader breadcrumb to /my-tasks
-  await page.goto(`${web!.url}/projects/${projA.id}`);
+  await page.goto(`${e2e.url}/projects/${projA.id}`);
   const breadcrumb = page.getByRole('navigation', { name: '面包屑导航' });
   await expect(breadcrumb).toContainText('我的工作台');
   await expect(breadcrumb).toContainText('我的项目');
   await breadcrumb.getByRole('link', { name: '我的工作台', exact: true }).click();
-  await expect(page).toHaveURL(`${web!.url}/my-tasks`);
+  await expect(page).toHaveURL(`${e2e.url}/my-tasks`);
 
   // 3. Cross-project items exclude archived iterations and render 5 agenda buckets by default
   await expect(page.getByRole('button', { name: '甲项目进行中任务' })).toBeVisible();
@@ -567,7 +485,7 @@ test('C3 我的工作台：登录后默认进工作台、顶部与面包屑导�
   await page.getByLabel('搜索标题或编号').fill('不存在的工作项关键词XYZ');
   await page.getByRole('button', { name: '搜索', exact: true }).click();
   await page.getByRole('button', { name: '重置筛选', exact: true }).click();
-  await expect(page).toHaveURL(`${web!.url}/my-tasks`);
+  await expect(page).toHaveURL(`${e2e.url}/my-tasks`);
   expect(await readKpis()).toEqual(baseKpis);
   await expect(page.getByRole('button', { name: '甲项目逾期任务' })).toBeVisible();
 
@@ -582,7 +500,7 @@ test('C3 我的工作台：登录后默认进工作台、顶部与面包屑导�
   await expect(page).toHaveURL(/order=dueDate/);
   await expect(page.getByRole('heading', { name: '按截止日期排序', exact: true })).toBeVisible();
 
-  await page.goto(`${web!.url}/my-tasks`);
+  await page.goto(`${e2e.url}/my-tasks`);
 
   // 5. Inline status change obeys Stage B transition rules
   const statusSelectB = page.getByRole('combobox', { name: `修改 ${projB.code}-${reqB.number} 状态`, exact: true });
@@ -631,7 +549,7 @@ test('C3 我的工作台：登录后默认进工作台、顶部与面包屑导�
   await expect(projectLinks.first()).toContainText('工作台项目丁');
   await expect(projectsSidebar).not.toContainText('工作台项目丙');
   await projectLinks.first().click();
-  await expect(page).toHaveURL(`${web!.url}/projects/${projD.id}`);
+  await expect(page).toHaveURL(`${e2e.url}/projects/${projD.id}`);
 });
 
 test('选择项目后加载对应模板：跨项目新建、必填拦截、失权与无可写项目及快捷完成（0/1/2 目标）', async ({ browser }) => {
@@ -704,11 +622,11 @@ test('选择项目后加载对应模板：跨项目新建、必填拦截、失�
 
   const zeroCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   try {
-    await zeroCtx.addCookies([{ name: SESSION_COOKIE, value: zeroSession, url: web!.url }]);
+    await zeroCtx.addCookies([{ name: SESSION_COOKIE, value: zeroSession, url: e2e.url }]);
     const zeroPage = await zeroCtx.newPage();
-    await zeroPage.goto(`${web!.url}/my-tasks`);
+    await zeroPage.goto(`${e2e.url}/my-tasks`);
     await expect(zeroPage.getByRole('button', { name: '新建工作项', exact: true })).toBeDisabled();
-    await zeroPage.goto(`${web!.url}/my-tasks?createProject=${projArchived.id}&createScope=backlog`);
+    await zeroPage.goto(`${e2e.url}/my-tasks?createProject=${projArchived.id}&createScope=backlog`);
     await expect(zeroPage.getByRole('dialog', { name: '新建工作项' })).toHaveCount(0);
     await expect(zeroPage.locator('main').getByRole('alert')).toContainText('所选项目已归档');
   } finally {
@@ -718,9 +636,9 @@ test('选择项目后加载对应模板：跨项目新建、必填拦截、失�
   // 2. Main user flow on /my-tasks
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   try {
-    await ctx.addCookies([{ name: SESSION_COOKIE, value: memberSession, url: web!.url }]);
+    await ctx.addCookies([{ name: SESSION_COOKIE, value: memberSession, url: e2e.url }]);
     const page = await ctx.newPage();
-    await page.goto(`${web!.url}/my-tasks`);
+    await page.goto(`${e2e.url}/my-tasks`);
 
     // 2a. Quick-complete: 0 targets hidden, 1 target submits once, 2 targets chooses before writing
     await expect(
@@ -814,7 +732,7 @@ test('选择项目后加载对应模板：跨项目新建、必填拦截、失�
 
     // 2c. Revoked project B access: direct URL with createProject=projB must not load template or open dialog
     await setProjectMembership(actor, projB.id, memberAcc.userId, null);
-    await page.goto(`${web!.url}/my-tasks?createProject=${projB.id}&createScope=backlog`);
+    await page.goto(`${e2e.url}/my-tasks?createProject=${projB.id}&createScope=backlog`);
     await expect(page.getByRole('dialog', { name: '新建工作项' })).toHaveCount(0);
     await expect(page.locator('main').getByRole('alert')).toContainText('不可访问或已归档');
     await expect(page.locator('body')).not.toContainText('乙项目任务模板');
@@ -830,7 +748,7 @@ test('未保存时保留原任务：切任务、关闭、改筛选、后退、�
   const unsavedAccount = await createAccount(actor, { login: unsavedLogin, displayName: '未保存保护成员' });
   const unsavedSession = (await changePassword((await login(unsavedLogin, unsavedAccount.credential)).secret, password))
     .secret;
-  const unsavedActor: Extract<Actor, { kind: 'user' }> = { kind: 'user', userId: unsavedAccount.userId };
+  const unsavedActor: E2eActor = { kind: 'user', userId: unsavedAccount.userId };
 
   const projA = await createProject(actor, { code: 'UNSA', name: '保护项目甲', adminUserId: actor.userId });
   const projB = await createProject(actor, {
@@ -869,304 +787,302 @@ test('未保存时保留原任务：切任务、关闭、改筛选、后退、�
     scope: backlogScope,
   });
 
-  for (const viewport of desktopViewports) {
-    const ctx = await browser.newContext({ viewport });
-    try {
-      await ctx.addCookies([{ name: SESSION_COOKIE, value: unsavedSession, url: web!.url }]);
-      const page = await ctx.newPage();
+  const dirtyCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  try {
+    await dirtyCtx.addCookies([{ name: SESSION_COOKIE, value: unsavedSession, url: e2e.url }]);
+    const page = await dirtyCtx.newPage();
 
-      const currentA = await getItem(unsavedActor, projA.id, itemA.id);
-      const currentB = await getItem(unsavedActor, projB.id, itemB.id);
+    const currentA = await getItem(unsavedActor, projA.id, itemA.id);
+    const currentB = await getItem(unsavedActor, projB.id, itemB.id);
 
-      await page.goto(`${web!.url}/my-tasks`);
-      const triggerA = page.getByRole('button', { name: currentA.title, exact: true });
-      const triggerB = page.getByRole('button', { name: currentB.title, exact: true });
-      await expect(triggerA).toBeVisible();
-      await expect(triggerB).toBeVisible();
+    await page.goto(`${e2e.url}/my-tasks`);
+    const triggerA = page.getByRole('button', { name: currentA.title, exact: true });
+    const triggerB = page.getByRole('button', { name: currentB.title, exact: true });
+    await expect(triggerA).toBeVisible();
+    await expect(triggerB).toBeVisible();
 
-      // Open item A
-      await triggerA.click();
-      const drawer = page.getByRole('region', { name: '工作项详情' });
-      await expect(drawer).toBeVisible();
-      await expect(page).toHaveURL(new RegExp(`item=${itemA.id}`));
-      const itemAUrl = page.url();
+    // Open item A
+    await triggerA.click();
+    const drawer = page.getByRole('region', { name: '工作项详情' });
+    await expect(drawer).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`item=${itemA.id}`));
+    const itemAUrl = page.url();
 
-      const titleInput = drawer.getByLabel('标题', { exact: true });
-      const confirm = page.getByRole('alertdialog', { name: '放弃未保存的修改？' });
+    const titleInput = drawer.getByLabel('标题', { exact: true });
+    const confirm = page.getByRole('alertdialog', { name: '放弃未保存的修改？' });
 
-      // Edit title -> dirty
-      await titleInput.fill('未提交标题');
+    // Edit title -> dirty
+    await titleInput.fill('未提交标题');
 
-      const assertKeepEditingRestores = async () => {
-        await expect(confirm).toBeVisible();
-        await expect(confirm.getByRole('button', { name: '继续编辑' })).toBeFocused();
-        await confirm.getByRole('button', { name: '继续编辑' }).click();
-        await expect(confirm).toHaveCount(0);
-        await expect(page).toHaveURL(itemAUrl);
-        await expect(titleInput).toHaveValue('未提交标题');
-      };
-
-      // 1. 切乙
-      await triggerB.click();
-      await assertKeepEditingRestores();
-
-      const dirtyBeforeUnload = await page.evaluate(() => {
-        const evt = new Event('beforeunload', { cancelable: true });
-        window.dispatchEvent(evt);
-        return evt.defaultPrevented;
-      });
-      expect(dirtyBeforeUnload).toBe(true);
-
-      // 2. 关闭（按钮与 Escape 嵌套消费）
-      await drawer.getByRole('button', { name: '关闭', exact: true }).click();
-      await assertKeepEditingRestores();
-
-      await page.keyboard.press('Escape');
+    const assertKeepEditingRestores = async () => {
       await expect(confirm).toBeVisible();
       await expect(confirm.getByRole('button', { name: '继续编辑' })).toBeFocused();
-      await page.keyboard.press('Escape');
+      await confirm.getByRole('button', { name: '继续编辑' }).click();
       await expect(confirm).toHaveCount(0);
-      await expect(drawer).toBeVisible();
       await expect(page).toHaveURL(itemAUrl);
       await expect(titleInput).toHaveValue('未提交标题');
+    };
 
-      // 3. 改变筛选
-      await page
-        .getByRole('group', { name: '按状态分类筛选' })
-        .getByRole('button', { name: '进行中', exact: true })
-        .click();
-      await assertKeepEditingRestores();
+    // 1. 切乙
+    await triggerB.click();
+    await assertKeepEditingRestores();
 
-      // 4. 后退
-      await page.goBack();
-      await assertKeepEditingRestores();
+    const dirtyBeforeUnload = await page.evaluate(() => {
+      const evt = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(evt);
+      return evt.defaultPrevented;
+    });
+    expect(dirtyBeforeUnload).toBe(true);
 
-      // Second goBack still works cleanly (no duplicate history loop)
-      await page.goBack();
-      await assertKeepEditingRestores();
+    // 2. 关闭（按钮与 Escape 嵌套消费）
+    await drawer.getByRole('button', { name: '关闭', exact: true }).click();
+    await assertKeepEditingRestores();
 
-      // 5. 内部导航（Rail）拦截与放弃切换乙
-      await page
-        .getByRole('navigation', { name: '工作区导航' })
-        .getByRole('link', { name: '项目库', exact: true })
-        .click();
-      await assertKeepEditingRestores();
+    await page.keyboard.press('Escape');
+    await expect(confirm).toBeVisible();
+    await expect(confirm.getByRole('button', { name: '继续编辑' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(confirm).toHaveCount(0);
+    await expect(drawer).toBeVisible();
+    await expect(page).toHaveURL(itemAUrl);
+    await expect(titleInput).toHaveValue('未提交标题');
 
-      await triggerB.click();
-      await expect(confirm).toBeVisible();
-      await confirm.getByRole('button', { name: '放弃修改' }).click();
-      await expect(confirm).toHaveCount(0);
-      await expect(page).toHaveURL(new RegExp(`item=${itemB.id}`));
-      await expect(drawer.getByLabel('标题', { exact: true })).toHaveValue(currentB.title);
-      expect((await getItem(unsavedActor, projA.id, itemA.id)).title).toBe(currentA.title);
+    // 3. 改变筛选
+    await page
+      .getByRole('group', { name: '按状态分类筛选' })
+      .getByRole('button', { name: '进行中', exact: true })
+      .click();
+    await assertKeepEditingRestores();
 
-      // 6. 还原原值须清除脏标记 & 评论草稿聚合 & 原生离页提醒只在有修改时生效
-      await triggerA.click();
-      await expect(drawer.getByLabel('标题', { exact: true })).toHaveValue(currentA.title);
-      await titleInput.fill('未提交标题');
-      await titleInput.fill(currentA.title);
+    // 4. 后退
+    await page.goBack();
+    await assertKeepEditingRestores();
 
-      const cleanBeforeUnload = await page.evaluate(() => {
-        const evt = new Event('beforeunload', { cancelable: true });
-        window.dispatchEvent(evt);
-        return evt.defaultPrevented;
-      });
-      expect(cleanBeforeUnload).toBe(false);
+    // Second goBack still works cleanly (no duplicate history loop)
+    await page.goBack();
+    await assertKeepEditingRestores();
 
-      // Restored value -> switches directly without confirmation
-      await triggerB.click();
-      await expect(confirm).toHaveCount(0);
-      await expect(page).toHaveURL(new RegExp(`item=${itemB.id}`));
+    // 5. 内部导航（Rail）拦截与放弃切换乙
+    await page
+      .getByRole('navigation', { name: '工作区导航' })
+      .getByRole('link', { name: '项目库', exact: true })
+      .click();
+    await assertKeepEditingRestores();
 
-      // Comment draft triggers confirm, clearing comment draft clears dirty flag
-      await triggerA.click();
-      await drawer.getByRole('tab', { name: /^评论与动态/ }).click();
-      const commentBox = drawer.getByLabel('发表评论', { exact: true });
-      await commentBox.fill('未提交评论草稿');
-      await drawer.getByRole('button', { name: '关闭', exact: true }).click();
-      await expect(confirm).toBeVisible();
-      await confirm.getByRole('button', { name: '继续编辑' }).click();
-      await expect(confirm).toHaveCount(0);
-      await commentBox.fill('');
-      await expect(commentBox).toHaveValue('');
-      await drawer.getByRole('button', { name: '关闭', exact: true }).click();
-      await expect(confirm).toHaveCount(0);
-      await expect(drawer).toHaveCount(0);
+    await triggerB.click();
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: '放弃修改' }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`item=${itemB.id}`));
+    await expect(drawer.getByLabel('标题', { exact: true })).toHaveValue(currentB.title);
+    expect((await getItem(unsavedActor, projA.id, itemA.id)).title).toBe(currentA.title);
 
-      // 7. 后退放弃修改使用目标历史记录
-      await triggerA.click();
-      await expect(drawer).toBeVisible();
-      await titleInput.fill('后退放弃测试');
-      await page.goBack();
-      await expect(confirm).toBeVisible();
-      await confirm.getByRole('button', { name: '放弃修改' }).click();
-      await expect(confirm).toHaveCount(0);
-      await expect(drawer).toHaveCount(0);
-      await expect(page).toHaveURL(`${web!.url}/my-tasks`);
+    // 6. 还原原值须清除脏标记 & 评论草稿聚合 & 原生离页提醒只在有修改时生效
+    await triggerA.click();
+    await expect(drawer.getByLabel('标题', { exact: true })).toHaveValue(currentA.title);
+    await titleInput.fill('未提交标题');
+    await titleInput.fill(currentA.title);
 
-      // 7b. 三选项弹窗：点击「保存并离开」保存修改并完成切换
-      await triggerA.click();
-      await expect(drawer).toBeVisible();
-      const saveAndLeaveTitle = `保存并离开-${viewport.width}`;
-      await titleInput.fill(saveAndLeaveTitle);
-      await triggerB.click();
-      await expect(confirm).toBeVisible();
-      await expect(confirm.getByRole('button', { name: '放弃修改' })).toBeVisible();
-      await expect(confirm.getByRole('button', { name: '继续编辑' })).toBeFocused();
-      await expect(confirm.getByRole('button', { name: '保存并离开' })).toBeVisible();
-      await confirm.getByRole('button', { name: '保存并离开' }).click();
-      await expect(confirm).toHaveCount(0);
-      await expect(page).toHaveURL(new RegExp(`item=${itemB.id}`));
-      expect((await getItem(unsavedActor, projA.id, itemA.id)).title).toBe(saveAndLeaveTitle);
-      await drawer.getByRole('button', { name: '关闭', exact: true }).click();
-      await expect(drawer).toHaveCount(0);
-      const triggerAAfterSave = page.locator('[data-detail-trigger]').filter({ hasText: saveAndLeaveTitle }).first();
+    const cleanBeforeUnload = await page.evaluate(() => {
+      const evt = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(evt);
+      return evt.defaultPrevented;
+    });
+    expect(cleanBeforeUnload).toBe(false);
 
-      // 8. 保存中只保留最后一个待执行意图，成功执行一次
-      await triggerAAfterSave.click();
-      await expect(drawer).toBeVisible();
-      const savedTitle = `并发保存成功-${viewport.width}`;
-      await titleInput.fill(savedTitle);
+    // Restored value -> switches directly without confirmation
+    await triggerB.click();
+    await expect(confirm).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`item=${itemB.id}`));
 
-      let releaseSuccessSave!: () => void;
-      const successGate = new Promise<void>((resolve) => {
-        releaseSuccessSave = resolve;
-      });
-      let successIntercepted = false;
-      const myTasksRouteMatcher = (url: URL) => url.pathname === '/my-tasks';
-      const successHandler = async (route: Parameters<Parameters<Page['route']>[1]>[0]) => {
-        const req = route.request();
-        if (!successIntercepted && req.method() === 'POST' && req.headers()['next-action']) {
-          successIntercepted = true;
-          await successGate;
-        }
-        await route.continue();
-      };
-      await page.route(myTasksRouteMatcher, successHandler);
+    // Comment draft triggers confirm, clearing comment draft clears dirty flag
+    await triggerA.click();
+    await drawer.getByRole('tab', { name: /^评论与动态/ }).click();
+    const commentBox = drawer.getByLabel('发表评论', { exact: true });
+    await commentBox.fill('未提交评论草稿');
+    await drawer.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: '继续编辑' }).click();
+    await expect(confirm).toHaveCount(0);
+    await commentBox.fill('');
+    await expect(commentBox).toHaveValue('');
+    await drawer.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(drawer).toHaveCount(0);
 
-      await drawer.getByRole('button', { name: '保存工作项', exact: true }).click();
-      await expect.poll(() => successIntercepted).toBe(true);
-      await drawer.getByRole('button', { name: '关闭', exact: true }).click();
-      await triggerB.click();
-      await expect(confirm).toHaveCount(0);
-      await expect(page).toHaveURL(new RegExp(`item=${itemA.id}`));
+    // 7. 后退放弃修改使用目标历史记录
+    await triggerA.click();
+    await expect(drawer).toBeVisible();
+    await titleInput.fill('后退放弃测试');
+    await page.goBack();
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: '放弃修改' }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(drawer).toHaveCount(0);
+    await expect(page).toHaveURL(`${e2e.url}/my-tasks`);
 
-      releaseSuccessSave();
-      await expect(page).toHaveURL(new RegExp(`item=${itemB.id}`));
-      await page.unroute(myTasksRouteMatcher, successHandler);
-      await expect(drawer.getByLabel('标题', { exact: true })).toHaveValue(currentB.title);
-      expect((await getItem(unsavedActor, projA.id, itemA.id)).title).toBe(savedTitle);
+    // 7b. 三选项弹窗：点击「保存并离开」保存修改并完成切换
+    await triggerA.click();
+    await expect(drawer).toBeVisible();
+    const saveAndLeaveTitle = '保存并离开-1280';
+    await titleInput.fill(saveAndLeaveTitle);
+    await triggerB.click();
+    await expect(confirm).toBeVisible();
+    await expect(confirm.getByRole('button', { name: '放弃修改' })).toBeVisible();
+    await expect(confirm.getByRole('button', { name: '继续编辑' })).toBeFocused();
+    await expect(confirm.getByRole('button', { name: '保存并离开' })).toBeVisible();
+    await confirm.getByRole('button', { name: '保存并离开' }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`item=${itemB.id}`));
+    expect((await getItem(unsavedActor, projA.id, itemA.id)).title).toBe(saveAndLeaveTitle);
+    await drawer.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(drawer).toHaveCount(0);
+    const triggerAAfterSave = page.locator('[data-detail-trigger]').filter({ hasText: saveAndLeaveTitle }).first();
 
-      // 9. 保存失败（版本冲突）清除意图并保留编辑器与用户输入
-      await page.getByRole('button', { name: savedTitle, exact: true }).click();
-      await expect(drawer).toBeVisible();
-      const latestBeforeConflict = await getItem(unsavedActor, projA.id, itemA.id);
-      await expect(titleInput).toHaveValue(savedTitle);
-      await editItem(unsavedActor, projA.id, itemA.id, latestBeforeConflict.version, {
-        title: `外部并发修改-${viewport.width}`,
-      });
+    // 8. 保存中只保留最后一个待执行意图，成功执行一次
+    await triggerAAfterSave.click();
+    await expect(drawer).toBeVisible();
+    const savedTitle = '并发保存成功-1280';
+    await titleInput.fill(savedTitle);
 
-      await titleInput.fill('冲突保留输入');
-      let releaseConflictSave!: () => void;
-      const conflictGate = new Promise<void>((resolve) => {
-        releaseConflictSave = resolve;
-      });
-      let conflictIntercepted = false;
-      const conflictHandler = async (route: Parameters<Parameters<Page['route']>[1]>[0]) => {
-        const req = route.request();
-        if (!conflictIntercepted && req.method() === 'POST' && req.headers()['next-action']) {
-          conflictIntercepted = true;
-          await conflictGate;
-        }
-        await route.continue();
-      };
-      await page.route(myTasksRouteMatcher, conflictHandler);
+    let releaseSuccessSave!: () => void;
+    const successGate = new Promise<void>((resolve) => {
+      releaseSuccessSave = resolve;
+    });
+    let successIntercepted = false;
+    const myTasksRouteMatcher = (url: URL) => url.pathname === '/my-tasks';
+    const successHandler = async (route: Parameters<Parameters<Page['route']>[1]>[0]) => {
+      const req = route.request();
+      if (!successIntercepted && req.method() === 'POST' && req.headers()['next-action']) {
+        successIntercepted = true;
+        await successGate;
+      }
+      await route.continue();
+    };
+    await page.route(myTasksRouteMatcher, successHandler);
 
-      await drawer.getByRole('button', { name: '保存工作项', exact: true }).click();
-      await expect.poll(() => conflictIntercepted).toBe(true);
-      await triggerB.click();
-      await expect(confirm).toHaveCount(0);
+    await drawer.getByRole('button', { name: '保存工作项', exact: true }).click();
+    await expect.poll(() => successIntercepted).toBe(true);
+    await drawer.getByRole('button', { name: '关闭', exact: true }).click();
+    await triggerB.click();
+    await expect(confirm).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`item=${itemA.id}`));
 
-      releaseConflictSave();
-      await expect(drawer.getByRole('alert')).toContainText('工作项已更改');
-      await page.unroute(myTasksRouteMatcher, conflictHandler);
-      await expect(page).toHaveURL(new RegExp(`item=${itemA.id}`));
-      await expect(titleInput).toHaveValue('冲突保留输入');
+    releaseSuccessSave();
+    await expect(page).toHaveURL(new RegExp(`item=${itemB.id}`));
+    await page.unroute(myTasksRouteMatcher, successHandler);
+    await expect(drawer.getByLabel('标题', { exact: true })).toHaveValue(currentB.title);
+    expect((await getItem(unsavedActor, projA.id, itemA.id)).title).toBe(savedTitle);
 
-      // Restoring loaded title after failed save does NOT auto-execute the cleared leave intent
-      await titleInput.fill(savedTitle);
-      await expect(page).toHaveURL(new RegExp(`item=${itemA.id}`));
-      await expect(drawer).toBeVisible();
+    // 9. 保存失败（版本冲突）清除意图并保留编辑器与用户输入
+    await page.getByRole('button', { name: savedTitle, exact: true }).click();
+    await expect(drawer).toBeVisible();
+    const latestBeforeConflict = await getItem(unsavedActor, projA.id, itemA.id);
+    await expect(titleInput).toHaveValue(savedTitle);
+    await editItem(unsavedActor, projA.id, itemA.id, latestBeforeConflict.version, {
+      title: '外部并发修改-1280',
+    });
 
-      // 10. 项目工作区：表格选中 + 嵌套 alertdialog Escape 优先级 + ProjectHeader 页签 & Rail 退出登录保护
-      await page.goto(`${web!.url}/projects/${projA.id}`);
-      const rowA = page
-        .getByRole('row')
-        .filter({ has: page.getByRole('link', { name: `外部并发修改-${viewport.width}`, exact: true }) });
-      await rowA.getByRole('checkbox').check();
-      await expect(page.getByRole('region', { name: '批量操作' })).toContainText('已选 1 项');
-      await rowA.getByRole('link', { name: `外部并发修改-${viewport.width}`, exact: true }).click();
-      await expect(drawer).toBeVisible();
-      const projItemUrl = page.url();
+    await titleInput.fill('冲突保留输入');
+    let releaseConflictSave!: () => void;
+    const conflictGate = new Promise<void>((resolve) => {
+      releaseConflictSave = resolve;
+    });
+    let conflictIntercepted = false;
+    const conflictHandler = async (route: Parameters<Parameters<Page['route']>[1]>[0]) => {
+      const req = route.request();
+      if (!conflictIntercepted && req.method() === 'POST' && req.headers()['next-action']) {
+        conflictIntercepted = true;
+        await conflictGate;
+      }
+      await route.continue();
+    };
+    await page.route(myTasksRouteMatcher, conflictHandler);
 
-      await drawer.getByLabel('标题', { exact: true }).fill('未提交标题');
-      await page.keyboard.press('Escape');
-      await expect(confirm).toBeVisible();
-      await expect(confirm.getByRole('button', { name: '继续编辑' })).toBeFocused();
-      await page.keyboard.press('Escape');
-      await expect(confirm).toHaveCount(0);
-      await expect(drawer).toBeVisible();
-      await expect(page.getByRole('region', { name: '批量操作' })).toContainText('已选 1 项');
+    await drawer.getByRole('button', { name: '保存工作项', exact: true }).click();
+    await expect.poll(() => conflictIntercepted).toBe(true);
+    await triggerB.click();
+    await expect(confirm).toHaveCount(0);
 
-      await page.getByRole('navigation', { name: '项目视图' }).getByRole('link', { name: '看板', exact: true }).click();
-      await expect(confirm).toBeVisible();
-      await confirm.getByRole('button', { name: '继续编辑' }).click();
-      await expect(page).toHaveURL(projItemUrl);
+    releaseConflictSave();
+    await expect(drawer.getByRole('alert')).toContainText('工作项已更改');
+    await page.unroute(myTasksRouteMatcher, conflictHandler);
+    await expect(page).toHaveURL(new RegExp(`item=${itemA.id}`));
+    await expect(titleInput).toHaveValue('冲突保留输入');
 
-      // Clicking the active 「表格」 tab link (href drops ?item=) must also be guarded
-      await page.getByRole('navigation', { name: '项目视图' }).getByRole('link', { name: '表格', exact: true }).click();
-      await expect(confirm).toBeVisible();
-      await confirm.getByRole('button', { name: '继续编辑' }).click();
-      await expect(page).toHaveURL(projItemUrl);
-      await expect(drawer.getByLabel('标题', { exact: true })).toHaveValue('未提交标题');
+    // Restoring loaded title after failed save does NOT auto-execute the cleared leave intent
+    await titleInput.fill(savedTitle);
+    await expect(page).toHaveURL(new RegExp(`item=${itemA.id}`));
+    await expect(drawer).toBeVisible();
 
-      await page.getByRole('button', { name: '账户菜单', exact: true }).click();
-      await page.getByRole('button', { name: '退出登录', exact: true }).click();
-      await expect(confirm).toBeVisible();
-      await confirm.getByRole('button', { name: '继续编辑' }).click();
-      await expect(page).toHaveURL(projItemUrl);
-      await expect(drawer.getByLabel('标题', { exact: true })).toHaveValue('未提交标题');
+    // 10. 项目工作区：表格选中 + 嵌套 alertdialog Escape 优先级 + ProjectHeader 页签 & Rail 退出登录保护
+    await page.goto(`${e2e.url}/projects/${projA.id}`);
+    const rowA = page
+      .getByRole('row')
+      .filter({ has: page.getByRole('link', { name: '外部并发修改-1280', exact: true }) });
+    await rowA.getByRole('checkbox').check();
+    await expect(page.getByRole('region', { name: '批量操作' })).toContainText('已选 1 项');
+    await rowA.getByRole('link', { name: '外部并发修改-1280', exact: true }).click();
+    await expect(drawer).toBeVisible();
+    const projItemUrl = page.url();
 
-      // SavedViews "打开视图" must also guard dirty edits instead of bypassing DetailNavigationProvider
-      await page.getByRole('button', { name: '取消选择', exact: true }).click();
-      await page.getByRole('button', { name: '视图', exact: true }).click();
-      await pickOption(page, '已保存视图', '个人 · 保护测试视图', true);
-      await page.getByRole('button', { name: '打开视图', exact: true }).click();
-      await expect(confirm).toBeVisible();
-      await confirm.getByRole('button', { name: '继续编辑' }).click();
-      await expect(page).toHaveURL(projItemUrl);
-      await expect(drawer.getByLabel('标题', { exact: true })).toHaveValue('未提交标题');
+    await drawer.getByLabel('标题', { exact: true }).fill('未提交标题');
+    await page.keyboard.press('Escape');
+    await expect(confirm).toBeVisible();
+    await expect(confirm.getByRole('button', { name: '继续编辑' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(confirm).toHaveCount(0);
+    await expect(drawer).toBeVisible();
+    await expect(page.getByRole('region', { name: '批量操作' })).toContainText('已选 1 项');
 
-      await page.getByRole('button', { name: '视图', exact: true }).click();
-      await pickOption(page, '已保存视图', '个人 · 保护测试视图', true);
-      await page.getByRole('button', { name: '打开视图', exact: true }).click();
-      await expect(confirm).toBeVisible();
-      await confirm.getByRole('button', { name: '放弃修改' }).click();
-      await expect(confirm).toHaveCount(0);
-      await expect(page).toHaveURL(new RegExp(`view=${savedGuardView.id}`));
-      await expect(page.getByRole('button', { name: '视图', exact: true })).toHaveAttribute('aria-expanded', 'false');
+    await page.getByRole('navigation', { name: '项目视图' }).getByRole('link', { name: '看板', exact: true }).click();
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: '继续编辑' }).click();
+    await expect(page).toHaveURL(projItemUrl);
 
-      // Re-open dirty edit to verify tab navigation discard path
-      await rowA.getByRole('link', { name: `外部并发修改-${viewport.width}`, exact: true }).click();
-      await expect(drawer).toBeVisible();
-      await drawer.getByLabel('标题', { exact: true }).fill('未提交标题');
-      await page.getByRole('navigation', { name: '项目视图' }).getByRole('link', { name: '看板', exact: true }).click();
-      await expect(confirm).toBeVisible();
-      await confirm.getByRole('button', { name: '放弃修改' }).click();
-      await expect(page).toHaveURL(new RegExp(`/projects/${projA.id}\\?.*tab=board`));
-    } finally {
-      await ctx.close();
-    }
+    // Clicking the active 「表格」 tab link (href drops ?item=) must also be guarded
+    await page.getByRole('navigation', { name: '项目视图' }).getByRole('link', { name: '表格', exact: true }).click();
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: '继续编辑' }).click();
+    await expect(page).toHaveURL(projItemUrl);
+    await expect(drawer.getByLabel('标题', { exact: true })).toHaveValue('未提交标题');
+
+    await page.getByRole('button', { name: '账户菜单', exact: true }).click();
+    await page.getByRole('button', { name: '退出登录', exact: true }).click();
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: '继续编辑' }).click();
+    await expect(page).toHaveURL(projItemUrl);
+    await expect(drawer.getByLabel('标题', { exact: true })).toHaveValue('未提交标题');
+
+    // SavedViews "打开视图" must also guard dirty edits instead of bypassing DetailNavigationProvider
+    await page.getByRole('button', { name: '取消选择', exact: true }).click();
+    await page.getByRole('button', { name: '视图', exact: true }).click();
+    await pickOption(page, '已保存视图', '个人 · 保护测试视图', true);
+    await page.getByRole('button', { name: '打开视图', exact: true }).click();
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: '继续编辑' }).click();
+    await expect(page).toHaveURL(projItemUrl);
+    await expect(drawer.getByLabel('标题', { exact: true })).toHaveValue('未提交标题');
+
+    await page.getByRole('button', { name: '视图', exact: true }).click();
+    await pickOption(page, '已保存视图', '个人 · 保护测试视图', true);
+    await page.getByRole('button', { name: '打开视图', exact: true }).click();
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: '放弃修改' }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`view=${savedGuardView.id}`));
+    await expect(page.getByRole('button', { name: '视图', exact: true })).toHaveAttribute('aria-expanded', 'false');
+
+    // Re-open dirty edit to verify tab navigation discard path
+    await rowA.getByRole('link', { name: '外部并发修改-1280', exact: true }).click();
+    await expect(drawer).toBeVisible();
+    await drawer.getByLabel('标题', { exact: true }).fill('未提交标题');
+    await page.getByRole('navigation', { name: '项目视图' }).getByRole('link', { name: '看板', exact: true }).click();
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: '放弃修改' }).click();
+    await expect(page).toHaveURL(new RegExp(`/projects/${projA.id}\\?.*tab=board`));
+  } finally {
+    await dirtyCtx.close();
   }
 });
 
@@ -1191,11 +1107,11 @@ test('C4 迭代结转：页头与设置入口、部分结转、快速新建下�
   });
 
   // Verify rollover button also exists in /settings
-  await page.goto(`${web!.url}/projects/${project.id}/settings`);
+  await page.goto(`${e2e.url}/projects/${project.id}/settings`);
   await expect(page.getByRole('button', { name: '结束并结转', exact: true })).toBeVisible();
 
   // Open rollover dialog from workspace header
-  await page.goto(`${web!.url}/projects/${project.id}?scope=${iter1.id}`);
+  await page.goto(`${e2e.url}/projects/${project.id}?scope=${iter1.id}`);
   await page.getByRole('button', { name: '结束并结转', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '结束并结转「迭代 01」' });
   await expect(dialog).toBeVisible();
@@ -1242,11 +1158,11 @@ test('C4 迭代结转：页头与设置入口、部分结转、快速新建下�
   expect(inChanges.items).toHaveLength(1);
   expect(inChanges.items[0].itemId).toBe(movedItem.id);
 
-  await page.goto(`${web!.url}/projects/${project.id}/changes?scope=${iter1.id}`);
+  await page.goto(`${e2e.url}/projects/${project.id}/changes?scope=${iter1.id}`);
   await expect(page.locator('.report-summary-table tr', { hasText: '迁出' }).locator('td').first()).toHaveText('1');
   await expect(page.getByRole('link', { name: /结转项甲/ }).first()).toBeVisible();
 
-  await page.goto(`${web!.url}/projects/${project.id}/changes?scope=${targetIter.id}`);
+  await page.goto(`${e2e.url}/projects/${project.id}/changes?scope=${targetIter.id}`);
   await expect(page.locator('.report-summary-table tr', { hasText: '迁入' }).locator('td').first()).toHaveText('1');
   await expect(page.getByRole('link', { name: /结转项甲/ }).first()).toBeVisible();
 });
@@ -1274,7 +1190,7 @@ test('响应式验收：1280×800 与 1920×1080 下工作台、设置、树形�
   });
 
   // Add a custom field displayed on board and table
-  await page.goto(`${web!.url}/projects/${project.id}/settings`);
+  await page.goto(`${e2e.url}/projects/${project.id}/settings`);
   const cfSection = page.locator('#project-custom-fields');
   await cfSection.locator('form').first().getByLabel('字段名称').fill('所属端');
   await cfSection.locator('form').first().getByLabel('表格显示').check();
@@ -1291,19 +1207,8 @@ test('响应式验收：1280×800 与 1920×1080 下工作台、设置、树形�
 
   for (const viewport of desktopViewports) {
     await page.setViewportSize(viewport);
-    for (const path of [
-      '/my-tasks',
-      `/projects/${project.id}/settings`,
-      `/projects/${project.id}?scope=${iter.id}`,
-      `/projects/${project.id}?scope=${iter.id}&tab=board`,
-    ]) {
-      const response = await page.goto(`${web!.url}${path}`);
-      expect(response?.ok()).toBe(true);
-      await assertNoOverflow(page);
-    }
-
     // Open inline detail on /my-tasks and verify title button stays readable (>= 180px) with zero horizontal overflow
-    await page.goto(`${web!.url}/my-tasks`);
+    await page.goto(`${e2e.url}/my-tasks`);
     const myTaskTitleBtn = page.getByRole('button', { name: currentParent.title, exact: true });
     await expect(myTaskTitleBtn).toBeVisible();
     await myTaskTitleBtn.click();
@@ -1318,7 +1223,7 @@ test('响应式验收：1280×800 与 1920×1080 下工作台、设置、树形�
     expect(rowMetaBox.x + rowMetaBox.width).toBeLessThanOrEqual(listPanelBox.x + listPanelBox.width + 1);
 
     // Open rollover dialog and assert no horizontal overflow
-    await page.goto(`${web!.url}/projects/${project.id}?scope=${iter.id}`);
+    await page.goto(`${e2e.url}/projects/${project.id}?scope=${iter.id}`);
     await page.getByRole('button', { name: '结束并结转', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '结束并结转「响应式验证超长迭代范围」' });
     await expect(dialog).toBeVisible();

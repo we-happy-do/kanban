@@ -3,46 +3,14 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { POST as postTbApi } from '@/app/api/tb/route';
-import {
-  addProjectMember,
-  bootstrapAdmin,
-  createAccount,
-  disableAccount,
-  setProjectMembership,
-} from '@/server/accounts/admin';
-import { changePassword, login } from '@/server/accounts/auth';
+import { addProjectMember, disableAccount, setProjectMembership } from '@/server/accounts/admin';
 import { db, transaction } from '@/server/db';
 import { issueToken, listTokens } from '@/server/integrations/tokens';
 import { createProject } from '@/server/projects/access';
 import { createComment } from '@/server/work-items/comments';
 import { createItem } from '@/server/work-items/commands';
 import { runTb } from '../../scripts/tb';
-import { withTestDatabase } from '../support/setup-db';
-
-type TbJsonResponse =
-  | { ok: true; command: string; dryRun: boolean; data: Record<string, unknown> }
-  | { ok: false; error: { code: string; message: string; details?: unknown } };
-
-function makeRouteFetch(): typeof fetch {
-  return async (input, init) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-    const req = new Request(url, init);
-    return postTbApi(req);
-  };
-}
-
-async function execRemoteTb(argv: string[], token: string, stdin?: string) {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  const code = await runTb(['--url', 'https://tb.lan', '--token', token, ...argv, '--json'], {
-    stdout: (line) => stdout.push(line),
-    stderr: (line) => stderr.push(line),
-    stdinText: async () => stdin ?? '',
-    fetchImpl: makeRouteFetch(),
-    closeDbOnExit: false,
-  });
-  return { code, payload: JSON.parse(stdout.join('\n')) as TbJsonResponse, stderr: stderr.join('\n') };
-}
+import { createIntegrationEnv, invokeRemoteTb as execRemoteTb, type TbJsonResponse } from '../support/integration-env';
 
 describe('tb remote token auth & dual-mode CLI', () => {
   let adminId: string;
@@ -64,15 +32,11 @@ describe('tb remote token auth & dual-mode CLI', () => {
 
   beforeEach(async () => {
     await clean?.();
-    clean = await withTestDatabase();
-    const seeded = await bootstrapAdmin({ login: 'admin', displayName: '主管理员', password: 'AdminPassword123!' });
-    adminId = seeded.userId;
-    const adminActor = { kind: 'user' as const, userId: adminId };
-
-    const backup = await createAccount(adminActor, { login: 'backup-admin', displayName: '备管理员' });
-    const tempSession = await login('backup-admin', backup.credential);
-    await changePassword(tempSession.secret, 'BackupPass123!');
-    backupAdminId = backup.userId;
+    const env = await createIntegrationEnv({ login: 'admin', displayName: '主管理员', password: 'AdminPassword123!' });
+    clean = env.cleanup;
+    adminId = env.userId;
+    const adminActor = env.actor;
+    backupAdminId = (await env.createReadyUser('backup-admin', '备管理员', { password: 'BackupPass123!' })).userId;
 
     projectA = await createProject(adminActor, { code: 'REM', name: '远程项目A', adminUserId: adminId });
     projectB = await createProject(adminActor, { code: 'OTH', name: '其他项目B', adminUserId: adminId });

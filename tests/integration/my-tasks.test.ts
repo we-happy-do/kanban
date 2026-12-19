@@ -1,21 +1,18 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import type { Actor } from '@/shared/contracts';
-import { addProjectMember, bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
-import { changePassword, login } from '../../src/server/accounts/auth';
+import { addProjectMember, setProjectMembership } from '../../src/server/accounts/admin';
 import { db } from '../../src/server/db';
 import { authenticateToken, issueToken } from '../../src/server/integrations/tokens';
-import { createProject } from '../../src/server/projects/access';
 import { archiveItem, createItem, editItem, getItem } from '../../src/server/work-items/commands';
 import { setProjectArchived } from '../../src/server/projects/lifecycle';
 import { listMyWorkItems, updateMyTaskStatus } from '../../src/server/work-items/my-tasks';
-import { listStatuses, saveIteration, setIterationArchived } from '../../src/server/work-items/settings';
+import { saveIteration, setIterationArchived } from '../../src/server/work-items/settings';
 import { saveWorkflowRules } from '../../src/server/work-items/workflows';
-import { withTestDatabase } from '../support/setup-db';
+import { createIntegrationEnv, type UserActor } from '../support/integration-env';
 
-let cleanup: () => Promise<void>;
-let admin: Extract<Actor, { kind: 'user' }>;
-let member: Extract<Actor, { kind: 'user' }>;
-let peer: Extract<Actor, { kind: 'user' }>;
+let env: Awaited<ReturnType<typeof createIntegrationEnv>>;
+let admin: UserActor;
+let member: UserActor;
+let peer: UserActor;
 
 async function pgDateOffset(days: number): Promise<string> {
   const {
@@ -24,37 +21,25 @@ async function pgDateOffset(days: number): Promise<string> {
   return row.d;
 }
 
-async function createReadyUser(loginName: string, displayName: string, password: string) {
-  const { userId, credential } = await createAccount(admin, { login: loginName, displayName });
-  await changePassword((await login(loginName, credential)).secret, password);
-  return { kind: 'user' as const, userId };
-}
-
 beforeAll(async () => {
-  cleanup = await withTestDatabase();
-  const { userId } = await bootstrapAdmin({
+  env = await createIntegrationEnv({
     login: 'my-tasks-root',
     displayName: '工作区管理员',
     password: 'MyTasks root pass 2026!',
   });
-  admin = { kind: 'user', userId };
-  member = await createReadyUser('my-tasks-alice', '小艾', 'MyTasks alice pass 2026!');
-  peer = await createReadyUser('my-tasks-bob', '小博', 'MyTasks bob pass 2026!');
+  admin = env.actor;
+  member = (await env.createReadyUser('my-tasks-alice', '小艾', { password: 'MyTasks alice pass 2026!' })).actor;
+  peer = (await env.createReadyUser('my-tasks-bob', '小博', { password: 'MyTasks bob pass 2026!' })).actor;
 });
 
 afterAll(async () => {
-  await cleanup?.();
+  await env?.cleanup();
 });
 
 async function setupProject(code: string, name: string) {
-  const project = await createProject(admin, { code, name, adminUserId: admin.userId });
-  const statuses = await listStatuses(admin, project.id);
-  return {
-    project,
-    open: statuses.find((s) => s.category === 'unstarted')!,
-    doing: statuses.find((s) => s.category === 'started')!,
-    done: statuses.find((s) => s.category === 'completed')!,
-  };
+  const project = await env.makeProject({ code, name });
+  const { unstarted: open, started: doing, completed: done } = await env.getStatuses(project.id);
+  return { project, open, doing, done };
 }
 
 test('lists_only_active_project_and_unarchived_scope_items_with_independent_kpis', async () => {

@@ -1,7 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { POST as postTbApi } from '@/app/api/tb/route';
-import { addProjectMember, bootstrapAdmin, createAccount, setProjectMembership } from '@/server/accounts/admin';
-import { changePassword, login } from '@/server/accounts/auth';
+import { addProjectMember, setProjectMembership } from '@/server/accounts/admin';
 import { issueToken } from '@/server/integrations/tokens';
 import { issueWorkspaceToken } from '@/server/integrations/workspace-tokens';
 import { createProject } from '@/server/projects/access';
@@ -12,44 +10,11 @@ import { createItem, editItem, moveItems } from '@/server/work-items/commands';
 import { saveCustomField } from '@/server/work-items/custom-fields';
 import { createWorkItemLink } from '@/server/work-items/links';
 import { listStatuses, saveIteration, setIterationArchived } from '@/server/work-items/settings';
-import { runTb } from '../../scripts/tb';
-import { withTestDatabase } from '../support/setup-db';
-
-type TbJsonResponse =
-  | { ok: true; command: string; dryRun: boolean; data: Record<string, unknown> }
-  | { ok: false; error: { code: string; message: string; details?: unknown } };
-
-function makeRouteFetch(): typeof fetch {
-  return async (input, init) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-    return postTbApi(new Request(url, init));
-  };
-}
-
-async function execRemoteTb(argv: string[], token: string) {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  const code = await runTb(['--url', 'https://tb.lan', '--token', token, ...argv, '--json'], {
-    stdout: (line) => stdout.push(line),
-    stderr: (line) => stderr.push(line),
-    stdinText: async () => '',
-    fetchImpl: makeRouteFetch(),
-    closeDbOnExit: false,
-  });
-  return { code, payload: JSON.parse(stdout.join('\n')) as TbJsonResponse, stderr: stderr.join('\n') };
-}
-
-async function execLocalTb(argv: string[]) {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  const code = await runTb([...argv, '--target', 'test', '--json'], {
-    stdout: (line) => stdout.push(line),
-    stderr: (line) => stderr.push(line),
-    stdinText: async () => '',
-    closeDbOnExit: false,
-  });
-  return { code, payload: JSON.parse(stdout.join('\n')) as TbJsonResponse, stderr: stderr.join('\n') };
-}
+import {
+  createIntegrationEnv,
+  invokeLocalTb as execLocalTb,
+  invokeRemoteTb as execRemoteTb,
+} from '../support/integration-env';
 
 describe('tb cross-project query, comments list, and reports', () => {
   let clean: (() => Promise<void>) | undefined;
@@ -73,32 +38,19 @@ describe('tb cross-project query, comments list, and reports', () => {
 
   beforeEach(async () => {
     await clean?.();
-    clean = await withTestDatabase();
-
-    const root = await bootstrapAdmin({
+    const env = await createIntegrationEnv({
       login: 'admin',
       displayName: '主管理员',
       email: 'admin@example.com',
       password: 'AdminPassword123!',
     });
-    adminId = root.userId;
-    const adminActor = { kind: 'user' as const, userId: adminId };
-
-    const alice = await createAccount(adminActor, {
-      login: 'alice_tm',
-      displayName: 'Alice',
-      email: 'alice@example.com',
-    });
-    await changePassword((await login('alice_tm', alice.credential)).secret, 'AlicePass123!');
-    aliceId = alice.userId;
-
-    const bob = await createAccount(adminActor, {
-      login: 'bob_tm',
-      displayName: 'Bob',
-      email: 'bob@example.com',
-    });
-    await changePassword((await login('bob_tm', bob.credential)).secret, 'BobPass123!');
-    bobId = bob.userId;
+    clean = env.cleanup;
+    adminId = env.userId;
+    const adminActor = env.actor;
+    aliceId = (
+      await env.createReadyUser('alice_tm', 'Alice', { email: 'alice@example.com', password: 'AlicePass123!' })
+    ).userId;
+    bobId = (await env.createReadyUser('bob_tm', 'Bob', { email: 'bob@example.com', password: 'BobPass123!' })).userId;
 
     today = todayInTimezone(resolveTimezone());
     const iterStart = addUtcDays(today, -7);

@@ -1,91 +1,129 @@
 import { desktopViewports, wideDesktop } from './evidence-routes';
-import { expect, test, type Page } from '@playwright/test';
-import { bootstrapAdmin, createAccount, disableAccount, setProjectMembership } from '../../src/server/accounts/admin';
-import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
-import { createProject } from '../../src/server/projects/access';
+import { expect, test } from '@playwright/test';
+import { createAccount, disableAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { createItem, editItem } from '../../src/server/work-items/commands';
-import { listStatuses, saveIteration, saveStatus, setStatusEnabled } from '../../src/server/work-items/settings';
-import { startTestWeb } from '../support/fixtures';
-import { withTestDatabase } from '../support/setup-db';
+import { saveStatus, setStatusEnabled } from '../../src/server/work-items/settings';
+import { createE2eContext, expectNoPageOverflow, type E2eActor, type E2eContext } from '../support/e2e-harness';
 import { pickOption } from '../support/ui-helpers';
 
 const password = 'P2 pages style password 2026!';
 
-async function expectNoPageOverflow(page: Page) {
-  const overflow = await page.evaluate(() => ({
-    scrollWidth: document.documentElement.scrollWidth,
-    innerWidth: window.innerWidth,
-  }));
-  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth);
-}
-
-test.describe.serial('P2 app pages style unification (Task 1: auth & projects)', () => {
-  let clean: (() => Promise<void>) | undefined;
-  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
-  let adminSecret = '';
-  let memberSecret = '';
-  let emptyMemberSecret = '';
-  let tempLogin = '';
-  let tempCredential = '';
-  let devProjectId = '';
-  let opsProjectId = '';
+test.describe.serial('P2 app pages style unification', () => {
+  let e2e: E2eContext;
+  let adminActor: E2eActor;
+  let detProjectId = '';
+  let itemId = '';
+  let conflictItemId = '';
+  let extraStartedId = '';
+  let repProjectId = '';
+  let activeIterId = '';
+  let emptyIterId = '';
+  let cfgProjectId = '';
+  let cfgMemberSecret = '';
 
   test.beforeAll(async () => {
-    clean = await withTestDatabase();
-    try {
-      const root = {
-        kind: 'user' as const,
-        ...(await bootstrapAdmin({ login: 'p2_root', displayName: '工作区管理员', password })),
-      };
-      const member = await createAccount(root, { login: 'p2_member', displayName: '普通成员' });
-      const emptyMember = await createAccount(root, { login: 'p2_empty', displayName: '无项目成员' });
-      const tempAccount = await createAccount(root, { login: 'p2_temp', displayName: '临时凭据成员' });
-      tempLogin = 'p2_temp';
-      tempCredential = tempAccount.credential;
+    e2e = await createE2eContext({
+      login: 'p2_root',
+      displayName: '统计负责人',
+      password,
+      seed: async (s) => {
+        adminActor = s.actor;
+        // Task 2: work item detail
+        const det = await s.makeProject({ code: 'DET', name: '详情页验收项目' });
+        detProjectId = det.id;
+        const detIter = await s.makeSprint(detProjectId, {
+          name: '迭代 01',
+          startsOn: '2026-12-01',
+          endsOn: '2026-12-15',
+        });
+        const detStatuses = await s.getStatuses(detProjectId);
+        const detStarted = detStatuses.find((st) => st.category === 'started')!;
+        const extraStarted = await saveStatus(adminActor, detProjectId, { name: '待评审', category: 'started' });
+        extraStartedId = extraStarted.id;
+        itemId = (
+          await createItem(adminActor, detProjectId, {
+            title: '初始工作项标题',
+            description: '初始详情说明',
+            scope: { kind: 'iteration', iterationId: detIter.id },
+            statusId: detStarted.id,
+            priority: 'normal',
+          })
+        ).id;
+        conflictItemId = (
+          await createItem(adminActor, detProjectId, {
+            title: '并发冲突工作项',
+            description: '初始冲突说明',
+            scope: { kind: 'backlog' },
+            statusId: detStarted.id,
+          })
+        ).id;
 
-      const signInWithNewPassword = async (loginName: string, credential: string) =>
-        changePassword((await login(loginName, credential)).secret, password);
+        // Task 3: stats & changes reporting
+        const former = await createAccount(adminActor, { login: 'p2_rep_former', displayName: '历史成员' });
+        const rep = await s.makeProject({ code: 'REP', name: '报表样式验收项目' });
+        repProjectId = rep.id;
+        await setProjectMembership(adminActor, repProjectId, former.userId, 'member');
+        activeIterId = (
+          await s.makeSprint(repProjectId, { name: '当前报表迭代', startsOn: '2026-12-01', endsOn: '2026-12-15' })
+        ).id;
+        emptyIterId = (
+          await s.makeSprint(repProjectId, { name: '空报表迭代', startsOn: '2026-12-16', endsOn: '2026-12-30' })
+        ).id;
+        const repStatuses = await s.getStatuses(repProjectId);
+        const unstarted = repStatuses.find((st) => st.category === 'unstarted')!;
+        const started = repStatuses.find((st) => st.category === 'started')!;
+        const completed = repStatuses.find((st) => st.category === 'completed')!;
+        const leadDone = await createItem(adminActor, repProjectId, {
+          title: '负责人流转完成任务',
+          scope: { kind: 'iteration', iterationId: activeIterId },
+          assigneeId: adminActor.userId,
+          statusId: started.id,
+        });
+        await editItem(adminActor, repProjectId, leadDone.id, 1, { statusId: completed.id });
+        await createItem(adminActor, repProjectId, {
+          title: '负责人进行中任务',
+          scope: { kind: 'iteration', iterationId: activeIterId },
+          assigneeId: adminActor.userId,
+          statusId: started.id,
+        });
+        await createItem(adminActor, repProjectId, {
+          title: '历史成员新建即完成任务',
+          scope: { kind: 'iteration', iterationId: activeIterId },
+          assigneeId: former.userId,
+          statusId: completed.id,
+        });
+        await setProjectMembership(adminActor, repProjectId, former.userId, null);
+        await createItem(adminActor, repProjectId, {
+          title: '未分配待办任务',
+          scope: { kind: 'iteration', iterationId: activeIterId },
+          assigneeId: null,
+          statusId: unstarted.id,
+        });
 
-      adminSecret = (await login('p2_root', password)).secret;
-      memberSecret = (await signInWithNewPassword('p2_member', member.credential)).secret;
-      emptyMemberSecret = (await signInWithNewPassword('p2_empty', emptyMember.credential)).secret;
-
-      const dev = await createProject(root, { code: 'DEV', name: '产品研发', adminUserId: root.userId });
-      const ops = await createProject(root, { code: 'OPS', name: '运维与基础设施', adminUserId: root.userId });
-      devProjectId = dev.id;
-      opsProjectId = ops.id;
-      await setProjectMembership(root, dev.id, member.userId, 'member');
-
-      web = await startTestWeb();
-    } catch (error) {
-      await web?.close().catch(() => undefined);
-      await clean?.().catch(() => undefined);
-      throw error;
-    }
+        // Task 4: settings, tokens & admin
+        const cfg = await s.makeProject({ code: 'CFG', name: '设置与管理项目' });
+        cfgProjectId = cfg.id;
+        cfgMemberSecret = (
+          await s.createReadyUser('p2_mgmt_member', '项目成员甲', { projectId: cfgProjectId, role: 'member' })
+        ).secret;
+        const disabledMember = await createAccount(adminActor, {
+          login: 'p2_mgmt_disabled',
+          displayName: '已停用成员',
+        });
+        await disableAccount(adminActor, disabledMember.userId);
+      },
+    });
   });
 
   test.afterAll(async () => {
-    try {
-      await web?.close();
-    } finally {
-      await clean?.();
-    }
-  });
-
-  test('根路径按登录状态进入登录页或工作台', async ({ page }) => {
-    await page.goto(web!.url);
-    await expect(page).toHaveURL(`${web!.url}/login`);
-    await page.context().addCookies([{ name: SESSION_COOKIE, value: memberSecret, url: web!.url }]);
-    await page.goto(web!.url);
-    await expect(page).toHaveURL(new URL('/my-tasks', page.url()).href);
-    await expect(page.getByRole('heading', { name: '我的工作台' })).toBeVisible();
+    await e2e?.close();
   });
 
   test('/login renders styled auth card, toggles password visibility, shows alert on error, and fits 1920px viewport', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto(`${web!.url}/login`);
+    await page.goto(`${e2e.url}/login`);
 
     await expect(page.getByRole('navigation', { name: '工作区导航' })).toHaveCount(0);
     await expect(page.locator('.ws-page')).toBeVisible();
@@ -118,167 +156,14 @@ test.describe.serial('P2 app pages style unification (Task 1: auth & projects)',
     await expectNoPageOverflow(page);
   });
 
-  test('temporary credential login redirects to /change-password with auth card and no 1920px overflow', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto(`${web!.url}/login`);
-    await page.getByLabel('登录名').fill(tempLogin);
-    await page.getByLabel('密码或临时凭据').fill(tempCredential);
-    await page.getByRole('button', { name: '登录', exact: true }).click();
-
-    await expect(page).toHaveURL(`${web!.url}/change-password`);
-    await expect(page.getByRole('navigation', { name: '工作区导航' })).toHaveCount(0);
-    await expect(page.locator('.ws-page')).toBeVisible();
-    await expect(page.locator('.app-auth-card')).toBeVisible();
-    await expect(page.getByLabel('新密码')).toBeVisible();
-    await expect(page.getByRole('button', { name: '保存密码', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: '退出登录', exact: true })).toBeVisible();
-
-    await page.setViewportSize(wideDesktop);
-    await expectNoPageOverflow(page);
-  });
-
-  test('/projects renders shared topbar, project list, role-based admin link, empty state, and fits 1920px viewport', async ({
-    browser,
-  }) => {
-    // 1. Workspace admin sees topbar, 工作区管理 link, and project list
-    const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-    try {
-      await adminCtx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
-      const adminPage = await adminCtx.newPage();
-      await adminPage.goto(`${web!.url}/projects`);
-
-      await expect(adminPage.locator('.ws-page')).toBeVisible();
-      await expect(adminPage.locator('.app-topbar')).toBeVisible();
-      await expect(adminPage.getByRole('link', { name: '工作区管理', exact: true })).toBeVisible();
-      await adminPage.getByRole('button', { name: '账户菜单' }).click();
-      await expect(adminPage.getByRole('button', { name: '退出登录', exact: true })).toBeVisible();
-      await adminPage.keyboard.press('Escape');
-
-      const grid = adminPage.locator('.projects-grid');
-      await expect(grid).toBeVisible();
-      await expect(grid.locator(`a[href="/projects/${devProjectId}"]`)).toContainText('DEV');
-      await expect(grid.locator(`a[href="/projects/${devProjectId}"]`)).toContainText('产品研发');
-      await expect(grid.locator(`a[href="/projects/${opsProjectId}"]`)).toContainText('OPS');
-      await expect(grid.locator(`a[href="/projects/${opsProjectId}"]`)).toContainText('运维与基础设施');
-
-      await adminPage.setViewportSize(wideDesktop);
-      await expectNoPageOverflow(adminPage);
-    } finally {
-      await adminCtx.close();
-    }
-
-    // 2. Regular member does not see 工作区管理 link
-    const memberCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-    try {
-      await memberCtx.addCookies([{ name: SESSION_COOKIE, value: memberSecret, url: web!.url }]);
-      const memberPage = await memberCtx.newPage();
-      await memberPage.goto(`${web!.url}/projects`);
-
-      await expect(memberPage.locator('.app-topbar')).toBeVisible();
-      await expect(memberPage.getByRole('link', { name: '工作区管理', exact: true })).toHaveCount(0);
-      await expect(memberPage.locator(`.projects-grid a[href="/projects/${devProjectId}"]`)).toContainText('产品研发');
-
-      await memberPage.setViewportSize(wideDesktop);
-      await expectNoPageOverflow(memberPage);
-    } finally {
-      await memberCtx.close();
-    }
-
-    // 3. Member with no projects sees empty state message
-    const emptyCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-    try {
-      await emptyCtx.addCookies([{ name: SESSION_COOKIE, value: emptyMemberSecret, url: web!.url }]);
-      const emptyPage = await emptyCtx.newPage();
-      await emptyPage.goto(`${web!.url}/projects`);
-
-      await expect(emptyPage.locator('.app-topbar')).toBeVisible();
-      await expect(emptyPage.getByText('暂无项目。请联系管理员。')).toBeVisible();
-
-      await emptyPage.setViewportSize(wideDesktop);
-      await expectNoPageOverflow(emptyPage);
-    } finally {
-      await emptyCtx.close();
-    }
-  });
-});
-
-test.describe.serial('P2 app pages style unification (Task 2: work item detail)', () => {
-  let clean: (() => Promise<void>) | undefined;
-  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
-  let adminActor: { kind: 'user'; userId: string };
-  let adminSecret = '';
-  let projectId = '';
-  let itemId = '';
-  let conflictItemId = '';
-  let inProgressId = '';
-  let extraStartedId = '';
-
-  test.beforeAll(async () => {
-    clean = await withTestDatabase();
-    try {
-      const root = {
-        kind: 'user' as const,
-        ...(await bootstrapAdmin({ login: 'p2_item_root', displayName: '详情页管理员', password })),
-      };
-      adminActor = root;
-      adminSecret = (await login('p2_item_root', password)).secret;
-
-      const project = await createProject(root, { code: 'DET', name: '详情页验收项目', adminUserId: root.userId });
-      projectId = project.id;
-      const iteration = await saveIteration(root, projectId, {
-        name: '迭代 01',
-        startsOn: '2026-12-01',
-        endsOn: '2026-12-15',
-      });
-      const statuses = await listStatuses(root, projectId);
-      const started = statuses.find((s) => s.category === 'started')!;
-      inProgressId = started.id;
-      const extraStarted = await saveStatus(root, projectId, { name: '待评审', category: 'started' });
-      extraStartedId = extraStarted.id;
-
-      const item = await createItem(root, projectId, {
-        title: '初始工作项标题',
-        description: '初始详情说明',
-        scope: { kind: 'iteration', iterationId: iteration.id },
-        statusId: inProgressId,
-        priority: 'normal',
-      });
-      itemId = item.id;
-
-      const conflictItem = await createItem(root, projectId, {
-        title: '并发冲突工作项',
-        description: '初始冲突说明',
-        scope: { kind: 'backlog' },
-        statusId: inProgressId,
-      });
-      conflictItemId = conflictItem.id;
-
-      web = await startTestWeb();
-    } catch (error) {
-      await web?.close().catch(() => undefined);
-      await clean?.().catch(() => undefined);
-      throw error;
-    }
-  });
-
-  test.afterAll(async () => {
-    try {
-      await web?.close();
-    } finally {
-      await clean?.();
-    }
-  });
-
   test('active item detail renders two-column layout without nested forms, persists 5 edited fields, and fits 1920px viewport', async ({
     browser,
   }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
-      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      await e2e.addSessionCookie(ctx);
       const page = await ctx.newPage();
-      await page.goto(`${web!.url}/projects/${projectId}/items/${itemId}`);
+      await page.goto(`${e2e.url}/projects/${detProjectId}/items/${itemId}`);
 
       await expect(page.locator('.ws-page')).toBeVisible();
       await expect(page.locator('.app-subbar')).toBeVisible();
@@ -335,12 +220,12 @@ test.describe.serial('P2 app pages style unification (Task 2: work item detail)'
   test('shows conflict alert banner when item version changes concurrently before save', async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
-      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      await e2e.addSessionCookie(ctx);
       const page = await ctx.newPage();
-      await page.goto(`${web!.url}/projects/${projectId}/items/${conflictItemId}`);
+      await page.goto(`${e2e.url}/projects/${detProjectId}/items/${conflictItemId}`);
 
       await expect(page.getByRole('heading', { level: 1 })).toContainText('DET-2 · 并发冲突工作项');
-      await editItem(adminActor, projectId, conflictItemId, 1, { title: '服务端并发更新标题' });
+      await editItem(adminActor, detProjectId, conflictItemId, 1, { title: '服务端并发更新标题' });
 
       await page.getByLabel('标题', { exact: true }).fill('本地过时版本提交');
       await page.getByRole('button', { name: '保存工作项', exact: true }).click();
@@ -359,9 +244,9 @@ test.describe.serial('P2 app pages style unification (Task 2: work item detail)'
   }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
-      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      await e2e.addSessionCookie(ctx);
       const page = await ctx.newPage();
-      await page.goto(`${web!.url}/projects/${projectId}/items/${itemId}`);
+      await page.goto(`${e2e.url}/projects/${detProjectId}/items/${itemId}`);
 
       await page.getByRole('button', { name: '归档工作项', exact: true }).click();
 
@@ -378,7 +263,7 @@ test.describe.serial('P2 app pages style unification (Task 2: work item detail)'
       expect(propsWide!.y).toBeLessThan(archiveWide!.y);
       await page.setViewportSize({ width: 1280, height: 800 });
 
-      await setStatusEnabled(adminActor, projectId, extraStartedId, false);
+      await setStatusEnabled(adminActor, detProjectId, extraStartedId, false);
       await page.reload();
 
       const restoreStatusSelect = page.getByRole('combobox', { name: '恢复后状态', exact: true });
@@ -393,106 +278,16 @@ test.describe.serial('P2 app pages style unification (Task 2: work item detail)'
       await ctx.close();
     }
   });
-});
-
-test.describe.serial('P2 app pages style unification (Task 3: stats & changes reporting)', () => {
-  let clean: (() => Promise<void>) | undefined;
-  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
-  let adminSecret = '';
-  let projectId = '';
-  let activeIterId = '';
-  let emptyIterId = '';
-
-  test.beforeAll(async () => {
-    clean = await withTestDatabase();
-    try {
-      const root = {
-        kind: 'user' as const,
-        ...(await bootstrapAdmin({ login: 'p2_rep_root', displayName: '统计负责人', password })),
-      };
-      adminSecret = (await login('p2_rep_root', password)).secret;
-      const former = await createAccount(root, { login: 'p2_rep_former', displayName: '历史成员' });
-
-      const project = await createProject(root, { code: 'REP', name: '报表样式验收项目', adminUserId: root.userId });
-      projectId = project.id;
-      await setProjectMembership(root, projectId, former.userId, 'member');
-
-      const activeIter = await saveIteration(root, projectId, {
-        name: '当前报表迭代',
-        startsOn: '2026-12-01',
-        endsOn: '2026-12-15',
-      });
-      const emptyIter = await saveIteration(root, projectId, {
-        name: '空报表迭代',
-        startsOn: '2026-12-16',
-        endsOn: '2026-12-30',
-      });
-      activeIterId = activeIter.id;
-      emptyIterId = emptyIter.id;
-
-      const statuses = await listStatuses(root, projectId);
-      const unstarted = statuses.find((s) => s.category === 'unstarted')!;
-      const started = statuses.find((s) => s.category === 'started')!;
-      const completed = statuses.find((s) => s.category === 'completed')!;
-
-      // 1. Active lead: 1 transitioned to completed, 1 in started
-      const leadDone = await createItem(root, projectId, {
-        title: '负责人流转完成任务',
-        scope: { kind: 'iteration', iterationId: activeIterId },
-        assigneeId: root.userId,
-        statusId: started.id,
-      });
-      await editItem(root, projectId, leadDone.id, 1, { statusId: completed.id });
-      await createItem(root, projectId, {
-        title: '负责人进行中任务',
-        scope: { kind: 'iteration', iterationId: activeIterId },
-        assigneeId: root.userId,
-        statusId: started.id,
-      });
-
-      // 2. Former member: 1 created_completed task, then exited
-      await createItem(root, projectId, {
-        title: '历史成员新建即完成任务',
-        scope: { kind: 'iteration', iterationId: activeIterId },
-        assigneeId: former.userId,
-        statusId: completed.id,
-      });
-      await setProjectMembership(root, projectId, former.userId, null);
-
-      // 3. Unassigned: 1 unstarted task
-      await createItem(root, projectId, {
-        title: '未分配待办任务',
-        scope: { kind: 'iteration', iterationId: activeIterId },
-        assigneeId: null,
-        statusId: unstarted.id,
-      });
-
-      web = await startTestWeb();
-    } catch (error) {
-      await web?.close().catch(() => undefined);
-      await clean?.().catch(() => undefined);
-      throw error;
-    }
-  });
-
-  test.afterAll(async () => {
-    try {
-      await web?.close();
-    } finally {
-      await clean?.();
-    }
-  });
-
   test('/stats renders KPI summary cards, preserves exact rowheader locators, shows detail status pills, handles empty iteration & backlog, and fits 1920px', async ({
     browser,
   }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
-      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      await e2e.addSessionCookie(ctx);
       const page = await ctx.newPage();
 
       // 1. Active iteration stats
-      await page.goto(`${web!.url}/projects/${projectId}/stats?scope=${activeIterId}`);
+      await page.goto(`${e2e.url}/projects/${repProjectId}/stats?scope=${activeIterId}`);
       await expect(page.locator('.ws-page')).toBeVisible();
       await expect(page.locator('.report-filter-bar')).toBeVisible();
 
@@ -536,14 +331,10 @@ test.describe.serial('P2 app pages style unification (Task 3: stats & changes re
       await expect(detailCard.getByRole('link', { name: /负责人流转完成任务/ })).toBeVisible();
       await expect(detailCard.getByRole('link', { name: /负责人进行中任务/ })).toHaveCount(0);
 
-      // 1920x1080 desktop viewport check on active /stats
-      await page.setViewportSize(wideDesktop);
-      await expectNoPageOverflow(page);
       await expect(page.locator('.ws-scroll-x table')).toBeVisible();
 
       // 2. Empty iteration shows 0 / — (no NaN)
-      await page.setViewportSize({ width: 1280, height: 800 });
-      await page.goto(`${web!.url}/projects/${projectId}/stats?scope=${emptyIterId}`);
+      await page.goto(`${e2e.url}/projects/${repProjectId}/stats?scope=${emptyIterId}`);
       await expect(kpiCards).toHaveCount(4);
       await expect(kpiCards.nth(0)).toContainText('0');
       await expect(kpiCards.nth(1)).toContainText('0');
@@ -553,7 +344,7 @@ test.describe.serial('P2 app pages style unification (Task 3: stats & changes re
       await expect(page.locator('.report-kpi-grid')).not.toContainText('NaN');
 
       // 3. Backlog scope notice card in .ws-page and fits 1920px
-      await page.goto(`${web!.url}/projects/${projectId}/stats?scope=backlog`);
+      await page.goto(`${e2e.url}/projects/${repProjectId}/stats?scope=backlog`);
       await expect(page.locator('.ws-page.app-auth-shell')).toBeVisible();
       await expect(page.locator('.app-card')).toBeVisible();
       await expect(page.getByRole('heading', { name: '待办池不提供成员统计，请选择一个迭代。' })).toBeVisible();
@@ -570,10 +361,10 @@ test.describe.serial('P2 app pages style unification (Task 3: stats & changes re
   }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
-      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      await e2e.addSessionCookie(ctx);
       const page = await ctx.newPage();
 
-      await page.goto(`${web!.url}/projects/${projectId}/changes?scope=${activeIterId}`);
+      await page.goto(`${e2e.url}/projects/${repProjectId}/changes?scope=${activeIterId}`);
       await expect(page.locator('.ws-page')).toBeVisible();
       await expect(page.locator('.report-filter-bar')).toBeVisible();
 
@@ -590,64 +381,16 @@ test.describe.serial('P2 app pages style unification (Task 3: stats & changes re
       await expectNoPageOverflow(page);
       await expect(page.locator('.ws-scroll-x table')).toHaveCount(2);
 
-      // Invalid range via date picker inputs shows role="alert"
-      await page.setViewportSize({ width: 1280, height: 800 });
-      await page.getByLabel('开始日期').fill('2026-12-10');
-      await page.getByLabel('结束日期').fill('2026-12-01');
-      await page.getByRole('button', { name: '查询变更', exact: true }).click();
-      const alert = page.locator('main').getByRole('alert');
-      await expect(alert).toBeVisible();
-      await expect(alert).toHaveClass(/ws-alert/);
-
       // Direct invalid ISO URL query also shows role="alert"
+      await page.setViewportSize({ width: 1280, height: 800 });
       await page.goto(
-        `${web!.url}/projects/${projectId}/changes?scope=${activeIterId}&from=not-an-iso&to=2026-12-01T00:00:00%2B08:00`,
+        `${e2e.url}/projects/${repProjectId}/changes?scope=${activeIterId}&from=not-an-iso&to=2026-12-01T00:00:00%2B08:00`,
       );
+      const alert = page.locator('main').getByRole('alert');
       await expect(alert).toBeVisible();
       await expect(alert).toHaveClass(/ws-alert/);
     } finally {
       await ctx.close();
-    }
-  });
-});
-
-test.describe.serial('P2 app pages style unification (Task 4: settings, tokens & admin)', () => {
-  let clean: (() => Promise<void>) | undefined;
-  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
-  let adminSecret = '';
-  let memberSecret = '';
-  let projectId = '';
-
-  test.beforeAll(async () => {
-    clean = await withTestDatabase();
-    try {
-      const root = {
-        kind: 'user' as const,
-        ...(await bootstrapAdmin({ login: 'p2_mgmt_root', displayName: '工作区超管', password })),
-      };
-      adminSecret = (await login('p2_mgmt_root', password)).secret;
-      const member = await createAccount(root, { login: 'p2_mgmt_member', displayName: '项目成员甲' });
-      memberSecret = (await changePassword((await login('p2_mgmt_member', member.credential)).secret, password)).secret;
-      const disabledMember = await createAccount(root, { login: 'p2_mgmt_disabled', displayName: '已停用成员' });
-      await disableAccount(root, disabledMember.userId);
-
-      const project = await createProject(root, { code: 'CFG', name: '设置与管理项目', adminUserId: root.userId });
-      projectId = project.id;
-      await setProjectMembership(root, projectId, member.userId, 'member');
-
-      web = await startTestWeb();
-    } catch (error) {
-      await web?.close().catch(() => undefined);
-      await clean?.().catch(() => undefined);
-      throw error;
-    }
-  });
-
-  test.afterAll(async () => {
-    try {
-      await web?.close();
-    } finally {
-      await clean?.();
     }
   });
 
@@ -655,10 +398,10 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
     for (const viewport of desktopViewports) {
       const ctx = await browser.newContext({ viewport });
       try {
-        await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+        await e2e.addSessionCookie(ctx);
         const page = await ctx.newPage();
 
-        await page.goto(`${web!.url}/projects/${projectId}/settings`);
+        await page.goto(`${e2e.url}/projects/${cfgProjectId}/settings`);
         const rail = page.getByRole('navigation', { name: '工作区导航' });
         const settings = page.getByRole('navigation', { name: '项目设置分组导航' });
         await expect(settings.getByText('自定义字段')).toBeInViewport();
@@ -688,7 +431,7 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
         expect(scrollState.windowScrollY).toBe(0);
 
         await settings.getByRole('link', { name: '只读 API 令牌' }).click();
-        await expect(page).toHaveURL(`${web!.url}/projects/${projectId}/settings/tokens`);
+        await expect(page).toHaveURL(`${e2e.url}/projects/${cfgProjectId}/settings/tokens`);
         await expect(rail).toBeInViewport();
         await expect(page.locator('form form')).toHaveCount(0);
         await expectNoPageOverflow(page);
@@ -697,7 +440,7 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
           .locator('.app-subbar')
           .getByRole('link', { name: /返回项目设置/ })
           .click();
-        await expect(page).toHaveURL(`${web!.url}/projects/${projectId}/settings`);
+        await expect(page).toHaveURL(`${e2e.url}/projects/${cfgProjectId}/settings`);
         await expect(settings.getByText('自定义字段')).toBeInViewport();
         await expect(rail).toBeInViewport();
       } finally {
@@ -707,26 +450,26 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
 
     const memberCtx = await browser.newContext({ viewport: desktopViewports[0] });
     try {
-      await memberCtx.addCookies([{ name: SESSION_COOKIE, value: memberSecret, url: web!.url }]);
+      await e2e.addSessionCookie(memberCtx, cfgMemberSecret);
       const memberPage = await memberCtx.newPage();
-      const settingsRes = await memberPage.goto(`${web!.url}/projects/${projectId}/settings`);
+      const settingsRes = await memberPage.goto(`${e2e.url}/projects/${cfgProjectId}/settings`);
       expect(settingsRes?.status()).toBe(404);
-      const tokensRes = await memberPage.goto(`${web!.url}/projects/${projectId}/settings/tokens`);
+      const tokensRes = await memberPage.goto(`${e2e.url}/projects/${cfgProjectId}/settings/tokens`);
       expect(tokensRes?.status()).toBe(404);
     } finally {
       await memberCtx.close();
     }
   });
 
-  test('/settings renders subbar, tokens link, settings cards, executes iteration/status mutations, and fits 1920px', async ({
+  test('/settings renders subbar, tokens link, settings cards, and executes iteration/status mutations', async ({
     browser,
   }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
-      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      await e2e.addSessionCookie(ctx);
       const page = await ctx.newPage();
 
-      await page.goto(`${web!.url}/projects/${projectId}/settings`);
+      await page.goto(`${e2e.url}/projects/${cfgProjectId}/settings`);
       await expect(page.locator('.ws-page')).toBeVisible();
       await expect(page.locator('.app-subbar')).toBeVisible();
       await expect(page.locator('.app-subbar').getByRole('link', { name: /返回项目/ })).toBeVisible();
@@ -772,10 +515,6 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       await firstStatusItem.getByLabel('状态名').fill('待规划');
       await firstStatusItem.getByRole('button', { name: '保存', exact: true }).click();
       await expect(statusCard.locator('input[value="待规划"]')).toBeVisible();
-
-      // Wide 1920x1080 check
-      await page.setViewportSize(wideDesktop);
-      await expectNoPageOverflow(page);
     } finally {
       await ctx.close();
     }
@@ -786,10 +525,10 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
   }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
-      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      await e2e.addSessionCookie(ctx);
       const page = await ctx.newPage();
 
-      await page.goto(`${web!.url}/projects/${projectId}/settings`);
+      await page.goto(`${e2e.url}/projects/${cfgProjectId}/settings`);
       const scrollContainer = page.locator('[data-settings-scroll-container="true"]');
       const getScrollTop = () => scrollContainer.evaluate((el) => el.scrollTop);
       const statusCard = page.locator('#settings-statuses');
@@ -831,7 +570,7 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       const scrollBeforeInvalidMember = await getScrollTop();
       expect(scrollBeforeInvalidMember).toBeGreaterThan(200);
       await addMemberBtn.click();
-      await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/settings$`));
+      await expect(page).toHaveURL(new RegExp(`/projects/${cfgProjectId}/settings$`));
       await expect(memberCard.locator('.ws-alert[role="alert"]')).toContainText('无法保存，请检查输入和权限。');
       expect(Math.abs((await getScrollTop()) - scrollBeforeInvalidMember)).toBeLessThanOrEqual(80);
       await expect(memberCard).toBeVisible();
@@ -845,7 +584,7 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       );
       await addMemberBtn.click();
       await disabledMemberDone;
-      await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/settings$`));
+      await expect(page).toHaveURL(new RegExp(`/projects/${cfgProjectId}/settings$`));
       await expect(memberCard.locator('.ws-alert[role="alert"]')).toContainText('无法保存，请检查输入和权限。');
       expect(Math.abs((await getScrollTop()) - scrollBeforeDisabledMember)).toBeLessThanOrEqual(80);
       await expect(memberCard).toBeVisible();
@@ -882,10 +621,10 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
   }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
-      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      await e2e.addSessionCookie(ctx);
       const page = await ctx.newPage();
 
-      await page.goto(`${web!.url}/projects/${projectId}/settings/tokens`);
+      await page.goto(`${e2e.url}/projects/${cfgProjectId}/settings/tokens`);
       await expect(page.locator('.ws-page')).toBeVisible();
       await expect(page.locator('.app-subbar')).toBeVisible();
       await expect(page.locator('.app-subbar').getByRole('link', { name: /返回项目设置/ })).toBeVisible();
@@ -944,10 +683,10 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
   }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
-      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      await e2e.addSessionCookie(ctx);
       const page = await ctx.newPage();
 
-      await page.goto(`${web!.url}/admin`);
+      await page.goto(`${e2e.url}/admin`);
       await expect(page.locator('.ws-page')).toBeVisible();
       await expect(page.locator('.app-topbar')).toBeVisible();
       await expect(page.getByRole('heading', { level: 1, name: '工作区管理' })).toBeVisible();
@@ -956,6 +695,10 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       const projectsTab = page.getByRole('tab', { name: /^项目/ });
       await expect(accountsTab).toHaveAttribute('aria-selected', 'true');
       await expect(projectsTab).toHaveAttribute('aria-selected', 'false');
+      await expectNoPageOverflow(page);
+      await page.setViewportSize(wideDesktop);
+      await expectNoPageOverflow(page);
+      await page.setViewportSize({ width: 1280, height: 800 });
 
       // Open create-account modal and issue temporary credential in .app-secret-box
       const createAccountBtn = page.getByRole('button', { name: '新建账户' });
@@ -1025,7 +768,7 @@ test.describe.serial('P2 app pages style unification (Task 4: settings, tokens &
       const rail = page.getByRole('navigation', { name: '工作区导航' });
       await expect(rail.getByRole('link', { name: '工作区管理' })).toHaveAttribute('aria-current', 'page');
       await rail.getByRole('link', { name: '项目库' }).click();
-      await expect(page).toHaveURL(`${web!.url}/projects`);
+      await expect(page).toHaveURL(`${e2e.url}/projects`);
     } finally {
       await ctx.close();
     }

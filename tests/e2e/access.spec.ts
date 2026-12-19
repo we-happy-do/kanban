@@ -1,59 +1,50 @@
+import { wideDesktop } from './evidence-routes';
 import { expect, test } from '@playwright/test';
-import { startTestWeb } from '../support/fixtures';
-import { withTestDatabase } from '../support/setup-db';
-import { createProject, listProjectMembers } from '../../src/server/projects/access';
-import { createAccount, setProjectMembership, supplementProjectAdmin } from '../../src/server/accounts/admin';
-import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
+import { createE2eContext, expectNoPageOverflow, type E2eContext } from '../support/e2e-harness';
+import { listProjectMembers } from '../../src/server/projects/access';
+import { supplementProjectAdmin } from '../../src/server/accounts/admin';
+import { db } from '../../src/server/db';
 
-test('adding an existing account does not demote a project administrator', async ({ page, context }) => {
-  const cleanup = await withTestDatabase();
-  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
-  try {
-    const password = 'Browser admin test 2026!';
-    const { bootstrapAdmin } = await import('../../src/server/accounts/admin');
-    const actor = {
-      kind: 'user' as const,
-      ...(await bootstrapAdmin({ login: 'root', displayName: '初始管理员', password })),
-    };
-    const teammate = await createAccount(actor, { login: 'teammate', displayName: '共同管理员' });
-    await changePassword((await login('teammate', teammate.credential)).secret, password);
-    const p = await createProject(actor, { code: 'ROLES', name: '成员维护', adminUserId: actor.userId });
-    await supplementProjectAdmin(actor, p.id, teammate.userId);
-    web = await startTestWeb();
-    await context.addCookies([{ name: SESSION_COOKIE, value: (await login('root', password)).secret, url: web.url }]);
-    await page.goto(`${web.url}/projects/${p.id}/settings`);
+test.describe.serial('access, auth guard, and landing', () => {
+  let ctx: E2eContext;
+
+  test.beforeAll(async () => {
+    ctx = await createE2eContext({
+      displayName: '初始管理员',
+      password: 'Browser admin test 2026!',
+    });
+  });
+
+  test.afterAll(async () => {
+    await ctx?.close();
+  });
+
+  test('adding an existing account does not demote a project administrator', async ({ page, context }) => {
+    const teammate = await ctx.createReadyUser('teammate', '共同管理员');
+    const p = await ctx.makeProject({ code: 'ROLES', name: '成员维护' });
+    await supplementProjectAdmin(ctx.actor, p.id, teammate.userId);
+    await ctx.addSessionCookie(context);
+    await page.goto(`${ctx.url}/projects/${p.id}/settings`);
     await page.getByRole('textbox', { name: '成员登录名' }).fill('teammate');
     const posted = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/settings'));
     await page.getByRole('button', { name: '添加成员' }).click();
     await posted;
     await expect
-      .poll(async () => (await listProjectMembers(actor, p.id)).find((row) => row.id === teammate.userId)?.role)
+      .poll(async () => (await listProjectMembers(ctx.actor, p.id)).find((row) => row.id === teammate.userId)?.role)
       .toBe('admin');
     const teammateRow = page.getByRole('listitem').filter({ hasText: '共同管理员 · 项目管理员' });
     await expect(teammateRow.getByRole('button', { name: '改为普通成员' })).toBeVisible();
-  } finally {
-    try {
-      await web?.close();
-    } finally {
-      await cleanup();
-    }
-  }
-});
+  });
 
-test('issues a temporary credential, blocks business actions, and allows password change over loopback HTTP', async ({
-  page,
-  context,
-}) => {
-  const cleanup = await withTestDatabase();
-  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
-  try {
-    const { bootstrapAdmin } = await import('../../src/server/accounts/admin');
-    await bootstrapAdmin({ login: 'root', displayName: '初始管理员', password: 'Browser admin test 2026!' });
-    web = await startTestWeb();
-    const { url } = web;
+  test('issues a temporary credential, blocks business actions, and allows password change over loopback HTTP', async ({
+    page,
+    context,
+  }) => {
+    const { url } = ctx;
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`${url}/login`);
     await page.getByLabel('登录名').fill('root');
-    await page.getByLabel('密码或临时凭据').fill('Browser admin test 2026!');
+    await page.getByLabel('密码或临时凭据').fill(ctx.password);
     await page.getByRole('button', { name: '登录', exact: true }).click();
     await expect(page).toHaveURL(new URL('/my-tasks', page.url()).href);
     await expect(page.getByRole('heading', { name: '我的工作台' })).toBeVisible();
@@ -87,6 +78,13 @@ test('issues a temporary credential, blocks business actions, and allows passwor
     await page.getByLabel('密码或临时凭据').fill(secret);
     await page.getByRole('button', { name: '登录', exact: true }).click();
     await expect(page).toHaveURL(`${url}/change-password`);
+    await expect(page.getByRole('navigation', { name: '工作区导航' })).toHaveCount(0);
+    await expect(page.locator('.ws-page')).toBeVisible();
+    await expect(page.locator('.app-auth-card')).toBeVisible();
+    await expect(page.getByRole('button', { name: '退出登录', exact: true })).toBeVisible();
+    await page.setViewportSize(wideDesktop);
+    await expectNoPageOverflow(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
     expect((await context.cookies(url)).find((cookie) => cookie.name === 'kanban_session')).toMatchObject({
       httpOnly: true,
       secure: false,
@@ -99,44 +97,33 @@ test('issues a temporary credential, blocks business actions, and allows passwor
     await adminCreateDialog.getByLabel('展示名', { exact: true }).fill('不得创建');
     await adminCreateDialog.getByRole('button', { name: '发放临时凭据' }).click();
     await expect(adminTab).toHaveURL(`${url}/change-password`);
-    const { db } = await import('../../src/server/db');
     expect((await db.query('select id from accounts where login = $1', ['must-not-create'])).rowCount).toBe(0);
     await page.getByLabel('新密码').fill('Browser member password 2026!');
     await page.getByRole('button', { name: '保存密码' }).click();
     await expect(page).toHaveURL(new URL('/my-tasks', page.url()).href);
     await expect(page.getByRole('heading', { name: '我的工作台' })).toBeVisible();
-  } finally {
-    try {
-      await web?.close();
-    } finally {
-      await cleanup();
-    }
-  }
-});
+  });
 
-test('both admin and member default to /my-tasks while direct project deep links preserve URL', async ({ page }) => {
-  const cleanup = await withTestDatabase();
-  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
-  try {
-    const password = 'Browser landing test 2026!';
-    const { bootstrapAdmin } = await import('../../src/server/accounts/admin');
-    const actor = {
-      kind: 'user' as const,
-      ...(await bootstrapAdmin({ login: 'root', displayName: '初始管理员', password })),
-    };
-    const member = await createAccount(actor, { login: 'member', displayName: '普通成员' });
-    await changePassword((await login('member', member.credential)).secret, password);
-    const project = await createProject(actor, { code: 'LAND', name: '默认落点验证', adminUserId: actor.userId });
-    await setProjectMembership(actor, project.id, member.userId, 'member');
+  test('unauthenticated root redirects to /login; admin/member land on /my-tasks, deep links preserve URL, and /projects enforces role & empty state', async ({
+    page,
+    browser,
+  }) => {
+    const project = await ctx.makeProject({ code: 'LAND', name: '默认落点验证' });
+    await ctx.createReadyUser('member', '普通成员', { projectId: project.id, role: 'member' });
+    const emptyUser = await ctx.createReadyUser('empty_member', '无项目成员');
 
-    web = await startTestWeb();
-    const { url } = web;
+    const { url } = ctx;
     const projectUrl = `${url}/projects/${project.id}`;
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    // Unauthenticated root redirects to /login
+    await page.goto(url);
+    await expect(page).toHaveURL(`${url}/login`);
 
     for (const loginName of ['root', 'member']) {
       await page.goto(`${url}/login`);
       await page.getByLabel('登录名').fill(loginName);
-      await page.getByLabel('密码或临时凭据').fill(password);
+      await page.getByLabel('密码或临时凭据').fill(ctx.password);
       await page.getByRole('button', { name: '登录', exact: true }).click();
       await expect(page).toHaveURL(new URL('/my-tasks', page.url()).href);
       await expect(page.getByRole('heading', { name: '我的工作台' })).toBeVisible();
@@ -150,6 +137,19 @@ test('both admin and member default to /my-tasks while direct project deep links
       await page.goto(`${url}/change-password`);
       await expect(page).toHaveURL(new URL('/my-tasks', page.url()).href);
 
+      await page.goto(`${url}/projects`);
+      await expect(page.locator('.ws-page')).toBeVisible();
+      await expect(page.locator('.app-topbar')).toBeVisible();
+      await expect(page.locator(`.projects-grid a[href="/projects/${project.id}"]`)).toContainText('默认落点验证');
+      if (loginName === 'root') {
+        await expect(page.getByRole('link', { name: '工作区管理', exact: true })).toBeVisible();
+      } else {
+        await expect(page.getByRole('link', { name: '工作区管理', exact: true })).toHaveCount(0);
+      }
+      await page.setViewportSize(wideDesktop);
+      await expectNoPageOverflow(page);
+      await page.setViewportSize({ width: 1280, height: 800 });
+
       await page.goto(projectUrl);
       await expect(page).toHaveURL(projectUrl);
       await expect(page.getByRole('heading', { name: '默认落点验证' })).toBeVisible();
@@ -158,11 +158,19 @@ test('both admin and member default to /my-tasks while direct project deep links
       await page.getByRole('button', { name: '退出登录' }).click();
       await expect(page).toHaveURL(`${url}/login`);
     }
-  } finally {
+
+    // Zero-project member sees empty state on /projects without 1920px overflow
+    const emptyCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
-      await web?.close();
+      await ctx.addSessionCookie(emptyCtx, emptyUser.secret);
+      const emptyPage = await emptyCtx.newPage();
+      await emptyPage.goto(`${url}/projects`);
+      await expect(emptyPage.locator('.app-topbar')).toBeVisible();
+      await expect(emptyPage.getByText('暂无项目。请联系管理员。')).toBeVisible();
+      await emptyPage.setViewportSize(wideDesktop);
+      await expectNoPageOverflow(emptyPage);
     } finally {
-      await cleanup();
+      await emptyCtx.close();
     }
-  }
+  });
 });

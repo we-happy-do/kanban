@@ -6,19 +6,7 @@ import { hashPassword } from '../../src/server/accounts/passwords';
 import { createProject } from '../../src/server/projects/access';
 import { db } from '../../src/server/db';
 import { runTb } from '../../scripts/tb';
-
-async function invokeTb(args: string[], stdinValue = '') {
-  const out: string[] = [];
-  const err: string[] = [];
-  const code = await runTb([...args, '--target', 'test', '--json'], {
-    stdout: (line) => out.push(line),
-    stderr: (line) => err.push(line),
-    stdinText: async () => stdinValue,
-    closeDbOnExit: false,
-  });
-  const payload = out.length > 0 ? JSON.parse(out.join('\n')) : null;
-  return { code, payload, stderr: err.join('\n') };
-}
+import { invokeLocalTb as invokeTb } from '../support/integration-env';
 
 describe('tb settings commands across all 8 project settings panels', () => {
   let clean: () => Promise<void>;

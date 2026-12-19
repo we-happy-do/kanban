@@ -1,15 +1,11 @@
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import type { Actor, Id, Scope } from '@/shared/contracts';
-import { bootstrapAdmin } from '../../src/server/accounts/admin';
+import type { Actor, Id } from '@/shared/contracts';
 import { createProject } from '../../src/server/projects/access';
-import { withTestDatabase } from '../support/setup-db';
+import { BACKLOG_SCOPE as backlog, createIntegrationEnv } from '../support/integration-env';
 
 vi.mock('server-only', () => ({}));
 
-const backlog: Scope = { kind: 'backlog' };
-const iteration = (iterationId: Id): Scope => ({ kind: 'iteration', iterationId });
-
-let cleanup: () => Promise<void>;
+let env: Awaited<ReturnType<typeof createIntegrationEnv>>;
 let actor: Actor;
 let commands: typeof import('../../src/server/work-items/commands');
 let settings: typeof import('../../src/server/work-items/settings');
@@ -22,13 +18,8 @@ let readModel: typeof import('../../src/server/integrations/read-model');
 let sequence = 0;
 
 beforeAll(async () => {
-  cleanup = await withTestDatabase();
-  const { userId } = await bootstrapAdmin({
-    login: 'hier-root',
-    displayName: '管理员',
-    password: 'Hierarchy test 2026!',
-  });
-  actor = { kind: 'user', userId };
+  env = await createIntegrationEnv({ login: 'hier-root', displayName: '管理员', password: 'Hierarchy test 2026!' });
+  actor = env.actor;
   commands = await import('../../src/server/work-items/commands');
   settings = await import('../../src/server/work-items/settings');
   hierarchy = await import('../../src/server/work-items/hierarchy');
@@ -40,20 +31,11 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await cleanup?.();
+  await env?.cleanup();
 });
 
-const project = async () =>
-  (
-    await createProject(actor, {
-      name: '层级测试项目',
-      code: `H${++sequence}`,
-      adminUserId: actor.kind === 'user' ? actor.userId : '',
-    })
-  ).id;
-
-const sprint = async (p: Id, name: string) =>
-  iteration((await settings.saveIteration(actor, p, { name, startsOn: '2026-10-01', endsOn: '2026-10-14' })).id);
+const project = async () => (await env.makeProject({ name: '层级测试项目', code: `H${++sequence}` })).id;
+const sprint = async (p: Id, name: string) => (await env.makeSprint(p, { name })).scope;
 
 test('archived_child_still_blocks_third_level', async () => {
   const p = await project();

@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -127,4 +128,43 @@ export async function waitForReadyFile(
     await delay(150);
   }
   throw new Error(`等待 CLI server readyFile 超时 (${readyFile})\nstdout:\n${state.stdout}\nstderr:\n${state.stderr}`);
+}
+
+export function makeTrackedTempDir(tracker: string[], prefix: string): string {
+  const dir = mkdtempSync(path.join(tmpdir(), prefix));
+  tracker.push(dir);
+  return dir;
+}
+
+export function cleanupTrackedTempDirs(tracker: string[]): void {
+  while (tracker.length > 0) {
+    rmSync(tracker.pop()!, { recursive: true, force: true });
+  }
+}
+
+export function captureError(fn: () => unknown): unknown {
+  try {
+    fn();
+    return undefined;
+  } catch (error) {
+    return error;
+  }
+}
+
+export async function captureAsyncError(fn: () => Promise<unknown>): Promise<unknown> {
+  try {
+    await fn();
+    return undefined;
+  } catch (error) {
+    return error;
+  }
+}
+
+export async function waitForFile(filePath: string, timeoutMs = 10_000, pollMs = 40): Promise<string> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (existsSync(filePath)) return readFileSync(filePath, 'utf8');
+    await delay(pollMs);
+  }
+  throw new Error(`等待文件生成超时: ${filePath}`);
 }

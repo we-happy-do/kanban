@@ -14,7 +14,12 @@ export default defineConfig({
     projects: [
       {
         resolve: { alias: { '@': srcDir } },
-        test: { name: 'unit', allowOnly: false, include: ['tests/unit/**/*.test.ts'] },
+        test: {
+          name: 'unit',
+          allowOnly: false,
+          include: ['tests/unit/**/*.test.{ts,tsx}'],
+          setupFiles: ['tests/support/dom-setup.ts'],
+        },
       },
       {
         resolve: { alias: { '@': srcDir } },

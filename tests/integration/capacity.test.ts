@@ -1,51 +1,34 @@
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import { withTestDatabase } from '../support/setup-db';
+import type { Actor } from '@/shared/contracts';
 import { db } from '../../src/server/db';
-import { bootstrapAdmin, createAccount, disableAccount, setProjectMembership } from '../../src/server/accounts/admin';
-import { changePassword, login } from '../../src/server/accounts/auth';
-import { DomainError, type Actor } from '@/shared/contracts';
+import { disableAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { issueToken } from '../../src/server/integrations/tokens';
 import { createProject } from '../../src/server/projects/access';
 import { createItem } from '../../src/server/work-items/commands';
 import { saveIteration } from '../../src/server/work-items/settings';
 import * as analytics from '../../src/server/reporting/analytics';
 import * as capacity from '../../src/server/reporting/capacity';
+import { createIntegrationEnv, expectDomainError, type UserActor } from '../support/integration-env';
 
-let clean: () => Promise<void>;
-let adminActor: Extract<Actor, { kind: 'user' }>;
+let env: Awaited<ReturnType<typeof createIntegrationEnv>>;
+let adminActor: UserActor;
 
 beforeAll(async () => {
-  clean = await withTestDatabase();
-  adminActor = {
-    kind: 'user',
-    ...(await bootstrapAdmin({
-      login: 'cap-root',
-      displayName: '工作区管理员',
-      password: 'Capacity root password 2026!',
-    })),
-  };
+  env = await createIntegrationEnv({
+    login: 'cap-root',
+    displayName: '工作区管理员',
+    password: 'Capacity root password 2026!',
+  });
+  adminActor = env.actor;
 });
 
 afterAll(async () => {
-  await clean?.();
+  await env?.cleanup();
 });
 
-async function createActivatedUser(loginName: string, displayName: string): Promise<Extract<Actor, { kind: 'user' }>> {
-  const { userId, credential } = await createAccount(adminActor, { login: loginName, displayName });
-  const tempSession = await login(loginName, credential);
-  await changePassword(tempSession.secret, `Password-${loginName}-2026!`);
-  return { kind: 'user', userId };
-}
-
-async function expectForbidden(promise: Promise<unknown>) {
-  await expect(promise).rejects.toMatchObject({ code: 'forbidden' });
-  try {
-    await promise;
-  } catch (error) {
-    expect(error).toBeInstanceOf(DomainError);
-    expect((error as DomainError).code).toBe('forbidden');
-  }
-}
+const createActivatedUser = async (loginName: string, displayName: string) =>
+  (await env.createReadyUser(loginName, displayName, { password: `Password-${loginName}-2026!` })).actor;
+const expectForbidden = (promise: Promise<unknown>) => expectDomainError(promise, 'forbidden');
 
 test('resolves_three_tier_capacity_and_updates_iteration_analytics', async () => {
   const m1 = await createActivatedUser('cap-m1', '成员 M1');

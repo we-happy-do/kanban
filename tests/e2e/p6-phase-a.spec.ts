@@ -1,45 +1,25 @@
 import { wideDesktop } from './evidence-routes';
-import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
-import {
-  bootstrapAdmin,
-  createAccount,
-  setProjectMembership,
-  setWorkspaceAdmin,
-} from '../../src/server/accounts/admin';
+import { expect, test } from '@playwright/test';
+import { createAccount, setProjectMembership, setWorkspaceAdmin } from '../../src/server/accounts/admin';
 import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
-import { createProject, getProject, listProjectMembers } from '../../src/server/projects/access';
+import { getProject, listProjectMembers } from '../../src/server/projects/access';
 import { setProjectArchived, updateProjectProfile } from '../../src/server/projects/lifecycle';
 import { createItem } from '../../src/server/work-items/commands';
-import { listStatuses, saveIteration, setIterationArchived } from '../../src/server/work-items/settings';
-import { startTestWeb } from '../support/fixtures';
-import { withTestDatabase } from '../support/setup-db';
+import { setIterationArchived } from '../../src/server/work-items/settings';
+import {
+  createE2eContext,
+  expectNoPageOverflow,
+  expectNoSeriousA11yViolations,
+  type E2eActor,
+  type E2eContext,
+} from '../support/e2e-harness';
 
 const password = 'P6 Phase A e2e password 2026!';
-
-async function expectNoOverflow(page: Page) {
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
-}
-
-async function expectNoSeriousA11yViolations(page: Page, label: string) {
-  const scan = async () => {
-    await expect(page).toHaveTitle(/\S+/);
-    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).exclude('.chart-canvas').analyze();
-    return results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
-  };
-  let bad = await scan();
-  if (bad.length === 1 && bad[0]?.id === 'document-title') {
-    bad = await scan();
-  }
-  expect(bad, `${label} a11y violations: ${JSON.stringify(bad.map((v) => ({ id: v.id, help: v.help })))}`).toEqual([]);
-}
+const expectNoOverflow = expectNoPageOverflow;
 
 test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控制 E2E', () => {
-  let clean: (() => Promise<void>) | undefined;
-  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
-
-  let root: { kind: 'user'; userId: string };
+  let e2e: E2eContext;
+  let root: E2eActor;
   let wsAdminSecret = '';
   let projAdminSecret = '';
 
@@ -50,110 +30,97 @@ test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控�
   let alphaItemId = '';
 
   test.beforeAll(async () => {
-    clean = await withTestDatabase();
-    try {
-      root = {
-        kind: 'user' as const,
-        ...(await bootstrapAdmin({ login: 'p6_ws_admin', displayName: '工作区总管', password })),
-      };
-      wsAdminSecret = (await login('p6_ws_admin', password)).secret;
+    e2e = await createE2eContext({
+      login: 'p6_ws_admin',
+      displayName: '工作区总管',
+      password,
+      seed: async (s) => {
+        root = s.actor;
+        wsAdminSecret = s.session;
 
-      const projAdminAcc = await createAccount(root, { login: 'p6_proj_admin', displayName: '项目负责人' });
-      await changePassword((await login('p6_proj_admin', projAdminAcc.credential)).secret, password);
-      projAdminSecret = (await login('p6_proj_admin', password)).secret;
+        const projAdminAcc = await s.createReadyUser('p6_proj_admin', '项目负责人');
+        projAdminSecret = projAdminAcc.secret;
+        await s.createReadyUser('p6_helper', '协作成员甲');
+        await createAccount(root, { login: 'p6_unready', displayName: '待激活成员' });
 
-      const helperAcc = await createAccount(root, { login: 'p6_helper', displayName: '协作成员甲' });
-      await changePassword((await login('p6_helper', helperAcc.credential)).secret, password);
+        const alpha = await s.makeProject({ code: 'ALP', name: '阿尔法核心平台' });
+        alphaId = alpha.id;
+        await setProjectMembership(root, alpha.id, projAdminAcc.userId, 'admin');
+        await updateProjectProfile(root, alpha.id, {
+          name: '阿尔法核心平台',
+          description: '核心交易网关与稳定性建设',
+          color: 'emerald',
+        });
 
-      await createAccount(root, { login: 'p6_unready', displayName: '待激活成员' });
+        const beta = await s.makeProject({ code: 'BET', name: '贝塔数据分析' });
+        betaId = beta.id;
+        await setProjectMembership(root, beta.id, projAdminAcc.userId, 'member');
+        await updateProjectProfile(root, beta.id, {
+          name: '贝塔数据分析',
+          description: '实时指标与报表引擎',
+          color: 'violet',
+        });
 
-      const alpha = await createProject(root, { code: 'ALP', name: '阿尔法核心平台', adminUserId: root.userId });
-      alphaId = alpha.id;
-      await setProjectMembership(root, alpha.id, projAdminAcc.userId, 'admin');
-      await updateProjectProfile(root, alpha.id, {
-        name: '阿尔法核心平台',
-        description: '核心交易网关与稳定性建设',
-        color: 'emerald',
-      });
+        const gamma = await s.makeProject({ code: 'GAM', name: '伽马临时演练' });
 
-      const beta = await createProject(root, { code: 'BET', name: '贝塔数据分析', adminUserId: root.userId });
-      betaId = beta.id;
-      await setProjectMembership(root, beta.id, projAdminAcc.userId, 'member');
-      await updateProjectProfile(root, beta.id, {
-        name: '贝塔数据分析',
-        description: '实时指标与报表引擎',
-        color: 'violet',
-      });
+        const histIter = await s.makeSprint(alpha.id, {
+          name: '历史迭代 S0',
+          startsOn: '2026-01-01',
+          endsOn: '2026-01-14',
+        });
+        alphaHistIterId = histIter.id;
 
-      const gamma = await createProject(root, { code: 'GAM', name: '伽马临时演练', adminUserId: root.userId });
+        const activeIter = await s.makeSprint(alpha.id, {
+          name: '当前迭代 S1',
+          startsOn: '2026-02-01',
+          endsOn: '2026-02-14',
+        });
+        alphaActiveIterId = activeIter.id;
 
-      const histIter = await saveIteration(root, alpha.id, {
-        name: '历史迭代 S0',
-        startsOn: '2026-01-01',
-        endsOn: '2026-01-14',
-      });
-      alphaHistIterId = histIter.id;
+        const statuses = await s.getStatuses(alpha.id);
+        const todo = statuses.find((st) => st.category === 'unstarted')!;
 
-      const activeIter = await saveIteration(root, alpha.id, {
-        name: '当前迭代 S1',
-        startsOn: '2026-02-01',
-        endsOn: '2026-02-14',
-      });
-      alphaActiveIterId = activeIter.id;
+        const item = await createItem(root, alpha.id, {
+          title: '阿尔法网关压测任务',
+          type: 'task',
+          scope: { kind: 'iteration', iterationId: activeIter.id },
+          statusId: todo.id,
+          priority: 'high',
+          assigneeId: projAdminAcc.userId,
+        });
+        alphaItemId = item.id;
 
-      const statuses = await listStatuses(root, alpha.id);
-      const todo = statuses.find((s) => s.category === 'unstarted')!;
+        await createItem(root, alpha.id, {
+          title: '历史迭代归档复盘项',
+          type: 'task',
+          scope: { kind: 'iteration', iterationId: histIter.id },
+          statusId: todo.id,
+          priority: 'normal',
+          assigneeId: root.userId,
+        });
+        await setIterationArchived(root, alpha.id, histIter.id, true);
 
-      const item = await createItem(root, alpha.id, {
-        title: '阿尔法网关压测任务',
-        type: 'task',
-        scope: { kind: 'iteration', iterationId: activeIter.id },
-        statusId: todo.id,
-        priority: 'high',
-        assigneeId: projAdminAcc.userId,
-      });
-      alphaItemId = item.id;
-
-      await createItem(root, alpha.id, {
-        title: '历史迭代归档复盘项',
-        type: 'task',
-        scope: { kind: 'iteration', iterationId: histIter.id },
-        statusId: todo.id,
-        priority: 'normal',
-        assigneeId: root.userId,
-      });
-      await setIterationArchived(root, alpha.id, histIter.id, true);
-
-      const gammaStatuses = await listStatuses(root, gamma.id);
-      await createItem(root, gamma.id, {
-        title: '伽马待删工作项',
-        type: 'task',
-        scope: { kind: 'backlog' },
-        statusId: gammaStatuses[0]!.id,
-        priority: 'normal',
-        assigneeId: root.userId,
-      });
-
-      web = await startTestWeb();
-    } catch (error) {
-      await web?.close().catch(() => undefined);
-      await clean?.().catch(() => undefined);
-      throw error;
-    }
+        const gammaStatuses = await s.getStatuses(gamma.id);
+        await createItem(root, gamma.id, {
+          title: '伽马待删工作项',
+          type: 'task',
+          scope: { kind: 'backlog' },
+          statusId: gammaStatuses[0]!.id,
+          priority: 'normal',
+          assigneeId: root.userId,
+        });
+      },
+    });
   });
 
   test.afterAll(async () => {
-    try {
-      await web?.close();
-    } finally {
-      await clean?.();
-    }
+    await e2e?.close();
   });
 
   test('1. /projects 收藏置顶、搜索、筛选与摘要信息', async ({ context, page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await context.addCookies([{ name: SESSION_COOKIE, value: wsAdminSecret, url: web!.url }]);
-    await page.goto(`${web!.url}/projects`);
+    await context.addCookies([{ name: SESSION_COOKIE, value: wsAdminSecret, url: e2e.url }]);
+    await page.goto(`${e2e.url}/projects`);
 
     await expect(page.locator('.projects-grid')).toBeVisible();
     await expect(page.getByText('核心交易网关与稳定性建设')).toBeVisible();
@@ -214,15 +181,14 @@ test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控�
     await expect(page.locator('.projects-grid')).toContainText('项目进度 0/2');
 
     await expectNoOverflow(page);
-    await expectNoSeriousA11yViolations(page, '/projects 1280px');
     await page.setViewportSize(wideDesktop);
     await expectNoOverflow(page);
   });
 
   test('2. /projects/[id]/settings 基本信息编辑与普通项目管理员权限隔离', async ({ context, page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await context.addCookies([{ name: SESSION_COOKIE, value: projAdminSecret, url: web!.url }]);
-    await page.goto(`${web!.url}/projects/${alphaId}/settings`);
+    await context.addCookies([{ name: SESSION_COOKIE, value: projAdminSecret, url: e2e.url }]);
+    await page.goto(`${e2e.url}/projects/${alphaId}/settings`);
 
     // Regular project admin sees archive but NOT permanent delete
     await expect(page.getByRole('button', { name: '归档项目' })).toBeVisible();
@@ -237,21 +203,21 @@ test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控�
     await expect(page.getByRole('heading', { level: 1 })).toContainText('阿尔法核心平台 v2');
 
     // Verify sync across workspace, /projects, and /my-tasks
-    await page.goto(`${web!.url}/projects/${alphaId}?scope=${alphaActiveIterId}`);
+    await page.goto(`${e2e.url}/projects/${alphaId}?scope=${alphaActiveIterId}`);
     await expect(page.locator('.ws-project-name')).toHaveText('阿尔法核心平台 v2');
 
-    await page.goto(`${web!.url}/projects`);
+    await page.goto(`${e2e.url}/projects`);
     await expect(page.getByRole('main').locator(`a[href="/projects/${alphaId}"]`)).toContainText('阿尔法核心平台 v2');
     await expect(page.getByText('更新后的交易网关与可观测性平台')).toBeVisible();
 
-    await page.goto(`${web!.url}/my-tasks`);
+    await page.goto(`${e2e.url}/my-tasks`);
     await expect(page.getByText('阿尔法核心平台 v2')).toBeVisible();
   });
 
   test('3. /admin 补位管理员删改（A5）与最后一位有效管理员保护', async ({ context, page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await context.addCookies([{ name: SESSION_COOKIE, value: wsAdminSecret, url: web!.url }]);
-    await page.goto(`${web!.url}/admin`);
+    await context.addCookies([{ name: SESSION_COOKIE, value: wsAdminSecret, url: e2e.url }]);
+    await page.goto(`${e2e.url}/admin`);
 
     await expect(page.getByRole('tab', { name: /^账户/ })).toHaveAttribute('aria-selected', 'true');
     await page.getByRole('tab', { name: /^项目/ }).click();
@@ -296,7 +262,6 @@ test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控�
 
     await page.getByRole('button', { name: '清除搜索关键词' }).click();
     await expectNoOverflow(page);
-    await expectNoSeriousA11yViolations(page, '/admin 1280px');
     await page.setViewportSize(wideDesktop);
     await expectNoOverflow(page);
   });
@@ -309,9 +274,9 @@ test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控�
 
     const delegateCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
-      await delegateCtx.addCookies([{ name: SESSION_COOKIE, value: delegateSecret, url: web!.url }]);
+      await delegateCtx.addCookies([{ name: SESSION_COOKIE, value: delegateSecret, url: e2e.url }]);
       const page = await delegateCtx.newPage();
-      await page.goto(`${web!.url}/admin`);
+      await page.goto(`${e2e.url}/admin`);
 
       await page.getByRole('tab', { name: /^项目/ }).click();
       await expect(page.getByRole('tab', { name: /^项目/ })).toHaveAttribute('aria-selected', 'true');
@@ -337,9 +302,9 @@ test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控�
     // 扩展用例：另一会话归档项目后，旧抽屉打开的编辑表单提交也被服务端拒绝且名称不变
     const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
-      await adminCtx.addCookies([{ name: SESSION_COOKIE, value: wsAdminSecret, url: web!.url }]);
+      await adminCtx.addCookies([{ name: SESSION_COOKIE, value: wsAdminSecret, url: e2e.url }]);
       const adminPage = await adminCtx.newPage();
-      await adminPage.goto(`${web!.url}/admin`);
+      await adminPage.goto(`${e2e.url}/admin`);
 
       await adminPage.getByRole('tab', { name: /^项目/ }).click();
       await expect(adminPage.getByRole('tab', { name: /^项目/ })).toHaveAttribute('aria-selected', 'true');
@@ -367,17 +332,16 @@ test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控�
 
   test('5. 归档项目全链路只读态、历史迭代切换与恢复（A3）', async ({ context, page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await context.addCookies([{ name: SESSION_COOKIE, value: wsAdminSecret, url: web!.url }]);
+    await context.addCookies([{ name: SESSION_COOKIE, value: wsAdminSecret, url: e2e.url }]);
 
     // Archive Alpha from settings page
-    await page.goto(`${web!.url}/projects/${alphaId}/settings`);
-    await expectNoSeriousA11yViolations(page, '/projects/[id]/settings 1280px');
+    await page.goto(`${e2e.url}/projects/${alphaId}/settings`);
     await page.getByRole('button', { name: '归档项目' }).click();
     await page.getByRole('dialog').getByRole('button', { name: /确认/ }).click();
     await expect(page.getByRole('button', { name: '恢复项目' })).toBeVisible();
 
     // /projects hides Alpha in active tab, shows in archived tab
-    await page.goto(`${web!.url}/projects`);
+    await page.goto(`${e2e.url}/projects`);
     await expect(
       page.getByRole('navigation', { name: '工作区导航' }).getByRole('link', { name: '当前项目' }),
     ).toHaveAttribute('href', `/projects/${alphaId}`);
@@ -386,7 +350,7 @@ test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控�
     await expect(page.getByRole('main').locator(`a[href="/projects/${alphaId}"]`)).toBeVisible();
 
     // Workspace is read-only and supports switching to historical iteration without error
-    await page.goto(`${web!.url}/projects/${alphaId}?scope=${alphaActiveIterId}`);
+    await page.goto(`${e2e.url}/projects/${alphaId}?scope=${alphaActiveIterId}`);
     await expect(page.getByText('该项目已归档，当前仅支持查看、筛选与导出，无法新增或编辑内容。')).toBeVisible();
     await expect(page.getByRole('button', { name: '新建工作项' })).toHaveCount(0);
     await expectNoOverflow(page);
@@ -400,9 +364,9 @@ test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控�
     await expect(page.getByText('历史迭代归档复盘项')).toBeVisible();
 
     // Board & detail pane are read-only
-    await page.goto(`${web!.url}/projects/${alphaId}?scope=${alphaActiveIterId}&tab=board`);
+    await page.goto(`${e2e.url}/projects/${alphaId}?scope=${alphaActiveIterId}&tab=board`);
     await expect(page.locator('.board-drag')).toHaveCount(0);
-    await page.goto(`${web!.url}/projects/${alphaId}?scope=${alphaActiveIterId}&item=${alphaItemId}`);
+    await page.goto(`${e2e.url}/projects/${alphaId}?scope=${alphaActiveIterId}&item=${alphaItemId}`);
     await expect(
       page.getByRole('region', { name: '工作项详情' }).getByText('项目已归档', { exact: true }),
     ).toBeVisible();
@@ -410,15 +374,15 @@ test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控�
 
     // /my-tasks for projAdmin no longer shows Alpha's task
     await context.clearCookies();
-    await context.addCookies([{ name: SESSION_COOKIE, value: projAdminSecret, url: web!.url }]);
-    await page.goto(`${web!.url}/my-tasks`);
+    await context.addCookies([{ name: SESSION_COOKIE, value: projAdminSecret, url: e2e.url }]);
+    await page.goto(`${e2e.url}/my-tasks`);
     await expect(page.getByText('阿尔法网关压测任务')).toHaveCount(0);
 
     // Restore Alpha and verify writable again
-    await page.goto(`${web!.url}/projects/${alphaId}/settings`);
+    await page.goto(`${e2e.url}/projects/${alphaId}/settings`);
     await page.getByRole('button', { name: '恢复项目' }).click();
     await expect(page.getByRole('button', { name: '归档项目' })).toBeVisible();
-    await page.goto(`${web!.url}/projects/${alphaId}?scope=${alphaActiveIterId}`);
+    await page.goto(`${e2e.url}/projects/${alphaId}?scope=${alphaActiveIterId}`);
     await expect(page.getByRole('button', { name: '新建工作项' })).toBeVisible();
 
     await page.setViewportSize(wideDesktop);
@@ -427,8 +391,8 @@ test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控�
 
   test('6. 物理彻底删除项目（/admin 与 /settings 跳转）与代号复用（A2）', async ({ context, page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await context.addCookies([{ name: SESSION_COOKIE, value: wsAdminSecret, url: web!.url }]);
-    await page.goto(`${web!.url}/admin`);
+    await context.addCookies([{ name: SESSION_COOKIE, value: wsAdminSecret, url: e2e.url }]);
+    await page.goto(`${e2e.url}/admin`);
 
     await page.getByRole('tab', { name: /^项目/ }).click();
     await page.getByRole('button', { name: '管理 伽马临时演练' }).click();
@@ -463,7 +427,7 @@ test.describe.serial('P6 Phase A: 项目全生命周期与工作区管理员控�
     await expect(page.getByRole('button', { name: '管理 伽马重建项目' })).toBeVisible();
 
     // Delete Beta from /projects/[id]/settings and verify redirect to /projects
-    await page.goto(`${web!.url}/projects/${betaId}/settings`);
+    await page.goto(`${e2e.url}/projects/${betaId}/settings`);
     await page.getByRole('button', { name: '永久删除项目' }).click();
     const settingsDialog = page.getByRole('dialog');
     await settingsDialog.getByPlaceholder('BET').fill('BET');

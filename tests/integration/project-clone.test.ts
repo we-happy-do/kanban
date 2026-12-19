@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
-import { changePassword, login, requireBusinessActor } from '../../src/server/accounts/auth';
+import { bootstrapAdmin, setProjectMembership } from '../../src/server/accounts/admin';
 import { db } from '../../src/server/db';
 import { issueToken, listTokens } from '../../src/server/integrations/tokens';
 import { createProject, listProjectMembers } from '../../src/server/projects/access';
@@ -19,6 +18,7 @@ import {
   setStatusEnabled,
 } from '../../src/server/work-items/settings';
 import { getProjectWorkflowConfig, saveWorkflowRules } from '../../src/server/work-items/workflows';
+import { seedReadyUser as seedUser } from '../support/integration-env';
 import { withTestDatabase } from '../support/setup-db';
 
 const password = 'P6 clone integration password 2026!';
@@ -30,14 +30,8 @@ afterEach(async () => {
   await release?.();
   release = undefined;
 });
-
-async function seedReadyUser(admin: { kind: 'user'; userId: string }, loginName: string, displayName: string) {
-  const { userId, credential } = await createAccount(admin, { login: loginName, displayName });
-  const temp = await login(loginName, credential);
-  const ready = await changePassword(temp.secret, password);
-  const actor = await requireBusinessActor(ready.secret);
-  return { userId, actor };
-}
+const seedReadyUser = (admin: { kind: 'user'; userId: string }, loginName: string, displayName: string) =>
+  seedUser(admin, loginName, displayName, password);
 
 describe('P6 Phase B — project configuration cloning', () => {
   test('clones workflow, enabled custom fields, item templates, and remapped team views without copying business data', async () => {

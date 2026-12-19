@@ -36,6 +36,9 @@ summary: 风险分级验证流、DB 不变量/状态机/SQL 预算/变异测试�
   - `TEST_DATABASE_URL` 严格限定本地 `127.0.0.1:55433/kanban_test`（`kanban_test` 角色，库内 `pg_advisory_lock(821445)`）；
   - `scripts/with-test-lock.sh` 在 `<git-common-dir>/test-runtime.lock`（支持 `TEAM_KANBAN_TEST_LOCK_FILE` 覆盖）上使用 `flock -o` 跨 Worktree 排他排队：子进程关闭锁 FD、异常崩溃由内核自动释放，`.holder` 记录当前占锁者并在等待时输出提示，`TEAM_KANBAN_TEST_LOCK_HELD=1` 支持嵌套调用可重入防自死锁；
   - `package.json` 仅对触碰共享测试库/浏览器的 `test:integration`、`test:e2e`、`verify:evidence`、`check:perf` 及 `verify.sh` 后半段加锁，`check`、`test:unit`、`build` 保持无锁并行（[2026-12-17 @46f48ae]）。
+- **测试夹具与 DOM 单测底座**（`vitest.config.ts`、`stryker.config.mjs`、`tests/support/`）[2026-12-20]：
+  - **UI 单元测试按文件启用 `happy-dom` + Testing Library**：`vitest.config.ts` 默认保持 `node` 环境并扫描 `tests/unit/**/*.test.{ts,tsx}`，挂载 `tests/support/dom-setup.ts`（自动接入 `@testing-library/jest-dom/vitest` 并在 `afterEach` 执行 `cleanup()`）；UI 单测文件通过文件头 `// @vitest-environment happy-dom` 启用真实 DOM 渲染、`@testing-library/react` 查询与 `@testing-library/user-event` 交互，复用 `tests/support/ui-fixtures.tsx` 构造共享项目/状态/工作项夹具，取代手写 `renderToStaticMarkup` 与控件 Mock；
+  - **共享集成与 E2E 测试底座**：集成测试复用 `tests/support/integration-env.ts`（`createIntegrationEnv`、`seedReadyUser`、`invokeLocalTb` / `invokeRemoteTb`、`expectDomainError`）；E2E 复用双模式 `tests/support/e2e-harness.ts`（`createE2eContext` 文件级共享数据库+服务 / `withE2eTest` 单用例隔离、`expectNoPageOverflow`、`expectNoSeriousA11yViolations`），将高频单测级 `startTestWeb()` 聚合为文件级共享服务以保持 9 分片 3 分钟预算；CLI 单元测试复用 `tests/support/cli-helpers.ts`。
 - **预构建测试底座与并行 CI DAG**（`tests/support/fixtures.ts`、`.github/workflows/ci.yml`）：
   - `startTestWeb()` 支持 `TEST_WEB_MODE=dev|prod`：默认 `dev` 保障本地单条 E2E 直测最新源码；`prod` 模式直接拉起预构建 `.next/standalone/server.js`（注入 `ALLOW_INSECURE_LAN_HTTP=1`），若构建产物缺失立即 fail-fast 绝不静默回退 `next dev`；
   - CI 仅监听 `push`（`main`）与 `pull_request`，经 `concurrency` 自动取消同 PR 旧运行（`main` 永不取消）；全部第三方 Action 锁定 40 位 commit SHA 且限定 `permissions: contents: read`；

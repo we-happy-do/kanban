@@ -32,11 +32,12 @@ import { deleteAttachmentAction } from '@/actions/attachments';
 import { GET } from '@/app/projects/[projectId]/attachments/[attachmentId]/route';
 import { POST } from '@/app/projects/[projectId]/items/[itemId]/attachments/route';
 import { bootstrapAdmin, createAccount, setProjectMembership } from '@/server/accounts/admin';
-import { changePassword, configuredAppUrl, login, requireBusinessActor, SESSION_COOKIE } from '@/server/accounts/auth';
+import { configuredAppUrl, login, SESSION_COOKIE } from '@/server/accounts/auth';
 import { createProject } from '@/server/projects/access';
 import { archiveItem, createItem } from '@/server/work-items/commands';
 import { ATTACHMENT_MAX_BYTES, type WorkItemAttachment } from '@/shared/attachments';
 import type { Actor, Id } from '@/shared/contracts';
+import { seedReadyUser as seedUser } from '../support/integration-env';
 import { withTestDatabase } from '../support/setup-db';
 
 const PASSWORD = 'Routes-integration-password-2026!';
@@ -48,26 +49,18 @@ let release: (() => Promise<void>) | undefined;
 let currentCookie = '';
 let currentOrigin = '';
 
-function setSessionCookie(secret: string) {
+const setSessionCookie = (secret: string) => {
   currentCookie = secret;
-}
-
-function setRequestOrigin(origin: string) {
+};
+const setRequestOrigin = (origin: string) => {
   currentOrigin = origin;
-}
-
-async function seedWorkspaceAdmin(): Promise<Actor> {
-  const { userId } = await bootstrapAdmin({ login: 'route_ws_admin', displayName: '路由管理员', password: PASSWORD });
-  return { kind: 'user', userId };
-}
-
-async function seedReadyUser(admin: Actor, loginName: string, displayName: string) {
-  const { userId, credential } = await createAccount(admin, { login: loginName, displayName });
-  const temp = await login(loginName, credential);
-  const ready = await changePassword(temp.secret, PASSWORD);
-  const actor = await requireBusinessActor(ready.secret);
-  return { userId, actor, cookie: ready.secret, tempCookie: temp.secret };
-}
+};
+const seedWorkspaceAdmin = async (): Promise<Actor> => ({
+  kind: 'user',
+  userId: (await bootstrapAdmin({ login: 'route_ws_admin', displayName: '路由管理员', password: PASSWORD })).userId,
+});
+const seedReadyUser = (admin: Actor, loginName: string, displayName: string) =>
+  seedUser(admin, loginName, displayName, PASSWORD);
 
 function makeUploadRequest(
   projectId: Id,

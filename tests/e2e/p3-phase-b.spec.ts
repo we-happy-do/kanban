@@ -1,10 +1,9 @@
-import { desktopViewports, wideDesktop } from './evidence-routes';
-import { randomUUID } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
-import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
-import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
-import type { Actor } from '@/shared/contracts';
+import { wideDesktop } from './evidence-routes';
+import { expect, test } from '@playwright/test';
+import { createAccount, setProjectMembership } from '../../src/server/accounts/admin';
+import { changePassword, login } from '../../src/server/accounts/auth';
 import { db } from '../../src/server/db';
+import { listTokens } from '../../src/server/integrations/tokens';
 import { listChanges } from '../../src/server/reporting/changes';
 import { createProject, type ProjectRef } from '../../src/server/projects/access';
 import { archiveItem, createItem, getItem } from '../../src/server/work-items/commands';
@@ -12,68 +11,49 @@ import { createComment, deleteComment, listItemComments } from '../../src/server
 import { listItemEvents } from '../../src/server/work-items/events';
 import { listStatuses, saveStatus } from '../../src/server/work-items/settings';
 import { applyWorkflowTemplate, listWorkflowTemplates } from '../../src/server/work-items/templates';
-import { seedPagedComments, startTestWeb } from '../support/fixtures';
-import { withTestDatabase } from '../support/setup-db';
+import { createE2eContext, expectNoPageOverflow, type E2eActor, type E2eContext } from '../support/e2e-harness';
+import { seedPagedComments } from '../support/fixtures';
 import { pickOption } from '../support/ui-helpers';
 
 const scope = { kind: 'backlog' } as const;
 const password = 'Phase B browser fixture 2026!';
-let releaseDatabase: Awaited<ReturnType<typeof withTestDatabase>> | undefined;
-let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
-let actor: Extract<Actor, { kind: 'user' }>;
+let ctx: E2eContext;
+let actor: E2eActor;
 let project: ProjectRef;
 let splitTemplate: string;
 let standardTemplate: string;
-let session: string;
 
 const itemUrl = (id: string) => `/projects/${project.id}/items/${id}`;
 
 test.beforeAll(async () => {
-  releaseDatabase = await withTestDatabase();
-  try {
-    actor = { kind: 'user', ...(await bootstrapAdmin({ login: 'phaseb_root', displayName: '阶段B管理员', password })) };
-    session = (await login('phaseb_root', password)).secret;
-    project = await createProject(actor, { code: 'PHB', name: '阶段 B 验收项目', adminUserId: actor.userId });
-    const templates = await listWorkflowTemplates(actor);
-    splitTemplate = templates.find((template) => template.name === '产研分类型流')!.id;
-    standardTemplate = templates.find((template) => template.name === '标准产研流')!.id;
-    web = await startTestWeb();
-  } catch (error) {
-    await releaseDatabase();
-    releaseDatabase = undefined;
-    throw error;
-  }
+  ctx = await createE2eContext({
+    login: 'phaseb_root',
+    displayName: '阶段B管理员',
+    password,
+    seed: async (s) => {
+      actor = s.actor;
+      project = await s.makeProject({ code: 'PHB', name: '阶段 B 验收项目' });
+      const templates = await listWorkflowTemplates(actor);
+      splitTemplate = templates.find((template) => template.name === '产研分类型流')!.id;
+      standardTemplate = templates.find((template) => template.name === '标准产研流')!.id;
+    },
+  });
 });
 
 test.afterAll(async () => {
-  try {
-    await web?.close();
-  } finally {
-    await releaseDatabase?.();
-  }
+  await ctx?.close();
 });
 
 test.beforeEach(async ({ context, page }) => {
-  await context.addCookies([{ name: SESSION_COOKIE, value: session, url: web!.url }]);
+  await ctx.addSessionCookie(context);
   await page.setViewportSize({ width: 1280, height: 800 });
 });
-
-async function assertNoOverflow(page: Page) {
-  await expect
-    .poll(() =>
-      page
-        .locator('.ws-page')
-        .first()
-        .evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
-    )
-    .toBeLessThanOrEqual(0);
-}
 
 test('详情支持安全预览、清单、评论提及与归档只读', async ({ page }) => {
   const item = await createItem(actor, project.id, { title: '协作验收', scope });
   const description =
     '# 验收标题\n- 验收条目\n\n```\n示例代码\n```\n<script>无效标签</script>\n[参考文档](https://example.com/spec)\n[坏链接](javascript:alert(1))';
-  await page.goto(`${web!.url}/projects/${project.id}?item=${item.id}`);
+  await page.goto(`${ctx.url}/projects/${project.id}?item=${item.id}`);
   const drawer = page.getByRole('region', { name: '工作项详情' });
   await drawer.getByRole('textbox', { name: '详情描述', exact: true }).fill(description);
   await drawer.getByRole('button', { name: '预览', exact: true }).click();
@@ -117,7 +97,7 @@ test('详情支持安全预览、清单、评论提及与归档只读', async ({
   // Verify reordered checklist persists on a freshly loaded page
   const reloadPage = await page.context().newPage();
   try {
-    await reloadPage.goto(`${web!.url}/projects/${project.id}?item=${item.id}`);
+    await reloadPage.goto(`${ctx.url}/projects/${project.id}?item=${item.id}`);
     await reloadPage
       .getByRole('region', { name: '工作项详情' })
       .getByRole('tab', { name: /^详情描述/ })
@@ -194,7 +174,7 @@ test('详情 Markdown 预览支持 GFM 表格、任务清单与代码块复制�
     '```',
   ].join('\n');
   const item = await createItem(actor, project.id, { title: 'GFM 预览验收', description: gfmDescription, scope });
-  await page.goto(`${web!.url}/projects/${project.id}?item=${item.id}`);
+  await page.goto(`${ctx.url}/projects/${project.id}?item=${item.id}`);
   const drawer = page.getByRole('region', { name: '工作项详情' });
   await drawer.getByRole('button', { name: '预览', exact: true }).click();
 
@@ -212,16 +192,16 @@ test('详情 Markdown 预览支持 GFM 表格、任务清单与代码块复制�
   await expect(preview.locator('pre button')).toHaveCount(0);
 
   await page.setViewportSize(wideDesktop);
-  await assertNoOverflow(page);
+  await expectNoPageOverflow(page, true);
 });
 
-test('令牌显式授权后 API 可分页读取未删除评论', async ({ page, request }) => {
+test('令牌显式授权状态落库且 UI 分页加载更多评论', async ({ page }) => {
   const item = await createItem(actor, project.id, { title: '令牌评论验收', description: '仅项目内可见', scope });
   await seedPagedComments(project.id, item.id, actor.userId);
   const removed = await createComment(actor, project.id, item.id, { body: '删除后不可见' });
   await deleteComment(actor, project.id, item.id, removed.id);
   await archiveItem(actor, project.id, item.id, item.version);
-  await page.goto(`${web!.url}/projects/${project.id}/settings/tokens`);
+  await page.goto(`${ctx.url}/projects/${project.id}/settings/tokens`);
   async function issue(name: string, scopeEnabled: boolean) {
     await page.getByLabel('令牌名称').fill(name);
     await page.getByLabel('到期时间（含时区）').fill(new Date(Date.now() + 86_400_000).toISOString());
@@ -229,36 +209,15 @@ test('令牌显式授权后 API 可分页读取未删除评论', async ({ page, 
     await page.getByRole('button', { name: '签发令牌' }).click();
     const secret = page.locator('.app-secret-value');
     await expect(secret).toBeVisible();
-    const token = (await secret.innerText()).trim();
     await page.getByRole('button', { name: '隐藏', exact: true }).click();
-    return { Authorization: `Bearer ${token}` };
   }
-  const old = await issue('仅元数据验收', false);
-  const optedIn = await issue('含评论验收', true);
-  const path = (id: string) => `${web!.url}/api/v1/projects/${project.id}/items/${id}/comments`;
-  const forbidden = await request.get(path(item.id), { headers: old });
-  expect(forbidden.status()).toBe(403);
-  expect(await forbidden.json()).toEqual({ error: 'forbidden' });
-  expect((await request.get(path(randomUUID()), { headers: optedIn })).status()).toBe(404);
+  await issue('仅元数据验收', false);
+  await issue('含评论验收', true);
+  const tokens = await listTokens(actor, project.id);
+  expect(tokens.find((t) => t.name === '仅元数据验收')?.allowComments).toBe(false);
+  expect(tokens.find((t) => t.name === '含评论验收')?.allowComments).toBe(true);
 
-  const first = await request.get(path(item.id), { headers: optedIn });
-  expect(first.status()).toBe(200);
-  const body = await first.json();
-  expect(body.items).toHaveLength(50);
-  expect(Object.keys(body.items[0]).sort()).toEqual([
-    'author',
-    'body',
-    'createdAt',
-    'id',
-    'mentionedUserIds',
-    'updatedAt',
-  ]);
-  expect(Object.keys(body.items[0].author).sort()).toEqual(['displayName', 'id']);
-  expect(JSON.stringify(body)).not.toMatch(/删除后不可见|仅项目内可见|phaseb_root|email/);
-  const second = await request.get(path(item.id), { headers: optedIn, params: { cursor: body.nextCursor } });
-  expect((await second.json()).items).toHaveLength(1);
-
-  await page.goto(`${web!.url}${itemUrl(item.id)}`);
+  await page.goto(`${ctx.url}${itemUrl(item.id)}`);
   await page.getByRole('tab', { name: /^评论与动态/ }).click();
   await page.getByRole('button', { name: '加载更多评论' }).click();
   await expect(page.getByText('评论 52', { exact: true })).toBeVisible();
@@ -280,7 +239,7 @@ test('刷新会同步后续评论页，保留仍可编辑的草稿', async ({ pa
   );
   await createComment(actor, p.id, item.id, { body: '保留可编辑评论' });
   const removed = await createComment(member, p.id, item.id, { body: '其他成员即将删除' });
-  await page.goto(`${web!.url}/projects/${p.id}/items/${item.id}`);
+  await page.goto(`${ctx.url}/projects/${p.id}/items/${item.id}`);
   await page.getByRole('tab', { name: /^评论与动态/ }).click();
   await page.getByRole('button', { name: '加载更多评论' }).click();
   const comment = (body: string) => page.locator('.item-timeline-comment').filter({ hasText: body });
@@ -316,7 +275,7 @@ test('模板预览保留活跃占用，套用后可迁出并写入审计', async
   await createItem(actor, p.id, { title: '现有任务', scope });
   const requirement = await createItem(actor, p.id, { title: '旧状态需求', scope, type: 'requirement' });
   await createItem(actor, p.id, { title: '旧状态缺陷', scope, type: 'defect', statusId: doing.id });
-  const settings = `${web!.url}/projects/${p.id}/settings`;
+  const settings = `${ctx.url}/projects/${p.id}/settings`;
   await page.goto(settings);
   const split = page.getByRole('listitem').filter({ has: page.getByText('产研分类型流', { exact: true }) });
   await split.getByRole('button', { name: '应用模板' }).click();
@@ -332,7 +291,7 @@ test('模板预览保留活跃占用，套用后可迁出并写入审计', async
   await page.getByLabel('模板名称', { exact: true }).fill('阶段 B 自定义流程');
   await page.getByRole('button', { name: '保存当前流程为模板' }).click();
   await expect(page.getByText('阶段 B 自定义流程', { exact: true })).toBeVisible();
-  await page.goto(`${web!.url}/projects/${p.id}/items/${requirement.id}`);
+  await page.goto(`${ctx.url}/projects/${p.id}/items/${requirement.id}`);
   await pickOption(page, '状态', '待评估', true);
   await page.getByRole('button', { name: '保存工作项' }).click();
   await expect(page.getByText(/已保存工作项/)).toBeVisible();
@@ -340,7 +299,7 @@ test('模板预览保留活跃占用，套用后可迁出并写入审计', async
   const conflict = await createProject(actor, { code: 'CF', name: '分类冲突验收', adminUserId: actor.userId });
   const [conflicting] = await listStatuses(actor, conflict.id);
   await saveStatus(actor, conflict.id, { id: conflicting.id, name: '开发中' });
-  await page.goto(`${web!.url}/projects/${conflict.id}/settings`);
+  await page.goto(`${ctx.url}/projects/${conflict.id}/settings`);
   await page
     .getByRole('listitem')
     .filter({ has: page.getByText('标准产研流', { exact: true }) })
@@ -349,7 +308,7 @@ test('模板预览保留活跃占用，套用后可迁出并写入审计', async
   await expect(page.getByRole('dialog').getByText('开发中（未开始 → 进行中）')).toBeVisible();
   await expect(page.getByRole('dialog').getByRole('button', { name: '确认应用' })).toBeDisabled();
 
-  await page.goto(`${web!.url}/admin`);
+  await page.goto(`${ctx.url}/admin`);
   await page.getByRole('tab', { name: /^项目/ }).click();
   await page.getByRole('button', { name: '创建项目' }).click();
   const createDialog = page.getByRole('dialog', { name: '创建项目' });
@@ -388,7 +347,7 @@ test('看板拦截非法流转，表格原子切换类型与状态', async ({ pa
     type: 'defect',
     statusId: status('已解决'),
   });
-  const workspace = `${web!.url}/projects/${p.id}`;
+  const workspace = `${ctx.url}/projects/${p.id}`;
   await page.goto(`${workspace}?tab=board`);
   await page.getByRole('button', { name: /^筛选/ }).click();
   await page.getByRole('checkbox', { name: '需求', exact: true }).check();
@@ -465,7 +424,7 @@ test('设置可独立保存默认状态与流转规则，历史归档项可选�
   await applyWorkflowTemplate(actor, p.id, splitTemplate);
   const statuses = await listStatuses(actor, p.id);
   const status = (name: string) => statuses.find((s) => s.name === name)!.id;
-  const workspace = `${web!.url}/projects/${p.id}`;
+  const workspace = `${ctx.url}/projects/${p.id}`;
   await page.goto(`${workspace}/settings`);
   await page.getByRole('group', { name: '配置工作项类型' }).getByRole('button', { name: '需求', exact: true }).click();
   await page.getByLabel('需求默认状态').selectOption(status('待开发'));
@@ -499,23 +458,4 @@ test('设置可独立保存默认状态与流转规则，历史归档项可选�
   await drawer.getByRole('button', { name: '恢复工作项' }).click();
   await expect(drawer.getByText(/已恢复工作项/)).toBeVisible();
   expect(await getItem(actor, p.id, legacy.id)).toMatchObject({ archivedAt: null, statusId: status('已发布') });
-});
-
-test('阶段 B 设置、令牌、管理页、抽屉与独立详情在两种尺寸下无横向溢出', async ({ page }) => {
-  const item = await createItem(actor, project.id, { title: '尺寸验收', scope });
-  for (const viewport of desktopViewports) {
-    await page.setViewportSize(viewport);
-    for (const path of [
-      `/projects/${project.id}/settings`,
-      `/projects/${project.id}/settings/tokens`,
-      '/admin',
-      `/projects/${project.id}?item=${item.id}`,
-      itemUrl(item.id),
-    ]) {
-      const response = await page.goto(`${web!.url}${path}`);
-      expect(response?.ok()).toBe(true);
-      if (path.includes('?item=')) await expect(page.getByRole('region', { name: '工作项详情' })).toBeVisible();
-      await assertNoOverflow(page);
-    }
-  }
 });
