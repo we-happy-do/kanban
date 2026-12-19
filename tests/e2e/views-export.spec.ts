@@ -150,21 +150,53 @@ test('isolates personal views, restricts team edits, falls back after deletion, 
       expect(memberPage.url()).toBe(urlBeforeDraft);
       await expect(filterTrigger).toHaveAccessibleName('筛选');
       await expect(filterTrigger.locator('.ws-popover-badge')).toHaveCount(0);
+      const closePopover = async (name: string) => {
+        const dialog = memberPage.getByRole('dialog');
+        const firstFrame = await dialog.evaluateHandle((popup) => ({
+          result: new Promise<{ hidden: boolean; hitPopover: boolean; hitTag: string | null }>((resolve) => {
+            popup.addEventListener(
+              'click',
+              () => {
+                const box = popup.getBoundingClientRect();
+                requestAnimationFrame(() => {
+                  const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+                  const hidden = !popup.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+                  resolve({
+                    hidden,
+                    hitPopover: Boolean(hit?.closest('[data-slot="popover-content"]')),
+                    hitTag: hit?.tagName ?? null,
+                  });
+                });
+              },
+              { capture: true, once: true },
+            );
+          }),
+        }));
+        try {
+          await dialog.getByRole('button', { name, exact: true }).click();
+          expect(await firstFrame.evaluate((frame) => frame.result)).toEqual({
+            hidden: true,
+            hitPopover: false,
+            hitTag: expect.any(String),
+          });
+        } finally {
+          await firstFrame.dispose();
+        }
+        await expect(dialog).toBeHidden();
+      };
       await filterTrigger.click();
       await expect(memberPage.getByRole('checkbox', { name: '缺陷', exact: true })).not.toBeChecked();
       await memberPage.keyboard.press('Escape');
+      await expect(memberPage.getByRole('dialog')).toBeHidden();
       await filterTrigger.click();
       await memberPage.getByRole('checkbox', { name: '缺陷', exact: true }).check();
-      await memberPage.getByRole('dialog').getByRole('button', { name: '清空', exact: true }).click();
-      await expect(memberPage.getByRole('dialog')).toBeHidden();
+      await closePopover('清空');
       await memberPage.getByRole('button', { name: /^分组/ }).click();
       await memberPage.getByLabel('第 1 级分组').selectOption('status');
-      await memberPage.getByRole('dialog').getByRole('button', { name: '清空', exact: true }).click();
-      await expect(memberPage.getByRole('dialog')).toBeHidden();
+      await closePopover('清空');
       await memberPage.getByRole('button', { name: /^排序/ }).click();
       await memberPage.getByRole('button', { name: '升序', exact: true }).click();
-      await memberPage.getByRole('dialog').getByRole('button', { name: '重置', exact: true }).click();
-      await expect(memberPage.getByRole('dialog')).toBeHidden();
+      await closePopover('重置');
       await expect(memberPage).toHaveURL(urlBeforeDraft);
       await expect(lastItem).toBeVisible();
       await memberPage.goto(firstPage);

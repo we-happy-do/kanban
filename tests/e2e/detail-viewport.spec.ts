@@ -105,3 +105,85 @@ test('并排详情包含自定义字段和子项时，首屏仍能阅读描述�
     await clean();
   }
 });
+
+test('保存提示进出场期间不遮挡详情底栏', async ({ page, context }) => {
+  const clean = await withTestDatabase();
+  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
+  try {
+    const seed = await seedScenario('complex-workspace');
+    const session = await login(seed.adminLogin, seed.adminPassword);
+    web = await startTestWeb();
+    await context.addCookies([{ name: SESSION_COOKIE, value: session.secret, url: web.url }]);
+    await page.goto(`${web.url}/projects/${seed.projectId}?scope=${seed.activeIterationId}&item=${seed.parentItemId}`);
+    const panel = page.getByRole('region', { name: '工作项详情' });
+    const description = panel.getByRole('textbox', { name: '详情描述' });
+    const save = panel.getByRole('button', { name: '保存工作项' });
+    const archive = panel.getByRole('button', { name: '归档工作项' });
+    const toast = page.locator('[data-sonner-toast]');
+    for (const viewport of desktopViewports) {
+      await page.setViewportSize(viewport);
+      await description.fill('保存提示测试 ' + viewport.width);
+      const buttons = await Promise.all([save.boundingBox(), archive.boundingBox()]);
+      const probe = await page.evaluateHandle((boxes) => {
+        const rects = boxes.map((box) => {
+          if (!box) throw new Error('详情底栏按钮不可见');
+          return {
+            left: box.x,
+            top: box.y,
+            right: box.x + box.width,
+            bottom: box.y + box.height,
+            cx: box.x + box.width / 2,
+            cy: box.y + box.height / 2,
+          };
+        });
+        const blocked = new Set<string>();
+        const sample = () => {
+          for (const rect of rects) {
+            const hit = document.elementFromPoint(rect.cx, rect.cy);
+            const notice = hit?.closest('[data-sonner-toast]');
+            if (notice)
+              blocked.add(notice.getAttribute('data-removed') === 'true' ? '点击拦截:退场' : '点击拦截:进场或展示');
+          }
+          for (const notice of document.querySelectorAll<HTMLElement>('[data-sonner-toast]')) {
+            if (Number.parseFloat(getComputedStyle(notice).opacity) <= 0) continue;
+            const nRect = notice.getBoundingClientRect();
+            if (nRect.width <= 0 || nRect.height <= 0) continue;
+            const overlapsButton = rects.some(
+              (rect) =>
+                nRect.left < rect.right &&
+                nRect.right > rect.left &&
+                nRect.top < rect.bottom &&
+                nRect.bottom > rect.top,
+            );
+            if (overlapsButton) {
+              blocked.add(notice.getAttribute('data-removed') === 'true' ? '视觉遮挡:退场' : '视觉遮挡:进场或展示');
+            }
+          }
+          frame = requestAnimationFrame(sample);
+        };
+        let frame = requestAnimationFrame(sample);
+        let stopped = false;
+        return () => {
+          if (!stopped) {
+            cancelAnimationFrame(frame);
+            stopped = true;
+          }
+          return [...blocked];
+        };
+      }, buttons);
+      try {
+        await save.click();
+        await expect(toast).toBeVisible();
+        await toast.getByRole('button', { name: '关闭提示' }).click();
+        await expect(toast).toHaveCount(0);
+        expect.soft(await probe.evaluate((stop) => stop()), String(viewport.width)).toEqual([]);
+      } finally {
+        await probe.evaluate((stop) => stop()).catch(() => {});
+        await probe.dispose();
+      }
+    }
+  } finally {
+    await web?.close();
+    await clean();
+  }
+});

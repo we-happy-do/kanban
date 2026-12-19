@@ -44,7 +44,7 @@ export function TooltipContent({
         <TooltipPrimitive.Popup
           data-slot="tooltip-content"
           className={cn(
-            'max-w-xs rounded-sm bg-foreground px-2.5 py-1 text-xs font-medium text-card shadow-[var(--ws-shadow-sm)] outline-none transition-[opacity,transform] duration-150 ease-out data-[instant]:transition-none data-[starting-style]:scale-95 data-[starting-style]:opacity-0',
+            'max-w-xs rounded-sm bg-foreground px-2.5 py-1 text-xs font-medium text-card shadow-[var(--ws-shadow-sm)] outline-none transition-[opacity,transform] duration-150 ease-out data-[instant]:transition-none data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[closed]:pointer-events-none data-[ending-style]:opacity-0 data-[ending-style]:transition-none',
             className,
           )}
           {...props}

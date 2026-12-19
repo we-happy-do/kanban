@@ -1,5 +1,6 @@
 'use client';
 
+import { cn } from '@/lib/utils';
 import { AlertCircle, CheckCircle2, Info } from 'lucide-react';
 import { Toaster as SonnerToaster, type ToasterProps } from 'sonner';
 
@@ -32,6 +33,11 @@ export function Toaster({
       toastOptions={{
         closeButtonAriaLabel: closeLabel,
         ...toastOptions,
+        // 原地淡入淡出，避免 Sonner 的纵向位移和退场伪元素覆盖详情底栏。
+        className: cn(
+          'data-[mounted=false]:transform-none! data-[front=true]:data-[removed=true]:data-[swipe-out=false]:transform-none! data-[removed=true]:pointer-events-none!',
+          toastOptions?.className,
+        ),
         style: {
           background: 'var(--ws-surface)',
           border: '1px solid var(--ws-border)',

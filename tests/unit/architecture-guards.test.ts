@@ -1306,6 +1306,26 @@ describe('OpenAPI 3.1 契约守卫与只读模型对齐', () => {
       expect(source, `${rel} 必须将 positionMethod 透传给 Positioner`).toMatch(/positionMethod=\{positionMethod\}/);
     }
   });
+
+  it('enforces_immediate_close_release_on_positioner_primitives', () => {
+    const uiFiles = listFiles('src/components/ui', (rel) => rel.endsWith('.tsx'));
+    const positionerFiles = uiFiles.filter((rel) =>
+      readFileSync(path.join(REPO_ROOT, rel), 'utf8').includes('.Positioner'),
+    );
+    expect(positionerFiles.length).toBeGreaterThanOrEqual(5);
+
+    const requiredClasses = [
+      'data-[closed]:pointer-events-none',
+      'data-[ending-style]:opacity-0',
+      'data-[ending-style]:transition-none',
+    ];
+    for (const rel of positionerFiles) {
+      const source = readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+      for (const cls of requiredClasses) {
+        expect(source, `${rel} 必须包含关闭防残留类 ${cls}`).toContain(cls);
+      }
+    }
+  });
 });
 
 describe('CI 速度与测试隔离棘轮守卫', () => {
