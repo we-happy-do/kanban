@@ -67,5 +67,6 @@ while read -r local_ref local_sha remote_ref _remote_sha; do
       ;;
   esac
   npm run check:pr-commits -- --head "$local_sha"
+  npm run check:pr-docs -- --head "$local_sha" --allow-draft-rfc
   check_verify_stamp "$local_sha"
 done

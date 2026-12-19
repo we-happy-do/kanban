@@ -25,7 +25,7 @@
 
 - **内循环**：`npm run check`（`format:check` + `lint` + `typecheck` + `test:unit`；`typecheck` 执行 `next typegen && tsc --noEmit`，勿裸跑 `tsc`）。
 - **全量门禁**：`npm run verify`（含 `--skip-build`，校验 Node 24 与 `.next/dev/lock`，启库并跑 `check`→`build`→ 集成 →E2E）。
-- **Hook 与演练**：`npm run build`（`output: 'standalone'`）、`npm run db:migrate`；`.husky/pre-commit` 自动跑 `lint-staged` 与 `architecture-guards.test.ts` / `css-layers.test.ts`；`.husky/pre-push` 与 CI `pull_request` 自动跑 `npm run check:pr-commits` 拦截细碎/过程自修提交；CI `pull_request` 同步跑 `npm run check:pr-ui-evidence` 拦截涉 UI 缺截图 PR；`.github/workflows/ci.yml` 跑全套门禁；部署/备份/鉴权改动演练 `tests/ops/restore-credentials.sh kanban-restore-test-source-<id> kanban-restore-test-target-<id>`。
+- **Hook 与演练**：`npm run build`（`output: 'standalone'`）、`npm run db:migrate`；`.husky/pre-commit` 自动跑 `lint-staged` 与 `architecture-guards.test.ts` / `css-layers.test.ts`；`.husky/pre-push` 与 CI `pull_request` 自动跑 `npm run check:pr-commits` 与 `npm run check:pr-docs`（拦截细碎/过程自修提交、未编译沉淀的 `docs/superpowers/` / `docs/research/` 残留，并校验 `docs/wiki/` 健康度）；CI `pull_request` 同步跑 `npm run check:pr-ui-evidence` 拦截涉 UI 缺截图 PR；`.github/workflows/ci.yml` 跑全套门禁；部署/备份/鉴权改动演练 `tests/ops/restore-credentials.sh kanban-restore-test-source-<id> kanban-restore-test-target-<id>`。
 - **界面支持范围**：仅支持桌面浏览器，UI 设计、实现、E2E 和截图验收以 `1280×800` 与 `1920×1080` 为准。无需适配或验收手机视口。历史设计和计划中的手机要求不再适用。
 - **按需工具与涉 UI 必验**：`npm run cli -- test seed|check-invariants`（硬隔离 `kanban_test`）；`npm run verify:evidence`（关键门禁汇总与双视口截图，支持 `--skip-screenshots` / `--screenshots-only` / `--routes`；**凡改动 `src/ui/`、`src/components/ui/` 或页面布局/样式，提 PR 前必须产出双视口截图、逐张视觉巡检并经 Gist 嵌入 PR 正文**）；高危纯逻辑按需跑原生变异 `npm run test:mutate -- -m <file>`。
 
@@ -49,10 +49,8 @@
 ## 关键文档索引
 
 - [网页配色规范](DESIGN.md) 规定全站可选颜色及用途。
-- `docs/superpowers/specs/2026-11-30-team-project-management-p0-design.md`：P0 领域、权限与审计口径
-- `docs/superpowers/specs/2026-11-30-p1-project-workspace-style-design.md`：P1 工作台页头、表格/看板交互及「表格与并排详情的首屏原则」
-- `docs/superpowers/specs/2026-12-03-p2-app-pages-style-design.md`：P2 页面壳层与 `--ws-*` 令牌
-- `docs/superpowers/specs/2026-12-06-high-trust-ai-engineering-design.md`：高可信 AI 工程基建与 6 层架构
+- `docs/wiki/index.md`：项目常青主题 Wiki 目录（含全部历史决策溯源、领域权限、视图交互、工程与 CLI 口径）
+- `skills/project-wiki/SKILL.md`：PR 前文档编译压缩（`ingest`）、知识查询（`query`）与 Wiki 体检（`lint`）契约
 - `docs/api/openapi.yaml`：`/api/v1/*` 只读契约与白名单
 - `docs/ai-integration.md`：OpenCode 全局令牌（`tb.mjs` / `POST /api/tb`）与 `/api/v1/*` 只读 JSON API 说明
 - `docs/deployment.md`：Docker Compose + Caddy HTTPS 部署与恢复演练

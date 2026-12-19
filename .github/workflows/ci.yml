@@ -5,6 +5,7 @@ on:
     branches:
       - main
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -41,6 +42,16 @@ jobs:
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: npm run check:pr-ui-evidence -- --base "origin/${{ github.base_ref }}" --head HEAD
+      - name: Check PR docs compilation & wiki health
+        env:
+          IS_DRAFT_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$IS_DRAFT_PR" = "true" ]; then
+            npm run check:pr-docs -- --base "origin/${BASE_REF}" --head HEAD --allow-draft-rfc
+          else
+            npm run check:pr-docs -- --head HEAD
+          fi
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
