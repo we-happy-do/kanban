@@ -1,95 +1,53 @@
 import { desktopViewports } from './evidence-routes';
-import { expect, test, type Page } from '@playwright/test';
-import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
-import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
-import type { Actor } from '@/shared/contracts';
-import { createProject } from '../../src/server/projects/access';
+import { expect, test } from '@playwright/test';
 import { createItem } from '../../src/server/work-items/commands';
-import { saveIteration } from '../../src/server/work-items/settings';
-import { startTestWeb } from '../support/fixtures';
-import { withTestDatabase } from '../support/setup-db';
+import { createE2eContext, expectNoPageOverflow, type E2eContext } from '../support/e2e-harness';
 import { pickOption } from '../support/ui-helpers';
 
 const password = 'P8 Phase A browser password 2026!';
 
-async function expectNoPageOverflow(page: Page) {
-  await expect
-    .poll(() =>
-      page.evaluate(() => ({
-        overflow: Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth),
-      })),
-    )
-    .toEqual({ overflow: 0 });
-}
-
 test.describe.serial('P8 Phase A E2E: required fields, 8-color tags, board/table filters & active filter bar', () => {
-  let releaseDatabase: Awaited<ReturnType<typeof withTestDatabase>> | undefined;
-  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
-  let actor: Extract<Actor, { kind: 'user' }>;
-  let session = '';
+  let e2e: E2eContext;
   let projectId = '';
   let projectCode = '';
   let iterId = '';
   let historicalItemNumber = 0;
 
   test.beforeAll(async () => {
-    releaseDatabase = await withTestDatabase();
-    try {
-      const root = await bootstrapAdmin({ login: 'p8_phase_a_root', displayName: '阶段A管理员', password });
-      actor = { kind: 'user', userId: root.userId };
-      session = (await login('p8_phase_a_root', password)).secret;
-
-      const member = await createAccount(actor, { login: 'p8_phase_a_member', displayName: '开发成员' });
-      await changePassword((await login('p8_phase_a_member', member.credential)).secret, password);
-
-      const project = await createProject(actor, {
-        code: 'P8A',
-        name: 'P8阶段A验收项目',
-        adminUserId: actor.userId,
-      });
-      projectId = project.id;
-      projectCode = project.code;
-      await setProjectMembership(actor, projectId, member.userId, 'member');
-
-      const iter = await saveIteration(actor, projectId, {
-        name: 'PhaseA 迭代',
-        startsOn: '2026-12-01',
-        endsOn: '2026-12-14',
-      });
-      iterId = iter.id;
-
-      // Seed historical item BEFORE configuring required fields so its required fields remain empty
-      const historical = await createItem(actor, projectId, {
-        title: '历史未填项',
-        scope: { kind: 'iteration', iterationId: iterId },
-      });
-      historicalItemNumber = historical.number;
-
-      web = await startTestWeb();
-    } catch (error) {
-      await web?.close().catch(() => undefined);
-      await releaseDatabase?.().catch(() => undefined);
-      throw error;
-    }
+    e2e = await createE2eContext({
+      login: 'p8_phase_a_root',
+      displayName: '阶段A管理员',
+      password,
+      seed: async (s) => {
+        const project = await s.makeProject({ code: 'P8A', name: 'P8阶段A验收项目' });
+        projectId = project.id;
+        projectCode = project.code;
+        await s.createReadyUser('p8_phase_a_member', '开发成员', { projectId, role: 'member' });
+        iterId = (await s.makeSprint(projectId, { name: 'PhaseA 迭代', startsOn: '2026-12-01', endsOn: '2026-12-14' }))
+          .id;
+        historicalItemNumber = (
+          await createItem(s.actor, projectId, {
+            title: '历史未填项',
+            scope: { kind: 'iteration', iterationId: iterId },
+          })
+        ).number;
+      },
+    });
   });
 
   test.afterAll(async () => {
-    try {
-      await web?.close();
-    } finally {
-      await releaseDatabase?.();
-    }
+    await e2e?.close();
   });
 
   test.beforeEach(async ({ context, page }) => {
-    await context.addCookies([{ name: SESSION_COOKIE, value: session, url: web!.url }]);
+    await e2e.addSessionCookie(context);
     await page.setViewportSize({ width: 1280, height: 800 });
   });
 
   test('1. Admin configures required 负责人, hits empty-options deadlock error, and creates 8-color tag fields', async ({
     page,
   }) => {
-    await page.goto(`${web!.url}/projects/${projectId}/settings`);
+    await page.goto(`${e2e.url}/projects/${projectId}/settings`);
     const cfSection = page.locator('#project-custom-fields');
 
     // Configure built-in 负责人 as required
@@ -147,7 +105,7 @@ test.describe.serial('P8 Phase A E2E: required fields, 8-color tags, board/table
   test('2. CreateItemDialog enforces required fields with * marks and table/board Enter quick-create opens prefilled fallback', async ({
     page,
   }) => {
-    await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}`);
+    await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterId}`);
 
     // + 新建工作项 shows * marks and blocks missing required fields
     await page.getByRole('button', { name: '新建工作项' }).click();
@@ -186,7 +144,7 @@ test.describe.serial('P8 Phase A E2E: required fields, 8-color tags, board/table
     await expect(tableQuickInput).toHaveValue('');
 
     // Board column Enter quick-create opens prefilled CreateItemDialog with notice
-    await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&tab=board`);
+    await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterId}&tab=board`);
     const todoColumn = page.locator('section.board-column[aria-label="未开始"]');
     await todoColumn.getByRole('button', { name: '+ 快速新建' }).click();
     const boardQuickInput = todoColumn.getByLabel('在未开始列快速新建');
@@ -207,7 +165,7 @@ test.describe.serial('P8 Phase A E2E: required fields, 8-color tags, board/table
     page,
   }) => {
     // Table: verify 8-color pills, filter popover order, and 未填写 filtering
-    await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}`);
+    await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterId}`);
     const rowModal = page.getByRole('row', { name: /必填校验弹窗任务/ });
     const rowBoardQuick = page.getByRole('row', { name: /看板快速新建回退/ });
     await expect(
@@ -240,7 +198,7 @@ test.describe.serial('P8 Phase A E2E: required fields, 8-color tags, board/table
     await expect(page.getByRole('row', { name: /必填校验弹窗任务/ })).toBeVisible();
 
     // Board: colored tag pills, filter popover with 未填写, card tag click toggle & ActiveFilterBar ×
-    await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&tab=board`);
+    await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterId}&tab=board`);
     const boardCard = page.locator('.board-card').filter({ hasText: '看板快速新建回退' });
     await expect(boardCard.locator('[data-status-color="indigo"]', { hasText: '后端' })).toBeVisible();
     await expect(boardCard.locator('[data-status-color="rose"]', { hasText: '高风险' })).toBeVisible();
@@ -295,7 +253,7 @@ test.describe.serial('P8 Phase A E2E: required fields, 8-color tags, board/table
   test('4. Historical unfilled item allows status transition, blocks clearing required inline, and validates on detail save', async ({
     page,
   }) => {
-    await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}`);
+    await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterId}`);
     const historicalRow = page.getByRole('row', { name: /历史未填项/ });
 
     // Status change on historical unfilled item succeeds without being blocked
@@ -340,7 +298,7 @@ test.describe.serial('P8 Phase A E2E: required fields, 8-color tags, board/table
     page,
   }) => {
     // Capture a URL with an active custom field filter so ActiveFilterBar is mounted on both views
-    await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&tab=board`);
+    await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterId}&tab=board`);
     await page
       .locator('.board-card')
       .filter({ hasText: '看板快速新建回退' })
@@ -352,7 +310,7 @@ test.describe.serial('P8 Phase A E2E: required fields, 8-color tags, board/table
 
     for (const viewport of desktopViewports) {
       await page.setViewportSize(viewport);
-      for (const targetUrl of [tableFilteredUrl, boardFilteredUrl, `${web!.url}/projects/${projectId}/settings`]) {
+      for (const targetUrl of [tableFilteredUrl, boardFilteredUrl, `${e2e.url}/projects/${projectId}/settings`]) {
         const res = await page.goto(targetUrl);
         expect(res?.ok()).toBe(true);
         await expectNoPageOverflow(page);

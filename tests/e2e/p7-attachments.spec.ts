@@ -1,12 +1,8 @@
 import { wideDesktop } from './evidence-routes';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { bootstrapAdmin } from '../../src/server/accounts/admin';
-import { login, SESSION_COOKIE } from '../../src/server/accounts/auth';
-import { createProject } from '../../src/server/projects/access';
+import { SESSION_COOKIE } from '../../src/server/accounts/auth';
 import { createItem } from '../../src/server/work-items/commands';
-import { listStatuses, saveIteration } from '../../src/server/work-items/settings';
-import { startTestWeb } from '../support/fixtures';
-import { withTestDatabase } from '../support/setup-db';
+import { createE2eContext, expectNoPageOverflow, type E2eContext } from '../support/e2e-harness';
 
 const PASSWORD = 'P7 Attachments e2e password 2026!';
 
@@ -16,11 +12,7 @@ const VALID_1X1_PNG = Buffer.from(
   'base64',
 );
 
-async function expectNoOverflow(page: Page) {
-  await expect
-    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
-    .toBeLessThanOrEqual(0);
-}
+const expectNoOverflow = (page: Page) => expectNoPageOverflow(page, true);
 
 async function expectImageLoaded(img: Locator) {
   await img.scrollIntoViewIfNeeded();
@@ -48,9 +40,7 @@ async function pastePngInto(locator: Locator, filename: string, bytes: Buffer = 
 }
 
 test.describe.serial('P7A: 工作项附件上传、粘贴截图、灯箱预览与只读归档 E2E', () => {
-  let clean: (() => Promise<void>) | undefined;
-  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
-
+  let e2e: E2eContext;
   let adminSecret = '';
   let projectId = '';
   let iterId = '';
@@ -58,55 +48,37 @@ test.describe.serial('P7A: 工作项附件上传、粘贴截图、灯箱预览�
   const itemTitle = '附件与截图全链路验收任务';
 
   test.beforeAll(async () => {
-    clean = await withTestDatabase();
-    try {
-      const root = {
-        kind: 'user' as const,
-        ...(await bootstrapAdmin({ login: 'p7_admin', displayName: '附件验收管理员', password: PASSWORD })),
-      };
-      adminSecret = (await login('p7_admin', PASSWORD)).secret;
-
-      const project = await createProject(root, {
-        code: 'ATT',
-        name: '附件验收项目',
-        adminUserId: root.userId,
-      });
-      projectId = project.id;
-
-      const iteration = await saveIteration(root, project.id, {
-        name: '附件验收迭代',
-        startsOn: '2026-03-01',
-        endsOn: '2026-03-14',
-      });
-      iterId = iteration.id;
-
-      const statuses = await listStatuses(root, project.id);
-      const todo = statuses.find((s) => s.category === 'unstarted')!;
-
-      const item = await createItem(root, project.id, {
-        title: itemTitle,
-        type: 'defect',
-        scope: { kind: 'iteration', iterationId: iteration.id },
-        statusId: todo.id,
-        priority: 'high',
-        assigneeId: root.userId,
-      });
-      itemId = item.id;
-
-      web = await startTestWeb();
-    } catch (error) {
-      await web?.close().catch(() => undefined);
-      await clean?.().catch(() => undefined);
-      throw error;
-    }
+    e2e = await createE2eContext({
+      login: 'p7_admin',
+      displayName: '附件验收管理员',
+      password: PASSWORD,
+      seed: async (s) => {
+        adminSecret = s.session;
+        const project = await s.makeProject({ code: 'ATT', name: '附件验收项目' });
+        projectId = project.id;
+        const iteration = await s.makeSprint(project.id, {
+          name: '附件验收迭代',
+          startsOn: '2026-03-01',
+          endsOn: '2026-03-14',
+        });
+        iterId = iteration.id;
+        const todo = (await s.getStatuses(project.id)).find((st) => st.category === 'unstarted')!;
+        itemId = (
+          await createItem(s.actor, project.id, {
+            title: itemTitle,
+            type: 'defect',
+            scope: { kind: 'iteration', iterationId: iteration.id },
+            statusId: todo.id,
+            priority: 'high',
+            assigneeId: s.actor.userId,
+          })
+        ).id;
+      },
+    });
   });
 
   test.afterAll(async () => {
-    try {
-      await web?.close();
-    } finally {
-      await clean?.();
-    }
+    await e2e?.close();
   });
 
   test('1. 抽屉上传、灯箱与 Esc 隔离、描述/评论粘贴截图、删除回退、归档只读及双视口无溢出', async ({
@@ -114,10 +86,10 @@ test.describe.serial('P7A: 工作项附件上传、粘贴截图、灯箱预览�
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: e2e.url }]);
 
     // Open work item in workspace slide-over drawer
-    await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}`);
+    await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterId}`);
     await page.getByRole('link', { name: itemTitle, exact: true }).click();
     await page.waitForURL(new RegExp(`item=${itemId}`));
 
@@ -146,7 +118,7 @@ test.describe.serial('P7A: 工作项附件上传、粘贴截图、灯箱预览�
     const txtHref = await txtDownloadLink.getAttribute('href');
     expect(txtHref).toMatch(/^\/projects\/[0-9a-f-]+\/attachments\/[0-9a-f-]+\?download=1$/);
 
-    const txtRes = await page.request.get(`${web!.url}${txtHref}`);
+    const txtRes = await page.request.get(`${e2e.url}${txtHref}`);
     expect(txtRes.status()).toBe(200);
     expect(txtRes.headers()['content-disposition']).toMatch(/^attachment;/);
     expect(txtRes.headers()['x-content-type-options']).toBe('nosniff');
@@ -203,7 +175,7 @@ test.describe.serial('P7A: 工作项附件上传、粘贴截图、灯箱预览�
     await expect(attachmentsCard).toContainText('4 / 30');
 
     // 3a. Verify zero horizontal overflow on standalone item detail page while active with all images & attachments
-    await page.goto(`${web!.url}/projects/${projectId}/items/${itemId}`);
+    await page.goto(`${e2e.url}/projects/${projectId}/items/${itemId}`);
     await page.getByRole('button', { name: '预览', exact: true }).click();
     await expectImageLoaded(page.locator('.item-description-preview img[alt="desc-paste.png"]'));
     await page.getByRole('tab', { name: /^评论与动态/ }).click();
@@ -215,7 +187,7 @@ test.describe.serial('P7A: 工作项附件上传、粘贴截图、灯箱预览�
 
     // Return to desktop viewport and slide-over drawer for delete & archive assertions
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}`);
+    await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterId}`);
     await page.getByRole('link', { name: itemTitle, exact: true }).click();
     await page.waitForURL(new RegExp(`item=${itemId}`));
     await expect(drawer).toBeVisible();
@@ -276,12 +248,12 @@ test.describe.serial('P7A: 工作项附件上传、粘贴截图、灯箱预览�
     await expect(drawer).toBeVisible();
 
     const archivedHref = await attachmentsCard.getByRole('link', { name: '下载 build.txt' }).getAttribute('href');
-    const archivedTxtRes = await page.request.get(`${web!.url}${archivedHref}`);
+    const archivedTxtRes = await page.request.get(`${e2e.url}${archivedHref}`);
     expect(archivedTxtRes.status()).toBe(200);
     expect(archivedTxtRes.headers()['content-disposition']).toMatch(/^attachment;/);
 
     // 3b. Verify standalone item detail page in archived/fallback state has zero overflow at 1280x800 and 1920x1080
-    await page.goto(`${web!.url}/projects/${projectId}/items/${itemId}`);
+    await page.goto(`${e2e.url}/projects/${projectId}/items/${itemId}`);
     await expect(page.getByText('工作项已归档', { exact: true })).toBeVisible();
     await expectNoOverflow(page);
 

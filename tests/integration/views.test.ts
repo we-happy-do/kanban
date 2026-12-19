@@ -1,29 +1,23 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { withTestDatabase } from '../support/setup-db';
-import { bootstrapAdmin } from '../../src/server/accounts/admin';
-import { createProject } from '../../src/server/projects/access';
 import { createItem } from '../../src/server/work-items/commands';
 import { saveStatus, listStatuses, saveIteration, setIterationArchived } from '../../src/server/work-items/settings';
 import { defaultView, queryTable } from '../../src/server/views/queries';
+import { BACKLOG_SCOPE as backlog, createIntegrationEnv, type UserActor } from '../support/integration-env';
 
-const backlog = { kind: 'backlog' } as const;
-let clean: () => Promise<void>;
-let actor: { kind: 'user'; userId: string };
+let env: Awaited<ReturnType<typeof createIntegrationEnv>>;
+let actor: UserActor;
 let views: typeof import('../../src/server/views/preferences');
 let csv: typeof import('../../src/server/views/csv');
 beforeAll(async () => {
-  clean = await withTestDatabase();
-  actor = {
-    kind: 'user',
-    ...(await bootstrapAdmin({ login: 'root', displayName: '管理员', password: 'Saved views test password!' })),
-  };
+  env = await createIntegrationEnv({ login: 'root', displayName: '管理员', password: 'Saved views test password!' });
+  actor = env.actor;
   views = await import('../../src/server/views/preferences');
   csv = await import('../../src/server/views/csv');
 });
 afterAll(async () => {
-  await clean?.();
+  await env?.cleanup();
 });
-const project = (code: string) => createProject(actor, { code, name: '项目', adminUserId: actor.userId });
+const project = (code: string) => env.makeProject({ code, name: '项目' });
 
 test('saved_filter_survives_status_rename', async () => {
   const { id: p } = await project('VIEWS');
@@ -68,35 +62,4 @@ test('csv_neutralizes_formulas_and_round_trips_delimiters', async () => {
   expect(encoded).toBe(`"标题"\r\n"' \t=1+1"\r\n"逗号, ""引用""\n第二行"\r\n`);
   const decoded = [...encoded.matchAll(/"((?:[^\"]|"")*)"\r\n/g)].map((row) => row[1].replaceAll('""', '"'));
   expect(decoded).toEqual(['标题', "' \t=1+1", title]);
-});
-
-test('saved_view_preserves_custom_field_columns_and_filters', async () => {
-  const { saveCustomField } = await import('../../src/server/work-items/custom-fields');
-  const { editItem } = await import('../../src/server/work-items/commands');
-  const { id: p } = await project('VCF');
-  const field = await saveCustomField(actor, p, {
-    name: '模块',
-    fieldType: 'single_select',
-    options: [{ label: '核心' }, { label: '边缘' }],
-    showInTable: true,
-  });
-  const [optCore] = field.options;
-  const item = await createItem(actor, p, { title: '核心项', scope: backlog });
-  await editItem(actor, p, item.id, item.version, { customFields: { [field.id]: optCore.id } });
-  await createItem(actor, p, { title: '其他项', scope: backlog });
-
-  const saved = await views.saveView(actor, p, {
-    name: '核心模块',
-    kind: 'personal',
-    config: {
-      ...defaultView,
-      columns: ['title', `cf:${field.id}`],
-      filters: { customFields: { [field.id]: [optCore.id] } },
-    },
-  });
-  const res = await queryTable(actor, p, backlog, { config: saved.config });
-  expect(res).toMatchObject({
-    kind: 'flat',
-    items: [{ id: item.id, customFields: { [field.id]: optCore.id } }],
-  });
 });

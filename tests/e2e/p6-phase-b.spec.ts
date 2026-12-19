@@ -1,120 +1,84 @@
 import { wideDesktop } from './evidence-routes';
-import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
-import { bootstrapAdmin, listWorkspaceProjects } from '../../src/server/accounts/admin';
-import { login, SESSION_COOKIE } from '../../src/server/accounts/auth';
-import { createProject } from '../../src/server/projects/access';
+import { expect, test } from '@playwright/test';
+import { listWorkspaceProjects } from '../../src/server/accounts/admin';
+import { SESSION_COOKIE } from '../../src/server/accounts/auth';
 import { saveView } from '../../src/server/views/preferences';
 import { createItem } from '../../src/server/work-items/commands';
 import { saveCustomField } from '../../src/server/work-items/custom-fields';
-import { listStatuses, saveStatus } from '../../src/server/work-items/settings';
-import { startTestWeb } from '../support/fixtures';
-import { withTestDatabase } from '../support/setup-db';
+import { saveStatus } from '../../src/server/work-items/settings';
+import {
+  createE2eContext,
+  expectNoPageOverflow,
+  expectNoSeriousA11yViolations,
+  type E2eActor,
+  type E2eContext,
+} from '../support/e2e-harness';
 
 const password = 'P6 Phase B e2e password 2026!';
-
-async function expectNoOverflow(page: Page) {
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
-}
-
-async function expectNoSeriousA11yViolations(page: Page, label: string) {
-  const scan = async () => {
-    await expect(page).toHaveTitle(/\S+/);
-    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).exclude('.chart-canvas').analyze();
-    return results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
-  };
-  let bad = await scan();
-  if (bad.length === 1 && bad[0]?.id === 'document-title') {
-    bad = await scan();
-  }
-  expect(bad, `${label} a11y violations: ${JSON.stringify(bad.map((v) => ({ id: v.id, help: v.help })))}`).toEqual([]);
-}
+const expectNoOverflow = expectNoPageOverflow;
 
 test.describe.serial('P6 Phase B: 项目配置克隆与按类型工作项描述模板 E2E', () => {
-  let clean: (() => Promise<void>) | undefined;
-  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
-
+  let e2e: E2eContext;
   let adminSecret = '';
-  let rootActor: { kind: 'user'; userId: string } | undefined;
+  let rootActor: E2eActor | undefined;
   let sourceProjectId = '';
 
   test.beforeAll(async () => {
-    clean = await withTestDatabase();
-    try {
-      const root = {
-        kind: 'user' as const,
-        ...(await bootstrapAdmin({ login: 'p6b_admin', displayName: '阶段B管理员', password })),
-      };
-      rootActor = root;
-      adminSecret = (await login('p6b_admin', password)).secret;
+    e2e = await createE2eContext({
+      login: 'p6b_admin',
+      displayName: '阶段B管理员',
+      password,
+      seed: async (s) => {
+        const root = s.actor;
+        rootActor = root;
+        adminSecret = s.session;
 
-      const source = await createProject(root, {
-        code: 'SRC',
-        name: '源配置标杆项目',
-        adminUserId: root.userId,
-      });
-      sourceProjectId = source.id;
+        const source = await s.makeProject({ code: 'SRC', name: '源配置标杆项目' });
+        sourceProjectId = source.id;
 
-      // Custom status
-      const reviewStatus = await saveStatus(root, source.id, {
-        name: '代码评审中',
-        category: 'started',
-        color: 'indigo',
-        applicableTypes: ['task', 'requirement', 'defect'],
-      });
-
-      // Enabled custom field
-      const moduleField = await saveCustomField(root, source.id, {
-        name: '所属模块',
-        fieldType: 'single_select',
-        options: [{ label: '网关' }, { label: '计费' }],
-      });
-
-      // Shared team view referencing custom status + custom field
-      await saveView(root, source.id, {
-        name: '团队核心视图',
-        kind: 'team',
-        config: {
-          columns: ['number', 'title', 'status', `cf:${moduleField.id}`],
-          filters: { statusIds: [reviewStatus.id], assignees: [root.userId, 'unassigned'] },
-          groupBy: [],
-          sort: [{ key: 'dueDate', direction: 'asc' }],
-          titlePinned: true,
-        },
-      });
-
-      // Seed one business work item in source project (must NOT be copied on clone)
-      const statuses = await listStatuses(root, source.id);
-      await createItem(root, source.id, {
-        title: '源项目既有业务项',
-        type: 'task',
-        scope: { kind: 'backlog' },
-        statusId: statuses[0]!.id,
-      });
-
-      web = await startTestWeb();
-    } catch (error) {
-      await web?.close().catch(() => undefined);
-      await clean?.().catch(() => undefined);
-      throw error;
-    }
+        const reviewStatus = await saveStatus(root, source.id, {
+          name: '代码评审中',
+          category: 'started',
+          color: 'indigo',
+          applicableTypes: ['task', 'requirement', 'defect'],
+        });
+        const moduleField = await saveCustomField(root, source.id, {
+          name: '所属模块',
+          fieldType: 'single_select',
+          options: [{ label: '网关' }, { label: '计费' }],
+        });
+        await saveView(root, source.id, {
+          name: '团队核心视图',
+          kind: 'team',
+          config: {
+            columns: ['number', 'title', 'status', `cf:${moduleField.id}`],
+            filters: { statusIds: [reviewStatus.id], assignees: [root.userId, 'unassigned'] },
+            groupBy: [],
+            sort: [{ key: 'dueDate', direction: 'asc' }],
+            titlePinned: true,
+          },
+        });
+        const statuses = await s.getStatuses(source.id);
+        await createItem(root, source.id, {
+          title: '源项目既有业务项',
+          type: 'task',
+          scope: { kind: 'backlog' },
+          statusId: statuses[0]!.id,
+        });
+      },
+    });
   });
 
   test.afterAll(async () => {
-    try {
-      await web?.close();
-    } finally {
-      await clean?.();
-    }
+    await e2e?.close();
   });
 
   test('1. 在项目设置配置任务与缺陷描述模板，并在新建弹窗与行内快建验证预填与防覆盖', async ({ context, page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: e2e.url }]);
 
     // Configure task & defect templates in settings
-    await page.goto(`${web!.url}/projects/${sourceProjectId}/settings`);
+    await page.goto(`${e2e.url}/projects/${sourceProjectId}/settings`);
     const templatesSection = page.locator('section', { has: page.getByRole('heading', { name: '工作项描述模板' }) });
     await expect(templatesSection).toBeVisible();
 
@@ -133,7 +97,7 @@ test.describe.serial('P6 Phase B: 项目配置克隆与按类型工作项描述�
     await expectNoSeriousA11yViolations(page, 'settings-with-item-templates-desktop');
 
     // Open workspace and test CreateItemDialog smart prefill & dirty protection
-    await page.goto(`${web!.url}/projects/${sourceProjectId}`);
+    await page.goto(`${e2e.url}/projects/${sourceProjectId}`);
     await page.getByRole('button', { name: '新建工作项' }).click();
     const dialog = page.getByRole('dialog', { name: '新建工作项' });
     await expect(dialog).toBeVisible();
@@ -187,9 +151,9 @@ test.describe.serial('P6 Phase B: 项目配置克隆与按类型工作项描述�
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+    await context.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: e2e.url }]);
 
-    await page.goto(`${web!.url}/admin`);
+    await page.goto(`${e2e.url}/admin`);
     await page.getByRole('tab', { name: /^项目/ }).click();
     await page.getByRole('button', { name: '创建项目' }).click();
     const createDialog = page.getByRole('dialog', { name: '创建项目' });
@@ -218,7 +182,7 @@ test.describe.serial('P6 Phase B: 项目配置克隆与按类型工作项描述�
     const cloned = projects.find((p) => p.code === 'CLN');
     expect(cloned).toBeTruthy();
 
-    await page.goto(`${web!.url}/projects/${cloned!.id}`);
+    await page.goto(`${e2e.url}/projects/${cloned!.id}`);
     // Zero business data copied
     await expect(page.getByText('源项目既有业务项')).toHaveCount(0);
     // Cloned shared view is visible in the SavedViews popover
@@ -238,20 +202,20 @@ test.describe.serial('P6 Phase B: 项目配置克隆与按类型工作项描述�
     await page.keyboard.press('Escape');
 
     // Verify custom field & templates in cloned project settings
-    await page.goto(`${web!.url}/projects/${cloned!.id}/settings`);
+    await page.goto(`${e2e.url}/projects/${cloned!.id}/settings`);
     await expect(page.getByText('所属模块')).toBeVisible();
     await expectNoOverflow(page);
 
     // Wide viewport (1920x1080) zero horizontal overflow & a11y checks
     await page.setViewportSize(wideDesktop);
-    await page.goto(`${web!.url}/admin`);
+    await page.goto(`${e2e.url}/admin`);
     await page.getByRole('tab', { name: /^项目/ }).click();
     await page.getByRole('button', { name: '创建项目' }).click();
     await page.getByRole('dialog', { name: '创建项目' }).getByRole('radio', { name: '复制已有项目配置' }).click();
     await expectNoOverflow(page);
     await expectNoSeriousA11yViolations(page, 'admin-clone-mode-wide');
 
-    await page.goto(`${web!.url}/projects/${cloned!.id}/settings`);
+    await page.goto(`${e2e.url}/projects/${cloned!.id}/settings`);
     await expectNoOverflow(page);
     await expectNoSeriousA11yViolations(page, 'settings-item-templates-wide');
   });

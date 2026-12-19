@@ -6,20 +6,7 @@ import { getItem } from '../../src/server/work-items/commands';
 import { transaction } from '../../src/server/db';
 import { listStatuses } from '../../src/server/work-items/settings';
 import { saveWorkflowRules } from '../../src/server/work-items/workflows';
-import { runTb } from '../../scripts/tb';
-
-async function invokeTb(args: string[], stdinValue = '') {
-  const out: string[] = [];
-  const err: string[] = [];
-  const code = await runTb([...args, '--target', 'test', '--json'], {
-    stdout: (line) => out.push(line),
-    stderr: (line) => err.push(line),
-    stdinText: async () => stdinValue,
-    closeDbOnExit: false,
-  });
-  const payload = out.length > 0 ? JSON.parse(out.join('\n')) : null;
-  return { code, payload, stderr: err.join('\n') };
-}
+import { invokeLocalTb as invokeTb } from '../support/integration-env';
 
 describe('tb items import (JSON, CSV, dry-run, atomic rollback, continue-on-error)', () => {
   let clean: () => Promise<void>;

@@ -1,12 +1,9 @@
 import { wideDesktop } from './evidence-routes';
-import { expect, test, type Page } from '@playwright/test';
-import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
-import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
-import { createProject } from '../../src/server/projects/access';
+import { expect, test } from '@playwright/test';
+import { setProjectMembership } from '../../src/server/accounts/admin';
+import { SESSION_COOKIE } from '../../src/server/accounts/auth';
 import { createItem, editItem } from '../../src/server/work-items/commands';
-import { listStatuses, saveIteration } from '../../src/server/work-items/settings';
-import { startTestWeb } from '../support/fixtures';
-import { withTestDatabase } from '../support/setup-db';
+import { createE2eContext, expectNoPageOverflow, type E2eContext } from '../support/e2e-harness';
 
 const password = 'P4 phase 1 e2e password 2026!';
 
@@ -29,17 +26,8 @@ function shiftIsoDate(iso: string, deltaDays: number): string {
   return `${yy}-${mm}-${dd}`;
 }
 
-async function expectNoPageOverflow(page: Page) {
-  const overflow = await page.evaluate(() => ({
-    scrollWidth: document.documentElement.scrollWidth,
-    innerWidth: window.innerWidth,
-  }));
-  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth);
-}
-
 test.describe.serial('P4 Phase 1: schedule estimates & /stats analytics dashboard', () => {
-  let clean: (() => Promise<void>) | undefined;
-  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
+  let e2e: E2eContext;
   let adminSecret = '';
   let tableProjectId = '';
   let tableIterId = '';
@@ -56,135 +44,105 @@ test.describe.serial('P4 Phase 1: schedule estimates & /stats analytics dashboar
   const overdueDue = shiftIsoDate(today, -2);
 
   test.beforeAll(async () => {
-    clean = await withTestDatabase();
-    try {
-      const root = {
-        kind: 'user' as const,
-        ...(await bootstrapAdmin({ login: 'p4_root', displayName: '排期负责人', password })),
-      };
-      adminSecret = (await login('p4_root', password)).secret;
+    e2e = await createE2eContext({
+      login: 'p4_root',
+      displayName: '排期负责人',
+      password,
+      seed: async (s) => {
+        const root = s.actor;
+        adminSecret = s.session;
+        const member = await s.createReadyUser('p4_member', '研发成员甲');
 
-      const member = await createAccount(root, { login: 'p4_member', displayName: '研发成员甲' });
-      await changePassword((await login('p4_member', member.credential)).secret, password);
+        tableProjectId = (await s.makeProject({ code: 'SCH', name: '排期与看板测试项目' })).id;
+        tableIterId = (
+          await s.makeSprint(tableProjectId, { name: '排期迭代 01', startsOn: iterStart, endsOn: iterEnd })
+        ).id;
 
-      // Project 1: table & board schedule/estimate journey
-      const tableProj = await createProject(root, {
-        code: 'SCH',
-        name: '排期与看板测试项目',
-        adminUserId: root.userId,
-      });
-      tableProjectId = tableProj.id;
-      const tIter = await saveIteration(root, tableProjectId, {
-        name: '排期迭代 01',
-        startsOn: iterStart,
-        endsOn: iterEnd,
-      });
-      tableIterId = tIter.id;
+        statsProjectId = (await s.makeProject({ code: 'ANA', name: '统计分析验收项目' })).id;
+        await setProjectMembership(root, statsProjectId, member.userId, 'member');
+        statsIterId = (
+          await s.makeSprint(statsProjectId, { name: '统计迭代 01', startsOn: iterStart, endsOn: iterEnd })
+        ).id;
+        unestimatedIterId = (
+          await s.makeSprint(statsProjectId, {
+            name: '无预估迭代',
+            startsOn: shiftIsoDate(today, 10),
+            endsOn: shiftIsoDate(today, 24),
+          })
+        ).id;
 
-      // Project 2: /stats analytics dashboard journey
-      const statsProj = await createProject(root, {
-        code: 'ANA',
-        name: '统计分析验收项目',
-        adminUserId: root.userId,
-      });
-      statsProjectId = statsProj.id;
-      await setProjectMembership(root, statsProjectId, member.userId, 'member');
+        const statuses = await s.getStatuses(statsProjectId);
+        const unstarted = statuses.find((st) => st.category === 'unstarted')!;
+        const started = statuses.find((st) => st.category === 'started')!;
+        const completed = statuses.find((st) => st.category === 'completed')!;
 
-      const sIter = await saveIteration(root, statsProjectId, {
-        name: '统计迭代 01',
-        startsOn: iterStart,
-        endsOn: iterEnd,
-      });
-      statsIterId = sIter.id;
+        // 1. Dated & estimated completed task (3 days) assigned to root
+        const doneTask = await createItem(root, statsProjectId, {
+          title: '已完成估时任务',
+          scope: { kind: 'iteration', iterationId: statsIterId },
+          assigneeId: root.userId,
+          statusId: started.id,
+          startDate: taskStart,
+          dueDate: taskDue,
+          estimateDays: 3,
+        });
+        await editItem(root, statsProjectId, doneTask.id, 1, { statusId: completed.id });
 
-      const uIter = await saveIteration(root, statsProjectId, {
-        name: '无预估迭代',
-        startsOn: shiftIsoDate(today, 10),
-        endsOn: shiftIsoDate(today, 24),
-      });
-      unestimatedIterId = uIter.id;
+        // 2. Dated & estimated overdue open task (2 days) assigned to root
+        await createItem(root, statsProjectId, {
+          title: '已逾期进行中任务',
+          scope: { kind: 'iteration', iterationId: statsIterId },
+          assigneeId: root.userId,
+          statusId: started.id,
+          startDate: iterStart,
+          dueDate: overdueDue,
+          estimateDays: 2,
+        });
 
-      const statuses = await listStatuses(root, statsProjectId);
-      const unstarted = statuses.find((s) => s.category === 'unstarted')!;
-      const started = statuses.find((s) => s.category === 'started')!;
-      const completed = statuses.find((s) => s.category === 'completed')!;
+        // 3. Unestimated open task assigned to root (null estimateDays, has dates)
+        await createItem(root, statsProjectId, {
+          title: '待补填预估任务',
+          scope: { kind: 'iteration', iterationId: statsIterId },
+          assigneeId: root.userId,
+          statusId: unstarted.id,
+          startDate: today,
+          dueDate: taskDue,
+          estimateDays: null,
+        });
 
-      // 1. Dated & estimated completed task (3 days) assigned to root
-      const doneTask = await createItem(root, statsProjectId, {
-        title: '已完成估时任务',
-        scope: { kind: 'iteration', iterationId: statsIterId },
-        assigneeId: root.userId,
-        statusId: started.id,
-        startDate: taskStart,
-        dueDate: taskDue,
-        estimateDays: 3,
-      });
-      await editItem(root, statsProjectId, doneTask.id, 1, { statusId: completed.id });
+        // 4. Dated & estimated open task (1.5 days) assigned to member
+        await createItem(root, statsProjectId, {
+          title: '成员进行中估时任务',
+          scope: { kind: 'iteration', iterationId: statsIterId },
+          assigneeId: member.userId,
+          statusId: started.id,
+          startDate: today,
+          dueDate: taskDue,
+          estimateDays: 1.5,
+        });
 
-      // 2. Dated & estimated overdue open task (2 days) assigned to root
-      await createItem(root, statsProjectId, {
-        title: '已逾期进行中任务',
-        scope: { kind: 'iteration', iterationId: statsIterId },
-        assigneeId: root.userId,
-        statusId: started.id,
-        startDate: iterStart,
-        dueDate: overdueDue,
-        estimateDays: 2,
-      });
-
-      // 3. Unestimated open task assigned to root (null estimateDays, has dates)
-      await createItem(root, statsProjectId, {
-        title: '待补填预估任务',
-        scope: { kind: 'iteration', iterationId: statsIterId },
-        assigneeId: root.userId,
-        statusId: unstarted.id,
-        startDate: today,
-        dueDate: taskDue,
-        estimateDays: null,
-      });
-
-      // 4. Dated & estimated open task (1.5 days) assigned to member
-      await createItem(root, statsProjectId, {
-        title: '成员进行中估时任务',
-        scope: { kind: 'iteration', iterationId: statsIterId },
-        assigneeId: member.userId,
-        statusId: started.id,
-        startDate: today,
-        dueDate: taskDue,
-        estimateDays: 1.5,
-      });
-
-      // Seed 1 unestimated task in unestimatedIterId to verify auto-fallback & explicit ?unit=days zero-NaN
-      await createItem(root, statsProjectId, {
-        title: '无预估迭代任务',
-        scope: { kind: 'iteration', iterationId: unestimatedIterId },
-        assigneeId: root.userId,
-        statusId: unstarted.id,
-      });
-
-      web = await startTestWeb();
-    } catch (error) {
-      await web?.close().catch(() => undefined);
-      await clean?.().catch(() => undefined);
-      throw error;
-    }
+        // Seed 1 unestimated task in unestimatedIterId to verify auto-fallback & explicit ?unit=days zero-NaN
+        await createItem(root, statsProjectId, {
+          title: '无预估迭代任务',
+          scope: { kind: 'iteration', iterationId: unestimatedIterId },
+          assigneeId: root.userId,
+          statusId: unstarted.id,
+        });
+      },
+    });
   });
 
   test.afterAll(async () => {
-    try {
-      await web?.close();
-    } finally {
-      await clean?.();
-    }
+    await e2e?.close();
   });
 
   test('table_create_inline_edit_schedule_and_board_card_toggle', async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
-      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: e2e.url }]);
       const page = await ctx.newPage();
 
-      await page.goto(`${web!.url}/projects/${tableProjectId}?scope=${tableIterId}`);
+      await page.goto(`${e2e.url}/projects/${tableProjectId}?scope=${tableIterId}`);
       await expect(page.locator('.ws-page')).toBeVisible();
 
       // 1. Create item with startDate, dueDate & estimateDays via CreateItemDialog
@@ -360,7 +318,7 @@ test.describe.serial('P4 Phase 1: schedule estimates & /stats analytics dashboar
 
       // Overdue card on stats board merges overdue badge when 计划开始 + 截止日期 are both enabled,
       // and drops overdue styling + dueDate when 截止日期 is disabled
-      await page.goto(`${web!.url}/projects/${statsProjectId}?scope=${statsIterId}&tab=board`);
+      await page.goto(`${e2e.url}/projects/${statsProjectId}?scope=${statsIterId}&tab=board`);
       const overdueCard = page.locator('article.board-card').filter({ hasText: '已逾期进行中任务' });
       await expect(overdueCard).toBeVisible();
       await page.getByRole('button', { name: '卡片字段' }).click();
@@ -387,18 +345,18 @@ test.describe.serial('P4 Phase 1: schedule estimates & /stats analytics dashboar
   test('stats_dashboard_charts_period_switch_drilldown_and_drawer_edit', async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
-      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: e2e.url }]);
       const page = await ctx.newPage();
 
       // First verify no-estimate auto-fallback & explicit ?unit=days produce zero NaN
-      await page.goto(`${web!.url}/projects/${statsProjectId}/stats?scope=${unestimatedIterId}`);
+      await page.goto(`${e2e.url}/projects/${statsProjectId}/stats?scope=${unestimatedIterId}`);
       await expect(page.locator('.report-info-banner')).toContainText('已暂按事项数展示');
       await expect(page.locator('.report-kpi-grid')).not.toContainText('NaN');
-      await page.goto(`${web!.url}/projects/${statsProjectId}/stats?scope=${unestimatedIterId}&unit=days`);
+      await page.goto(`${e2e.url}/projects/${statsProjectId}/stats?scope=${unestimatedIterId}&unit=days`);
       await expect(page.locator('.report-kpi-grid')).not.toContainText('NaN');
 
       // Open active stats iteration in default days mode (initial planned days: 3 + 2 + 1.5 = 6.5)
-      await page.goto(`${web!.url}/projects/${statsProjectId}/stats?scope=${statsIterId}`);
+      await page.goto(`${e2e.url}/projects/${statsProjectId}/stats?scope=${statsIterId}`);
       await expect(page.locator('.ws-page')).toBeVisible();
 
       const kpiCards = page.locator('.report-kpi-card');
@@ -415,6 +373,7 @@ test.describe.serial('P4 Phase 1: schedule estimates & /stats analytics dashboar
       for (let i = 0; i < 4; i++) {
         await expect(chartCards.nth(i).locator('svg').first()).toBeVisible();
       }
+      await expectNoPageOverflow(page);
 
       // Toggle 燃起图
       const burnupBtn = page.getByRole('button', { name: '燃起图', exact: true });
@@ -510,21 +469,6 @@ test.describe.serial('P4 Phase 1: schedule estimates & /stats analytics dashboar
       ).toBeVisible();
       await expect(page.getByRole('region', { name: '报表筛选' })).toBeVisible();
       await expect(page.getByRole('region', { name: '统计筛选控制条' })).toBeVisible();
-    } finally {
-      await ctx.close();
-    }
-  });
-
-  test('stats_responsive_zero_overflow_on_both_desktop_sizes', async ({ browser }) => {
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-    try {
-      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
-      const page = await ctx.newPage();
-
-      await page.goto(`${web!.url}/projects/${statsProjectId}/stats?scope=${statsIterId}`);
-      await expect(page.locator('.report-kpi-grid')).toBeVisible();
-      await expect(page.locator('.report-chart-card svg').first()).toBeVisible();
-      await expectNoPageOverflow(page);
 
       await page.setViewportSize(wideDesktop);
       await expect(page.locator('.report-kpi-grid')).toBeVisible();

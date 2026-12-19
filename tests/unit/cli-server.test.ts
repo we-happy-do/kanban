@@ -1,10 +1,16 @@
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  captureAsyncError,
+  captureError,
+  cleanupTrackedTempDirs,
+  getFreePort,
+  makeTrackedTempDir,
+  waitForFile,
+} from '../support/cli-helpers';
 import {
   hasStandaloneBuild,
   prepareCliServerLaunch,
@@ -20,8 +26,7 @@ const tempDirs: string[] = [];
 const children: ChildProcess[] = [];
 
 function makeDir(envExample: string | null = REAL_ENV_EXAMPLE): string {
-  const dir = mkdtempSync(path.join(tmpdir(), 'cli-server-test-'));
-  tempDirs.push(dir);
+  const dir = makeTrackedTempDir(tempDirs, 'cli-server-test-');
   if (envExample !== null) writeFileSync(path.join(dir, '.env.example'), envExample, 'utf8');
   return dir;
 }
@@ -55,55 +60,12 @@ function spyQuietStreams() {
   };
 }
 
-async function getFreePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const addr = server.address();
-      if (!addr || typeof addr === 'string') {
-        server.close(() => reject(new Error('无法分配测试端口')));
-        return;
-      }
-      server.close((err) => (err ? reject(err) : resolve(addr.port)));
-    });
-  });
-}
-
-function captureError(fn: () => unknown): unknown {
-  try {
-    return (fn(), undefined);
-  } catch (error) {
-    return error;
-  }
-}
-
-async function captureAsyncError(fn: () => Promise<unknown>): Promise<unknown> {
-  try {
-    return (await fn(), undefined);
-  } catch (error) {
-    return error;
-  }
-}
-
-async function waitForFile(filePath: string, timeoutMs = 10_000): Promise<string> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (existsSync(filePath)) return readFileSync(filePath, 'utf8');
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error(`等待文件生成超时: ${filePath}`);
-}
-
 afterEach(() => {
   while (children.length > 0) {
     const child = children.pop();
     if (child && !child.killed && child.exitCode === null) child.kill('SIGKILL');
   }
-  while (tempDirs.length > 0) {
-    rmSync(tempDirs.pop()!, { recursive: true, force: true });
-  }
+  cleanupTrackedTempDirs(tempDirs);
   vi.doUnmock('node:child_process');
   vi.doUnmock('../../scripts/cli/db');
   vi.doUnmock('../../scripts/cli/process');

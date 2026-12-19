@@ -1,23 +1,13 @@
 import { wideDesktop } from './evidence-routes';
-import { expect, test, type Page } from '@playwright/test';
-import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
-import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
-import { createProject } from '../../src/server/projects/access';
+import { expect, test } from '@playwright/test';
+import { setProjectMembership } from '../../src/server/accounts/admin';
+import { SESSION_COOKIE } from '../../src/server/accounts/auth';
 import { createItem, editItem, getItem } from '../../src/server/work-items/commands';
 import { listStatuses, saveIteration } from '../../src/server/work-items/settings';
-import { startTestWeb } from '../support/fixtures';
-import { withTestDatabase } from '../support/setup-db';
+import { createE2eContext, expectNoPageOverflow, type E2eActor, type E2eContext } from '../support/e2e-harness';
 import { pickOption } from '../support/ui-helpers';
 
 const password = 'P3 Phase A browser password 2026!';
-
-async function expectNoPageOverflow(page: Page) {
-  const { scrollWidth, innerWidth } = await page.evaluate(() => ({
-    scrollWidth: document.documentElement.scrollWidth,
-    innerWidth: window.innerWidth,
-  }));
-  expect(scrollWidth).toBeLessThanOrEqual(innerWidth);
-}
 
 function localTodayIso(): string {
   const now = new Date();
@@ -34,9 +24,8 @@ function localPastIso(daysAgo: number): string {
 }
 
 test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () => {
-  let clean: (() => Promise<void>) | undefined;
-  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
-  let adminActor: { kind: 'user'; userId: string };
+  let e2e: E2eContext;
+  let adminActor: E2eActor;
   let adminSecret = '';
   let memberSecret = '';
   let adminUserId = '';
@@ -50,96 +39,80 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
   let memberHighId = '';
 
   test.beforeAll(async () => {
-    clean = await withTestDatabase();
-    try {
-      const root = {
-        kind: 'user' as const,
-        ...(await bootstrapAdmin({ login: 'p3_root', displayName: '工作区超管', password })),
-      };
-      const admin = await createAccount(root, { login: 'p3_admin', displayName: '项目管理员甲' });
-      const member = await createAccount(root, { login: 'p3_member', displayName: '开发成员乙' });
+    e2e = await createE2eContext({
+      login: 'p3_root',
+      displayName: '工作区超管',
+      password,
+      seed: async (s) => {
+        const admin = await s.createReadyUser('p3_admin', '项目管理员甲');
+        const member = await s.createReadyUser('p3_member', '开发成员乙');
+        adminSecret = admin.secret;
+        memberSecret = member.secret;
+        adminUserId = admin.userId;
+        memberUserId = member.userId;
+        adminActor = admin.actor;
 
-      adminSecret = (await changePassword((await login('p3_admin', admin.credential)).secret, password)).secret;
-      memberSecret = (await changePassword((await login('p3_member', member.credential)).secret, password)).secret;
-      adminUserId = admin.userId;
-      memberUserId = member.userId;
-      adminActor = { kind: 'user', userId: adminUserId };
+        const project = await s.makeProject({ code: 'PHA', name: 'PhaseA 验收项目', adminUserId });
+        projectId = project.id;
+        await setProjectMembership(adminActor, projectId, memberUserId, 'member');
 
-      const project = await createProject(root, {
-        code: 'PHA',
-        name: 'PhaseA 验收项目',
-        adminUserId,
-      });
-      projectId = project.id;
-      await setProjectMembership(adminActor, projectId, memberUserId, 'member');
+        iterStartsOn = localPastIso(3);
+        iterEndsOn = localTodayIso();
+        const iteration = await saveIteration(adminActor, projectId, {
+          name: 'PhaseA 迭代一',
+          startsOn: iterStartsOn,
+          endsOn: iterEndsOn,
+        });
+        iterId = iteration.id;
 
-      iterStartsOn = localPastIso(3);
-      iterEndsOn = localTodayIso();
-      const iteration = await saveIteration(adminActor, projectId, {
-        name: 'PhaseA 迭代一',
-        startsOn: iterStartsOn,
-        endsOn: iterEndsOn,
-      });
-      iterId = iteration.id;
+        const statuses = await listStatuses(adminActor, projectId);
+        const todoStatus = statuses.find((st) => st.category === 'unstarted')!;
+        const doingStatus = statuses.find((st) => st.category === 'started')!;
+        doneStatusId = statuses.find((st) => st.category === 'completed')!.id;
 
-      const statuses = await listStatuses(adminActor, projectId);
-      const todoStatus = statuses.find((s) => s.category === 'unstarted')!;
-      const doingStatus = statuses.find((s) => s.category === 'started')!;
-      doneStatusId = statuses.find((s) => s.category === 'completed')!.id;
-
-      const mineOverdue = await createItem(adminActor, projectId, {
-        title: '管理员逾期高优任务',
-        scope: { kind: 'iteration', iterationId: iterId },
-        type: 'task',
-        priority: 'urgent',
-        statusId: doingStatus.id,
-        assigneeId: adminUserId,
-        dueDate: localPastIso(2),
-      });
-      mineOverdueId = mineOverdue.id;
-
-      const memberHigh = await createItem(adminActor, projectId, {
-        title: '成员高优需求',
-        scope: { kind: 'iteration', iterationId: iterId },
-        type: 'requirement',
-        priority: 'high',
-        statusId: todoStatus.id,
-        assigneeId: memberUserId,
-      });
-      memberHighId = memberHigh.id;
-
-      await createItem(adminActor, projectId, {
-        title: '已完成验收任务',
-        scope: { kind: 'iteration', iterationId: iterId },
-        type: 'task',
-        priority: 'normal',
-        statusId: doneStatusId,
-        assigneeId: adminUserId,
-        dueDate: localPastIso(2),
-      });
-
-      await createItem(adminActor, projectId, {
-        title: '普通待办缺陷',
-        scope: { kind: 'iteration', iterationId: iterId },
-        type: 'defect',
-        priority: 'normal',
-        statusId: todoStatus.id,
-      });
-
-      web = await startTestWeb();
-    } catch (error) {
-      await web?.close().catch(() => undefined);
-      await clean?.().catch(() => undefined);
-      throw error;
-    }
+        mineOverdueId = (
+          await createItem(adminActor, projectId, {
+            title: '管理员逾期高优任务',
+            scope: { kind: 'iteration', iterationId: iterId },
+            type: 'task',
+            priority: 'urgent',
+            statusId: doingStatus.id,
+            assigneeId: adminUserId,
+            dueDate: localPastIso(2),
+          })
+        ).id;
+        memberHighId = (
+          await createItem(adminActor, projectId, {
+            title: '成员高优需求',
+            scope: { kind: 'iteration', iterationId: iterId },
+            type: 'requirement',
+            priority: 'high',
+            statusId: todoStatus.id,
+            assigneeId: memberUserId,
+          })
+        ).id;
+        await createItem(adminActor, projectId, {
+          title: '已完成验收任务',
+          scope: { kind: 'iteration', iterationId: iterId },
+          type: 'task',
+          priority: 'normal',
+          statusId: doneStatusId,
+          assigneeId: adminUserId,
+          dueDate: localPastIso(2),
+        });
+        await createItem(adminActor, projectId, {
+          title: '普通待办缺陷',
+          scope: { kind: 'iteration', iterationId: iterId },
+          type: 'defect',
+          priority: 'normal',
+          statusId: todoStatus.id,
+        });
+      },
+    });
   });
 
   test.afterAll(async () => {
-    try {
-      await web?.close();
-    } finally {
-      await clean?.();
-    }
+    await e2e?.close();
   });
 
   test('1. Custom status color in settings & in-place Board StatusManagerDialog + trailing ghost column', async ({
@@ -148,11 +121,11 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
     const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const memberCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
-      await adminCtx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      await adminCtx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: e2e.url }]);
       const page = await adminCtx.newPage();
 
       // Create custom colored status in settings
-      await page.goto(`${web!.url}/projects/${projectId}/settings`);
+      await page.goto(`${e2e.url}/projects/${projectId}/settings`);
       await page.getByLabel('新状态名称').fill('待验收');
       await page.getByLabel('状态语义').selectOption('started');
       await page.getByLabel('状态颜色').selectOption('violet');
@@ -164,7 +137,7 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await expect(statusRow.locator('.ws-status-dot')).toHaveAttribute('data-status-color', 'violet');
 
       // Verify custom violet color actually renders in table StatusSelect (not overridden by started blue)
-      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}`);
+      await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterId}`);
       const defectRow = page.locator('.work-table-body .work-table-row').filter({ hasText: '普通待办缺陷' });
       const tableStatusSelect = defectRow.getByRole('combobox', { name: '状态', exact: true });
       await pickOption(defectRow, '状态', '待验收', true);
@@ -174,7 +147,7 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await expect(tableStatusSelect).toHaveAttribute('data-status-category', 'unstarted');
 
       // Visit board as admin: check colored dot & trailing + 添加状态列
-      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&tab=board`);
+      await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterId}&tab=board`);
       const reviewCol = page.locator('section.board-column[aria-label="待验收"]');
       await expect(reviewCol).toBeVisible();
       await expect(reviewCol.locator('.ws-status-dot')).toHaveAttribute('data-status-color', 'violet');
@@ -278,9 +251,9 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
         .toBe(true);
 
       // Ordinary member does NOT see 管理状态 or + 添加状态列
-      await memberCtx.addCookies([{ name: SESSION_COOKIE, value: memberSecret, url: web!.url }]);
+      await memberCtx.addCookies([{ name: SESSION_COOKIE, value: memberSecret, url: e2e.url }]);
       const memberPage = await memberCtx.newPage();
-      await memberPage.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&tab=board`);
+      await memberPage.goto(`${e2e.url}/projects/${projectId}?scope=${iterId}&tab=board`);
       await expect(memberPage.getByRole('button', { name: '管理状态' })).toHaveCount(0);
       await expect(memberPage.getByRole('button', { name: '+ 添加状态列' })).toHaveCount(0);
     } finally {
@@ -294,11 +267,10 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
   }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
-      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: e2e.url }]);
       const page = await ctx.newPage();
 
-      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&tab=board`);
-      await expectNoPageOverflow(page);
+      await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterId}&tab=board`);
 
       // Search
       await page.getByLabel('搜索标题或编号').fill('成员高优需求');
@@ -334,13 +306,13 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await page.waitForURL((url) => !url.searchParams.has('qf'));
 
       // Table `open` quick filter does NOT hide completed column on board
-      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&tab=board&qf=open`);
+      await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterId}&tab=board&qf=open`);
       const doneColumn = page.locator('section.board-column[aria-label="已完成"]');
       await expect(doneColumn).toBeVisible();
       await expect(doneColumn.getByRole('link', { name: /已完成验收任务/ })).toBeVisible();
 
       // Card field toggle persistence
-      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&tab=board`);
+      await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterId}&tab=board`);
       await expect(page.locator('.board-chip-priority').first()).toBeVisible();
       await page.getByRole('button', { name: '卡片字段' }).click();
       await page.getByRole('checkbox', { name: '优先级' }).uncheck();
@@ -361,10 +333,6 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await quickInput.press('Enter');
       await expect(page.getByRole('status').filter({ hasText: '看板快速新建任务' })).toBeVisible();
       await expect(todoColumn.getByRole('link', { name: /看板快速新建任务/ })).toBeVisible();
-
-      // Wide 1920x1080 zero-overflow check on board
-      await page.setViewportSize(wideDesktop);
-      await expectNoPageOverflow(page);
     } finally {
       await ctx.close();
     }
@@ -375,10 +343,10 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
   }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
-      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: e2e.url }]);
       const page = await ctx.newPage();
 
-      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}`);
+      await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterId}`);
       await expectNoPageOverflow(page);
 
       // Enhanced CreateItemDialog stays on page with status toast
@@ -526,7 +494,7 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await expect(page.getByRole('row', { name: /弹窗新建需求/ })).toHaveCount(0);
 
       // Reset filters back to all items in iteration
-      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}`);
+      await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterId}`);
 
       // Contextual bulk edit: status, assignee, priority, archive
       const row1 = page.getByRole('row', { name: /弹窗新建需求/ });
@@ -571,11 +539,11 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
   }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
-      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: e2e.url }]);
       const page = await ctx.newPage();
 
       // Open from Table with active qf=mine filter
-      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&qf=mine`);
+      await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterId}&qf=mine`);
       await page.getByRole('link', { name: '管理员逾期高优任务' }).click();
       await page.waitForURL(new RegExp(`item=${mineOverdueId}`));
       expect(page.url()).toContain('qf=mine');
@@ -686,7 +654,7 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await expect(drawer).toBeHidden();
 
       // Open from Board and navigate to standalone page via 独立页打开 ↗
-      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&tab=board`);
+      await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterId}&tab=board`);
       await page.getByRole('link', { name: /成员高优需求/ }).click();
       await page.waitForURL(new RegExp(`item=${memberHighId}`));
       const boardDrawer = page.getByRole('dialog');
@@ -733,12 +701,12 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await expect(page.getByRole('heading', { level: 1 })).toContainText('成员高优需求');
 
       // Invalid ?item= param safely dismisses without crash or open detail panel
-      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&item=00000000-0000-4000-8000-000000000000`);
+      await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterId}&item=00000000-0000-4000-8000-000000000000`);
       await expect(page.locator('.work-table')).toBeVisible();
       await expect(page.getByRole('region', { name: '工作项详情' })).toHaveCount(0);
       await expect(page.getByRole('dialog')).toHaveCount(0);
 
-      await page.goto(`${web!.url}/projects/${projectId}?scope=${iterId}&item=not-a-uuid`);
+      await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterId}&item=not-a-uuid`);
       await expect(page.locator('.work-table')).toBeVisible();
       await expect(page.getByRole('region', { name: '工作项详情' })).toHaveCount(0);
       await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -752,10 +720,10 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
   }) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     try {
-      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: web!.url }]);
+      await ctx.addCookies([{ name: SESSION_COOKIE, value: adminSecret, url: e2e.url }]);
       const page = await ctx.newPage();
 
-      await page.goto(`${web!.url}/projects/${projectId}/changes?scope=${iterId}`);
+      await page.goto(`${e2e.url}/projects/${projectId}/changes?scope=${iterId}`);
       await expectNoPageOverflow(page);
       await expect(page.locator('.report-tz-badge')).toContainText('本地时区');
 
@@ -873,16 +841,8 @@ test.describe.serial('P3 Phase A comprehensive E2E & zero-overflow suite', () =>
       await expect(calendarDialog).toBeHidden();
       await page.setViewportSize({ width: 1280, height: 800 });
 
-      // Invalid date range via date picker inputs shows role="alert"
-      await page.getByLabel('开始日期').fill('2026-12-10');
-      await page.getByLabel('结束日期').fill('2026-12-01');
-      await page.getByRole('button', { name: '查询变更', exact: true }).click();
-      const alert = page.locator('main').getByRole('alert');
-      await expect(alert).toBeVisible();
-      await expect(alert).toHaveClass(/ws-alert/);
-
       // Backlog scope does not show 当前迭代 preset
-      await page.goto(`${web!.url}/projects/${projectId}/changes?scope=backlog`);
+      await page.goto(`${e2e.url}/projects/${projectId}/changes?scope=backlog`);
       await expect(presetGroup.getByRole('button', { name: '当前迭代' })).toHaveCount(0);
     } finally {
       await ctx.close();

@@ -1,33 +1,16 @@
 import { desktopViewports } from './evidence-routes';
-import { expect, test, type Page } from '@playwright/test';
-import type { Actor } from '@/shared/contracts';
-import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
-import { changePassword, login, SESSION_COOKIE } from '../../src/server/accounts/auth';
-import { createProject } from '../../src/server/projects/access';
+import { expect, test } from '@playwright/test';
 import { listChanges } from '../../src/server/reporting/changes';
 import { createItem } from '../../src/server/work-items/commands';
 import { listCustomFields } from '../../src/server/work-items/custom-fields';
-import { listStatuses, saveIteration } from '../../src/server/work-items/settings';
-import { startTestWeb } from '../support/fixtures';
-import { withTestDatabase } from '../support/setup-db';
+import { listStatuses } from '../../src/server/work-items/settings';
+import { createE2eContext, expectNoPageOverflow, type E2eActor, type E2eContext } from '../support/e2e-harness';
 
 const password = 'P8 Phase B browser password 2026!';
 
-async function expectNoPageOverflow(page: Page) {
-  await expect
-    .poll(() =>
-      page.evaluate(() => ({
-        overflow: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
-      })),
-    )
-    .toEqual({ overflow: 0 });
-}
-
 test.describe.serial('P8 Phase B E2E: multi_select inline edit, bulk custom tags & table summaries', () => {
-  let releaseDatabase: Awaited<ReturnType<typeof withTestDatabase>> | undefined;
-  let web: Awaited<ReturnType<typeof startTestWeb>> | undefined;
-  let actor: Extract<Actor, { kind: 'user' }>;
-  let session = '';
+  let e2e: E2eContext;
+  let actor: E2eActor;
   let projectId = '';
   let projectCode = '';
   let iterTagId = '';
@@ -35,63 +18,39 @@ test.describe.serial('P8 Phase B E2E: multi_select inline edit, bulk custom tags
   let groupedSummaryUrl = '';
 
   test.beforeAll(async () => {
-    releaseDatabase = await withTestDatabase();
-    try {
-      const root = await bootstrapAdmin({ login: 'p8_phase_b_root', displayName: '阶段B管理员', password });
-      actor = { kind: 'user', userId: root.userId };
-      session = (await login('p8_phase_b_root', password)).secret;
-
-      const member = await createAccount(actor, { login: 'p8_phase_b_member', displayName: '协作研发' });
-      await changePassword((await login('p8_phase_b_member', member.credential)).secret, password);
-
-      const project = await createProject(actor, {
-        code: 'P8B',
-        name: 'P8阶段B验收项目',
-        adminUserId: actor.userId,
-      });
-      projectId = project.id;
-      projectCode = project.code;
-      await setProjectMembership(actor, projectId, member.userId, 'member');
-
-      const iterTag = await saveIteration(actor, projectId, {
-        name: 'PhaseB 标签迭代',
-        startsOn: '2026-12-01',
-        endsOn: '2026-12-14',
-      });
-      iterTagId = iterTag.id;
-
-      const iterSummary = await saveIteration(actor, projectId, {
-        name: 'PhaseB 汇总迭代',
-        startsOn: '2026-12-15',
-        endsOn: '2026-12-28',
-      });
-      iterSummaryId = iterSummary.id;
-
-      web = await startTestWeb();
-    } catch (error) {
-      await web?.close().catch(() => undefined);
-      await releaseDatabase?.().catch(() => undefined);
-      throw error;
-    }
+    e2e = await createE2eContext({
+      login: 'p8_phase_b_root',
+      displayName: '阶段B管理员',
+      password,
+      seed: async (s) => {
+        actor = s.actor;
+        const project = await s.makeProject({ code: 'P8B', name: 'P8阶段B验收项目' });
+        projectId = project.id;
+        projectCode = project.code;
+        await s.createReadyUser('p8_phase_b_member', '协作研发', { projectId, role: 'member' });
+        iterTagId = (
+          await s.makeSprint(projectId, { name: 'PhaseB 标签迭代', startsOn: '2026-12-01', endsOn: '2026-12-14' })
+        ).id;
+        iterSummaryId = (
+          await s.makeSprint(projectId, { name: 'PhaseB 汇总迭代', startsOn: '2026-12-15', endsOn: '2026-12-28' })
+        ).id;
+      },
+    });
   });
 
   test.afterAll(async () => {
-    try {
-      await web?.close();
-    } finally {
-      await releaseDatabase?.();
-    }
+    await e2e?.close();
   });
 
   test.beforeEach(async ({ context, page }) => {
-    await context.addCookies([{ name: SESSION_COOKIE, value: session, url: web!.url }]);
+    await e2e.addSessionCookie(context);
     await page.setViewportSize({ width: 1280, height: 800 });
   });
 
   test('1. Admin creates required multi_select and optional single_select tag fields in /settings', async ({
     page,
   }) => {
-    await page.goto(`${web!.url}/projects/${projectId}/settings`);
+    await page.goto(`${e2e.url}/projects/${projectId}/settings`);
     const cfSection = page.locator('#project-custom-fields');
     const createForm = cfSection.locator('form').first();
 
@@ -152,7 +111,7 @@ test.describe.serial('P8 Phase B E2E: multi_select inline edit, bulk custom tags
       customFields: { [multiField.id]: [optFast.id] },
     });
 
-    await page.goto(`${web!.url}/projects/${projectId}?scope=${iterTagId}`);
+    await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterTagId}`);
     const rowA = page.getByRole('row', { name: /多选标签项甲/ });
     const triggerA = rowA.getByRole('button', { name: `特性标签 ${projectCode}-1` });
     await expect(triggerA).toContainText('高风险');
@@ -215,10 +174,10 @@ test.describe.serial('P8 Phase B E2E: multi_select inline edit, bulk custom tags
     );
     expect(baselineEvents.items).toHaveLength(2);
 
-    await page.goto(`${web!.url}/projects/${projectId}/changes?scope=${iterTagId}&type=all`);
+    await page.goto(`${e2e.url}/projects/${projectId}/changes?scope=${iterTagId}&type=all`);
     await expect(page.locator('.app-card-meta', { hasText: '本页 2 条记录' })).toBeVisible();
 
-    await page.goto(`${web!.url}/projects/${projectId}?scope=${iterTagId}`);
+    await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterTagId}`);
     await page.getByLabel(`选中 ${projectCode}-1`).check();
     await page.getByLabel(`选中 ${projectCode}-2`).check();
 
@@ -277,7 +236,7 @@ test.describe.serial('P8 Phase B E2E: multi_select inline edit, bulk custom tags
       { type: 'all', from: '2026-01-01T00:00:00Z', to: '2027-01-01T00:00:00Z' },
     );
     expect(afterEvents.items).toHaveLength(2);
-    await page.goto(`${web!.url}/projects/${projectId}/changes?scope=${iterTagId}&type=all`);
+    await page.goto(`${e2e.url}/projects/${projectId}/changes?scope=${iterTagId}&type=all`);
     await expect(page.locator('.app-card-meta', { hasText: '本页 2 条记录' })).toBeVisible();
   });
 
@@ -315,7 +274,7 @@ test.describe.serial('P8 Phase B E2E: multi_select inline edit, bulk custom tags
     });
 
     // Flat view: no <tfoot>; one-line inline summary shows full Leaf-First deduplicated total (3 items, 5)
-    await page.goto(`${web!.url}/projects/${projectId}?scope=${iterSummaryId}`);
+    await page.goto(`${e2e.url}/projects/${projectId}?scope=${iterSummaryId}`);
     await expect(page.locator('.work-table tfoot')).toHaveCount(0);
     const flatSummary = page.getByRole('note', { name: '表格汇总' });
     await expect(flatSummary).toHaveText('共 3 项 · 预估人天 5');
@@ -342,8 +301,8 @@ test.describe.serial('P8 Phase B E2E: multi_select inline edit, bulk custom tags
   test('5. Zero horizontal overflow at 1280×800 and 1920×1080 across flat summary, grouped summary & popovers', async ({
     page,
   }) => {
-    const flatSummaryUrl = `${web!.url}/projects/${projectId}?scope=${iterSummaryId}`;
-    const tagTableUrl = `${web!.url}/projects/${projectId}?scope=${iterTagId}`;
+    const flatSummaryUrl = `${e2e.url}/projects/${projectId}?scope=${iterSummaryId}`;
+    const tagTableUrl = `${e2e.url}/projects/${projectId}?scope=${iterTagId}`;
 
     for (const viewport of desktopViewports) {
       await page.setViewportSize(viewport);

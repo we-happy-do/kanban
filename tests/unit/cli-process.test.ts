@@ -1,8 +1,8 @@
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanupTrackedTempDirs, makeTrackedTempDir, waitForFile } from '../support/cli-helpers';
 import {
   cleanStaleDevLock,
   findConflictingWorkspaceServers,
@@ -18,20 +18,7 @@ import {
 const tempDirs: string[] = [];
 const children: ChildProcess[] = [];
 
-function makeTempDir(prefix = 'cli-process-test-'): string {
-  const dir = mkdtempSync(path.join(tmpdir(), prefix));
-  tempDirs.push(dir);
-  return dir;
-}
-
-async function waitForFile(filePath: string, timeoutMs = 10_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (existsSync(filePath)) return;
-    await new Promise((resolve) => setTimeout(resolve, 40));
-  }
-  throw new Error(`等待文件生成超时: ${filePath}`);
-}
+const makeTempDir = (prefix = 'cli-process-test-') => makeTrackedTempDir(tempDirs, prefix);
 
 function makeSpawnResult(stdout: string, status = 0, error?: Error) {
   return {
@@ -119,9 +106,7 @@ afterEach(() => {
       child.kill('SIGKILL');
     }
   }
-  while (tempDirs.length > 0) {
-    rmSync(tempDirs.pop()!, { recursive: true, force: true });
-  }
+  cleanupTrackedTempDirs(tempDirs);
   vi.restoreAllMocks();
 });
 

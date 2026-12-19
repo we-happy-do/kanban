@@ -1,13 +1,12 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import type { Actor, Id, Scope } from '@/shared/contracts';
-import { bootstrapAdmin } from '../../src/server/accounts/admin';
-import { createProject } from '../../src/server/projects/access';
-import { withTestDatabase } from '../support/setup-db';
+import type { Actor, Id } from '@/shared/contracts';
+import {
+  BACKLOG_SCOPE as backlog,
+  createIntegrationEnv,
+  iterationScope as iteration,
+} from '../support/integration-env';
 
-const backlog: Scope = { kind: 'backlog' };
-const iteration = (iterationId: Id): Scope => ({ kind: 'iteration', iterationId });
-
-let cleanup: () => Promise<void>;
+let env: Awaited<ReturnType<typeof createIntegrationEnv>>;
 let actor: Actor;
 let commands: typeof import('../../src/server/work-items/commands');
 let bulkCommands: typeof import('../../src/server/work-items/bulk-commands');
@@ -17,13 +16,12 @@ let tableQueries: typeof import('../../src/server/views/queries');
 let sequence = 0;
 
 beforeAll(async () => {
-  cleanup = await withTestDatabase();
-  const { userId } = await bootstrapAdmin({
+  env = await createIntegrationEnv({
     login: 'bulk-root',
     displayName: '批量测试管理员',
     password: 'Bulk operations 2026!',
   });
-  actor = { kind: 'user', userId };
+  actor = env.actor;
   commands = await import('../../src/server/work-items/commands');
   bulkCommands = await import('../../src/server/work-items/bulk-commands');
   settings = await import('../../src/server/work-items/settings');
@@ -32,20 +30,11 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await cleanup?.();
+  await env?.cleanup();
 });
 
-const project = async () =>
-  (
-    await createProject(actor, {
-      name: '批量操作测试项目',
-      code: `BK${++sequence}`,
-      adminUserId: actor.kind === 'user' ? actor.userId : '',
-    })
-  ).id;
-
-const sprint = async (p: Id, name: string) =>
-  iteration((await settings.saveIteration(actor, p, { name, startsOn: '2026-10-01', endsOn: '2026-10-14' })).id);
+const project = async () => (await env.makeProject({ name: '批量操作测试项目', code: `BK${++sequence}` })).id;
+const sprint = async (p: Id, name: string) => (await env.makeSprint(p, { name })).scope;
 
 test('bulk_type_change_remaps_only_incompatible_statuses_and_preserves_compatible_ones', async () => {
   const p = await project();

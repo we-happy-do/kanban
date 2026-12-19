@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { DomainError, type Actor, type Scope } from '@/shared/contracts';
-import { bootstrapAdmin } from '@/server/accounts/admin';
+import { DomainError } from '@/shared/contracts';
 import { authenticateToken, issueToken } from '@/server/integrations/tokens';
 import { read } from '@/server/integrations/read-model';
 import { createProject } from '@/server/projects/access';
@@ -8,27 +7,24 @@ import { defaultView, queryTable } from '@/server/views/queries';
 import { archiveItem, createItem, editItem, getItem } from '@/server/work-items/commands';
 import { loadItemDetailDynamic } from '@/server/work-items/detail';
 import { assertDatabaseInvariants } from '../support/db-invariants';
+import { BACKLOG_SCOPE as backlog, createIntegrationEnv, type UserActor } from '../support/integration-env';
 import { validateOpenApiResponse } from '../support/openapi-validator';
-import { withTestDatabase } from '../support/setup-db';
 import { tableRowSchema, workItemSchema } from '../support/sql-row-schemas';
 
-let cleanup: (() => Promise<void>) | undefined;
-let actor: Extract<Actor, { kind: 'user' }>;
-
-const backlog: Scope = { kind: 'backlog' };
+let env: Awaited<ReturnType<typeof createIntegrationEnv>> | undefined;
+let actor: UserActor;
 
 beforeAll(async () => {
-  cleanup = await withTestDatabase();
-  const { userId } = await bootstrapAdmin({
+  env = await createIntegrationEnv({
     login: 'ext-key-admin',
     displayName: '外部编号管理员',
     password: 'ExternalKeyTest2026!',
   });
-  actor = { kind: 'user', userId };
+  actor = env.actor;
 });
 
 afterAll(async () => {
-  await cleanup?.();
+  await env?.cleanup();
 });
 
 test('supports_external_key_and_url_on_create_edit_detail_and_enforces_project_uniqueness', async () => {

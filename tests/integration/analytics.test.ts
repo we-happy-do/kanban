@@ -1,51 +1,31 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { withTestDatabase } from '../support/setup-db';
-import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
-import { createProject } from '../../src/server/projects/access';
+import { createAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { archiveItem, createItem, editItem, moveItems } from '../../src/server/work-items/commands';
-import { listStatuses, saveIteration } from '../../src/server/work-items/settings';
+import { saveIteration } from '../../src/server/work-items/settings';
 import { db } from '../../src/server/db';
+import { BACKLOG_SCOPE as backlog, createIntegrationEnv, type UserActor } from '../support/integration-env';
 
-let clean: () => Promise<void>;
-let actor: { kind: 'user'; userId: string };
+let env: Awaited<ReturnType<typeof createIntegrationEnv>>;
+let actor: UserActor;
 let analytics: typeof import('../../src/server/reporting/analytics');
 let memberStats: typeof import('../../src/server/reporting/members');
 
-const backlog = { kind: 'backlog' } as const;
-
 beforeAll(async () => {
-  clean = await withTestDatabase();
-  actor = {
-    kind: 'user',
-    ...(await bootstrapAdmin({ login: 'root', displayName: '管理者', password: 'Analytics test password 2026!' })),
-  };
+  env = await createIntegrationEnv({ login: 'root', displayName: '管理者', password: 'Analytics test password 2026!' });
+  actor = env.actor;
   analytics = await import('../../src/server/reporting/analytics');
   memberStats = await import('../../src/server/reporting/members');
 });
 
 afterAll(async () => {
-  await clean?.();
+  await env?.cleanup();
 });
 
 async function setupProject(code: string, startsOn = '2026-04-01', endsOn = '2026-04-30') {
-  const { id: projectId } = await createProject(actor, { code, name: `项目-${code}`, adminUserId: actor.userId });
-  const { id: iterationId } = await saveIteration(actor, projectId, {
-    name: `迭代-${code}`,
-    startsOn,
-    endsOn,
-  });
-  const statuses = await listStatuses(actor, projectId);
-  const unstarted = statuses.find((s) => s.category === 'unstarted')!;
-  const started = statuses.find((s) => s.category === 'started')!;
-  const completed = statuses.find((s) => s.category === 'completed')!;
-  return {
-    projectId,
-    iterationId,
-    scope: { kind: 'iteration', iterationId } as const,
-    unstarted,
-    started,
-    completed,
-  };
+  const { id: projectId } = await env.makeProject({ code, name: `项目-${code}` });
+  const sprint = await env.makeSprint(projectId, { name: `迭代-${code}`, startsOn, endsOn });
+  const { unstarted, started, completed } = await env.getStatuses(projectId);
+  return { projectId, iterationId: sprint.id, scope: sprint.scope, unstarted, started, completed };
 }
 
 async function setEventTime(itemId: string, kind: string, iso: string, occurrence = 1) {

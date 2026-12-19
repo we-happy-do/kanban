@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { DomainError, type Actor, type Id, type Scope } from '@/shared/contracts';
+import { DomainError, type Actor, type Id } from '@/shared/contracts';
 import { LINK_MAX_PER_ITEM } from '@/shared/work-item-links';
-import { bootstrapAdmin, createAccount, setProjectMembership } from '@/server/accounts/admin';
+import { createAccount, setProjectMembership } from '@/server/accounts/admin';
 import { changePassword, login } from '@/server/accounts/auth';
 import { db } from '@/server/db';
 import { issueToken } from '@/server/integrations/tokens';
-import { createProject } from '@/server/projects/access';
 import { deleteProject, setProjectArchived } from '@/server/projects/lifecycle';
 import { queryBoard } from '@/server/views/board';
 import { allMatchingRows, defaultView, queryTable } from '@/server/views/queries';
@@ -19,47 +18,30 @@ import * as settings from '@/server/work-items/settings';
 import { assertReadModelRedaction } from '../support/db-invariants';
 import { startTestWeb } from '../support/fixtures';
 import { assertMatchesOpenApi } from '../support/openapi-validator';
-import { withTestDatabase } from '../support/setup-db';
+import { BACKLOG_SCOPE as backlog, createIntegrationEnv, type UserActor } from '../support/integration-env';
 
-const backlog: Scope = { kind: 'backlog' };
-const iteration = (iterationId: Id): Scope => ({ kind: 'iteration', iterationId });
-
-let cleanup: () => Promise<void>;
-let actor: Extract<Actor, { kind: 'user' }>;
+let env: Awaited<ReturnType<typeof createIntegrationEnv>>;
+let actor: UserActor;
 let sequence = 0;
 
 beforeAll(async () => {
-  cleanup = await withTestDatabase();
-  const { userId } = await bootstrapAdmin({
+  env = await createIntegrationEnv({
     login: 'links-root',
     displayName: '关联管理员',
     password: 'Links test password 2026!',
   });
-  actor = { kind: 'user', userId };
+  actor = env.actor;
 });
 
 afterAll(async () => {
-  await cleanup?.();
+  await env?.cleanup();
 });
 
-async function makeProject(codePrefix = 'LNK') {
+const makeProject = (codePrefix = 'LNK') => {
   const code = `${codePrefix}${++sequence}`;
-  const created = await createProject(actor, {
-    name: `关联测试项目 ${code}`,
-    code,
-    adminUserId: actor.userId,
-  });
-  return created;
-}
-
-async function makeSprint(projectId: Id, name: string) {
-  const iter = await settings.saveIteration(actor, projectId, {
-    name,
-    startsOn: '2026-10-01',
-    endsOn: '2026-10-14',
-  });
-  return { id: iter.id, name: iter.name, scope: iteration(iter.id) };
-}
+  return env.makeProject({ code, name: `关联测试项目 ${code}` });
+};
+const makeSprint = (projectId: Id, name: string) => env.makeSprint(projectId, { name });
 
 test('creates all 4 directions across scopes and lists symmetric deterministic order', async () => {
   const project = await makeProject('SYM');

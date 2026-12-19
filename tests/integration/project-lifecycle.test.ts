@@ -9,7 +9,6 @@ import {
   supplementProjectAdmin,
   updateWorkspaceProjectAdmin,
 } from '../../src/server/accounts/admin';
-import { changePassword, login, requireBusinessActor } from '../../src/server/accounts/auth';
 import { db } from '../../src/server/db';
 import { authenticateToken, issueToken, revokeToken } from '../../src/server/integrations/tokens';
 import { createProject, getProject, listVisibleProjects, requireProject } from '../../src/server/projects/access';
@@ -35,6 +34,7 @@ import {
   saveWorkflowTemplate,
 } from '../../src/server/work-items/templates';
 import { saveWorkflowRules } from '../../src/server/work-items/workflows';
+import { seedReadyUser as seedUser } from '../support/integration-env';
 import { withTestDatabase } from '../support/setup-db';
 
 const password = 'P6 lifecycle integration password 2026!';
@@ -46,19 +46,12 @@ afterEach(async () => {
   await release?.();
   release = undefined;
 });
-
-async function seedWorkspaceAdmin(loginName = 'p6_root') {
-  const { userId } = await bootstrapAdmin({ login: loginName, displayName: '工作区管理员', password });
-  return { kind: 'user' as const, userId };
-}
-
-async function seedReadyUser(admin: Actor, loginName: string, displayName = `成员 ${loginName}`) {
-  const { userId, credential } = await createAccount(admin, { login: loginName, displayName });
-  const temp = await login(loginName, credential);
-  const ready = await changePassword(temp.secret, password);
-  const actor = await requireBusinessActor(ready.secret);
-  return { userId, actor, displayName };
-}
+const seedWorkspaceAdmin = async (loginName = 'p6_root') => ({
+  kind: 'user' as const,
+  userId: (await bootstrapAdmin({ login: loginName, displayName: '工作区管理员', password })).userId,
+});
+const seedReadyUser = (admin: Actor, loginName: string, displayName = `成员 ${loginName}`) =>
+  seedUser(admin, loginName, displayName, password);
 
 describe('P6 Phase A — project lifecycle services', () => {
   test('A1: project admin and non-member workspace admin can update profile; member/invalid/archived rejected', async () => {

@@ -1,51 +1,18 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { POST as postTbApi } from '@/app/api/tb/route';
-import { addProjectMember, bootstrapAdmin, createAccount, setProjectMembership } from '@/server/accounts/admin';
-import { changePassword, login } from '@/server/accounts/auth';
+import { addProjectMember, setProjectMembership } from '@/server/accounts/admin';
 import { db } from '@/server/db';
 import { issueToken } from '@/server/integrations/tokens';
 import { issueWorkspaceToken } from '@/server/integrations/workspace-tokens';
 import { createProject, withTbRemoteTxContext } from '@/server/projects/access';
 import { setProjectArchived } from '@/server/projects/lifecycle';
 import { loadProjectWorkspaceMeta } from '@/server/projects/workspace-meta';
-import { runTb } from '../../scripts/tb';
-import { withTestDatabase } from '../support/setup-db';
-
-type TbJsonResponse =
-  | { ok: true; command: string; dryRun: boolean; data: Record<string, unknown> }
-  | { ok: false; error: { code: string; message: string; details?: unknown } };
-
-function makeRouteFetch(): typeof fetch {
-  return async (input, init) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-    return postTbApi(new Request(url, init));
-  };
-}
-
-async function execLocalTb(argv: string[]) {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  const code = await runTb([...argv, '--target', 'test', '--json'], {
-    stdout: (line) => stdout.push(line),
-    stderr: (line) => stderr.push(line),
-    stdinText: async () => '',
-    closeDbOnExit: false,
-  });
-  return { code, payload: JSON.parse(stdout.join('\n')) as TbJsonResponse, stderr: stderr.join('\n') };
-}
-
-async function execRemoteTb(argv: string[], token: string) {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  const code = await runTb(['--url', 'https://tb.lan', '--token', token, ...argv, '--json'], {
-    stdout: (line) => stdout.push(line),
-    stderr: (line) => stderr.push(line),
-    stdinText: async () => '',
-    fetchImpl: makeRouteFetch(),
-    closeDbOnExit: false,
-  });
-  return { code, payload: JSON.parse(stdout.join('\n')) as TbJsonResponse, stderr: stderr.join('\n') };
-}
+import {
+  createIntegrationEnv,
+  invokeLocalTb as execLocalTb,
+  invokeRemoteTb as execRemoteTb,
+  type TbJsonResponse,
+} from '../support/integration-env';
 
 async function postRemoteRaw(argv: string[], token: string, stdin?: string) {
   const response = await postTbApi(
@@ -75,31 +42,22 @@ describe('tb workspace tokens & remote policy', () => {
 
   beforeEach(async () => {
     await clean?.();
-    clean = await withTestDatabase();
-
-    const root = await bootstrapAdmin({
+    const env = await createIntegrationEnv({
       login: 'admin',
       displayName: '主管理员',
       email: 'admin@example.com',
       password: 'AdminPassword123!',
     });
-    adminId = root.userId;
-    const adminActor = { kind: 'user' as const, userId: adminId };
-
-    const otherAdmin = await createAccount(adminActor, {
-      login: 'other_admin',
-      displayName: '他项管理员',
-      email: 'other@example.com',
-    });
-    await changePassword((await login('other_admin', otherAdmin.credential)).secret, 'OtherPass123!');
-    otherAdminId = otherAdmin.userId;
-
-    const alice = await createAccount(adminActor, {
-      login: 'dev_alice',
-      displayName: 'Alice',
+    clean = env.cleanup;
+    adminId = env.userId;
+    const adminActor = env.actor;
+    otherAdminId = (
+      await env.createReadyUser('other_admin', '他项管理员', { email: 'other@example.com', password: 'OtherPass123!' })
+    ).userId;
+    const alice = await env.createReadyUser('dev_alice', 'Alice', {
       email: 'alice@example.com',
+      password: 'AlicePass123!',
     });
-    await changePassword((await login('dev_alice', alice.credential)).secret, 'AlicePass123!');
 
     projectMain = await createProject(adminActor, {
       code: 'MAIN',

@@ -40,9 +40,20 @@ interface RatchetBaseline {
   testTimeoutOverrides: Record<string, string[]>;
 }
 
+function readRepoJson<T>(relPath: string): T {
+  return JSON.parse(readFileSync(path.join(REPO_ROOT, relPath), 'utf8')) as T;
+}
+
+function readRepoYaml<T>(relPath: string): T {
+  return parseYaml(readFileSync(path.join(REPO_ROOT, relPath), 'utf8')) as T;
+}
+
 function loadRatchetBaseline(): RatchetBaseline {
-  const baselinePath = path.join(REPO_ROOT, 'tests/arch/ratchet-baseline.json');
-  return JSON.parse(readFileSync(baselinePath, 'utf8')) as RatchetBaseline;
+  return readRepoJson<RatchetBaseline>('tests/arch/ratchet-baseline.json');
+}
+
+function makeEdge(from: string, to: string, fromLayer: Layer, toLayer: Layer, specifier: string, isTypeOnly = false) {
+  return { from, to, fromLayer, toLayer, specifier, isTypeOnly, line: 1 };
 }
 
 // 单用例级超时覆盖与跳过/放慢标记：会绕过全局超时与用例覆盖，必须在 testTimeoutOverrides 中登记
@@ -395,10 +406,9 @@ describe('仓库架构守卫与存量棘轮', () => {
 
   it('blocks_banned_packages_in_package_json', () => {
     const baseline = loadRatchetBaseline();
-    const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as {
-      dependencies?: Record<string, string>;
-      devDependencies?: Record<string, string>;
-    };
+    const pkg = readRepoJson<{ dependencies?: Record<string, string>; devDependencies?: Record<string, string> }>(
+      'package.json',
+    );
     const bannedSet = new Set(baseline.bannedPackages);
     const bannedPrefixes = ['@mui/', '@chakra-ui/', '@arco-design/', '@emotion/'];
     const violations: string[] = [];
@@ -599,42 +609,18 @@ describe("'use server' AST 安全守卫", () => {
 
     const results = analyzeServerActionExports('synthetic-actions.ts', serverActionSource);
     const byName = new Map(results.map((item) => [item.name, item]));
-
-    expect(byName.get('directOk')).toEqual({
-      name: 'directOk',
-      callsSameOrigin: true,
-      callsActorGuard: true,
-    });
-    expect(byName.get('wrappedOk')).toEqual({
-      name: 'wrappedOk',
-      callsSameOrigin: true,
-      callsActorGuard: true,
-    });
-    expect(byName.get('arrowMissingOrigin')).toEqual({
-      name: 'arrowMissingOrigin',
-      callsSameOrigin: false,
-      callsActorGuard: true,
-    });
-    expect(byName.get('missingActor')).toEqual({
-      name: 'missingActor',
-      callsSameOrigin: true,
-      callsActorGuard: false,
-    });
-    expect(byName.get('uninvokedGuard')).toEqual({
-      name: 'uninvokedGuard',
-      callsSameOrigin: false,
-      callsActorGuard: false,
-    });
-    expect(byName.get('aliasExport')).toEqual({
-      name: 'aliasExport',
-      callsSameOrigin: false,
-      callsActorGuard: false,
-    });
-    expect(byName.get('default')).toEqual({
-      name: 'default',
-      callsSameOrigin: false,
-      callsActorGuard: false,
-    });
+    const expectedActions: Array<[string, boolean, boolean]> = [
+      ['directOk', true, true],
+      ['wrappedOk', true, true],
+      ['arrowMissingOrigin', false, true],
+      ['missingActor', true, false],
+      ['uninvokedGuard', false, false],
+      ['aliasExport', false, false],
+      ['default', false, false],
+    ];
+    for (const [name, callsSameOrigin, callsActorGuard] of expectedActions) {
+      expect(byName.get(name)).toEqual({ name, callsSameOrigin, callsActorGuard });
+    }
 
     const defaultInlineSource = [
       "'use server';",
@@ -881,24 +867,8 @@ describe('6 层单向依赖 DAG 与无环守卫', () => {
   it('enforces_unidirectional_six_layer_dag_and_zero_cross_layer_cycles', () => {
     expect(
       findCrossLayerCycles([
-        {
-          from: 'src/ui/a.ts',
-          to: 'src/server/b.ts',
-          fromLayer: 'ui',
-          toLayer: 'server',
-          specifier: '@/server/b',
-          isTypeOnly: false,
-          line: 1,
-        },
-        {
-          from: 'src/server/b.ts',
-          to: 'src/ui/a.ts',
-          fromLayer: 'server',
-          toLayer: 'ui',
-          specifier: '@/ui/a',
-          isTypeOnly: false,
-          line: 1,
-        },
+        makeEdge('src/ui/a.ts', 'src/server/b.ts', 'ui', 'server', '@/server/b'),
+        makeEdge('src/server/b.ts', 'src/ui/a.ts', 'server', 'ui', '@/ui/a'),
       ]),
     ).toEqual([['server', 'ui', 'server']]);
 
@@ -1018,100 +988,17 @@ describe('6 层单向依赖 DAG 与无环守卫', () => {
   });
 
   it('enforces_zero_file_level_runtime_cycles_across_src', () => {
-    expect(
-      findFileRuntimeCycles([
-        {
-          from: 'src/server/a.ts',
-          to: 'src/server/b.ts',
-          fromLayer: 'server',
-          toLayer: 'server',
-          specifier: './b',
-          isTypeOnly: false,
-          line: 1,
-        },
-        {
-          from: 'src/server/b.ts',
-          to: 'src/server/a.ts',
-          fromLayer: 'server',
-          toLayer: 'server',
-          specifier: './a',
-          isTypeOnly: false,
-          line: 1,
-        },
-      ]),
-    ).toEqual([['src/server/a.ts', 'src/server/b.ts', 'src/server/a.ts']]);
+    const sEdge = (a: string, b: string, isTypeOnly = false) =>
+      makeEdge(`src/server/${a}.ts`, `src/server/${b}.ts`, 'server', 'server', `./${b}`, isTypeOnly);
 
+    expect(findFileRuntimeCycles([sEdge('a', 'b'), sEdge('b', 'a')])).toEqual([
+      ['src/server/a.ts', 'src/server/b.ts', 'src/server/a.ts'],
+    ]);
+    expect(findFileRuntimeCycles([sEdge('a', 'b'), sEdge('b', 'c'), sEdge('c', 'a')])).toEqual([
+      ['src/server/a.ts', 'src/server/b.ts', 'src/server/c.ts', 'src/server/a.ts'],
+    ]);
     expect(
-      findFileRuntimeCycles([
-        {
-          from: 'src/server/a.ts',
-          to: 'src/server/b.ts',
-          fromLayer: 'server',
-          toLayer: 'server',
-          specifier: './b',
-          isTypeOnly: false,
-          line: 1,
-        },
-        {
-          from: 'src/server/b.ts',
-          to: 'src/server/c.ts',
-          fromLayer: 'server',
-          toLayer: 'server',
-          specifier: './c',
-          isTypeOnly: false,
-          line: 1,
-        },
-        {
-          from: 'src/server/c.ts',
-          to: 'src/server/a.ts',
-          fromLayer: 'server',
-          toLayer: 'server',
-          specifier: './a',
-          isTypeOnly: false,
-          line: 1,
-        },
-      ]),
-    ).toEqual([['src/server/a.ts', 'src/server/b.ts', 'src/server/c.ts', 'src/server/a.ts']]);
-
-    expect(
-      findFileRuntimeCycles([
-        {
-          from: 'src/server/a.ts',
-          to: 'src/server/b.ts',
-          fromLayer: 'server',
-          toLayer: 'server',
-          specifier: './b',
-          isTypeOnly: true,
-          line: 1,
-        },
-        {
-          from: 'src/server/b.ts',
-          to: 'src/server/a.ts',
-          fromLayer: 'server',
-          toLayer: 'server',
-          specifier: './a',
-          isTypeOnly: true,
-          line: 1,
-        },
-        {
-          from: 'src/server/c.ts',
-          to: 'src/server/d.ts',
-          fromLayer: 'server',
-          toLayer: 'server',
-          specifier: './d',
-          isTypeOnly: false,
-          line: 1,
-        },
-        {
-          from: 'src/server/d.ts',
-          to: 'src/server/c.ts',
-          fromLayer: 'server',
-          toLayer: 'server',
-          specifier: './c',
-          isTypeOnly: true,
-          line: 1,
-        },
-      ]),
+      findFileRuntimeCycles([sEdge('a', 'b', true), sEdge('b', 'a', true), sEdge('c', 'd'), sEdge('d', 'c', true)]),
     ).toEqual([]);
 
     const edges = collectInternalDependencyEdges(REPO_ROOT);
@@ -1139,41 +1026,21 @@ describe('OpenAPI 3.1 契约守卫与只读模型对齐', () => {
   });
 
   it('rejects_undocumented_extra_fields_on_closed_openapi_schemas', () => {
+    const expectRejected = (op: Parameters<typeof validateOpenApiResponse>[0], payload: unknown) => {
+      const res = validateOpenApiResponse(op, payload);
+      expect(res.valid).toBe(false);
+      expect(res.errors.length).toBeGreaterThan(0);
+    };
     const projectId = '11111111-1111-4111-8111-111111111111';
     const itemId = '22222222-2222-4222-8222-222222222222';
     const statusId = '33333333-3333-4333-8333-333333333333';
 
     const validProjectsPayload = {
-      items: [
-        {
-          id: projectId,
-          code: 'DEMO',
-          name: '示例项目',
-          url: `http://127.0.0.1:3000/projects/${projectId}`,
-        },
-      ],
+      items: [{ id: projectId, code: 'DEMO', name: '示例项目', url: `http://127.0.0.1:3000/projects/${projectId}` }],
     };
     expect(validateOpenApiResponse('list_projects', validProjectsPayload).valid).toBe(true);
-
-    const leakedProjectRoot = {
-      ...validProjectsPayload,
-      email: 'leak@example.com',
-    };
-    const rootResult = validateOpenApiResponse('list_projects', leakedProjectRoot);
-    expect(rootResult.valid).toBe(false);
-    expect(rootResult.errors.length).toBeGreaterThan(0);
-
-    const leakedProjectItem = {
-      items: [
-        {
-          ...validProjectsPayload.items[0],
-          email: 'leak@example.com',
-        },
-      ],
-    };
-    const projectItemResult = validateOpenApiResponse('list_projects', leakedProjectItem);
-    expect(projectItemResult.valid).toBe(false);
-    expect(projectItemResult.errors.length).toBeGreaterThan(0);
+    expectRejected('list_projects', { ...validProjectsPayload, email: 'leak@example.com' });
+    expectRejected('list_projects', { items: [{ ...validProjectsPayload.items[0], email: 'leak@example.com' }] });
 
     const validItemsPayload = {
       projectId,
@@ -1207,19 +1074,10 @@ describe('OpenAPI 3.1 契约守卫与只读模型对齐', () => {
       nextCursor: null,
     };
     expect(validateOpenApiResponse('list_items', validItemsPayload).valid).toBe(true);
-
-    const leakedWorkItem = {
+    expectRejected('list_items', {
       ...validItemsPayload,
-      items: [
-        {
-          ...validItemsPayload.items[0],
-          description: 'secret',
-        },
-      ],
-    };
-    const workItemResult = validateOpenApiResponse('list_items', leakedWorkItem);
-    expect(workItemResult.valid).toBe(false);
-    expect(workItemResult.errors.length).toBeGreaterThan(0);
+      items: [{ ...validItemsPayload.items[0], description: 'secret' }],
+    });
 
     const validLinksPayload = {
       projectId,
@@ -1246,22 +1104,12 @@ describe('OpenAPI 3.1 契约守卫与只读模型对齐', () => {
       ],
     };
     expect(validateOpenApiResponse('list_item_links', validLinksPayload).valid).toBe(true);
-
-    const leakedLinkTarget = {
+    expectRejected('list_item_links', {
       ...validLinksPayload,
       items: [
-        {
-          ...validLinksPayload.items[0],
-          target: {
-            ...validLinksPayload.items[0].target,
-            description: 'secret',
-          },
-        },
+        { ...validLinksPayload.items[0], target: { ...validLinksPayload.items[0].target, description: 'secret' } },
       ],
-    };
-    const linkTargetResult = validateOpenApiResponse('list_item_links', leakedLinkTarget);
-    expect(linkTargetResult.valid).toBe(false);
-    expect(linkTargetResult.errors.length).toBeGreaterThan(0);
+    });
   });
 
   it('enforces_non_modal_default_on_select_and_dropdown_menu_primitives', () => {
@@ -1367,21 +1215,14 @@ describe('CI 速度与测试隔离棘轮守卫', () => {
   });
 
   it('enforces_ci_playwright_isolation_and_zero_apt_on_cache_hit', () => {
-    const ciPath = path.join(REPO_ROOT, '.github/workflows/ci.yml');
-    const ciDoc = parseYaml(readFileSync(ciPath, 'utf8')) as {
+    const ciDoc = readRepoYaml<{
       jobs?: Record<
         string,
         {
-          steps?: Array<{
-            name?: string;
-            if?: string;
-            uses?: string;
-            run?: string;
-            with?: Record<string, unknown>;
-          }>;
+          steps?: Array<{ name?: string; if?: string; uses?: string; run?: string; with?: Record<string, unknown> }>;
         }
       >;
-    };
+    }>('.github/workflows/ci.yml');
 
     const integrationSteps = ciDoc.jobs?.integration?.steps ?? [];
     const integrationPlaywrightSteps = integrationSteps.filter((step) => {
@@ -1427,29 +1268,18 @@ describe('CI 速度与测试隔离棘轮守卫', () => {
 
 describe('PR Commit 卫生三道卡点守卫', () => {
   it('enforces_pr_commit_hygiene_across_npm_pre_push_and_ci', () => {
-    const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as {
-      scripts?: Record<string, string>;
-    };
+    const pkg = readRepoJson<{ scripts?: Record<string, string> }>('package.json');
     expect(pkg.scripts?.['check:pr-commits'], 'package.json 必须保留 check:pr-commits 唯一校验入口').toBe(
       'tsx scripts/check-pr-commits.ts',
     );
 
     const prePushPath = path.join(REPO_ROOT, '.husky/pre-push');
     expect(existsSync(prePushPath), '.husky/pre-push 必须存在，在推送特性分支前拦截未整理的过程提交').toBe(true);
-    const prePushContent = readFileSync(prePushPath, 'utf8');
-    expect(prePushContent).toContain('npm run check:pr-commits');
+    expect(readFileSync(prePushPath, 'utf8')).toContain('npm run check:pr-commits');
 
-    const ciDoc = parseYaml(readFileSync(path.join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8')) as {
-      jobs?: Record<
-        string,
-        {
-          steps?: Array<{
-            if?: string;
-            run?: string;
-          }>;
-        }
-      >;
-    };
+    const ciDoc = readRepoYaml<{ jobs?: Record<string, { steps?: Array<{ if?: string; run?: string }> }> }>(
+      '.github/workflows/ci.yml',
+    );
     const staticSteps = ciDoc.jobs?.['static-and-unit']?.steps ?? [];
     const prCommitStep = staticSteps.find(
       (step) =>
@@ -1467,9 +1297,7 @@ describe('PR Commit 卫生三道卡点守卫', () => {
 
 describe('Next.js 类型产物隔离与 tsconfig.json 忽略目录一致性守卫', () => {
   it('enforces_next_type_cache_isolation_and_tsconfig_exclude_sync', () => {
-    const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as {
-      scripts?: Record<string, string>;
-    };
+    const pkg = readRepoJson<{ scripts?: Record<string, string> }>('package.json');
     const buildScript = pkg.scripts?.build ?? '';
     const typecheckScript = pkg.scripts?.typecheck ?? '';
 
@@ -1522,9 +1350,7 @@ describe('Next.js 类型产物隔离与 tsconfig.json 忽略目录一致性守�
       .map((entry) => entry.slice(0, -1));
     expect(nonDotIgnoredDirs.length).toBeGreaterThan(0);
 
-    const tsconfig = JSON.parse(readFileSync(path.join(REPO_ROOT, 'tsconfig.json'), 'utf8')) as {
-      exclude?: string[];
-    };
+    const tsconfig = readRepoJson<{ exclude?: string[] }>('tsconfig.json');
     const tsconfigExcludes = new Set(tsconfig.exclude ?? []);
     const missingFromTsconfig = nonDotIgnoredDirs.filter((dir) => !tsconfigExcludes.has(dir));
     expect(
@@ -1715,7 +1541,7 @@ describe('CI 流水线并发与时长基线守卫', () => {
 
     let prTotalJobs = 0;
     for (const rel of workflowFiles) {
-      const parsed = parseYaml(readFileSync(path.join(REPO_ROOT, rel), 'utf8')) as WorkflowSpec;
+      const parsed = readRepoYaml<WorkflowSpec>(rel);
       const jobs = parsed.jobs ?? {};
       const expandedCount = Object.values(jobs).reduce((sum, job) => sum + countExpandedJobs(job), 0);
       expect(

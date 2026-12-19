@@ -1,50 +1,33 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { withTestDatabase } from '../support/setup-db';
-import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
-import { changePassword, login } from '../../src/server/accounts/auth';
-import { DomainError, type Actor } from '@/shared/contracts';
+import type { Actor } from '@/shared/contracts';
+import { setProjectMembership } from '../../src/server/accounts/admin';
 import { issueToken } from '../../src/server/integrations/tokens';
 import { createProject } from '../../src/server/projects/access';
 import { createItem, editItem } from '../../src/server/work-items/commands';
 import { listStatuses, saveIteration, setIterationArchived } from '../../src/server/work-items/settings';
 import { round2 } from '../../src/server/reporting/interpolation';
 import * as workload from '../../src/server/reporting/workload';
+import { createIntegrationEnv, expectDomainError, type UserActor } from '../support/integration-env';
 
-let clean: () => Promise<void>;
-let adminActor: Extract<Actor, { kind: 'user' }>;
+let env: Awaited<ReturnType<typeof createIntegrationEnv>>;
+let adminActor: UserActor;
 
 beforeAll(async () => {
-  clean = await withTestDatabase();
-  adminActor = {
-    kind: 'user',
-    ...(await bootstrapAdmin({
-      login: 'wl-root',
-      displayName: '工作区管理员',
-      password: 'Workload root password 2026!',
-    })),
-  };
+  env = await createIntegrationEnv({
+    login: 'wl-root',
+    displayName: '工作区管理员',
+    password: 'Workload root password 2026!',
+  });
+  adminActor = env.actor;
 });
 
 afterAll(async () => {
-  await clean?.();
+  await env?.cleanup();
 });
 
-async function createActivatedUser(loginName: string, displayName: string): Promise<Extract<Actor, { kind: 'user' }>> {
-  const { userId, credential } = await createAccount(adminActor, { login: loginName, displayName });
-  const tempSession = await login(loginName, credential);
-  await changePassword(tempSession.secret, `Password-${loginName}-2026!`);
-  return { kind: 'user', userId };
-}
-
-async function expectForbidden(promise: Promise<unknown>) {
-  await expect(promise).rejects.toMatchObject({ code: 'forbidden' });
-  try {
-    await promise;
-  } catch (error) {
-    expect(error).toBeInstanceOf(DomainError);
-    expect((error as DomainError).code).toBe('forbidden');
-  }
-}
+const createActivatedUser = async (loginName: string, displayName: string) =>
+  (await env.createReadyUser(loginName, displayName, { password: `Password-${loginName}-2026!` })).actor;
+const expectForbidden = (promise: Promise<unknown>) => expectDomainError(promise, 'forbidden');
 
 test('isolates_cross_project_visibility_even_for_workspace_admin', async () => {
   const u1 = await createActivatedUser('wl-u1', '跨项目成员 U1');

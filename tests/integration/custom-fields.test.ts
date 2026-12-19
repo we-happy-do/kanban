@@ -1,53 +1,31 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import type { Actor, Scope } from '@/shared/contracts';
-import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
-import { changePassword, login } from '../../src/server/accounts/auth';
-import { createProject } from '../../src/server/projects/access';
-import { withTestDatabase } from '../support/setup-db';
+import type { Actor } from '@/shared/contracts';
+import { BACKLOG_SCOPE as backlog, createIntegrationEnv } from '../support/integration-env';
 
-const backlog: Scope = { kind: 'backlog' };
-
-let cleanup: () => Promise<void>;
+let env: Awaited<ReturnType<typeof createIntegrationEnv>>;
 let actor: Actor;
 let memberActor: Actor;
+let memberId: string;
 let db: typeof import('../../src/server/db').db;
 let commands: typeof import('../../src/server/work-items/commands');
 let customFields: typeof import('../../src/server/work-items/custom-fields');
-let sequence = 0;
 
 beforeAll(async () => {
-  cleanup = await withTestDatabase();
-  const { userId } = await bootstrapAdmin({
-    login: 'cf-root',
-    displayName: '管理员',
-    password: 'Custom fields test 2026!',
-  });
-  actor = { kind: 'user', userId };
-  const member = await createAccount(actor, { login: 'cf-member', displayName: '普通成员' });
-  await changePassword((await login('cf-member', member.credential)).secret, 'Custom fields test 2026!');
-  memberActor = { kind: 'user', userId: member.userId };
+  env = await createIntegrationEnv({ login: 'cf-root', displayName: '管理员', password: 'Custom fields test 2026!' });
+  actor = env.actor;
+  const member = await env.createReadyUser('cf-member', '普通成员');
+  memberActor = member.actor;
+  memberId = member.userId;
   db = (await import('../../src/server/db')).db;
   commands = await import('../../src/server/work-items/commands');
   customFields = await import('../../src/server/work-items/custom-fields');
 });
 
 afterAll(async () => {
-  await cleanup?.();
+  await env?.cleanup();
 });
 
-const project = async () => {
-  const id = (
-    await createProject(actor, {
-      name: '自定义字段测试项目',
-      code: `CF${++sequence}`,
-      adminUserId: actor.kind === 'user' ? actor.userId : '',
-    })
-  ).id;
-  if (memberActor.kind === 'user') {
-    await setProjectMembership(actor, id, memberActor.userId, 'member');
-  }
-  return id;
-};
+const project = async () => (await env.makeProject({ name: '自定义字段测试项目', members: [{ userId: memberId }] })).id;
 
 test('enforces_15_enabled_field_limit_under_concurrency_and_option_soft_disable', async () => {
   const p = await project();
@@ -477,6 +455,14 @@ test('filters_groups_and_saves_views_with_custom_fields_and_silently_falls_back_
     groupBy: [`cf:${moduleField.id}`],
     filters: { customFields: { [moduleField.id]: [optAuth.id] } },
   });
+
+  // Enabled saved view filters and projects custom field columns cleanly
+  const enabledQuery = await queryTable(actor, p, backlog, { config: saved.config });
+  expect(enabledQuery.kind).toBe('grouped');
+  if (enabledQuery.kind === 'grouped') {
+    expect(enabledQuery.groups).toHaveLength(1);
+    expect(enabledQuery.groups[0].rows).toMatchObject([{ id: i1.id, customFields: { [moduleField.id]: optAuth.id } }]);
+  }
 
   // Disabling the field causes zero error on query & CSV export (silently falls back)
   await customFields.saveCustomField(actor, p, { id: moduleField.id, name: moduleField.name, enabled: false });

@@ -1,25 +1,21 @@
 import { beforeAll, afterAll, expect, test } from 'vitest';
-import { withTestDatabase } from '../support/setup-db';
-import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
+import { createAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { createProject } from '../../src/server/projects/access';
 import { createItem } from '../../src/server/work-items/commands';
 import { listStatuses, saveIteration } from '../../src/server/work-items/settings';
 import { db } from '../../src/server/db';
+import { BACKLOG_SCOPE as backlog, createIntegrationEnv, type UserActor } from '../support/integration-env';
 
-const backlog = { kind: 'backlog' } as const;
-let cleanup: () => Promise<void>;
-let actor: { kind: 'user'; userId: string };
+let env: Awaited<ReturnType<typeof createIntegrationEnv>>;
+let actor: UserActor;
 let views: typeof import('../../src/server/views/queries');
 beforeAll(async () => {
-  cleanup = await withTestDatabase();
-  actor = {
-    kind: 'user',
-    ...(await bootstrapAdmin({ login: 'root', displayName: '管理员', password: 'Table test password 2026!' })),
-  };
+  env = await createIntegrationEnv({ login: 'root', displayName: '管理员', password: 'Table test password 2026!' });
+  actor = env.actor;
   views = await import('../../src/server/views/queries');
 });
 afterAll(async () => {
-  await cleanup?.();
+  await env?.cleanup();
 });
 
 test('groups_filtered_rows_and_rejects_over_limit_without_truncation', async () => {

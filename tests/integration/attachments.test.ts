@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { bootstrapAdmin, createAccount, setProjectMembership } from '../../src/server/accounts/admin';
-import { changePassword, login, requireBusinessActor } from '../../src/server/accounts/auth';
+import { bootstrapAdmin, setProjectMembership } from '../../src/server/accounts/admin';
 import { db } from '../../src/server/db';
 import { authenticateToken, issueToken } from '../../src/server/integrations/tokens';
 import { createProject } from '../../src/server/projects/access';
@@ -16,7 +15,8 @@ import { archiveItem, createItem, getItem } from '../../src/server/work-items/co
 import { loadItemDetailPayload } from '../../src/server/work-items/detail';
 import { listItemEvents } from '../../src/server/work-items/events';
 import { ATTACHMENT_MAX_COUNT_PER_ITEM, buildAttachmentUrl } from '@/shared/attachments';
-import { DomainError, type Actor, type Id } from '@/shared/contracts';
+import type { Actor, DomainError, Id } from '@/shared/contracts';
+import { expectDomainError as expectDomainErr, seedReadyUser as seedUser } from '../support/integration-env';
 import { withTestDatabase } from '../support/setup-db';
 
 const PASSWORD = 'Attachments-integration-password-2026!';
@@ -37,33 +37,15 @@ afterEach(async () => {
   release = undefined;
 });
 
-async function seedWorkspaceAdmin() {
-  const { userId } = await bootstrapAdmin({ login: 'att_ws_root', displayName: '工作区管理员', password: PASSWORD });
-  return { kind: 'user' as const, userId };
-}
-
-async function seedReadyUser(admin: Actor, loginName: string, displayName: string) {
-  const { userId, credential } = await createAccount(admin, { login: loginName, displayName });
-  const temp = await login(loginName, credential);
-  const ready = await changePassword(temp.secret, PASSWORD);
-  const actor = await requireBusinessActor(ready.secret);
-  return { userId, actor };
-}
-
-async function expectDomainError(run: () => Promise<unknown>, expectedCode: DomainError['code']): Promise<void> {
-  let caught: unknown;
-  try {
-    await run();
-  } catch (error) {
-    caught = error;
-  }
-  expect(caught).toBeInstanceOf(DomainError);
-  expect((caught as DomainError).code).toBe(expectedCode);
-}
-
-function makeTinyPng(index: number): Buffer {
-  return Buffer.concat([PNG_HEADER, Buffer.from(`png-${index}`, 'utf8')]);
-}
+const seedWorkspaceAdmin = async () => ({
+  kind: 'user' as const,
+  userId: (await bootstrapAdmin({ login: 'att_ws_root', displayName: '工作区管理员', password: PASSWORD })).userId,
+});
+const seedReadyUser = (admin: Actor, loginName: string, displayName: string) =>
+  seedUser(admin, loginName, displayName, PASSWORD);
+const expectDomainError = (run: () => Promise<unknown>, expectedCode: DomainError['code']) =>
+  expectDomainErr(run(), expectedCode);
+const makeTinyPng = (index: number): Buffer => Buffer.concat([PNG_HEADER, Buffer.from(`png-${index}`, 'utf8')]);
 
 describe('P7A attachment CRUD, isolation, limits, and delete cascade', () => {
   test('attachments_crud_and_uploader_or_admin_delete_authorization', async () => {

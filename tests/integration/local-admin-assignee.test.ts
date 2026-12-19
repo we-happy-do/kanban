@@ -1,70 +1,46 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import type { Actor, Id } from '@/shared/contracts';
-import { withTestDatabase } from '../support/setup-db';
-import {
-  bootstrapAdmin,
-  createAccount,
-  setProjectMembership,
-  setWorkspaceAdmin,
-} from '../../src/server/accounts/admin';
-import { changePassword, login } from '../../src/server/accounts/auth';
+import type { Id } from '@/shared/contracts';
+import { setWorkspaceAdmin } from '../../src/server/accounts/admin';
 import { db } from '../../src/server/db';
-import { createProject, listProjectMembers } from '../../src/server/projects/access';
+import { listProjectMembers } from '../../src/server/projects/access';
 import { getIterationAnalytics } from '../../src/server/reporting/analytics';
 import { getIterationMemberStats } from '../../src/server/reporting/members';
 import { getTeamWorkload } from '../../src/server/reporting/workload';
 import { bulkUpdateItems, createItem, editItem } from '../../src/server/work-items/commands';
-import { saveIteration } from '../../src/server/work-items/settings';
+import { createIntegrationEnv, type UserActor } from '../support/integration-env';
 
-const PASSWORD = 'LocalAdminTestPassword2026!';
-
-let cleanup: () => Promise<void>;
-let localAdminActor: Extract<Actor, { kind: 'user' }>;
+let env: Awaited<ReturnType<typeof createIntegrationEnv>>;
+let localAdminActor: UserActor;
 let leadUserId: Id;
 let memberUserId: Id;
 let projectId: Id;
 let iterationId: Id;
 
 beforeAll(async () => {
-  cleanup = await withTestDatabase();
-  const { userId: adminId } = await bootstrapAdmin({
+  env = await createIntegrationEnv({
     login: 'admin',
     displayName: '本地管理员',
-    password: PASSWORD,
+    password: 'LocalAdminTestPassword2026!',
   });
-  localAdminActor = { kind: 'user', userId: adminId };
-
-  // Another workspace admin with a non-admin login should still be assignable.
-  const lead = await createAccount(localAdminActor, { login: 'lead', displayName: '研发主管' });
-  const leadSession = await login('lead', lead.credential);
-  await changePassword(leadSession.secret, PASSWORD);
-  await setWorkspaceAdmin(localAdminActor, lead.userId, true);
-  leadUserId = lead.userId;
-
-  const member = await createAccount(localAdminActor, { login: 'alice', displayName: '张爱丽' });
-  const memberSession = await login('alice', member.credential);
-  await changePassword(memberSession.secret, PASSWORD);
-  memberUserId = member.userId;
-
-  const project = await createProject(localAdminActor, {
-    code: 'LAD',
-    name: '本地管理员排除测试项目',
-    adminUserId: localAdminActor.userId,
-  });
-  projectId = project.id;
-  await setProjectMembership(localAdminActor, projectId, leadUserId, 'admin');
-  await setProjectMembership(localAdminActor, projectId, memberUserId, 'member');
-
-  const iter = await saveIteration(localAdminActor, projectId, {
-    name: 'Sprint 1',
-    startsOn: '2026-10-01',
-    endsOn: '2026-10-14',
-  });
-  iterationId = iter.id;
+  localAdminActor = env.actor;
+  leadUserId = (await env.createReadyUser('lead', '研发主管')).userId;
+  await setWorkspaceAdmin(localAdminActor, leadUserId, true);
+  memberUserId = (await env.createReadyUser('alice', '张爱丽')).userId;
+  projectId = (
+    await env.makeProject({
+      code: 'LAD',
+      name: '本地管理员排除测试项目',
+      members: [
+        { userId: leadUserId, role: 'admin' },
+        { userId: memberUserId, role: 'member' },
+      ],
+    })
+  ).id;
+  iterationId = (await env.makeSprint(projectId, { name: 'Sprint 1' })).id;
 });
 
 afterAll(async () => {
-  await cleanup?.();
+  await env?.cleanup();
 });
 
 describe('default local admin (login=admin) excluded from assignees', () => {

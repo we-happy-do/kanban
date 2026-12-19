@@ -1,30 +1,25 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { bootstrapAdmin } from '../../src/server/accounts/admin';
 import { db } from '../../src/server/db';
 import { createProject } from '../../src/server/projects/access';
 import { defaultView, queryTable } from '../../src/server/views/queries';
 import { createItem } from '../../src/server/work-items/commands';
 import { listStatuses } from '../../src/server/work-items/settings';
-import { withTestDatabase } from '../support/setup-db';
+import { BACKLOG_SCOPE as backlog, createIntegrationEnv, type UserActor } from '../support/integration-env';
 
-const backlog = { kind: 'backlog' } as const;
-let cleanup: () => Promise<void>;
-let actor: { kind: 'user'; userId: string };
+let env: Awaited<ReturnType<typeof createIntegrationEnv>>;
+let actor: UserActor;
 
 beforeAll(async () => {
-  cleanup = await withTestDatabase();
-  actor = {
-    kind: 'user',
-    ...(await bootstrapAdmin({
-      login: 'hier-root',
-      displayName: '层级管理员',
-      password: 'Hierarchy table test password 2026!',
-    })),
-  };
+  env = await createIntegrationEnv({
+    login: 'hier-root',
+    displayName: '层级管理员',
+    password: 'Hierarchy table test password 2026!',
+  });
+  actor = env.actor;
 });
 
 afterAll(async () => {
-  await cleanup?.();
+  await env?.cleanup();
 });
 
 test('paginates_by_top_level_rows_without_duplicates_and_promotes_filtered_orphans', async () => {

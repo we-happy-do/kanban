@@ -2,44 +2,30 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { Client } from 'pg';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Actor, Id, Scope } from '@/shared/contracts';
-import { withTestDatabase } from '../support/setup-db';
-import { bootstrapAdmin, createAccount, disableAccount, setProjectMembership } from '../../src/server/accounts/admin';
+import { createAccount, disableAccount, setProjectMembership } from '../../src/server/accounts/admin';
 import { changePassword, login } from '../../src/server/accounts/auth';
-import { createProject } from '../../src/server/projects/access';
 import { db } from '../../src/server/db';
+import { BACKLOG_SCOPE as backlog, createIntegrationEnv } from '../support/integration-env';
 
-const backlog: Scope = { kind: 'backlog' };
-const iteration = (iterationId: Id): Scope => ({ kind: 'iteration', iterationId });
-let cleanup: () => Promise<void>;
+let env: Awaited<ReturnType<typeof createIntegrationEnv>>;
 let actor: Actor;
 let commands: typeof import('../../src/server/work-items/commands');
 let settings: typeof import('../../src/server/work-items/settings');
 let events: typeof import('../../src/server/work-items/events');
 let sequence = 0;
 beforeAll(async () => {
-  cleanup = await withTestDatabase();
-  const { userId } = await bootstrapAdmin({ login: 'root', displayName: '管理员', password: 'Work items tests 2026!' });
-  actor = { kind: 'user', userId };
+  env = await createIntegrationEnv({ login: 'root', displayName: '管理员', password: 'Work items tests 2026!' });
+  actor = env.actor;
   commands = await import('../../src/server/work-items/commands');
   settings = await import('../../src/server/work-items/settings');
   events = await import('../../src/server/work-items/events');
 });
 afterAll(async () => {
-  await cleanup?.();
+  await env?.cleanup();
 });
-const project = async () =>
-  (
-    await createProject(actor, {
-      name: '项目',
-      code: `P${++sequence}`,
-      adminUserId: actor.kind === 'user' ? actor.userId : '',
-    })
-  ).id;
+const project = async () => (await env.makeProject({ name: '项目', code: `P${++sequence}` })).id;
 const item = (p: Id, title = '待办', scope: Scope = backlog) => commands.createItem(actor, p, { title, scope });
-const sprint = async (p: Id) =>
-  iteration(
-    (await settings.saveIteration(actor, p, { name: '迭代', startsOn: '2026-10-01', endsOn: '2026-10-08' })).id,
-  );
+const sprint = async (p: Id) => (await env.makeSprint(p, { name: '迭代', endsOn: '2026-10-08' })).scope;
 async function member(p: Id) {
   const user = (await createAccount(actor, { login: `user${++sequence}`, displayName: '成员' })).userId;
   await setProjectMembership(actor, p, user, 'member');

@@ -2,20 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withTestDatabase } from '../support/setup-db';
 import { seedReadProjects } from '../support/fixtures';
 import { saveCustomField } from '../../src/server/work-items/custom-fields';
-import { runTb } from '../../scripts/tb';
-
-async function invokeTb(args: string[], stdinValue = '') {
-  const out: string[] = [];
-  const err: string[] = [];
-  const code = await runTb([...args, '--target', 'test', '--json'], {
-    stdout: (line) => out.push(line),
-    stderr: (line) => err.push(line),
-    stdinText: async () => stdinValue,
-    closeDbOnExit: false,
-  });
-  const payload = out.length > 0 ? JSON.parse(out.join('\n')) : null;
-  return { code, payload, stderr: err.join('\n') };
-}
+import { invokeLocalTb as invokeTb } from '../support/integration-env';
 
 describe('tb items, links, and views commands', () => {
   let clean: () => Promise<void>;
